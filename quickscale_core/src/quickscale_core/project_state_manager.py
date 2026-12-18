@@ -648,9 +648,10 @@ def _build_materialized_state(
 
     created_at, last_applied = timestamps
 
-    # The project contract and its adopted step ids are authoritative
-    # project state; materialization must carry them forward rather than
-    # erase them.
+    # The project contract, its adopted step ids, and the contract-version
+    # scalar are authoritative project state; materialization must carry
+    # them forward rather than erase them.  The stored scalar is carried
+    # as-is — materialization never derives a new one.
     project_contract = (
         existing_state.project.project_contract if existing_state is not None else None
     )
@@ -660,6 +661,9 @@ def _build_materialized_state(
         and existing_state.project.adopted_contract_steps is not None
         else None
     )
+    contract_version = (
+        existing_state.project.contract_version if existing_state is not None else None
+    )
 
     return QuickScaleState(
         version="1",
@@ -668,6 +672,7 @@ def _build_materialized_state(
             package=package,
             theme=theme,
             project_contract=project_contract,
+            contract_version=contract_version,
             adopted_contract_steps=adopted_contract_steps,
             created_at=created_at,
             last_applied=last_applied,

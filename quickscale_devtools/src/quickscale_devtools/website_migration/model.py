@@ -215,6 +215,7 @@ class WebsiteMigrationInput:
     dry_run: bool = False
     report_path: Path | None = None
     existing_recipient: bool = False
+    manual_continuation: bool = False
 
 
 @dataclass(frozen=True)
@@ -230,6 +231,12 @@ class VerificationCommandSpec:
 
     ``requires_recipient_database`` marks a command that needs the recipient's
     Compose database service running with a host publication before it starts.
+
+    ``stdin_devnull`` marks the fail-closed ``makemigrations`` command: its
+    stdin is ``subprocess.DEVNULL`` (never Django's ``--no-input``, whose
+    non-interactive questioner silently answers manual decisions), so a
+    prompt-inducing delta hits EOF and fails instead of consuming terminal
+    input, and the child inherits the recipient promotion lock descriptor.
     """
 
     display_command: str
@@ -237,6 +244,7 @@ class VerificationCommandSpec:
     cwd_suffix: str = "."
     pre_port_surface: bool = False
     requires_recipient_database: bool = False
+    stdin_devnull: bool = False
 
 
 @dataclass(frozen=True)
@@ -278,6 +286,7 @@ class WebsiteMigrationReport:
     dry_run: bool
     donor_path: str
     recipient_path: str
+    manual_continuation: bool = False
     donor: ProjectSnapshot | None = None
     recipient: ProjectSnapshot | None = None
     identity_reconciliation_required: bool = False
@@ -320,6 +329,7 @@ def _make_report(
         mode=inputs.mode,
         status="blocked",
         dry_run=inputs.dry_run,
+        manual_continuation=inputs.manual_continuation,
         donor_path=str(inputs.donor),
         recipient_path=str(inputs.recipient),
     )

@@ -10,6 +10,7 @@ are optional so that existing ``state.yml`` files without consolidated
 sections continue to load unchanged.
 """
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -164,12 +165,21 @@ class ProjectState:
     satisfied only when its id is recorded here, so a project generated
     before the step existed cannot pass on a shared package version alone.
     Absent on older state files — loaded as ``None``.
+
+    ``contract_version`` is the release up to which every applicable
+    contract step is recorded.  It is a completion scalar only:
+    ``project_contract`` stays the independent floor discriminator and is
+    never derived from or replaced by it.  Absent on legacy state files —
+    loaded as ``None`` and omitted when written back unset.
     """
 
     slug: str
     package: str
     theme: str
     project_contract: str | None = None
+    # Keyword-only so the pre-existing positional slots (adopted ids
+    # fifth) keep their meaning for existing constructors.
+    contract_version: str | None = field(default=None, kw_only=True)
     adopted_contract_steps: list[str] | None = None
     created_at: str = field(default_factory=lambda: datetime.now().isoformat())
     last_applied: str = field(default_factory=lambda: datetime.now().isoformat())
@@ -227,6 +237,26 @@ def _adopted_contract_steps(
     return list(adopted_steps_raw)
 
 
+_CONTRACT_VERSION_PATTERN = re.compile(r"[0-9]+(?:\.[0-9]+)+")
+
+
+def _contract_version(project_data: dict[str, Any], message: str) -> str | None:
+    """Return the validated contract version, or None when unset.
+
+    The value is stored exactly as written: parsing never derives or
+    normalizes it, so a legacy file loads with whatever scalar it carries
+    (or ``None``) and only a later locked write can persist a new one.
+    A non-string scalar (an unquoted ``0.90`` in YAML loads as a float)
+    refuses rather than being coerced.
+    """
+    value = project_data.get("contract_version")
+    if value is None:
+        return None
+    if not isinstance(value, str) or not _CONTRACT_VERSION_PATTERN.fullmatch(value):
+        raise StateError(message)
+    return value
+
+
 def _require_project_string(
     project_data: dict[str, Any], key: str, message: str
 ) -> str:
@@ -266,12 +296,17 @@ def _parse_state_project(project_data: Any) -> ProjectState:
         project_data,
         "State file project.adopted_contract_steps must be a list of non-empty strings",
     )
+    contract_version = _contract_version(
+        project_data,
+        "State file project.contract_version must be a dotted version string or null",
+    )
 
     return ProjectState(
         slug=project_slug,
         package=project_package,
         theme=project_theme,
         project_contract=project_data.get("project_contract"),
+        contract_version=contract_version,
         adopted_contract_steps=adopted_steps,
         created_at=project_data.get("created_at", datetime.now().isoformat()),
         last_applied=project_data.get("last_applied", datetime.now().isoformat()),
@@ -443,6 +478,8 @@ def build_state_payload(
         project_data["adopted_contract_steps"] = list(
             state.project.adopted_contract_steps
         )
+    if state.project.contract_version is not None:
+        project_data["contract_version"] = state.project.contract_version
 
     data: dict[str, Any] = {
         "version": state.version,

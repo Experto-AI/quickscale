@@ -1,7 +1,7 @@
 """Snapshot and archive primitives — Django-free DR engine foundation.
 
 These functions are the platform-level snapshot/archive layer defined in
-docs/technical/decisions.md § Disaster Recovery Engine Boundary Contract
+docs/technical/decisions-recovery.md § Disaster Recovery Engine Boundary Contract
 (F5 / M10), phase F5.2a. They have no Django dependency and may be imported
 by the CLI layer, the embeddable backups module, or any future consumer.
 """
@@ -13,6 +13,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -732,16 +733,37 @@ def _ensure_private_file(path: Path) -> Path:
 
 
 def _write_json_file(path: Path, payload: dict[str, Any]) -> None:
-    """Write a JSON payload with deterministic formatting and private modes."""
+    """Publish a JSON payload atomically with deterministic formatting and private modes.
+
+    The payload is serialized first, staged in an exclusive same-directory
+    temporary file, flushed to disk under private modes, and only then
+    renamed over the destination.  Any handled failure before the rename
+    leaves the previous file byte-identical and removes the staging file;
+    hard process death (for example SIGKILL) can leave the staging file
+    behind beside the destination, where it is inert and never published.
+    """
+    text = json.dumps(payload, indent=2, sort_keys=True) + "\n"
     _ensure_private_directory(path.parent)
-    descriptor = os.open(
-        path,
-        os.O_CREAT | os.O_WRONLY | os.O_TRUNC,
-        _PRIVATE_FILE_MODE,
-    )
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        handle.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
-    _ensure_private_file(path)
+    staging_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".part",
+            delete=False,
+        ) as handle:
+            staging_path = Path(handle.name)
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(staging_path, _PRIVATE_FILE_MODE)
+        staging_path.replace(path)
+    except BaseException:
+        if staging_path is not None:
+            staging_path.unlink(missing_ok=True)
+        raise
 
 
 # ---------------------------------------------------------------------------

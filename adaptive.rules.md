@@ -39,9 +39,9 @@ merge_strategy: append
 
 # Quality Gate
 [include](#shared)
-[include](docs/technical/validation_policy.md)
-[include](docs/contrib/testing.md)
-[include](docs/contrib/debug.md)
+- **Read on demand** (not inlined): [docs/technical/validation_policy.md](docs/technical/validation_policy.md) — tier, scoping and E2E detail beyond the baseline's Validation Entry Points; open the named § only when the gate question needs it.
+- **Read on demand** (not inlined): [docs/contrib/testing.md](docs/contrib/testing.md) — test category decision tree, placement, DB-backed setup, exit criteria.
+- **Read on demand** (not inlined): [docs/contrib/debug.md](docs/contrib/debug.md) — debugging loop and repo-specific failure-analysis commands (`make retry`, `-x`, focused reruns).
 [include](docs/contrib/rules.md)
 
 # Change Review

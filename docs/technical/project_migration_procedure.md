@@ -49,7 +49,7 @@ migration's own record (revisions, commands, results) lives in its git history, 
 - **Operator gates.** Push, tag push, deploy, platform setting change, restore, deletion and
   package upload are human actions. Agents prepare, rehearse on local fixtures and record; they
   MUST NOT act on live services
-  ([external verification scope](decisions.md#beta-site-external-verification-scope)).
+  ([external verification scope](decisions-upgrades.md#beta-site-external-verification-scope)).
 - **Never copy** `.git`, `media/`, `.env`, `poetry.lock`, secrets or an unfinished recovery
   ledger between projects or into a fixture. Histories join only through the swap's fetch and
   merge.
@@ -200,14 +200,18 @@ Iteration loop:
   [gap ledger](#6-gap-ledger), gets fixed in QuickScale, and the next iteration picks up the fix.
 - After a tool, generator, theme or CLI fix, run `make install`. After a module fix, commit,
   re-point the local tag and run `make publish-modules`.
-- An interrupted run: [recover an interrupted run](#partial-run-continuation-agent). Never rerun
-  earlier mutations.
+- An interrupted run: [recover an interrupted run](#partial-run-continuation-agent) and follow
+  its cases; never rerun earlier mutations except the wholesale replay its same-command case admits.
 - Only a run that completed its verification stack writes `MIGRATION_PROMPT.md`. Work its items
   as in the port route below.
-- A project app the tool refuses (a data migration with a cross-app dependency, or a model-less
-  app whose carried migration operations cannot be reproduced): run the tool from a classified
-  donor copy without that app, or take the Port route, then carry the app by hand and record its
-  migration and registration in the ticket.
+- A project app the tool refuses (a donor migration it cannot carry safely, or a model delta
+  needing a manual decision such as a rename or a non-null field without a default): run the
+  tool from a classified donor copy without that app, or take the Port route, then carry the app
+  by hand and record its carried migrations, any delta migration, registration and URL mount in
+  the ticket. A cross-app dependency in a donor migration alone never refuses: a resolvable
+  edge, including a swappable edge, carries with the file, while an edge that does not
+  resolve in the recipient's migration inventory (including a swappable edge whose
+  configured target app is not installed there) refuses before `makemigrations`.
 - Keep the managed `<pkg>/settings/modules.py` and `<pkg>/urls_modules.py` out of the project's
   lint and format hooks, with pre-commit `--force-exclude`. Otherwise a formatter turns managed
   wiring into drift.
@@ -238,7 +242,7 @@ blocks the run and is named in the report.
 | `<pkg>/urls.py`, `views.py`, `middleware.py`, `sitemaps.py`, `context_processors.py` | copy from donor |
 | `<pkg>/settings/production.py` | copy from donor |
 | `frontend/src/assets/`, `data/`, `types/`, `stores/` | copy from donor |
-| `<project app>/` (beside `manage.py`) | copy from donor without `migrations/`; register in `settings/base.py`; mount its `urls.py` in `<pkg>/urls.py`; regenerate migrations before `migrate` |
+| `<project app>/` (beside `manage.py`) | copy from donor; when the donor app declares migrations, carry those files byte for byte (names, dependencies, operations) and let `makemigrations` add only a delta for model changes; apps without donor migrations keep regeneration; register in `settings/base.py`; mount its `urls.py` in `<pkg>/urls.py`; run `makemigrations` before `migrate` |
 | `railway.json`, `railway.toml` | delete from recipient (see [Railway service settings](../deployment/railway-config-as-code.md)) |
 | `media/`, `.env`, `poetry.lock` | never copy; the recipient's `.env` gets identity-only reconciliation for local verification and stays untracked |
 
@@ -277,14 +281,17 @@ reports every step satisfied.
 #### Recover an interrupted run
 
 Use the given `DONOR` and `RECIPIENT` as authoritative; never infer roles from folder names. Never
-rerun an earlier destructive step. The tool owns the phase order: resume from its report instead
+rerun an earlier destructive step except the wholesale replay the cases below admit. The tool owns the phase order: resume from its report instead
 of re-deriving phases.
 
 1. **Promotion journal present (iterate run).** Compare the journal's recorded recipient identity,
    staged identity and ownership token with the recipient:
    - The recipient carries the journal's published ownership marker, **or** its stable identity
      equals the staged identity: this is the published tree, even if the journal says `prepared`
-     (the rename happens before the `published` write). Preserve it and finish the carry by hand.
+     (the rename happens before the `published` write). Preserve the tree and the journal and
+     stop and escalate: no shipped guarded continuation accepts a journaled recipient today, so
+     there is no executable lock-held path that may migrate it — do not hand-migrate it and
+     never remove the journal to bypass the shipped continuation's refusal.
      **Never rerun iterate**: it would regenerate and promote another tree.
    - The staged project is still at its recorded path **and** the recipient matches the recorded
      previous identity **and** no published marker matches the token: rerun the same iterate
@@ -293,16 +300,68 @@ of re-deriving phases.
 2. **Report present, no journal.** Resume from the report's last completed step
    (`completed_steps`, `skipped_steps`, `changed_files`, `pending_manual_actions`), and from
    `MIGRATION_PROMPT.md` after a completed run. A report is evidence, not permission to run its
-   rerun action when publication is proved or unclear.
+   rerun action when publication is proved or unclear. For an in-place interrupted run whose
+   bare retry refuses at the clean-tree guard (tracked writes landed), resume
+   through the shipped manual continuation first: its lock-held source and migration
+   completeness proofs are a prerequisite to any resumed verification or project checks, and
+   the report's `changed_files` name the writes already made — preserve that evidence.
+   An untracked-only interruption keeps the case 6 same-command retry instead.
 3. **No journal, no report.** Identify the recipient from itself: `quickscale status` verifies the
    candidate modules (it proves applied state, not which attempt published), and a diff of the
    donor's tracked files against the recipient's working tree, excluding build artifacts and
-   deliberately uncarried files, names the missing carries. Finish the carry idempotently from the
+   deliberately uncarried files, names the missing carries. Before finishing by hand or running
+   project checks on an in-place recipient whose bare retry refuses (tracked writes landed),
+   run the shipped manual continuation: its lock-held
+   proofs refuse incomplete carries (missing or unproven migrations, unfinished app copies)
+   that a diff alone may miss. An untracked-only interruption instead keeps the case 6
+   same-command retry, which repairs the copy wholesale. Then finish the carry idempotently from the
    donor and the recorded one-off adaptations, then run the project checks.
 4. **No recipient.** Rebuild from a classified donor copy; verify wheel hashes and sealed commits
    before accepting it.
 5. **A step needs a guess** about module adoption, deploy timing or secrets: stop, list it in
    `skipped_steps`, and put the operator follow-up in `pending_manual_actions`.
+6. **In-place (`BASELINE=1`) interruption on the fresh-first route.** The clean-tree guard
+   decides:
+   - Interruption during donor app copy that leaves only untracked output (tracked tree
+     unchanged): the same command re-runs, recopies the partial app tree wholesale under the
+     promotion lock, and proceeds. A delta written before the kill is discarded with that tree
+     and regenerated on retry; donor migration bytes, the graph, and applied operations MUST
+     NOT change.
+   - Interruption that changed tracked files (registration writes): a bare same-command retry
+     refuses before mutation at the clean-tree guard. The manual route is the only continuation.
+   - Fresh-first (not `BASELINE=1`) interruption: donor app copies restart wholesale on retry;
+     a kill during copy leaves only an unexecuted partial tree. Retry the same command; never
+     hand-finish a fresh-first app tree. The promotion-journal stop rules in case 1 take
+     precedence over wholesale retry whenever they classify the tree as published or unclear.
+     A completed iterate publication whose journal has cleared likewise takes precedence over
+     wholesale retry: never regenerate the published tree; complete any remaining carry only
+     through the manual continuation when its completeness proofs pass, otherwise preserve the
+     tree and escalate.
+   A surviving `makemigrations` writer from a killed parent holds the promotion lock through
+   its inherited descriptor: a tool retry waits at that lock until the writer terminates,
+   then re-reads recipient state before it recopies. Manual continuation acquires the same lock
+   before any carry mutation or verification and holds it through `migrate`.
+   **Completeness proof for a manual continuation:** every expected donor migration file
+   exists in the recipient byte-identical to the donor's, no unexpected migration file is
+   present, and the only permitted extra is the single delta the continuation's own
+   fail-closed `makemigrations` generates chained from the carried leaf. A migration file
+   already present before that generation ran is unproven, however generated it looks:
+   preserve it outside the migration graph first, then remove it and rerun the manual
+   continuation so generation under the lock produces the proven delta — unless it
+   carries hand-written operations or its authorship is unclear, in which case stop and
+   escalate without removing anything, because generation cannot reconstruct it.
+   Manual recovery also re-proves every donor app file byte-identical in the recipient (no
+   missing, differing, linked, or recipient-only shadowing source) before generation.
+   Manual recovery also proves
+   the recipient models match the final migration graph: it completes any missing delta under
+   the lock through the fail-closed `makemigrations` and requires `makemigrations --check`
+   clean before `migrate`. Any ambiguous state stops: preserve the recipient and evidence,
+   record `skipped_steps` and `pending_manual_actions`, and never force past the guard. Run
+   the shipped continuation with
+   `make website-migrate-continue DONOR=<abs> RECIPIENT=<abs> REPORT=/abs/path/report.json`:
+   it acquires the promotion lock before the completeness proof, completes a missing delta
+   through the fail-closed `makemigrations`, requires `makemigrations --check` clean, and
+   holds the lock through the verification stack.
 
 Minimum handoff payload: `mode`, `completed_steps`, `skipped_steps`, `changed_files`,
 `pending_manual_actions`.
@@ -315,11 +374,12 @@ retained local volume. Record a command and its result in the ticket for each it
 
 1. `make check` (or the project's equivalent, with the [host environment](#host-environment)
    exported) and its browser checks, on local fixtures only.
-2. Migrations from empty and from the retained volume; `migrate --check`; `manage.py check`.
-   The tool regenerates each project-owned app's migrations, so the recipient's own volume cannot
-   show a history mismatch: compare every project app's `migrations/` with the donor's, restore
-   each donor file a deployed database has applied byte for byte (name and dependencies), and put
-   the model changes in a new migration (`makemigrations`).
+2. Migrations from empty and from the retained volume; `migrate --check`;
+   `makemigrations --check`; `manage.py check`. For a project app with donor migrations the
+   tool carries the donor's migration files byte for byte and `makemigrations` adds only the
+   model-change delta, so the retained volume exercises the donor's applied history and a
+   history mismatch fails here. An app without donor migrations keeps regeneration. Evidence
+   belongs in the ticket.
 3. Every module endpoint a project-owned client calls (e.g. the contact form POST).
 4. Effective behavior wherever a project override, seeder or setting can mask a module: form
    definitions after seeding, Analytics eligibility with tracking off and on, effective Auth
@@ -610,7 +670,8 @@ project-owned code; **operator** = gated human action.
   not with the module's tests (project).
 - A direct third-party include (e.g. allauth) before the module's URLs owns overlapping paths →
   verify effective routes after the port (project).
-- Project app the tool refuses → Phase 3 tool route, project app item (project).
+- Project app the tool refuses (uncarryable donor migration or manual-decision delta) → Phase 3
+  tool route, project app item (project).
 - Module coupling (Forms requires Analytics) → set the required module's production keys even
   with its feature off (operator).
 - Retained local database volume → apply the generated `db/init.sql` to it and verify the Compose
@@ -736,15 +797,15 @@ Phase 2–3 — Build the recipient
 [ ] Recovery ledgers and embedded trees preserved byte-for-byte before reconciling
 [ ] Sealed tags consumed through the default version-tag path (not --split-ref)
 [ ] Managed settings/modules.py and urls_modules.py excluded from lint/format, --force-exclude in pre-commit
-[ ] Refused project apps carried by hand; migration and registration recorded
+[ ] Refused project apps (uncarryable donor migration or manual-decision delta) carried by hand; carried migrations, delta, registration and URL mount recorded
 [ ] Module state read from enabled_modules, never INSTALLED_APPS (nav, flags, sitemaps)
 [ ] Every public page is a Django template on the kit under one project header/footer; no marketing SPA
 [ ] Donor test suite shape kept; missing scaffold tests recorded and reconciled
-[ ] Interrupted runs recovered per "Recover an interrupted run"; no blind rerun of iterate
+[ ] Interrupted runs recovered per "Recover an interrupted run" (fresh-first wholesale retry, `BASELINE=1` untracked-only same-command retry, tracked-dirty manual-only continuation under the lock with the completeness proof); no blind rerun of iterate
 
 Phase 4 — Local proof
-[ ] make check (project .env exported + QS_ALLOW_BYPASSRLS=1) + browser checks on local fixtures; migrations from empty and retained volume
-[ ] Project apps keep the donor's applied migration files byte for byte; model changes in a new migration
+[ ] make check (project .env exported + QS_ALLOW_BYPASSRLS=1) + browser checks on local fixtures; migrations from empty and retained volume; `makemigrations --check` clean
+[ ] Project apps with donor migrations keep the donor's applied migration files byte for byte and model changes land in a delta migration; upgraded schema equals a fresh install's (`pg_dump -s` diff empty)
 [ ] Effective module behavior proven where overrides/seeders can mask it (forms, analytics on/off, auth routes, metadata)
 [ ] predeploy.sh then start.sh serve /ready/ and /healthcheck/ via the runtime URL
 [ ] make prod-local green (/ready/ 200)

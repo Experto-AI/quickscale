@@ -93,6 +93,16 @@ def build_argument_parser() -> argparse.ArgumentParser:
         ),
     )
 
+    manual = subparsers.add_parser(
+        "manual-continuation",
+        help=(
+            "Continue an interrupted migration by hand under the promotion lock: "
+            "completeness proof, missing-delta completion, makemigrations --check, "
+            "then the verification stack."
+        ),
+    )
+    _add_common_arguments(manual)
+
     return parser
 
 
@@ -100,13 +110,15 @@ def parse_cli_args(argv: Sequence[str] | None = None) -> WebsiteMigrationInput:
     """Parse CLI arguments into a normalized input object."""
     parser = build_argument_parser()
     parsed = parser.parse_args(list(argv) if argv is not None else None)
+    manual_continuation = parsed.mode == "manual-continuation"
     return WebsiteMigrationInput(
-        mode=parsed.mode,
+        mode="fresh-first" if manual_continuation else parsed.mode,
         donor=Path(parsed.donor),
         recipient=Path(parsed.recipient),
         dry_run=parsed.dry_run,
         report_path=Path(parsed.report_path) if parsed.report_path else None,
         existing_recipient=getattr(parsed, "existing_recipient", False),
+        manual_continuation=manual_continuation,
     )
 
 
@@ -235,6 +247,8 @@ def run_website_migration_cli(
                 "fresh-first-executed",
                 "fresh-first-partial",
                 "iterate-regeneration-failed",
+                "manual-continuation-executed",
+                "manual-continuation-failed",
             }
         )
         if admitted_mutation:

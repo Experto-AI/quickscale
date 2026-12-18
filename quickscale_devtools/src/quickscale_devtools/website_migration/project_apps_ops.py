@@ -1,11 +1,13 @@
 """Project-owned app detection, copy, registration, and URL mounting.
 
 The donor's project-owned apps live beside ``manage.py`` as top-level Python
-packages.  Fresh-first carries them into the recipient without their migration
-history: their migrations are regenerated against the recipient's current
-module abstractions by the verification stack.  Registration and URL mounting
-land in the recipient's user-owned ``settings/base.py`` and ``urls.py``; the
-managed wiring files are never touched.
+packages.  Fresh-first carries them into the recipient with their donor
+migration files byte for byte when the donor app declares migrations, so a
+database that applied the donor history follows the same graph; the
+verification stack then adds only a delta migration for model changes. Apps
+without donor migrations keep recipient-local regeneration. Registration and
+URL mounting land in the recipient's user-owned ``settings/base.py`` and
+``urls.py``; the managed wiring files are never touched.
 """
 
 from .constants import (
@@ -24,7 +26,11 @@ from .model import (
     _record_changed_file,
     _remove_path,
 )
-from .project_apps_label import _project_app_label
+from .project_apps_label import _class_named, _project_app_label
+from .project_apps_migration_analysis import (
+    _class_attribute_declaration,
+    _migration_file_edges,
+)
 from ..handoff_prompt import _write_text_atomically
 from collections.abc import Iterator
 from pathlib import Path
@@ -98,21 +104,83 @@ def _donor_app_registration(donor_path: Path, package: str, app_name: str) -> st
     return app_name
 
 
-def _project_app_has_models(app_dir: Path) -> bool:
-    """Return whether an app declares models in either supported layout."""
+def _model_declaration_files(app_dir: Path) -> list[Path]:
+    """Return the Python files that can declare the app's models."""
     models_path = app_dir / "models.py"
-    if models_path.is_file() and models_path.stat().st_size > 0:
-        return True
+    if models_path.is_file():
+        return [models_path]
     models_package = app_dir / "models"
     if not models_package.is_dir():
-        return False
-    init_path = models_package / "__init__.py"
-    if init_path.is_file() and init_path.stat().st_size > 0:
-        return True
-    return any(
-        child.suffix == ".py" and child.is_file() and child.stat().st_size > 0
-        for child in models_package.iterdir()
-    )
+        return []
+    return sorted(path for path in models_package.rglob("*.py") if path.is_file())
+
+
+def _dotted_base_name(node: ast.expr) -> str | None:
+    """Return the dotted name of a class base expression, if it is named."""
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        prefix = _dotted_base_name(node.value)
+        return f"{prefix}.{node.attr}" if prefix is not None else None
+    return None
+
+
+_ABSTRACT_MODEL_BASE_NAMES: frozenset[str] = frozenset(
+    {"AbstractBaseUser", "AbstractUser", "PermissionsMixin"}
+)
+
+
+def _project_app_has_models(app_dir: Path) -> bool:
+    """Return whether an app declares a Django model class.
+
+    A model is a class deriving from a ``Model``-suffixed base (``models.Model``,
+    ``django.db.models.Model``), from a known abstract Django model base
+    (``AbstractUser``, ``AbstractBaseUser``, ``PermissionsMixin``), or from
+    another declared model class in the same app, resolved to a fixed point.
+    Declaration files are scanned first; every other copied app module is
+    scanned too, because Django discovers models through the app's models
+    module, which commonly re-exports classes declared in sibling modules.
+    A ``models.py`` holding only a docstring or other non-model code declares
+    no models, so nothing can delta against its carried migrations.
+    """
+    classes: dict[str, ast.ClassDef] = {}
+    declaration_files = _model_declaration_files(app_dir)
+    scan_files = list(declaration_files)
+    migrations_dir = app_dir / "migrations"
+    for path in _iter_copied_app_python(app_dir):
+        if path in scan_files or migrations_dir in path.parents:
+            continue
+        scan_files.append(path)
+    for path in scan_files:
+        try:
+            tree = ast.parse(path.read_text(), filename=str(path))
+        except OSError, SyntaxError:
+            continue
+        for node in tree.body:
+            if isinstance(node, ast.ClassDef):
+                classes.setdefault(node.name, node)
+    model_names: set[str] = set()
+    changed = True
+    while changed:
+        changed = False
+        for class_name, class_node in classes.items():
+            if class_name in model_names:
+                continue
+            for base in class_node.bases:
+                base_name = _dotted_base_name(base)
+                if base_name is None:
+                    continue
+                last = base_name.rsplit(".", 1)[-1]
+                if (
+                    last == "Model"
+                    or last.endswith("Model")
+                    or last in _ABSTRACT_MODEL_BASE_NAMES
+                    or base_name in model_names
+                ):
+                    model_names.add(class_name)
+                    changed = True
+                    break
+    return bool(model_names)
 
 
 def _project_app_migration_labels(donor: ProjectSnapshot) -> tuple[str, ...]:
@@ -129,17 +197,57 @@ def _project_app_migration_labels(donor: ProjectSnapshot) -> tuple[str, ...]:
     )
 
 
-def _project_app_copy_ignore(directory: str, names: list[str]) -> set[str]:
+def _donor_migration_names(app_dir: Path) -> tuple[str, ...]:
+    """Return the donor migration file names an app declares, in order."""
+    migrations_dir = app_dir / "migrations"
+    if not migrations_dir.is_dir():
+        return ()
+    return tuple(
+        path.name
+        for path in sorted(migrations_dir.glob("*.py"), key=lambda item: item.name)
+        if path.name != "__init__.py"
+    )
+
+
+def _project_app_has_donor_migrations(app_dir: Path) -> bool:
+    """Return whether an app declares at least one donor migration file."""
+    return bool(_donor_migration_names(app_dir))
+
+
+def _donor_migration_carry_inventory(donor: ProjectSnapshot) -> tuple[str, ...]:
+    """Render each donor app's migration carry disposition for reports.
+
+    Apps with donor migrations carry those files byte for byte; apps without
+    them regenerate. Planning, execution, and the handoff prompt render this
+    one inventory so every surface agrees on the regime.
+    """
+    lines: list[str] = []
+    for app_name in donor.project_apps:
+        names = _donor_migration_names(donor.path / app_name)
+        if names:
+            lines.append(f"{app_name}: carried donor migrations {', '.join(names)}")
+        else:
+            lines.append(f"{app_name}: no donor migrations (regenerated)")
+    return tuple(lines)
+
+
+def _project_app_copy_ignore(
+    directory: str, names: list[str], *, app_root: Path | None = None
+) -> set[str]:
     """Return child names never carried out of a donor app.
 
-    Migration history is dropped during traversal, not after copying, so an
-    interrupted copy can never leave donor migrations in the recipient.  The
-    same traversal rules the classifier uses for never-carried artifacts apply
-    inside an app subtree.
+    The app root's own ``migrations`` directory is carried byte for byte with
+    the app; a nested ``migrations`` directory below the root is never carried.
+    The same traversal rules the classifier uses for never-carried artifacts
+    apply inside an app subtree, including inside a carried ``migrations``
+    directory.
     """
+    is_app_root = app_root is not None and Path(directory) == app_root
     ignored: set[str] = set()
     for name in names:
-        if name in DONOR_ARTIFACT_DIR_COMPONENTS or name == "migrations":
+        if name in DONOR_ARTIFACT_DIR_COMPONENTS:
+            ignored.add(name)
+        elif name == "migrations" and not is_app_root:
             ignored.add(name)
         elif name in DONOR_ARTIFACT_NAMES:
             ignored.add(name)
@@ -153,13 +261,17 @@ def _project_app_copy_ignore(directory: str, names: list[str]) -> set[str]:
 def _copy_project_app(
     donor: ProjectSnapshot, recipient: ProjectSnapshot, app_name: str
 ) -> None:
-    """Copy one donor app into the recipient without its migration history."""
+    """Copy one donor app into the recipient, migrations included byte for byte."""
     source_dir = donor.path / app_name
     destination_dir = recipient.path / app_name
     _remove_path(destination_dir)
-    shutil.copytree(source_dir, destination_dir, ignore=_project_app_copy_ignore)
-    # Defense in depth: the traversal above already prunes migrations.
-    _remove_path(destination_dir / "migrations")
+    shutil.copytree(
+        source_dir,
+        destination_dir,
+        ignore=lambda directory, names: _project_app_copy_ignore(
+            directory, names, app_root=source_dir
+        ),
+    )
 
 
 def _installed_apps_entries(settings_text: str) -> set[str]:
@@ -280,10 +392,21 @@ def _write_validated_python(path: Path, content: str) -> None:
 
 
 def _app_urls_mounted(urls_text: str, app_name: str) -> bool:
-    """Return whether the recipient's URLs already include the app's urls."""
-    return (
-        f'include("{app_name}.urls")' in urls_text
-        or f"include('{app_name}.urls')" in urls_text
+    """Return whether the recipient's URLs already include the app's urls.
+
+    The mount detector resolves the module's own ``include`` binding, so a
+    mount emitted through an alias (``include as inc``) is recognized on a
+    retry instead of being mounted a second time; the literal ``include``
+    name stays accepted for texts whose helpers cannot be resolved.
+    """
+    candidates = {"include"}
+    helpers = _urls_helper_names(urls_text)
+    if helpers is not None:
+        candidates.add(helpers[1])
+    return any(
+        f'{name}("{app_name}.urls")' in urls_text
+        or f"{name}('{app_name}.urls')" in urls_text
+        for name in candidates
     )
 
 
@@ -379,6 +502,86 @@ def _mount_project_app_urls(report: WebsiteMigrationReport) -> str:
     )
 
 
+def _project_app_carried_files(app_dir: Path) -> list[Path]:
+    """Return every file the app copy traversal carries out of a donor app."""
+    carried: list[Path] = []
+    for dir_path, dir_names, file_names in os.walk(app_dir):
+        dir_names[:] = [
+            name
+            for name in sorted(dir_names)
+            if not _project_app_copy_ignore(dir_path, [name], app_root=app_dir)
+        ]
+        for name in sorted(file_names):
+            if _project_app_copy_ignore(dir_path, [name], app_root=app_dir):
+                continue
+            carried.append(Path(dir_path) / name)
+    return carried
+
+
+def _project_app_source_completeness_failures(
+    donor_app_dir: Path, recipient_app_dir: Path
+) -> list[str]:
+    """Return why a recipient app's source is not the completed donor copy.
+
+    Migration bytes alone never prove the copy finished: generation reads
+    recipient model source, so a partial copy would generate from it.
+    """
+    failures: list[str] = []
+    donor_files = _project_app_carried_files(donor_app_dir)
+    for source in donor_files:
+        relative = source.relative_to(donor_app_dir)
+        target = recipient_app_dir / relative
+        if not target.is_file():
+            failures.append(
+                f"{relative.as_posix()}: donor app file is missing from the "
+                "recipient (the app copy did not finish)"
+            )
+        elif target.read_bytes() != source.read_bytes():
+            failures.append(
+                f"{relative.as_posix()}: recipient app file differs from "
+                "the donor's (the app copy did not finish)"
+            )
+    # A completed wholesale replacement would remove recipient-only source;
+    # leaving it lets stale files (a leftover ``models/`` package beside
+    # the byte-identical ``models.py``) shadow the donor's and generate
+    # from the wrong models. Migration files are governed by the migration
+    # completeness proof instead, so they are not source here.
+    if recipient_app_dir.is_symlink():
+        failures.append(
+            "app directory is a link to elsewhere "
+            "(a completed copy carries regular files)"
+        )
+    donor_relatives = {source.relative_to(donor_app_dir) for source in donor_files}
+    for dir_path, dir_names, file_names in os.walk(recipient_app_dir):
+        dir_names[:] = [
+            name
+            for name in sorted(dir_names)
+            if not _project_app_copy_ignore(
+                dir_path, [name], app_root=recipient_app_dir
+            )
+        ]
+        for name in [*dir_names, *sorted(file_names)]:
+            if _project_app_copy_ignore(dir_path, [name], app_root=recipient_app_dir):
+                continue
+            candidate = Path(dir_path) / name
+            relative = candidate.relative_to(recipient_app_dir)
+            if candidate.is_symlink():
+                failures.append(
+                    f"{relative.as_posix()}: recipient app path is a link "
+                    "(a completed copy carries regular files)"
+                )
+            elif (
+                candidate.is_file()
+                and relative not in donor_relatives
+                and relative.parts[:1] != ("migrations",)
+            ):
+                failures.append(
+                    f"{relative.as_posix()}: recipient-only app file shadows "
+                    "the donor copy (a completed replacement would remove it)"
+                )
+    return failures
+
+
 def _iter_copied_app_python(app_dir: Path) -> Iterator[Path]:
     """Yield the app's Python files that the copy traversal would carry.
 
@@ -387,15 +590,207 @@ def _iter_copied_app_python(app_dir: Path) -> Iterator[Path]:
     artifact trees can never block the preflight while malformed carried app
     Python still does.
     """
-    for dir_path, dir_names, file_names in os.walk(app_dir):
-        dir_names[:] = [
-            name
-            for name in sorted(dir_names)
-            if not _project_app_copy_ignore(dir_path, [name])
+    for candidate in _project_app_carried_files(app_dir):
+        if candidate.suffix == ".py":
+            yield candidate
+
+
+def _migration_package_file_names(migrations_dir: Path) -> list[str]:
+    """Return sorted migration file names, excluding the package marker."""
+    if not migrations_dir.is_dir():
+        return []
+    return sorted(
+        path.name for path in migrations_dir.glob("*.py") if path.name != "__init__.py"
+    )
+
+
+def _migration_package_all_file_names(migrations_dir: Path) -> list[str]:
+    """Return sorted migration package file names, including the marker."""
+    if not migrations_dir.is_dir():
+        return []
+    return sorted(path.name for path in migrations_dir.glob("*.py"))
+
+
+def _completeness_byte_failures(
+    donor_migrations: Path,
+    recipient_migrations: Path,
+    expected: list[str],
+    actual: list[str],
+    allowed_delta: str | None,
+) -> list[str]:
+    """Return missing, differing, and unexpected migration file failures."""
+    failures: list[str] = []
+    for name in expected:
+        if name not in actual:
+            failures.append(f"{name}: donor migration is missing from the recipient")
+        elif (recipient_migrations / name).read_bytes() != (
+            donor_migrations / name
+        ).read_bytes():
+            failures.append(f"{name}: recipient migration differs from the donor's")
+    for name in actual:
+        if name not in expected and name != allowed_delta:
+            failures.append(f"{name}: unexpected recipient migration file")
+    return failures
+
+
+def _same_app_dependency_names(
+    migrations_dir: Path, names: list[str], label: str
+) -> tuple[set[str], list[str]]:
+    """Return same-app literal dependency names and per-file parse failures."""
+    referenced: set[str] = set()
+    failures: list[str] = []
+    for name in names:
+        try:
+            edges = _migration_file_edges(migrations_dir / name)
+        except ValueError as exc:
+            failures.append(str(exc))
+            continue
+        referenced.update(
+            edge.migration_name
+            for edge in edges
+            if edge.kind == "literal"
+            and edge.app_label == label
+            and edge.migration_name is not None
+        )
+    return referenced, failures
+
+
+_DATA_OPERATION_NAMES: frozenset[str] = frozenset(
+    {
+        "RunCode",
+        "RunPython",
+        "RunSQL",
+        "SeparateDatabaseAndState",
+        "SeparateStateAndDatabase",
+    }
+)
+
+
+def _delta_operation_failures(delta_path: Path) -> list[str]:
+    """Return failures proving the extra migration is a generated delta.
+
+    ``makemigrations`` emits schema operations only, never data operations,
+    so a lone extra carrying ``RunPython``/``RunSQL`` (or a dynamically built
+    ``operations``) cannot be the generated delta a manual continuation may
+    reuse; it refuses as an unproven extra instead of running at ``migrate``.
+    """
+    name = delta_path.name
+    try:
+        tree = ast.parse(delta_path.read_text(), filename=str(delta_path))
+    except (OSError, SyntaxError) as exc:
+        return [f"{name}: delta cannot be parsed to prove its operations ({exc})"]
+    migration_class = _class_named(tree, "Migration")
+    if migration_class is None:
+        return [f"{name}: no Migration class proves the generated delta"]
+    try:
+        operations = _class_attribute_declaration(migration_class, "operations")
+    except ValueError as exc:
+        return [f"{name}: {exc}; cannot prove the generated delta"]
+    if operations is None or not isinstance(operations, (ast.List, ast.Tuple)):
+        return [
+            f"{name}: delta operations are not a literal list; "
+            "cannot prove the generated delta"
         ]
-        for name in sorted(file_names):
-            if _project_app_copy_ignore(dir_path, [name]):
-                continue
-            candidate = Path(dir_path) / name
-            if candidate.suffix == ".py":
-                yield candidate
+    failures: list[str] = []
+    for element in operations.elts:
+        operation_name: str | None = None
+        if isinstance(element, ast.Call):
+            if isinstance(element.func, ast.Attribute):
+                operation_name = element.func.attr
+            elif isinstance(element.func, ast.Name):
+                operation_name = element.func.id
+        if operation_name is None:
+            failures.append(
+                f"{name}: delta operation is not a named constructor; "
+                "cannot prove the generated delta"
+            )
+        elif operation_name in _DATA_OPERATION_NAMES:
+            failures.append(
+                f"{name}: delta contains data operation {operation_name}, which "
+                "makemigrations never generates; refusing the unproven extra "
+                "migration"
+            )
+    return failures
+
+
+def _delta_chain_failures(
+    donor_migrations: Path,
+    recipient_migrations: Path,
+    expected: list[str],
+    *,
+    label: str,
+    allowed_delta: str,
+) -> list[str]:
+    """Return failures proving the delta chains from a carried donor leaf."""
+    referenced, failures = _same_app_dependency_names(donor_migrations, expected, label)
+    leaves = {name.removesuffix(".py") for name in expected} - referenced
+    chained, chain_failures = _same_app_dependency_names(
+        recipient_migrations, [allowed_delta], label
+    )
+    failures.extend(chain_failures)
+    failures.extend(_delta_operation_failures(recipient_migrations / allowed_delta))
+    if leaves and not chain_failures and not (chained & leaves):
+        failures.append(
+            f"{allowed_delta}: delta does not chain from a carried "
+            f"donor leaf ({', '.join(sorted(leaves))})"
+        )
+    return failures
+
+
+def _project_app_migration_completeness_failures(
+    donor_app_dir: Path,
+    recipient_app_dir: Path,
+    *,
+    label: str,
+    allowed_delta: str | None = None,
+) -> list[str]:
+    """Return why a recipient app's migrations do not yet prove the donor carry.
+
+    Every donor migration file must exist in the recipient byte-identical, no
+    unexpected migration file may be present, and the only permitted extra is
+    the single generated ``allowed_delta`` migration file chained from a
+    carried donor leaf whose operations carry no data operation
+    ``makemigrations`` never generates. This is the check a manual
+    continuation runs under the promotion lock before it proceeds to
+    ``migrate``.
+    """
+    donor_migrations = donor_app_dir / "migrations"
+    recipient_migrations = recipient_app_dir / "migrations"
+    # The ``__init__.py`` package marker is byte-proved whenever the donor
+    # declares one (Django treats a markerless migrations directory as
+    # unmigrated, so a lost marker must refuse); a marker the donor never
+    # declared is neither expected nor unexpected, since ``makemigrations``
+    # itself creates one beside the delta it generated.
+    donor_files = _migration_package_all_file_names(donor_migrations)
+    recipient_files = _migration_package_all_file_names(recipient_migrations)
+    expected = [name for name in donor_files if name != "__init__.py"]
+    actual = [name for name in recipient_files if name != "__init__.py"]
+    failures = [
+        failure
+        for failure in _completeness_byte_failures(
+            donor_migrations,
+            recipient_migrations,
+            donor_files,
+            recipient_files,
+            allowed_delta,
+        )
+        if not (
+            failure.startswith("__init__.py:")
+            and "unexpected" in failure
+            and "__init__.py" not in donor_files
+        )
+    ]
+    if allowed_delta is not None:
+        if allowed_delta not in actual:
+            failures.append(f"{allowed_delta}: generated delta migration is missing")
+        elif expected:
+            failures.extend(
+                _delta_chain_failures(
+                    donor_migrations,
+                    recipient_migrations,
+                    expected,
+                    label=label,
+                    allowed_delta=allowed_delta,
+                )
+            )
+    return failures

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,6 +13,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from quickscale_core.dr_engine import _verification_publication as _publication
+from quickscale_core.dr_engine._errors import BackupSidecarNotFoundError
 from quickscale_core.dr_engine.primitives import BackupError
 from quickscale_core.dr_engine._sidecar import (
     _build_env_var_manifest,
@@ -160,18 +164,33 @@ class TestLoadSnapshotSidecarPayload:
         assert result == payload
 
     def test_file_not_found_raises(self, tmp_path: Path) -> None:
-        """Missing sidecar file raises BackupError."""
+        """Missing sidecar raises the distinct not-found BackupError subclass."""
         snapshot = _make_snapshot(local_root_path=str(tmp_path))
-        with pytest.raises(BackupError, match="Snapshot sidecar not found"):
+        with pytest.raises(
+            BackupSidecarNotFoundError, match="Snapshot sidecar not found"
+        ):
             _load_snapshot_sidecar_payload(snapshot, "nonexistent.json")
+        assert issubclass(BackupSidecarNotFoundError, BackupError)
+
+    def test_invalid_encoding_raises_unreadable(self, tmp_path: Path) -> None:
+        """Invalid UTF-8 raises plain BackupError, not a raw decode error."""
+        sidecar_path = tmp_path / "bad-encoding.json"
+        sidecar_path.write_bytes(b"unl\xe9adable\n")
+        snapshot = _make_snapshot(local_root_path=str(tmp_path))
+        with pytest.raises(
+            BackupError, match="Unable to read snapshot sidecar"
+        ) as excinfo:
+            _load_snapshot_sidecar_payload(snapshot, "bad-encoding.json")
+        assert type(excinfo.value) is BackupError
 
     def test_invalid_json_raises(self, tmp_path: Path) -> None:
-        """Malformed JSON raises BackupError."""
+        """Malformed JSON raises plain BackupError, not the not-found subclass."""
         sidecar_path = tmp_path / "bad.json"
         sidecar_path.write_text("{invalid json}")
         snapshot = _make_snapshot(local_root_path=str(tmp_path))
-        with pytest.raises(BackupError, match="not valid JSON"):
+        with pytest.raises(BackupError, match="not valid JSON") as excinfo:
             _load_snapshot_sidecar_payload(snapshot, "bad.json")
+        assert type(excinfo.value) is BackupError
 
     def test_not_a_dict_raises(self, tmp_path: Path) -> None:
         """A JSON array is not a valid sidecar payload."""
@@ -180,6 +199,67 @@ class TestLoadSnapshotSidecarPayload:
         snapshot = _make_snapshot(local_root_path=str(tmp_path))
         with pytest.raises(BackupError, match="must contain a JSON object"):
             _load_snapshot_sidecar_payload(snapshot, "array.json")
+
+
+class TestAppendLock:
+    def test_lock_survives_snapshot_root_replacement(self, tmp_path: Path) -> None:
+        """Deleting and recreating the root cannot split appenders across inodes."""
+        root = tmp_path / "snap-root"
+        root.mkdir()
+        snapshot = _make_snapshot(local_root_path=str(root), snapshot_id="snap-fixed")
+        acquired = threading.Event()
+        release = threading.Event()
+
+        def holder() -> None:
+            with _publication._snapshot_sidecar_append_lock(
+                snapshot, "promotion-verification.json"
+            ):
+                acquired.set()
+                release.wait(timeout=30)
+
+        first = threading.Thread(target=holder)
+        first.start()
+        assert acquired.wait(timeout=30)
+        shutil.rmtree(root)
+        root.mkdir()
+
+        second_acquired = threading.Event()
+
+        def contender() -> None:
+            with _publication._snapshot_sidecar_append_lock(
+                snapshot, "promotion-verification.json"
+            ):
+                second_acquired.set()
+
+        second = threading.Thread(target=contender)
+        second.start()
+        assert not second_acquired.wait(timeout=0.5)
+        release.set()
+        first.join(timeout=30)
+        second.join(timeout=30)
+        assert second_acquired.is_set()
+
+    def test_lock_directory_failure_is_classified(self, tmp_path: Path) -> None:
+        """Directory preparation failure surfaces as BackupError, not OSError."""
+        root = tmp_path / "snap-root"
+        root.mkdir()
+        snapshot = _make_snapshot(local_root_path=str(root), snapshot_id="snap-fixed")
+        real_ensure = _publication._primitives._ensure_private_directory
+
+        def failing_ensure(directory: Path) -> Path:
+            raise OSError(28, "No space left on device")
+
+        with patch.object(
+            _publication._primitives,
+            "_ensure_private_directory",
+            side_effect=failing_ensure,
+        ):
+            with pytest.raises(BackupError, match="Unable to lock snapshot sidecar"):
+                with _publication._snapshot_sidecar_append_lock(
+                    snapshot, "promotion-verification.json"
+                ):
+                    pass
+        assert real_ensure(tmp_path) is not None
 
 
 # ---------------------------------------------------------------------------
@@ -628,6 +708,439 @@ class TestCaptureSnapshotSidecars:
         # Verify each sidecar file was actually written to disk
         for key in expected_keys:
             assert (snapshot_root / key).exists(), f"Missing sidecar: {key}"
+
+    def test_capture_preserves_existing_verification_reports(
+        self, tmp_path: Path
+    ) -> None:
+        """Recapture keeps recorded verification reports instead of resetting."""
+        snapshot_root = tmp_path / "snap_root"
+        snapshot_root.mkdir(parents=True)
+        existing_payload = {
+            "reports": [{"route": "kept"}],
+            "status": "ready",
+            "notes": "keep me",
+        }
+        (snapshot_root / "promotion-verification.json").write_text(
+            json.dumps(existing_payload)
+        )
+        snapshot = _make_snapshot(local_root_path=str(snapshot_root))
+        policy = SimpleNamespace(target_mode="local")
+
+        class FakeSettings:
+            MEDIA_ROOT = ""
+
+        with (
+            patch(
+                "quickscale_core.dr_engine._metadata._get_project_slug",
+                return_value="myproj",
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._get_source_environment",
+                return_value="test",
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._load_storage_helpers",
+                side_effect=ModuleNotFoundError(
+                    "No module named 'quickscale_modules_storage'",
+                    name="quickscale_modules_storage",
+                ),
+            ),
+            patch(f"{_SIDE}.settings", FakeSettings()),
+            patch(
+                "quickscale_core.dr_engine._metadata._build_release_metadata",
+                return_value={"manifest_version": 1, "status": "ready"},
+            ),
+            patch(f"{_PRIMS}._compute_sha256", return_value="abc"),
+        ):
+            _, failures = _capture_snapshot_sidecars(
+                snapshot=snapshot,
+                policy=policy,
+                captured_at=_FAKE_NOW,
+                remote_uploader=None,
+            )
+
+        assert failures == []
+        preserved = json.loads(
+            (snapshot_root / "promotion-verification.json").read_text()
+        )
+        assert preserved["reports"] == [{"route": "kept"}]
+        assert preserved["notes"] == "keep me"
+
+    def _run_capture(
+        self, snapshot: SimpleNamespace, policy: object = None
+    ) -> tuple[dict, list[str]]:
+        policy = policy or SimpleNamespace(target_mode="local")
+
+        class FakeSettings:
+            MEDIA_ROOT = ""
+
+        with (
+            patch(
+                "quickscale_core.dr_engine._metadata._get_project_slug",
+                return_value="myproj",
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._get_source_environment",
+                return_value="test",
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._load_storage_helpers",
+                side_effect=ModuleNotFoundError(
+                    "No module named 'quickscale_modules_storage'",
+                    name="quickscale_modules_storage",
+                ),
+            ),
+            patch(f"{_SIDE}.settings", FakeSettings()),
+            patch(
+                "quickscale_core.dr_engine._metadata._build_release_metadata",
+                return_value={"manifest_version": 1, "status": "ready"},
+            ),
+            patch(f"{_PRIMS}._compute_sha256", return_value="abc"),
+        ):
+            return _capture_snapshot_sidecars(
+                snapshot=snapshot,
+                policy=policy,
+                captured_at=_FAKE_NOW,
+                remote_uploader=None,
+            )
+
+    def test_capture_refuses_remote_only_verification_and_retains_key(
+        self, tmp_path: Path
+    ) -> None:
+        """A remote-only report refuses recapture without losing its key."""
+        snapshot_root = tmp_path / "snap_root"
+        snapshot_root.mkdir(parents=True)
+        snapshot = _make_snapshot(
+            local_root_path=str(snapshot_root),
+            child_descriptors_json={
+                "sidecars": {
+                    "promotion-verification.json": {
+                        "status": "ready",
+                        "remote_key": "snapshots/snap/remote.json",
+                    }
+                }
+            },
+        )
+
+        descriptors, failures = self._run_capture(snapshot)
+
+        assert any(
+            "promotion-verification.json" in failure
+            and "private-remote copy is recorded" in failure
+            for failure in failures
+        )
+        descriptor = descriptors["sidecars"]["promotion-verification.json"]
+        assert descriptor["status"] == "failed"
+        assert descriptor["remote_key"] == "snapshots/snap/remote.json"
+        assert not (snapshot_root / "promotion-verification.json").exists()
+
+    def test_capture_missing_recorded_generation_refuses_on_repeated_resume(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A missing recorded generation stays refused until the local copy returns."""
+        snapshot_root = tmp_path / "snap_root"
+        snapshot_root.mkdir(parents=True)
+        recorded_descriptor = {
+            "status": "ready",
+            "checksum_sha256": "recorded-checksum",
+        }
+        snapshot = _make_snapshot(
+            local_root_path=str(snapshot_root),
+            snapshot_id="snap-1",
+            child_descriptors_json={
+                "sidecars": {"promotion-verification.json": dict(recorded_descriptor)}
+            },
+        )
+        catalog: dict[str, object] = {
+            "sidecars": {"promotion-verification.json": dict(recorded_descriptor)}
+        }
+        monkeypatch.setattr(
+            "quickscale_core.dr_engine._state.get_backup_snapshot",
+            lambda snapshot_id: SimpleNamespace(child_descriptors_json=catalog),
+        )
+
+        descriptors, failures = self._run_capture(snapshot)
+
+        first = descriptors["sidecars"]["promotion-verification.json"]
+        assert any("recorded local generation" in failure for failure in failures)
+        assert first["status"] == "failed"
+        assert first.get("checksum_sha256") == "recorded-checksum"
+        assert not (snapshot_root / "promotion-verification.json").exists()
+
+        catalog = {"sidecars": {"promotion-verification.json": dict(first)}}
+        resumed = _make_snapshot(
+            local_root_path=str(snapshot_root),
+            snapshot_id="snap-1",
+            child_descriptors_json={
+                "sidecars": {"promotion-verification.json": dict(first)}
+            },
+        )
+        descriptors, failures = self._run_capture(resumed)
+
+        second = descriptors["sidecars"]["promotion-verification.json"]
+        assert any("recorded local generation" in failure for failure in failures)
+        assert second["status"] == "failed"
+        assert second.get("checksum_sha256") == "recorded-checksum"
+        assert not (snapshot_root / "promotion-verification.json").exists()
+
+    def test_capture_unreadable_verification_retains_bytes_and_key(
+        self, tmp_path: Path
+    ) -> None:
+        """Unreadable verification evidence survives recapture with its key."""
+        snapshot_root = tmp_path / "snap_root"
+        snapshot_root.mkdir(parents=True)
+        report_path = snapshot_root / "promotion-verification.json"
+        corrupt_bytes = b"unl\xe9adable\n"
+        report_path.write_bytes(corrupt_bytes)
+        snapshot = _make_snapshot(
+            local_root_path=str(snapshot_root),
+            child_descriptors_json={
+                "sidecars": {
+                    "promotion-verification.json": {
+                        "status": "ready",
+                        "remote_key": "snapshots/snap/remote.json",
+                    }
+                }
+            },
+        )
+
+        descriptors, failures = self._run_capture(snapshot)
+
+        assert any(
+            "promotion-verification.json" in failure
+            and "Unable to read snapshot sidecar" in failure
+            for failure in failures
+        )
+        descriptor = descriptors["sidecars"]["promotion-verification.json"]
+        assert descriptor["status"] == "failed"
+        assert descriptor["remote_key"] == "snapshots/snap/remote.json"
+        assert report_path.read_bytes() == corrupt_bytes
+
+    def test_capture_refuses_malformed_reports_evidence(self, tmp_path: Path) -> None:
+        """A non-list reports field refuses recapture and keeps its bytes."""
+        snapshot_root = tmp_path / "snap_root"
+        snapshot_root.mkdir(parents=True)
+        report_path = snapshot_root / "promotion-verification.json"
+        original_bytes = b'{"reports": "not-a-list"}\n'
+        report_path.write_bytes(original_bytes)
+        snapshot = _make_snapshot(local_root_path=str(snapshot_root))
+
+        descriptors, failures = self._run_capture(snapshot)
+
+        assert any(
+            "promotion-verification.json" in failure and "malformed" in failure
+            for failure in failures
+        )
+        assert descriptors["sidecars"]["promotion-verification.json"]["status"] == (
+            "failed"
+        )
+        assert report_path.read_bytes() == original_bytes
+
+    def test_capture_records_baseline_read_under_lock(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The baseline is the catalog generation read through the port under the lock."""
+        snapshot_root = tmp_path / "snap_root"
+        snapshot_root.mkdir(parents=True)
+        (snapshot_root / "promotion-verification.json").write_text(
+            json.dumps({"reports": [{"route": "kept"}], "status": "ready"})
+        )
+        refreshed_descriptor = {
+            "status": "failed",
+            "checksum_sha256": "committed-before-capture",
+            "error": "upload failed",
+        }
+        snapshot = _make_snapshot(
+            local_root_path=str(snapshot_root),
+            snapshot_id="snap-1",
+            child_descriptors_json={
+                "sidecars": {
+                    "promotion-verification.json": {
+                        "status": "ready",
+                        "checksum_sha256": "stale",
+                    }
+                }
+            },
+        )
+        monkeypatch.setattr(
+            "quickscale_core.dr_engine._state.get_backup_snapshot",
+            lambda snapshot_id: SimpleNamespace(
+                child_descriptors_json={
+                    "sidecars": {
+                        "promotion-verification.json": dict(refreshed_descriptor)
+                    }
+                }
+            ),
+        )
+
+        self._run_capture(snapshot)
+
+        assert snapshot._capture_verification_baseline == refreshed_descriptor
+
+    def test_capture_failed_upload_retains_baseline_remote_key(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A failed re-upload keeps the locked generation's remote key."""
+        snapshot_root = tmp_path / "snap_root"
+        snapshot_root.mkdir(parents=True)
+        (snapshot_root / "promotion-verification.json").write_text(
+            json.dumps({"reports": [{"route": "kept"}], "status": "ready"})
+        )
+        baseline_descriptor = {
+            "status": "ready",
+            "checksum_sha256": "rival-checksum",
+            "remote_key": "snapshots/snap/rival.json",
+        }
+        snapshot = _make_snapshot(
+            local_root_path=str(snapshot_root),
+            snapshot_id="snap-1",
+            remote_root_key="snapshots/snap",
+            child_descriptors_json={"sidecars": {}},
+        )
+        monkeypatch.setattr(
+            "quickscale_core.dr_engine._state.get_backup_snapshot",
+            lambda snapshot_id: SimpleNamespace(
+                child_descriptors_json={
+                    "sidecars": {
+                        "promotion-verification.json": dict(baseline_descriptor)
+                    }
+                }
+            ),
+        )
+        policy = SimpleNamespace(target_mode="private_remote")
+
+        class FakeSettings:
+            MEDIA_ROOT = ""
+
+        with (
+            patch(
+                "quickscale_core.dr_engine._metadata._get_project_slug",
+                return_value="myproj",
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._get_source_environment",
+                return_value="test",
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._load_storage_helpers",
+                side_effect=ModuleNotFoundError(
+                    "No module named 'quickscale_modules_storage'",
+                    name="quickscale_modules_storage",
+                ),
+            ),
+            patch(f"{_SIDE}.settings", FakeSettings()),
+            patch(
+                "quickscale_core.dr_engine._metadata._build_release_metadata",
+                return_value={"manifest_version": 1, "status": "ready"},
+            ),
+            patch(f"{_PRIMS}._compute_sha256", return_value="abc"),
+            patch(
+                "quickscale_core.dr_engine._remote._upload_snapshot_child_to_private_remote",
+                side_effect=BackupError("upload failed"),
+            ),
+        ):
+            descriptors, failures = _capture_snapshot_sidecars(
+                snapshot=snapshot,
+                policy=policy,  # type: ignore[arg-type]
+                captured_at=_FAKE_NOW,
+                remote_uploader=None,
+            )
+
+        assert any("promotion-verification.json" in failure for failure in failures)
+        descriptor = descriptors["sidecars"]["promotion-verification.json"]
+        assert descriptor["status"] == "failed"
+        assert descriptor["remote_key"] == "snapshots/snap/rival.json"
+
+    def test_capture_lock_failure_joins_sidecar_failure_path(
+        self, tmp_path: Path
+    ) -> None:
+        """A lock-acquisition failure records a failed sidecar, keeping bytes."""
+        snapshot_root = tmp_path / "snap_root"
+        snapshot_root.mkdir(parents=True)
+        report_path = snapshot_root / "promotion-verification.json"
+        original_bytes = b'{"reports": [{"route": "kept"}]}\n'
+        report_path.write_bytes(original_bytes)
+        snapshot = _make_snapshot(local_root_path=str(snapshot_root))
+        real_open = os.open
+
+        def failing_lock_open(path: object, *args: object, **kwargs: object) -> int:
+            if ".lock" in str(path):
+                raise OSError(28, "No space left on device")
+            return real_open(path, *args, **kwargs)  # type: ignore[arg-type]
+
+        with patch.object(os, "open", failing_lock_open):
+            descriptors, failures = self._run_capture(snapshot)
+
+        assert any(
+            "promotion-verification.json" in failure
+            and "No space left on device" in failure
+            for failure in failures
+        )
+        assert descriptors["sidecars"]["promotion-verification.json"]["status"] == (
+            "failed"
+        )
+        assert report_path.read_bytes() == original_bytes
+
+    def test_capture_publish_failure_keeps_existing_verification_file(
+        self, tmp_path: Path
+    ) -> None:
+        """A failed publish during recapture never deletes the prior report."""
+        from quickscale_core.dr_engine._primitives import (
+            _write_json_file as _real_write_json_file,
+        )
+
+        snapshot_root = tmp_path / "snap_root"
+        snapshot_root.mkdir(parents=True)
+        report_path = snapshot_root / "promotion-verification.json"
+        original_bytes = b'{"reports": [{"route": "kept"}]}\n'
+        report_path.write_bytes(original_bytes)
+        snapshot = _make_snapshot(local_root_path=str(snapshot_root))
+        policy = SimpleNamespace(target_mode="local")
+
+        class FakeSettings:
+            MEDIA_ROOT = ""
+
+        def failing_verification_write(path: Path, payload: dict) -> None:
+            if path.name == "promotion-verification.json":
+                raise OSError("disk full")
+            _real_write_json_file(path, payload)
+
+        with (
+            patch(
+                "quickscale_core.dr_engine._metadata._get_project_slug",
+                return_value="myproj",
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._get_source_environment",
+                return_value="test",
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._load_storage_helpers",
+                side_effect=ModuleNotFoundError(
+                    "No module named 'quickscale_modules_storage'",
+                    name="quickscale_modules_storage",
+                ),
+            ),
+            patch(f"{_SIDE}.settings", FakeSettings()),
+            patch(
+                "quickscale_core.dr_engine._metadata._build_release_metadata",
+                return_value={"manifest_version": 1, "status": "ready"},
+            ),
+            patch(f"{_PRIMS}._compute_sha256", return_value="abc"),
+            patch(
+                f"{_PRIMS}._write_json_file",
+                side_effect=failing_verification_write,
+            ),
+        ):
+            _, failures = _capture_snapshot_sidecars(
+                snapshot=snapshot,
+                policy=policy,
+                captured_at=_FAKE_NOW,
+                remote_uploader=None,
+            )
+
+        assert any("promotion-verification.json" in failure for failure in failures)
+        assert report_path.read_bytes() == original_bytes
 
 
 # ---------------------------------------------------------------------------

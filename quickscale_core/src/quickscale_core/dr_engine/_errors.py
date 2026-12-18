@@ -9,3 +9,7 @@ class BackupError(Exception):
 
 class BackupConfigurationError(BackupError):
     """Raised when backup policy settings are invalid for the requested operation."""
+
+
+class BackupSidecarNotFoundError(BackupError):
+    """Raised when a snapshot sidecar is absent, distinct from unreadable evidence."""

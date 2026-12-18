@@ -116,6 +116,7 @@ Seal freshness is a publish step, not part of the gate: `make release-check-modu
 in Phase 5 after sealing and before the push. Any edit after a `make check-release` run voids
 its verdict; run it again on the edited tree. The local verdict is a pre-push filter only: the
 pushed bytes still owe a green hosted `verify.yml` run before Part 2 moves on.
+Once per release, before the last run, also run `scripts/check_ai_hydration.py` (not a gate: [release check](ai_hydration_topology.md#release-check)).
 
 ### 1.3 Release artifacts
 

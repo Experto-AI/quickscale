@@ -363,20 +363,20 @@ def test_no_stale_manager_names_in_managers_module() -> None:
 
 
 def test_no_stale_manager_names_in_decisions_doc() -> None:
-    """decisions.md must not reference stale manager names.
+    """decisions.md and its tenancy companion must not reference stale manager names.
 
     Replaced all mentions of ``TenantScopedManager`` and
     ``OperatorManager`` with the current ``TenantManager`` API.
     """
-    path = _REPO_ROOT / "docs/technical/decisions.md"
-    content = path.read_text(encoding="utf-8")
+    for doc in ("decisions.md", "decisions-tenancy.md"):
+        content = (_REPO_ROOT / "docs/technical" / doc).read_text(encoding="utf-8")
 
-    for name in _STALE_MANAGER_NAMES:
-        assert name not in content, (
-            f"Stale manager name '{name}' found in decisions.md. "
-            f"This reference was removed.  Update decisions.md to "
-            f"use the current TenantManager API."
-        )
+        for name in _STALE_MANAGER_NAMES:
+            assert name not in content, (
+                f"Stale manager name '{name}' found in {doc}. "
+                f"This reference was removed.  Update {doc} to "
+                f"use the current TenantManager API."
+            )
 
 
 def test_no_stale_manager_names_in_organizations_doc() -> None:

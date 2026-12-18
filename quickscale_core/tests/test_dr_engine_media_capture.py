@@ -14,6 +14,7 @@ from unittest.mock import patch
 import pytest
 
 from quickscale_core.dr_engine import _media
+from quickscale_core.dr_engine import _state as _state_module
 from quickscale_core.dr_engine._sidecar import _build_media_sync_manifest
 from quickscale_core.dr_engine._primitives import BackupError, _compute_sha256
 
@@ -675,7 +676,9 @@ class TestResumePreservation:
             status="failed",
         )
 
-    def test_healthy_captured_media_is_not_recaptured(self, tmp_path: Path) -> None:
+    def test_healthy_captured_media_is_not_recaptured(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         from quickscale_core.dr_engine._sidecar import _capture_snapshot_sidecars
 
         snapshot = self._snapshot_with_manifest(
@@ -698,6 +701,11 @@ class TestResumePreservation:
                     }
                 ],
             },
+        )
+        monkeypatch.setattr(
+            _state_module,
+            "get_backup_snapshot",
+            lambda snapshot_id: snapshot,
         )
         captured_file = Path(snapshot.local_root_path) / "media" / "hero.png"
         captured_file.parent.mkdir()
@@ -737,7 +745,9 @@ class TestResumePreservation:
         assert preserved["captured_at"] == "2026-01-01T00:00:00+00:00"
         assert descriptors["media"]["metadata"]["capture_status"] == "captured"
 
-    def test_empty_capture_is_not_recaptured(self, tmp_path: Path) -> None:
+    def test_empty_capture_is_not_recaptured(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         from quickscale_core.dr_engine._sidecar import _capture_snapshot_sidecars
 
         snapshot = self._snapshot_with_manifest(
@@ -754,6 +764,11 @@ class TestResumePreservation:
                 },
                 "inventory": [],
             },
+        )
+        monkeypatch.setattr(
+            _state_module,
+            "get_backup_snapshot",
+            lambda snapshot_id: snapshot,
         )
 
         with (

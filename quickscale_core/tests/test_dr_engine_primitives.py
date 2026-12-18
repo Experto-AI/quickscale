@@ -668,6 +668,32 @@ class TestSnapshotStructure:
         assert stat.S_IMODE(target.parent.stat().st_mode) == 0o700
         assert stat.S_IMODE(target.stat().st_mode) == 0o600
 
+    def test_write_json_file_failure_after_staging_keeps_original(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        target = tmp_path / "file.json"
+        original = b'{"old": true}\n'
+        target.write_bytes(original)
+
+        def failing_replace(self: Path, destination: Path) -> None:
+            raise OSError("rename failed")
+
+        monkeypatch.setattr(Path, "replace", failing_replace)
+        with pytest.raises(OSError, match="rename failed"):
+            _write_json_file(target, {"new": True})
+        assert target.read_bytes() == original
+        assert [entry.name for entry in tmp_path.iterdir()] == ["file.json"]
+
+    def test_write_json_file_unserializable_payload_keeps_original(
+        self, tmp_path: Path
+    ) -> None:
+        target = tmp_path / "file.json"
+        original = b'{"old": true}\n'
+        target.write_bytes(original)
+        with pytest.raises(TypeError):
+            _write_json_file(target, {"bad": object()})
+        assert target.read_bytes() == original
+
     def test_ensure_private_directory_and_file_restrict_modes(
         self, tmp_path: Path
     ) -> None:

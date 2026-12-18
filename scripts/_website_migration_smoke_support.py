@@ -345,6 +345,16 @@ def _install_verification_shims(root: Path, spy_log: Path) -> Path:
         '  printf "TS2305: pre-port surface\\n" >&2\n'
         "  exit 1\n"
         "fi\n"
+        'if [ "${0##*/}" = "poetry" ]; then\n'
+        "  # The recipient-bound loader verdict the smoke project app needs:\n"
+        "  # its carried initial is visible to the recipient graph.\n"
+        '  case "$*" in\n'
+        "    *manage.py\\ shell*QS_INVENTORY*)\n"
+        '      printf \'QS_INVENTORY={"apps":{"auth":["0001_initial"],'
+        '"properties":["0001_initial"]},"auth_user_model":"auth.User"}\\n\' ;;\n'
+        "  esac\n"
+        "  exit 0\n"
+        "fi\n"
         "exit 0\n"
     )
     for name in SHIM_NAMES:

@@ -270,11 +270,13 @@ def _fresh_first_identity_targets(snapshot: ProjectSnapshot) -> list[Path]:
 def _verification_command_specs_for(
     donor: ProjectSnapshot | None,
 ) -> tuple[VerificationCommandSpec, ...]:
-    """Return the verification stack, adding app migration regeneration.
+    """Return the verification stack, adding the app migration delta command.
 
     A donor with model-bearing project-owned apps adds one recipient-local
-    ``makemigrations`` command before ``migrate``; planning and execution share
-    this builder so a dry-run plan matches the executed sequence.
+    fail-closed ``makemigrations`` command before ``migrate``; planning and
+    execution share this builder so a dry-run plan matches the executed
+    sequence. The command runs with stdin closed to ``DEVNULL`` so a
+    manual-decision prompt fails instead of consuming terminal input.
     """
     specs = list(VERIFICATION_COMMAND_SPECS)
     if donor is None:
@@ -295,6 +297,7 @@ def _verification_command_specs_for(
                 "poetry run python manage.py makemigrations " + " ".join(labels)
             ),
             argv=("poetry", "run", "python", "manage.py", "makemigrations", *labels),
+            stdin_devnull=True,
         ),
     )
     return tuple(specs)
@@ -488,7 +491,8 @@ def _existing_recipient_clean_tree_check(report: WebsiteMigrationReport) -> bool
     except GitError as exc:
         detail = (
             "Could not verify the existing RECIPIENT tracked working tree: "
-            f"{exc}. Commit or discard tracked changes and retry."
+            f"{exc}. Repair the Git repository or install git, then retry; "
+            "unverified tracked state is never treated as clean."
         )
         _append_check(
             report, name="existing-recipient-clean-tree", status="failed", detail=detail
@@ -506,9 +510,13 @@ def _existing_recipient_clean_tree_check(report: WebsiteMigrationReport) -> bool
         return True
 
     detail = (
-        "Existing RECIPIENT has uncommitted tracked changes. Commit or discard "
-        "them before running with --existing-recipient so the migration stays a "
-        "reviewable diff on the baseline commit."
+        "Existing RECIPIENT has uncommitted tracked changes. If they are an "
+        "interrupted migration run's writes, do not commit or discard them "
+        "to bypass this guard: preserve the evidence and resume through the "
+        "lock-held manual continuation. If they are your own baseline "
+        "changes, commit or discard them before running with "
+        "--existing-recipient so the migration stays a reviewable diff on "
+        "the baseline commit."
     )
     _append_check(
         report, name="existing-recipient-clean-tree", status="failed", detail=detail

@@ -449,8 +449,9 @@ def _case_project_apps(root: Path, environment: dict[str, str], spy_log: Path) -
         "project-owned app was not copied into the recipient",
     )
     _require(
-        not (recipient / "properties" / "migrations").exists(),
-        "donor migrations were carried instead of regenerated",
+        (recipient / "properties" / "migrations" / "0001_initial.py").read_bytes()
+        == (donor / "properties" / "migrations" / "0001_initial.py").read_bytes(),
+        "donor migrations were not carried byte for byte",
     )
     settings_text = (recipient / "app_site" / "settings" / "base.py").read_text()
     _require(
@@ -470,7 +471,7 @@ def _case_project_apps(root: Path, environment: dict[str, str], spy_log: Path) -
     spy = spy_log.read_text()
     _require(
         "run python manage.py makemigrations properties" in spy,
-        f"project-app migrations were not regenerated:\n{spy}",
+        f"project-app delta migration was not generated:\n{spy}",
     )
 
 
