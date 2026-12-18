@@ -233,7 +233,7 @@ Next ready work: none ready
 | 2 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
 | 1 | QST18 | in progress in `quickscale-wt-track1` (dirty tree) | yes: C1 landed; slice C2 next | task tier + vintage gate | after a clean review, serialized queue | — |
 | 3 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
-| 4 | QST30 | in progress in `quickscale-wt-track4` (dirty tree) | yes: no open dependency | task tier + generated-project lane | after a clean review, serialized queue | — |
+| 4 | QST30 | in progress in `quickscale-wt-track4` (dirty tree) | no: user triage of the open findings | task tier + generated-project lane | after a clean review of `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD`, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -498,24 +498,30 @@ against its integration branch and by inspecting its working tree.
   before apply; both sites deploy with unchanged settings. **Threat model** Railway's apply
   deletes resources its file omits. **Dependencies** none. **Gate** Task tier with the
   generated-project lane.
-  **Progress** Checkpoint `abf5f64b1f79b954880a18de169015cbbdcd2173` on `wt-track4`, not merged,
-  green (`make check-change` exit 0 on the checkpoint tree; salvage snapshot
-  `refs/salvage/QST30-20261218T1220`). Done: generated file reproduces the settings, no-API-settings
-  apply, destructive-plan refusal. Not started: both-sites cutover (operator-gated; Deferred lead).
-  Two delivery cycles ended without a clean round, so the next dispatch is user triage
-  (keep, defer or drop the closure criterion below), recorded here before another cycle.
-  **Closure criteria** (in order) Synchronize every operator instruction that still describes
-  plan/apply output as live proof — the deployment guide's manual sequence, the
-  generated-project structure contract, the migration and publish procedures, and the generated
-  migration handoff — so each requires same-target live settings verification before a manual
-  upload and stops presenting plan/apply output as proof the settings are live; then merge
-  `v91` (roadmap board; re-derive the 0.91.0 step order), re-review, run the task gate over the
+  **Progress** Checkpoint `80b8152e9f6dd9430fe7d25e2f5c3524850daf2c` on `wt-track4`, not
+  merged, red: project-contract-vintage hook (`make check-change` exit 0 on this tree;
+  salvage snapshot `refs/salvage/QST30-20261218T1439`). Done: generated file reproduces
+  the settings, no-API-settings plan/apply, destructive-plan refusal, live readback,
+  operator instructions synchronized to same-target live readback. Not started:
+  both-sites cutover (operator-gated; Deferred lead). Four delivery cycles ended
+  without a clean round and no triage is recorded, so the next dispatch is user
+  triage (keep, defer or drop each closure criterion below).
+  **Closure criteria** (in order) (1) The migration/handoff record contains recorded
+  authorization for the selected environment and every affected inheriting environment
+  before a Config File cutover clear is confirmed, in the deployment guide's cutover
+  step and the migration procedure's step 9 (stop if any record is missing). (2) The
+  missing-IaC deploy test supplies the missing witness and executes the emitted retry
+  through the real vintage gate to a stubbed preflight boundary. Then fold the
+  checkpoint's `--no-verify` hook failure (0.91 step edited without new id/prose_only),
+  merge `v91`, re-derive the 0.91.0 step order, re-review, run the task gate over the
   merged tree, and merge back only on a clean result.
-  **Sizing for what remains** Tier 1 documentation sync (about 6 files) plus one Tier 2-full
+  **Sizing for what remains** Tier 1 wording/test completion plus one Tier 2-full
   resume cycle re-reviewing `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD` and the
-  merged-tree task gate; no split.
-  **Resume** Read `git log -1 abf5f64b1f79b954880a18de169015cbbdcd2173` first. The next delivery
-  reviews `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD` as one delta, checkpoint included.
+  merged-tree task gate; no split (completion, re-review and gate share discovery
+  and checks, and no slice merges independently).
+  **Resume** Read `git log -1 80b8152e9f6dd9430fe7d25e2f5c3524850daf2c` first. The
+  next delivery reviews `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD` as one delta,
+  checkpoint included.
   why → user decision 2026-12-18, Config as Code deprecation
 
 ## Out of scope
@@ -597,9 +603,10 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The coverage policy reports `_purge_authority_events.py`, `_purge_authority_files.py` and `_purge_authority_journal.py` below the per-file floor; the same percentages are present on `v91`. (found in QST7)
 - The module-seal check reports backups, billing, crm, forms and orgs stale against the `0.90.0` tags; the module trees and split inputs are identical on `v91`. (found in QST7)
 - Rerun one migrated-site fixture update against the published 0.91 seals on the canonical remote once the v0.91 publication pushes them; SA573 proves delivery from a locally sealed candidate only. (found in SA573)
-- Both migrated sites still owe manual adoption of the three current manual prerequisites
-  `merged-ignore-and-redaction-resolution`, `posthog-frontend-sdk-refresh-2026-12` and
-  `posthog-csp-from-configured-host`; a plain update requires their applicable user-owned
+- Both migrated sites still owe manual adoption of the current manual prerequisites
+  `merged-ignore-and-redaction-resolution`, `posthog-frontend-sdk-refresh-2026-12`,
+  `posthog-csp-from-configured-host` and `railway-python-service-settings` (the
+  `.railway/railway.py` file itself, required before a plain update); a plain update requires their applicable user-owned
   witnesses first (embedded-module witnesses verify after the pull). The browser guidance
   in the informational `posthog-personless-anonymous-captures` step is separate unchecked
   adoption work: update records that step without a file witness, so its recording is not
@@ -701,6 +708,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The backups module integration run reports `_owner_probe.py` at 13% coverage, below the 80% per-file floor, identically on `v91`; its dedicated controls live in the core restore-boundary unit suite, outside the module-scoped coverage measurement. (found in SA525)
 - Listings filter navigation swaps only the results region, so a filtered page's head (including its noindex metadata) stays from the unfiltered page; apply the blog full-navigation pattern there when listings is next owned. (found in SA554)
 - The blog post-detail header links its category and tags with inline URL reversals, so a post carrying an empty-slug category or tag fails to render; apply the post-card unlinked-label fallback there when `post_detail.html` is next owned. (found in SA554)
+- Adopt `.railway/railway.py` on bap-web and experto-ai-web as a v0.91 prerequisite: each site deletes any root `railway.json`/`railway.toml`, adopts the generated file declaring its service, and installs `railway-sdk` in the deploy environment. The operator-gated remote cutover (stored Config File path clear after the inheritance-scope check) and same-target live verification at first deploy remain site work after adoption. (found in QST30)
 
 **Additional activation watches.** Automated restore fencing, concurrent retention and
 unattended multi-surface DR retry stay out of scope under Operating Scale (see the operator
