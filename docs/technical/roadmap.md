@@ -226,13 +226,13 @@ Track 2: — ► — ► SA576 → SA627
 Track 1: — ► — ► QST18 → QST19 … QST29
 Track 3: — ► — ► —
 Track 4: — ► — ► QST30
-Next ready work: QST18 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 2 | SA576 | in progress in `quickscale-wt-track2` (dirty tree) | yes: no open dependency | task tier | after a clean review, serialized queue | — |
-| 1 | QST18 | yes: no open dependency | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 1 | QST18 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 3 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
 | 4 | QST30 | in progress in `quickscale-wt-track4` (dirty tree) | yes: no open dependency | task tier + generated-project lane | after a clean review, serialized queue | — |
 
