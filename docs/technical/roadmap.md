@@ -230,7 +230,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 2 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
-| 1 | QST18 | in progress in `quickscale-wt-track1` (1 commits ahead) | no: user triage of the open findings | task tier + vintage gate | after a clean review of 93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD, serialized queue | — |
+| 1 | QST18 | in progress in `quickscale-wt-track1` (2 commits ahead) | no: user triage of the open findings | task tier + vintage gate | after a clean review of 93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD, serialized queue | — |
 | 3 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
 | 4 | QST30 | in progress in `quickscale-wt-track4` (dirty tree) | yes: no open dependency | task tier + generated-project lane | after a clean review, serialized queue | — |
 
