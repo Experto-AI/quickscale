@@ -4637,7 +4637,7 @@ def test_manual_continuation_allows_a_donor_utility_hard_linking_the_router(
     project_pair: tuple[Path, Path],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Router copy removes the destination first, so a hard link stays intact."""
+    """Router copy replaces the destination entry, so a hard link stays intact."""
     donor, recipient = project_pair
     recipient_app = recipient / "frontend" / "src" / "App.tsx"
     recipient_app.write_text("recipient-app\n")
@@ -4666,6 +4666,124 @@ def test_manual_continuation_allows_a_donor_utility_hard_linking_the_router(
     assert recipient_logo.read_text() == "recipient-app\n"
     assert (donor_assets / "logo.txt").read_text() == "recipient-app\n"
     assert ("poetry", "run", "python", "manage.py", "migrate") in [
+        argv for argv, _cwd in calls
+    ]
+
+
+def test_manual_continuation_stages_a_donor_router_symlink_to_recipient_app(
+    project_pair: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Donor bytes are staged before replacement, so the only copy survives."""
+    donor, recipient = project_pair
+    recipient_app = recipient / "frontend" / "src" / "App.tsx"
+    recipient_app.write_text("recipient-app\n")
+    donor_app = donor / "frontend" / "src" / "App.tsx"
+    donor_app.unlink(missing_ok=True)
+    donor_app.symlink_to(recipient_app)
+    calls = _install_subprocess_stub(monkeypatch)
+
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            manual_continuation=True,
+        )
+    )
+
+    assert report.status == "ready", report.blockers
+    assert recipient_app.read_text() == "recipient-app\n"
+    assert donor_app.read_text() == "recipient-app\n"
+    assert not list(recipient_app.parent.glob(".App.tsx.*.tmp"))
+    assert ("poetry", "run", "python", "manage.py", "migrate") in [
+        argv for argv, _cwd in calls
+    ]
+
+
+def test_manual_continuation_refuses_a_directory_recipient_router_untouched(
+    project_pair: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A directory App.tsx refuses before staging, so its bytes survive."""
+    donor, recipient = project_pair
+    recipient_app = recipient / "frontend" / "src" / "App.tsx"
+    recipient_app.mkdir()
+    only_copy = recipient_app / "inner.txt"
+    only_copy.write_text("only-copy\n")
+    donor_app = donor / "frontend" / "src" / "App.tsx"
+    donor_app.unlink(missing_ok=True)
+    donor_app.symlink_to(only_copy)
+    calls = _install_subprocess_stub(monkeypatch)
+
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            manual_continuation=True,
+        )
+    )
+
+    assert report.status == "blocked"
+    assert any("is a directory" in blocker for blocker in report.blockers)
+    assert any(
+        "preserve its contents byte-for-byte outside both trees" in blocker
+        and "only copy" in blocker
+        and "dangling" in blocker
+        for blocker in report.blockers
+    )
+    assert not any("remove it deliberately" in blocker for blocker in report.blockers)
+    assert recipient_app.is_dir()
+    assert only_copy.read_text() == "only-copy\n"
+    assert donor_app.read_text() == "only-copy\n"
+    assert not list(recipient_app.parent.glob(".App.tsx.*.tmp"))
+    assert ("poetry", "run", "python", "manage.py", "migrate") not in [
+        argv for argv, _cwd in calls
+    ]
+
+
+@pytest.mark.parametrize("manual_continuation", [True, False])
+def test_router_refuses_a_symlinked_directory_recipient_router_on_both_routes(
+    project_pair: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    manual_continuation: bool,
+) -> None:
+    """A router destination resolving to a directory refuses untouched."""
+    donor, recipient = project_pair
+    recipient_src = recipient / "frontend" / "src"
+    real_router_dir = recipient_src / "real-router-dir"
+    real_router_dir.mkdir()
+    only_copy = real_router_dir / "inner.txt"
+    only_copy.write_text("only-copy\n")
+    recipient_app = recipient_src / "App.tsx"
+    recipient_app.unlink(missing_ok=True)
+    recipient_app.symlink_to(real_router_dir, target_is_directory=True)
+    donor_app = donor / "frontend" / "src" / "App.tsx"
+    donor_app.unlink(missing_ok=True)
+    donor_app.symlink_to(recipient_app / "inner.txt")
+    calls = _install_subprocess_stub(monkeypatch)
+
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            manual_continuation=manual_continuation,
+        )
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "preserve its contents byte-for-byte outside both trees" in blocker
+        for blocker in report.blockers
+    )
+    assert recipient_app.is_symlink()
+    assert (recipient_app / "inner.txt").read_text() == "only-copy\n"
+    assert only_copy.read_text() == "only-copy\n"
+    assert donor_app.read_text() == "only-copy\n"
+    assert not list(recipient_src.glob(".App.tsx.*.tmp"))
+    assert ("poetry", "run", "python", "manage.py", "migrate") not in [
         argv for argv, _cwd in calls
     ]
 
@@ -4704,6 +4822,164 @@ def test_package_change_refuses_a_donor_utility_hard_linking_settings(
     )
     assert settings_path.read_text() == settings_text
     assert ("poetry", "run", "python", "manage.py", "migrate") not in [
+        argv for argv, _cwd in calls
+    ]
+
+
+def test_package_change_refuses_a_donor_utility_hard_linking_settings_under_a_symlinked_settings_dir(
+    project_pair: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Planned writes resolve through a symlinked settings dir to their inode."""
+    _pair_donor, recipient = project_pair
+    donor = _generate_project(tmp_path / "donor-root", "other-site")
+    recipient_settings = recipient / "beta_site" / "settings"
+    real_settings = recipient / "shared_settings"
+    recipient_settings.rename(real_settings)
+    recipient_settings.symlink_to(real_settings, target_is_directory=True)
+    settings_path = real_settings / "base.py"
+    settings_text = settings_path.read_text()
+    donor_assets = donor / "frontend" / "src" / "assets"
+    donor_assets.mkdir(parents=True, exist_ok=True)
+    (donor_assets / "logo.txt").hardlink_to(settings_path)
+    recipient_assets = recipient / "frontend" / "src" / "assets"
+    recipient_assets.mkdir(parents=True, exist_ok=True)
+    (recipient_assets / "logo.txt").write_text(settings_text)
+    calls = _install_subprocess_stub(monkeypatch)
+
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            manual_continuation=True,
+        )
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "frontend/src/assets/logo.txt" in blocker and "aliases" in blocker
+        for blocker in report.blockers
+    )
+    assert settings_path.read_text() == settings_text
+    assert (donor_assets / "logo.txt").read_text() == settings_text
+    assert ("poetry", "run", "python", "manage.py", "migrate") not in [
+        argv for argv, _cwd in calls
+    ]
+
+
+def test_fresh_first_refuses_a_donor_utility_hard_linking_settings_under_a_symlinked_settings_dir(
+    project_pair: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """The write-through proof also guards the ordinary fresh-first route."""
+    _pair_donor, recipient = project_pair
+    donor = _generate_project(tmp_path / "donor-root", "other-site")
+    recipient_settings = recipient / "beta_site" / "settings"
+    real_settings = recipient / "shared_settings"
+    recipient_settings.rename(real_settings)
+    recipient_settings.symlink_to(real_settings, target_is_directory=True)
+    settings_path = real_settings / "base.py"
+    settings_text = settings_path.read_text()
+    donor_assets = donor / "frontend" / "src" / "assets"
+    donor_assets.mkdir(parents=True, exist_ok=True)
+    (donor_assets / "logo.txt").hardlink_to(settings_path)
+    recipient_assets = recipient / "frontend" / "src" / "assets"
+    recipient_assets.mkdir(parents=True, exist_ok=True)
+    (recipient_assets / "logo.txt").write_text(settings_text)
+    calls = _install_subprocess_stub(monkeypatch)
+
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="fresh-first", donor=donor, recipient=recipient)
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "frontend/src/assets/logo.txt" in blocker and "aliases" in blocker
+        for blocker in report.blockers
+    )
+    assert "identity-reconciliation failed" in " ".join(report.blockers)
+    assert settings_path.read_text() == settings_text
+    assert (donor_assets / "logo.txt").read_text() == settings_text
+    assert ("poetry", "run", "python", "manage.py", "migrate") not in [
+        argv for argv, _cwd in calls
+    ]
+
+
+def test_fresh_first_refuses_a_donor_utility_hard_linking_settings_without_recipient_state_dir(
+    project_pair: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Alias refusal precedes the state lock, leaving no recipient metadata."""
+    _pair_donor, recipient = project_pair
+    donor = _generate_project(tmp_path / "donor-root", "other-site")
+    recipient_settings = recipient / "beta_site" / "settings"
+    real_settings = recipient / "shared_settings"
+    recipient_settings.rename(real_settings)
+    recipient_settings.symlink_to(real_settings, target_is_directory=True)
+    settings_path = real_settings / "base.py"
+    settings_text = settings_path.read_text()
+    donor_assets = donor / "frontend" / "src" / "assets"
+    donor_assets.mkdir(parents=True, exist_ok=True)
+    (donor_assets / "logo.txt").hardlink_to(settings_path)
+    recipient_assets = recipient / "frontend" / "src" / "assets"
+    recipient_assets.mkdir(parents=True, exist_ok=True)
+    (recipient_assets / "logo.txt").write_text(settings_text)
+    shutil.rmtree(recipient / ".quickscale")
+    calls = _install_subprocess_stub(monkeypatch)
+
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="fresh-first", donor=donor, recipient=recipient)
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "frontend/src/assets/logo.txt" in blocker and "aliases" in blocker
+        for blocker in report.blockers
+    )
+    assert not (recipient / ".quickscale").exists()
+    assert settings_path.read_text() == settings_text
+    assert (donor_assets / "logo.txt").read_text() == settings_text
+    assert ("poetry", "run", "python", "manage.py", "migrate") not in [
+        argv for argv, _cwd in calls
+    ]
+
+
+def test_package_change_allows_a_donor_utility_hard_linking_a_moved_only_package_file(
+    project_pair: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A rename only moves this file, so its hard link never meets a write."""
+    _pair_donor, recipient = project_pair
+    donor = _generate_project(tmp_path / "donor-root", "other-site")
+    modules_path = recipient / "beta_site" / "settings" / "modules.py"
+    modules_text = modules_path.read_text()
+    donor_assets = donor / "frontend" / "src" / "assets"
+    donor_assets.mkdir(parents=True, exist_ok=True)
+    (donor_assets / "logo.txt").hardlink_to(modules_path)
+    recipient_assets = recipient / "frontend" / "src" / "assets"
+    recipient_assets.mkdir(parents=True, exist_ok=True)
+    (recipient_assets / "logo.txt").write_text(modules_text)
+    calls = _install_subprocess_stub(monkeypatch)
+
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            manual_continuation=True,
+        )
+    )
+
+    assert report.status == "ready", report.blockers
+    renamed_modules = recipient / "other_site" / "settings" / "modules.py"
+    assert renamed_modules.read_text() == modules_text
+    assert (donor_assets / "logo.txt").read_text() == modules_text
+    assert ("poetry", "run", "python", "manage.py", "migrate") in [
         argv for argv, _cwd in calls
     ]
 

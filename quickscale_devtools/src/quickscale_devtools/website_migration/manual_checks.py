@@ -15,7 +15,11 @@ from .design_layer import (
     _LEGACY_STYLESHEET_TARGET,
     _design_port_sources,
 )
-from .model import WebsiteMigrationReport, _record_changed_file
+from .model import (
+    IdentityReconciliationPlan,
+    WebsiteMigrationReport,
+    _record_changed_file,
+)
 from .identity import _build_identity_reconciliation_plan
 from .package_json_editing import _collect_missing_frontend_dependencies
 from .preflight import _fresh_first_identity_targets
@@ -104,29 +108,27 @@ def _manual_promotion_journal_failure(recipient: Path) -> str | None:
     return None
 
 
-def _manual_replay_preservation_failures(
-    report: WebsiteMigrationReport,
-) -> list[str]:
-    """Return recipient work the wholesale carry replay would destroy.
+def _collect_inodes(path: Path, into: set[tuple[int, int]]) -> None:
+    """Collect the (device, inode) identity of every file at or below path."""
+    candidates: list[Path] = []
+    if path.is_file():
+        candidates = [path]
+    elif path.is_dir():
+        candidates = sorted(path.rglob("*"))
+    for candidate in candidates:
+        if not candidate.is_file():
+            continue
+        try:
+            info = candidate.stat()
+        except OSError:
+            continue
+        into.add((info.st_dev, info.st_ino))
 
-    The components and utilities stations replace recipient directories
-    wholesale, so a recipient-only file (or a divergent same-path file)
-    inside one would vanish silently on replay. Naming those paths before
-    replay preserves the operator's choice: keep the work outside the
-    tree, or remove it deliberately, then rerun the continuation. A donor
-    symlink resolving to any recipient file a replay station writes
-    (the counterpart trees, replaced root files, copied page dirs,
-    identity targets when reconciliation runs, selected Django files,
-    dependency manifests, design destinations, or registration and
-    mount targets when their completion is pending) aliases that
-    target: replay would replace its bytes before the donor copy reads
-    them, or leave the copied bytes divergent on retry, so it refuses
-    by name too, even when the matching recipient counterpart directory
-    is absent. A donor hard link refuses only against targets written
-    in place (identity file writes and a pending pyproject sync),
-    whose truncation would change its bytes; atomic replacements and
-    remove-then-copy writes leave hard-linked bytes intact.
-    """
+
+def _manual_counterparts(
+    report: WebsiteMigrationReport,
+) -> list[tuple[Path, Path, str]]:
+    """Return donor counterpart trees replay replaces wholesale."""
     if report.donor is None or report.recipient is None:
         raise ValueError("Donor and recipient snapshots are required.")
     counterparts: list[tuple[Path, Path, str]] = []
@@ -159,140 +161,286 @@ def _manual_replay_preservation_failures(
                 f"frontend/src/{relative_dir}",
             )
         )
-    recipient_inodes: set[tuple[int, int]] = set()
-    writethrough_inodes: set[tuple[int, int]] = set()
+    return counterparts
 
-    def _collect_inodes(path: Path, into: set[tuple[int, int]] | None = None) -> None:
-        target_set = recipient_inodes if into is None else into
-        candidates: list[Path] = []
-        if path.is_file():
-            candidates = [path]
-        elif path.is_dir():
-            candidates = sorted(path.rglob("*"))
-        for candidate in candidates:
-            if not candidate.is_file():
-                continue
-            try:
-                info = candidate.stat()
-            except OSError:
-                continue
-            target_set.add((info.st_dev, info.st_ino))
 
-    for _, recipient_dir, _ in counterparts:
-        _collect_inodes(recipient_dir)
-    for relative_path in FRESH_FIRST_REPLACED_ROOT_FILES:
-        _collect_inodes(report.recipient.path / relative_path)
-    for relative_path in FRESH_FIRST_COPY_MISSING_DIRS:
-        _collect_inodes(report.recipient.path / relative_path)
-    if report.identity_reconciliation_required:
-        try:
-            identity_plan = _build_identity_reconciliation_plan(report)
-        except Exception:  # noqa: BLE001 - fall back to conservative targets
-            identity_plan = None
-        if identity_plan is None:
-            for identity_target in _fresh_first_identity_targets(report.recipient):
-                _collect_inodes(identity_target)
-                _collect_inodes(identity_target, writethrough_inodes)
-            _collect_inodes(report.recipient.package_dir)
-        else:
-            _collect_inodes(report.recipient.config_path)
-            _collect_inodes(report.recipient.config_path, writethrough_inodes)
-            for target_path, _content in identity_plan.file_updates:
-                _collect_inodes(target_path)
-                _collect_inodes(target_path, writethrough_inodes)
-            if identity_plan.source_package_dir != identity_plan.target_package_dir:
-                _collect_inodes(identity_plan.source_package_dir)
-                _collect_inodes(identity_plan.source_package_dir, writethrough_inodes)
-            if identity_plan.state is not None:
-                _collect_inodes(report.recipient.path / ".quickscale" / "state.yml")
-    for relative_path in FRESH_FIRST_DONOR_DJANGO_FILES:
-        _collect_inodes(report.recipient.package_dir / relative_path)
-    _collect_inodes(report.recipient.package_dir / "settings" / "production.py")
-    _collect_inodes(report.recipient.pyproject_path)
-    if _collect_missing_path_dependency_values(report):
-        _collect_inodes(report.recipient.pyproject_path, writethrough_inodes)
-    _collect_inodes(report.recipient.path / "frontend" / "package.json")
-    for _, recipient_relative in _design_port_sources(report.donor.path):
-        _collect_inodes(report.recipient.path / recipient_relative)
-    if report.donor.project_apps:
-        settings_path = report.recipient.package_dir / "settings" / "base.py"
-        try:
-            settings_text = settings_path.read_text()
-        except OSError:
-            settings_text = None
-        if settings_text is not None and any(
-            not _app_already_registered(settings_text, app_name)
-            for app_name in report.donor.project_apps
-        ):
-            _collect_inodes(settings_path)
-        urls_path = report.recipient.package_dir / "urls.py"
-        try:
-            urls_text = urls_path.read_text()
-        except OSError:
-            urls_text = None
-        urls_pending = False
-        if urls_text is not None:
-            try:
-                urls_pending = any(
-                    not _app_urls_mounted(urls_text, app_name)
-                    for app_name in report.donor.project_apps
-                    if (report.donor.path / app_name / "urls.py").is_file()
-                )
-            except ValueError:
-                urls_pending = True
-        if urls_pending:
-            _collect_inodes(urls_path)
+def _pre_rename_identity_path(
+    identity_plan: IdentityReconciliationPlan, target_path: Path
+) -> Path:
+    """Map a planned identity write to its pre-rename recipient path.
 
-    failures: list[str] = []
-    for donor_dir, recipient_dir, display_dir in counterparts:
-        if recipient_dir.is_file():
-            failures.append(f"{display_dir}: recipient-only file replay would remove")
-            continue
+    A renamed package's target path does not exist yet and its
+    directory is never walked by _collect_inodes through a symlinked
+    subdirectory, so the write is checked at the source path identity
+    reads it from.
+    """
+    if identity_plan.source_package_dir == identity_plan.target_package_dir:
+        return target_path
+    try:
+        package_relative = target_path.relative_to(identity_plan.target_package_dir)
+    except ValueError:
+        return target_path
+    return identity_plan.source_package_dir / package_relative
+
+
+def _identity_write_through_inodes(
+    report: WebsiteMigrationReport, identity_plan: IdentityReconciliationPlan
+) -> set[tuple[int, int]]:
+    """Collect inodes identity reconciliation truncates in place."""
+    if report.recipient is None:
+        raise ValueError("Recipient snapshot is required.")
+    inodes: set[tuple[int, int]] = set()
+    _collect_inodes(report.recipient.config_path, inodes)
+    for target_path, _content in identity_plan.file_updates:
+        _collect_inodes(_pre_rename_identity_path(identity_plan, target_path), inodes)
+    return inodes
+
+
+def _identity_write_through_alias_failure(
+    report: WebsiteMigrationReport, identity_plan: IdentityReconciliationPlan
+) -> str | None:
+    """Return the first donor hard link identity writes would truncate.
+
+    The proof runs inside identity reconciliation itself, so it holds
+    on the ordinary fresh-first route as well as manual replay, whose
+    broader preservation check runs before its stations replay.
+    """
+    if report.donor is None or report.recipient is None:
+        raise ValueError("Donor and recipient snapshots are required.")
+    writethrough_inodes = _identity_write_through_inodes(report, identity_plan)
+    for donor_dir, _recipient_dir, display_dir in _manual_counterparts(report):
         for donor_path in sorted(donor_dir.rglob("*")):
-            if not donor_path.is_file():
+            if not donor_path.is_file() or donor_path.is_symlink():
                 continue
             relative = donor_path.relative_to(donor_dir)
             if "__pycache__" in relative.parts:
                 continue
-            display = f"{display_dir}/{relative.as_posix()}"
             try:
                 donor_info = donor_path.stat()
             except OSError:
                 continue
-            inode_key = (donor_info.st_dev, donor_info.st_ino)
-            # A symlink reads through the recipient path, so any replay write
-            # to that path changes what the copy reads. A hard link has its
-            # own directory entry: only write-through (truncate-in-place)
-            # writers change its bytes; atomic replacements leave it intact.
-            aliases_recipient = (
-                inode_key in recipient_inodes
-                if donor_path.is_symlink()
-                else inode_key in writethrough_inodes
-            )
-            if aliases_recipient:
-                failures.append(
-                    f"{display}: donor file aliases the recipient file replay "
-                    "would remove; preserve the aliased content outside both trees "
-                    "or replace the donor link with an independent copy"
-                )
-        if not recipient_dir.is_dir():
-            continue
-        for dir_path, dir_names, file_names in recipient_dir.walk():
-            dir_names[:] = [n for n in sorted(dir_names) if n != "__pycache__"]
-            for name in sorted(file_names):
-                target = Path(dir_path) / name
-                relative = target.relative_to(recipient_dir)
+            if (donor_info.st_dev, donor_info.st_ino) in writethrough_inodes:
                 display = f"{display_dir}/{relative.as_posix()}"
-                donor_file = donor_dir / relative
-                if not donor_file.is_file():
-                    failures.append(
-                        f"{display}: recipient-only file replay would remove"
-                    )
-                elif target.read_bytes() != donor_file.read_bytes():
-                    failures.append(
-                        f"{display}: recipient file differs from the donor's "
-                        "and replay would overwrite it"
-                    )
+                return (
+                    f"{display}: donor file aliases the recipient file identity "
+                    "reconciliation would rewrite in place; preserve the aliased "
+                    "content outside both trees or replace the donor link with "
+                    "an independent copy"
+                )
+    return None
+
+
+def _collect_identity_inodes(
+    report: WebsiteMigrationReport,
+    recipient_inodes: set[tuple[int, int]],
+    writethrough_inodes: set[tuple[int, int]],
+) -> None:
+    """Collect inodes identity reconciliation reads or writes in place."""
+    if report.recipient is None:
+        raise ValueError("Recipient snapshot is required.")
+    if not report.identity_reconciliation_required:
+        return
+    try:
+        identity_plan = _build_identity_reconciliation_plan(report)
+    except Exception:  # noqa: BLE001 - fall back to conservative targets
+        identity_plan = None
+    if identity_plan is None:
+        for identity_target in _fresh_first_identity_targets(report.recipient):
+            _collect_inodes(identity_target, recipient_inodes)
+            _collect_inodes(identity_target, writethrough_inodes)
+        _collect_inodes(report.recipient.package_dir, recipient_inodes)
+        return
+    _collect_inodes(report.recipient.config_path, recipient_inodes)
+    for target_path, _content in identity_plan.file_updates:
+        _collect_inodes(
+            _pre_rename_identity_path(identity_plan, target_path), recipient_inodes
+        )
+    writethrough_inodes.update(_identity_write_through_inodes(report, identity_plan))
+    if identity_plan.source_package_dir != identity_plan.target_package_dir:
+        # Files the rename only moves are not written in place; they
+        # stay collected for symlink aliases, never for hard-link
+        # write-through refusals.
+        _collect_inodes(identity_plan.source_package_dir, recipient_inodes)
+    if identity_plan.state is not None:
+        _collect_inodes(
+            report.recipient.path / ".quickscale" / "state.yml",
+            recipient_inodes,
+        )
+
+
+def _collect_pending_registration_inodes(
+    report: WebsiteMigrationReport,
+    recipient_inodes: set[tuple[int, int]],
+) -> None:
+    """Collect registration and mount targets whose completion is pending."""
+    if report.donor is None or report.recipient is None:
+        raise ValueError("Donor and recipient snapshots are required.")
+    if not report.donor.project_apps:
+        return
+    settings_path = report.recipient.package_dir / "settings" / "base.py"
+    try:
+        settings_text = settings_path.read_text()
+    except OSError:
+        settings_text = None
+    if settings_text is not None and any(
+        not _app_already_registered(settings_text, app_name)
+        for app_name in report.donor.project_apps
+    ):
+        _collect_inodes(settings_path, recipient_inodes)
+    urls_path = report.recipient.package_dir / "urls.py"
+    try:
+        urls_text = urls_path.read_text()
+    except OSError:
+        urls_text = None
+    urls_pending = False
+    if urls_text is not None:
+        try:
+            urls_pending = any(
+                not _app_urls_mounted(urls_text, app_name)
+                for app_name in report.donor.project_apps
+                if (report.donor.path / app_name / "urls.py").is_file()
+            )
+        except ValueError:
+            urls_pending = True
+    if urls_pending:
+        _collect_inodes(urls_path, recipient_inodes)
+
+
+def _donor_alias_failures(
+    donor_dir: Path,
+    recipient_dir: Path,
+    display_dir: str,
+    recipient_inodes: set[tuple[int, int]],
+    writethrough_inodes: set[tuple[int, int]],
+) -> list[str]:
+    """Return donor files aliasing a recipient file replay would remove."""
+    if recipient_dir.is_file():
+        return [f"{display_dir}: recipient-only file replay would remove"]
+    failures: list[str] = []
+    for donor_path in sorted(donor_dir.rglob("*")):
+        if not donor_path.is_file():
+            continue
+        relative = donor_path.relative_to(donor_dir)
+        if "__pycache__" in relative.parts:
+            continue
+        display = f"{display_dir}/{relative.as_posix()}"
+        try:
+            donor_info = donor_path.stat()
+        except OSError:
+            continue
+        inode_key = (donor_info.st_dev, donor_info.st_ino)
+        # A symlink reads through the recipient path, so any replay write
+        # to that path changes what the copy reads. A hard link has its
+        # own directory entry: only write-through (truncate-in-place)
+        # writers change its bytes; atomic replacements leave it intact.
+        aliases_recipient = (
+            inode_key in recipient_inodes
+            if donor_path.is_symlink()
+            else inode_key in writethrough_inodes
+        )
+        if aliases_recipient:
+            failures.append(
+                f"{display}: donor file aliases the recipient file replay "
+                "would remove; preserve the aliased content outside both trees "
+                "or replace the donor link with an independent copy"
+            )
+    return failures
+
+
+def _recipient_removal_failures(
+    donor_dir: Path,
+    recipient_dir: Path,
+    display_dir: str,
+) -> list[str]:
+    """Return recipient-only or divergent files replay would remove."""
+    if not recipient_dir.is_dir():
+        return []
+    failures: list[str] = []
+    for dir_path, dir_names, file_names in recipient_dir.walk():
+        dir_names[:] = [n for n in sorted(dir_names) if n != "__pycache__"]
+        for name in sorted(file_names):
+            target = Path(dir_path) / name
+            relative = target.relative_to(recipient_dir)
+            display = f"{display_dir}/{relative.as_posix()}"
+            donor_file = donor_dir / relative
+            if not donor_file.is_file():
+                failures.append(f"{display}: recipient-only file replay would remove")
+            elif target.read_bytes() != donor_file.read_bytes():
+                failures.append(
+                    f"{display}: recipient file differs from the donor's "
+                    "and replay would overwrite it"
+                )
+    return failures
+
+
+def _manual_replay_preservation_failures(
+    report: WebsiteMigrationReport,
+) -> list[str]:
+    """Return recipient work the wholesale carry replay would destroy.
+
+    The components and utilities stations replace recipient directories
+    wholesale, so a recipient-only file (or a divergent same-path file)
+    inside one would vanish silently on replay. Naming those paths before
+    replay preserves the operator's choice: keep the work outside the
+    tree, or remove it deliberately, then rerun the continuation. A donor
+    symlink resolving to any recipient file a replay station writes
+    (the counterpart trees, replaced root files, copied page dirs,
+    identity targets when reconciliation runs, selected Django files,
+    dependency manifests, design destinations, or registration and
+    mount targets when their completion is pending) aliases that
+    target: replay would replace its bytes before the donor copy reads
+    them, or leave the copied bytes divergent on retry, so it refuses
+    by name too, even when the matching recipient counterpart directory
+    is absent. A donor hard link refuses only against targets written
+    in place (identity file writes and a pending pyproject sync),
+    whose truncation would change its bytes; atomic replacements and
+    remove-then-copy writes leave hard-linked bytes intact. Planned
+    identity writes are checked at their pre-rename recipient paths,
+    so a write below a symlinked settings directory still resolves to
+    the file identity will truncate; package files a rename only
+    moves never join the write-through set.
+    """
+    if report.donor is None or report.recipient is None:
+        raise ValueError("Donor and recipient snapshots are required.")
+    counterparts = _manual_counterparts(report)
+    recipient_inodes: set[tuple[int, int]] = set()
+    writethrough_inodes: set[tuple[int, int]] = set()
+    for _, recipient_dir, _ in counterparts:
+        _collect_inodes(recipient_dir, recipient_inodes)
+    for relative_path in FRESH_FIRST_REPLACED_ROOT_FILES:
+        _collect_inodes(report.recipient.path / relative_path, recipient_inodes)
+    for relative_path in FRESH_FIRST_COPY_MISSING_DIRS:
+        _collect_inodes(report.recipient.path / relative_path, recipient_inodes)
+    _collect_identity_inodes(report, recipient_inodes, writethrough_inodes)
+    for relative_path in FRESH_FIRST_DONOR_DJANGO_FILES:
+        _collect_inodes(report.recipient.package_dir / relative_path, recipient_inodes)
+    _collect_inodes(
+        report.recipient.package_dir / "settings" / "production.py",
+        recipient_inodes,
+    )
+    _collect_inodes(report.recipient.pyproject_path, recipient_inodes)
+    if _collect_missing_path_dependency_values(report):
+        _collect_inodes(report.recipient.pyproject_path, writethrough_inodes)
+    _collect_inodes(
+        report.recipient.path / "frontend" / "package.json", recipient_inodes
+    )
+    for _, recipient_relative in _design_port_sources(report.donor.path):
+        _collect_inodes(report.recipient.path / recipient_relative, recipient_inodes)
+    _collect_pending_registration_inodes(report, recipient_inodes)
+    failures: list[str] = []
+    for donor_dir, recipient_dir, display_dir in counterparts:
+        failures.extend(
+            _donor_alias_failures(
+                donor_dir,
+                recipient_dir,
+                display_dir,
+                recipient_inodes,
+                writethrough_inodes,
+            )
+        )
+        failures.extend(
+            _recipient_removal_failures(donor_dir, recipient_dir, display_dir)
+        )
     return failures
 
 

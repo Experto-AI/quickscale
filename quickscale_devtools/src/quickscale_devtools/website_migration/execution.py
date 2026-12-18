@@ -13,6 +13,7 @@ from .constants import (
 )
 from .design_layer import _execute_port_donor_design
 from .identity import _build_identity_reconciliation_plan
+from .manual_checks import _identity_write_through_alias_failure
 from .model import (
     WebsiteMigrationInput,
     WebsiteMigrationReport,
@@ -27,6 +28,7 @@ from .model import (
 )
 from .page_copy import (
     _complete_partial_page_directory,
+    _copy_router_app_staged,
     _is_proven_intact_page_copy,
     _is_truncated_page_copy,
 )
@@ -138,12 +140,22 @@ def _execute_identity_reconciliation(report: WebsiteMigrationReport) -> None:
     recipient_snapshot = report.recipient
     old_slug = recipient_snapshot.identity.slug
     old_package = recipient_snapshot.identity.package
+    # Refuse an aliased donor hard link before taking the state lock,
+    # whose acquisition creates the recipient .quickscale directory;
+    # the locked re-check below stays authoritative for the writes.
+    pre_lock_plan = _build_identity_reconciliation_plan(report)
+    pre_lock_failure = _identity_write_through_alias_failure(report, pre_lock_plan)
+    if pre_lock_failure is not None:
+        raise ValueError(pre_lock_failure)
     state_lock = AdvisoryLock(
         recipient_snapshot.path,
         operation="website-migration-identity-reconciliation",
     )
     with state_lock:
         plan = _build_identity_reconciliation_plan(report)
+        alias_failure = _identity_write_through_alias_failure(report, plan)
+        if alias_failure is not None:
+            raise ValueError(alias_failure)
         recipient_snapshot.config_path.write_text(plan.config_content)
         _record_changed_file(report, recipient_snapshot.config_path)
 
@@ -187,8 +199,7 @@ def _execute_copy_custom_router_and_pages(report: WebsiteMigrationReport) -> Non
         donor_app = report.donor.path / app_relative_path
         if donor_app.is_file():
             recipient_app = report.recipient.path / app_relative_path
-            _remove_path(recipient_app)
-            shutil.copy2(donor_app, recipient_app)
+            _copy_router_app_staged(donor_app, recipient_app)
             _record_changed_file(report, recipient_app)
             copied_app = True
 
