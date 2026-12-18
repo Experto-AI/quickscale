@@ -4,9 +4,7 @@
 {% block title %}Blog Posts{% endblock %}
 
 {% block blog_content %}
-<div id="blog-root" aria-live="polite"
-     hx-target="#blog-root" hx-swap="innerHTML">
-    {% partialdef results inline %}
+<div id="blog-root">
     <div data-view="index" class="space-y-6">
         <section class="space-y-3">
             {% qs_badge variant="secondary" %}QuickScale blog{% endqs_badge %}
@@ -33,6 +31,5 @@
             {% endif %}
         </div>
     </div>
-    {% endpartialdef %}
 </div>
 {% endblock %}

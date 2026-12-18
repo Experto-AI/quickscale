@@ -28,11 +28,7 @@ from quickscale_modules_orgs.permissions import HasOrgRole
 from quickscale_modules_orgs.public_context import PublicSystemOrgReadMixin
 from quickscale_modules_orgs.sanitization import sanitize_rendered_html
 from quickscale_ui.cache import PublicCacheMixin  # type: ignore[import-untyped]
-from quickscale_ui.htmx import (  # type: ignore[import-untyped]
-    HX_REQUEST,
-    fragment_response,
-    is_htmx_request,
-)
+from quickscale_ui.htmx import HX_REQUEST  # type: ignore[import-untyped]
 
 from . import _storage
 from .exceptions import (
@@ -318,32 +314,19 @@ def _list_seo(
     )
 
 
-#: The template partial an htmx list request receives instead of the page.
-RESULTS_PARTIAL = "results"
+class BlogListCacheVaryMixin:
+    """Vary list responses on ``HX-Request`` for the public-cache boundary.
 
-
-class BlogResultsFragmentMixin:
-    """Answer the blog's list, category and tag pages with an htmx fragment.
-
-    The design-system htmx rulebook serves a same-page fragment from the page
-    URL: an htmx GET gets the ``results`` partial (the page's content region),
-    while a plain GET or a history restore gets the full page so every list
-    URL stays directly loadable.  Both branches vary on ``HX-Request``, so a
-    fragment response is never served from the page cache.
+    ``PublicCacheMixin`` answers an htmx request privately while an otherwise
+    identical plain request may be publicly cached, so the two responses must
+    never share an HTTP cache entry.  Every list response therefore varies
+    on ``HX-Request``, even though all of them render the complete page.
     """
 
     request: HttpRequest
-    template_name: str
 
     def render_to_response(self, context: Any, **response_kwargs: Any) -> HttpResponse:
-        """Answer htmx with the results partial, every request with the page."""
-        if is_htmx_request(self.request):
-            return fragment_response(
-                self.request,
-                self.template_name,
-                partial=RESULTS_PARTIAL,
-                context=context,
-            )
+        """Render the complete page and mark the HX cache boundary."""
         response: HttpResponse = super().render_to_response(  # type: ignore[misc]
             context, **response_kwargs
         )
@@ -352,7 +335,7 @@ class BlogResultsFragmentMixin:
 
 
 class PostListView(
-    PublicCacheMixin, BlogResultsFragmentMixin, BlogPublicReadMixin, ListView
+    PublicCacheMixin, BlogListCacheVaryMixin, BlogPublicReadMixin, ListView
 ):
     """Display paginated list of published blog posts"""
 
@@ -457,7 +440,7 @@ class PostDetailView(PublicCacheMixin, BlogPublicReadMixin, DetailView):
 
 
 class CategoryListView(
-    PublicCacheMixin, BlogResultsFragmentMixin, BlogPublicReadMixin, ListView
+    PublicCacheMixin, BlogListCacheVaryMixin, BlogPublicReadMixin, ListView
 ):
     """Display posts filtered by category"""
 
@@ -494,7 +477,7 @@ class CategoryListView(
 
 
 class TagListView(
-    PublicCacheMixin, BlogResultsFragmentMixin, BlogPublicReadMixin, ListView
+    PublicCacheMixin, BlogListCacheVaryMixin, BlogPublicReadMixin, ListView
 ):
     """Display posts filtered by tag"""
 

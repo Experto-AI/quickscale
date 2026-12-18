@@ -3,11 +3,15 @@
 import contextlib
 
 import pytest
+from django.conf import settings as django_settings
+from django.core.cache import cache as django_cache
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import Client, override_settings
 from django.urls import reverse
 from PIL import Image
 from quickscale_modules_blog.models import Category, Post, Tag
 from quickscale_modules_orgs._constants import ACTIVE_ORG_SESSION_KEY
+from quickscale_ui.cache import PRIVATE_CACHE_CONTROL, PUBLIC_CACHE_CONTROL
 from quickscale_ui.testing import htmx_request
 
 
@@ -896,16 +900,23 @@ class TestTagListView:
 
 
 @pytest.mark.django_db
-class TestBlogHtmxFragments:
-    """List, category and tag pages answer htmx with the results fragment."""
+class TestBlogFullNavigation:
+    """List, category and tag navigation is ordinary full-page navigation.
 
-    def test_post_list_htmx_request_returns_the_results_fragment(
+    Tag and pagination links change the page (its URL and, across the page-1
+    boundary, its ``noindex`` head), and a partial swap cannot update the
+    complete head, so every link is a plain anchor: with JavaScript on, the
+    browser still performs a native load, identical to JS-off, history and
+    direct loads of the same URL.
+    """
+
+    def test_post_list_htmx_request_returns_the_full_page(
         self, client, author_user, system_org, blog_org_scope
     ):
-        """An htmx GET answers with the page's results fragment, not the shell."""
+        """Even a request carrying htmx headers gets the complete page."""
         with blog_org_scope(system_org):
             Post.objects.create(
-                title="Fragment Post",
+                title="Htmx Requested Post",
                 author=author_user,
                 content="Content",
                 status="published",
@@ -923,17 +934,16 @@ class TestBlogHtmxFragments:
             )
 
         assert response.status_code == 200
-        assert "HX-Request" in response["Vary"]
         html = response.content.decode()
-        assert "Fragment Post" in html
+        assert "Htmx Requested Post" in html
+        assert 'id="blog-root"' in html
         assert 'id="blog-results"' in html
-        assert 'id="blog-root"' not in html
-        assert "<html" not in html
+        assert "<html" in html
 
     def test_post_list_plain_get_returns_the_full_page(
         self, client, author_user, system_org, blog_org_scope
     ):
-        """A request without htmx headers gets the page that owns the fragment."""
+        """A request without htmx headers gets the same complete page."""
         with blog_org_scope(system_org):
             Post.objects.create(
                 title="Full Page Post",
@@ -947,16 +957,16 @@ class TestBlogHtmxFragments:
             response = client.get(reverse("quickscale_blog:post_list"))
 
         assert response.status_code == 200
-        assert "HX-Request" in response["Vary"]
         html = response.content.decode()
         assert "<html" in html
         assert "Full Page Post" in html
+        assert 'id="blog-root"' in html
         assert 'id="blog-results"' in html
 
     def test_history_restore_returns_the_full_page(
         self, client, author_user, system_org, blog_org_scope
     ):
-        """A history restore misses the fragment and must get the full page."""
+        """A history restore gets the same complete page as a direct load."""
         with blog_org_scope(system_org):
             Post.objects.create(
                 title="Restored Post",
@@ -978,11 +988,10 @@ class TestBlogHtmxFragments:
         html = response.content.decode()
         assert "<html" in html
         assert "Restored Post" in html
+        assert 'id="blog-root"' in html
 
-    def test_htmx_request_without_posts_returns_the_empty_state_fragment(
-        self, client, db
-    ):
-        """The empty state belongs to the results fragment too."""
+    def test_htmx_request_without_posts_returns_the_full_empty_page(self, client, db):
+        """The empty state renders in the complete page, not a fragment."""
         response = htmx_request(
             client,
             "get",
@@ -993,9 +1002,9 @@ class TestBlogHtmxFragments:
         html = response.content.decode()
         assert 'class="qs-empty"' in html
         assert "No blog posts available." in html
-        assert "<html" not in html
+        assert "<html" in html
 
-    def test_pagination_links_swap_the_results_and_push_the_page_url(
+    def test_pagination_links_are_plain_anchors_to_the_next_page(
         self,
         client,
         author_user,
@@ -1003,7 +1012,7 @@ class TestBlogHtmxFragments:
         settings,
         blog_org_scope,
     ):
-        """Pagination links are plain anchors enhanced with htmx."""
+        """Pagination links navigate natively, so page 2 loads its own head."""
         settings.QS_BLOG_POSTS_PER_PAGE = 2
         _create_published_posts(
             author_user,
@@ -1016,25 +1025,25 @@ class TestBlogHtmxFragments:
         url = reverse("quickscale_blog:post_list")
         with blog_org_scope(None):
             full_page = client.get(url)
-            fragment = htmx_request(client, "get", f"{url}?page=2", current_url=url)
+            second_page = client.get(f"{url}?page=2")
 
         html = full_page.content.decode()
         assert 'href="?page=2"' in html
-        assert 'hx-get="?page=2"' in html
-        assert 'hx-push-url="true"' in html
+        assert "hx-get" not in html
+        assert "hx-push-url" not in html
 
-        assert fragment.status_code == 200
-        fragment_html = fragment.content.decode()
-        assert "Paged Post 0" in fragment_html
-        assert "Paged Post 2" not in fragment_html
-        assert "<html" not in fragment_html
+        assert second_page.status_code == 200
+        second_html = second_page.content.decode()
+        assert "Paged Post 0" in second_html
+        assert "Paged Post 2" not in second_html
+        assert "<html" in second_html
 
-    def test_tag_links_swap_the_results_and_push_the_tag_url(
+    def test_tag_links_are_plain_anchors_to_the_tag_page(
         self, client, author_user, system_org, blog_org_scope
     ):
-        """Tag links point at the tag page and carry the htmx swap attributes."""
+        """Tag links navigate natively, so the tag page loads its own head."""
         with blog_org_scope(system_org):
-            tag = Tag.objects.create(name="Fragment Tag", organization=system_org)
+            tag = Tag.objects.create(name="Navigation Tag", organization=system_org)
             post = Post.objects.create(
                 title="Tagged Post",
                 author=author_user,
@@ -1050,15 +1059,15 @@ class TestBlogHtmxFragments:
 
         html = full_page.content.decode()
         assert f'href="{tag_url}"' in html
-        assert f'hx-get="{tag_url}"' in html
-        assert 'hx-push-url="true"' in html
+        assert f'hx-get="{tag_url}"' not in html
+        assert "hx-push-url" not in html
 
-    def test_tag_list_htmx_request_returns_the_results_fragment(
+    def test_tag_list_htmx_request_returns_the_full_page(
         self, client, author_user, system_org, blog_org_scope
     ):
-        """The tag page serves its own fragment, heading included."""
+        """The tag page answers every request with its complete page."""
         with blog_org_scope(system_org):
-            tag = Tag.objects.create(name="Fragment Tag", organization=system_org)
+            tag = Tag.objects.create(name="Navigation Tag", organization=system_org)
             post = Post.objects.create(
                 title="Tagged Post",
                 author=author_user,
@@ -1073,23 +1082,23 @@ class TestBlogHtmxFragments:
             response = htmx_request(client, "get", url, current_url=url)
 
         assert response.status_code == 200
-        assert "HX-Request" in response["Vary"]
         html = response.content.decode()
         assert "Tagged Post" in html
-        assert 'Posts tagged with "Fragment Tag"' in html
+        assert 'Posts tagged with "Navigation Tag"' in html
         assert (
             f'<a class="qs-btn qs-btn-link" href="{reverse("quickscale_blog:post_list")}">'
             in html
         )
-        assert "<html" not in html
+        assert "<html" in html
+        assert 'id="blog-root"' in html
 
-    def test_category_list_htmx_request_returns_the_results_fragment(
+    def test_category_list_htmx_request_returns_the_full_page(
         self, client, author_user, system_org, blog_org_scope
     ):
-        """The category page serves its own fragment, heading included."""
+        """The category page answers every request with its complete page."""
         with blog_org_scope(system_org):
             category = Category.objects.create(
-                name="Fragment Category", organization=system_org
+                name="Navigation Category", organization=system_org
             )
             Post.objects.create(
                 title="Categorized Post",
@@ -1105,15 +1114,127 @@ class TestBlogHtmxFragments:
             response = htmx_request(client, "get", url, current_url=url)
 
         assert response.status_code == 200
-        assert "HX-Request" in response["Vary"]
         html = response.content.decode()
         assert "Categorized Post" in html
-        assert "Fragment Category" in html
+        assert "Navigation Category" in html
         assert (
             f'<a class="qs-btn qs-btn-link" href="{reverse("quickscale_blog:post_list")}">'
             in html
         )
-        assert "<html" not in html
+        assert "<html" in html
+        assert 'id="blog-root"' in html
+
+    def test_list_responses_vary_on_hx_request_at_the_cache_boundary(
+        self, client, author_user, system_org, settings, blog_org_scope
+    ):
+        """Public caching keeps HX responses private behind the same Vary.
+
+        The public cache answers a plain anonymous request publicly and an
+        HX request privately on the same URL, so both responses must vary on
+        ``HX-Request`` or a shared cache can serve one for the other.
+        """
+        settings.QS_PUBLIC_CACHING = True
+        with blog_org_scope(system_org):
+            category = Category.objects.create(
+                name="Cache Category", organization=system_org
+            )
+            tag = Tag.objects.create(name="Cache Tag", organization=system_org)
+            post = Post.objects.create(
+                title="Cache Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                category=category,
+                organization=system_org,
+            )
+            post.tags.add(tag)
+
+        urls = [
+            reverse("quickscale_blog:post_list"),
+            reverse("quickscale_blog:category_list", args=[category.slug]),
+            reverse("quickscale_blog:tag_list", args=[tag.slug]),
+        ]
+
+        with blog_org_scope(None):
+            for url in urls:
+                plain = Client().get(url)
+                htmx = htmx_request(Client(), "get", url, current_url=url)
+
+                assert plain["Cache-Control"] == PUBLIC_CACHE_CONTROL, url
+                assert "HX-Request" in plain["Vary"], url
+                assert htmx["Cache-Control"] == PRIVATE_CACHE_CONTROL, url
+                assert "HX-Request" in htmx["Vary"], url
+
+    def test_warmed_plain_response_is_reused_but_hx_reaches_the_origin(
+        self, client, author_user, system_org, settings, blog_org_scope
+    ):
+        """A cache on the request path reuses the plain response, misses HX."""
+        settings.QS_PUBLIC_CACHING = True
+        with blog_org_scope(system_org):
+            post = Post.objects.create(
+                title="Warm Cache Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+
+        url = reverse("quickscale_blog:post_list")
+        middleware = [
+            "django.middleware.cache.CacheMiddleware",
+            *django_settings.MIDDLEWARE,
+        ]
+        django_cache.clear()
+        try:
+            with override_settings(MIDDLEWARE=middleware, CACHE_MIDDLEWARE_SECONDS=60):
+                with blog_org_scope(None):
+                    first = Client().get(url)
+                    assert "Warm Cache Post" in first.content.decode()
+                    assert first["Cache-Control"] == PUBLIC_CACHE_CONTROL
+
+                    with blog_org_scope(system_org):
+                        post.delete()
+
+                    reused = Client().get(url)
+                    assert "Warm Cache Post" in reused.content.decode()
+
+                    htmx = htmx_request(Client(), "get", url, current_url=url)
+                    assert "Warm Cache Post" not in htmx.content.decode()
+                    assert htmx["Cache-Control"] == PRIVATE_CACHE_CONTROL
+        finally:
+            django_cache.clear()
+
+    def test_list_renders_unlinked_labels_for_unroutable_taxonomy(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """A post with empty-slug category/tag still renders its list card."""
+        with blog_org_scope(system_org):
+            category = Category.objects.create(
+                name="日本語カテゴリ", organization=system_org
+            )
+            tag = Tag.objects.create(name="日本語タグ", organization=system_org)
+            assert category.slug == ""
+            assert tag.slug == ""
+            post = Post.objects.create(
+                title="Unroutable Taxonomy Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                category=category,
+                organization=system_org,
+            )
+            post.tags.add(tag)
+
+        with blog_org_scope(None):
+            response = client.get(reverse("quickscale_blog:post_list"))
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert "Unroutable Taxonomy Post" in html
+        assert "日本語カテゴリ" in html
+        assert "日本語タグ" in html
+        assert 'href="/blog/category/"' not in html
+        assert 'href="/blog/tag/"' not in html
 
 
 @pytest.mark.django_db

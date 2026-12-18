@@ -801,8 +801,25 @@ steps:
       - "Where analytics is installed or is being added, complete the CSP cutover first (`posthog-csp-from-configured-host`: the `posthog_host` setting, settings composition and the `{% qs_public_config %}` shell line), then adopt the shipped server-rendered-config reader and its browser initialization from a clean tree (a customized reader carries the same server-block parsing and init options): in `frontend/src/analytics.ts` pass `defaults: '2026-08-30'` and `capture_pageview: { path: true, search: true }` alongside the configured `api_host`, so the browser applies the recommended defaults snapshot and captures a pageview on client-side route changes (pathname or query-string, such as HTMX pagination) as well as first load while `person_profiles: 'identified_only'` stays; in `frontend/src/posthog-js.d.ts` declare `defaults?: '2026-08-30'` and widen `capture_pageview` to `boolean | 'history_change' | CapturePageviewOptions` with `path`, `search` and `hash` boolean members, so `pnpm build` type-checks the new init options. Complete the SDK refresh in the same clean tree (`posthog-frontend-sdk-refresh-2026-12`: raise the `posthog-js` floor to `^1.458.9`, run `pnpm update posthog-js`, and hold `frontend/package.json` and `frontend/pnpm-lock.yaml` in the same clean tree) and every other applicable non-deferable edit in the same clean tree (the `.dockerignore` removal-recovery exclusion of `merged-ignore-and-redaction-resolution` included), then rebuild the frontend bundle (`pnpm build` in `frontend/`) and commit all files. Run one plain `quickscale update` where Analytics is already embedded. Where Analytics is being installed (including a dependency-driven install), first run that update to refresh any older embeds already in the project, then run one `quickscale apply` to install it; an apply that only adds a module leaves outstanding source checks on older embeds in place and its post-write gate refuses. This is an informational step: no check verifies these user-owned frontend files and the update or apply records the step without a file witness, so a project that customized its reader carries the same options and declaration into its own copies as its own adoption."
       - "The update or apply above delivers the embedded change; redeploy after it: `capture_event` now sends every anonymous distinct ID (`anonymous:<id>`) with `options={\"process_person_profile\": False}`, so an anonymous server event creates no PostHog person profile; an identified capture (the signed-in user's primary key when authenticated identity linkage is enabled) keeps the SDK default person handling unchanged. The embedded module delivered by the update carries the marker, and no project-side text check records this step. No data migration runs."
 
-  - id: forms-public-page-metadata
+  - id: blog-native-taxonomy-navigation
     order: 247
+    class: manual
+    content_check:
+      requires_modules: [blog]
+      targets:
+        - path: "modules/blog/src/quickscale_modules_blog/views.py"
+          contains: "BlogListCacheVaryMixin"
+        - path: "modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/_post_card.html"
+          contains: "as tag_url"
+        - path: "modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/_pagination.html"
+          contains: "href=first_page_query %}"
+    minimum: "0.91.0"
+    title: "Adopt native Blog taxonomy and pagination navigation"
+    adoption_steps:
+      - "Update the embedded blog module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: blog tag and pagination links are ordinary anchors instead of htmx fragment swaps, so a reader with or without JavaScript — and on history back or forward — receives the complete document for the URL, including its title, canonical and robots metadata; a tag or category whose slug cannot reverse renders as an unlinked label instead of breaking the list. Projects overriding the blog post-card or pagination templates must remove the `hx-get` and `hx-push-url` attributes (and any fragment assumptions) from their copies, which otherwise keep the retired swap behavior against the now-complete responses. The check reads the shipped blog views, post-card and pagination markers, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed for stock templates and no data migration runs."
+
+  - id: forms-public-page-metadata
+    order: 248
     class: manual
     content_check:
       requires_modules: [forms]
