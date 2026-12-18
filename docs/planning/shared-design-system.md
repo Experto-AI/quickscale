@@ -170,7 +170,7 @@ catch-all). Both are built in step 5.
 | Page | Examples | Head | Body |
 |---|---|---|---|
 | Public and content pages | landing, pricing, about, blog index/posts/tags, listings index and detail, docs, per-org public pages, social public pages (link tree, embeds), public forms (`/forms/:slug`), auth pages | SEO head | Templates + kit partials, htmx/Alpine as needed |
-| Filtered, searched, page 2+ views | listings filters, search results, blog page 2+ | SEO head, `noindex` + canonical to the unfiltered page where the filter set should not be indexed | Same templates, htmx with `hx-push-url` |
+| Filtered, searched, page 2+ views | listings filters, search results, blog page 2+ | SEO head, `noindex` + canonical to the unfiltered page where the filter set should not be indexed | Same templates, htmx with `hx-push-url` (blog page 2+ loads natively since SA554: a partial swap cannot update the complete head; the htmx examples here are the listings pattern) |
 | Rich widgets on those pages | map search, calculators | — | island; indexable text stays in the template |
 | Drafts and previews | unpublished posts and listings | `noindex` | Same template view behind a permission check |
 | Logged-in app | dashboard, orgs, profile, settings, billing dashboard and checkout results, CRM | — (`noindex`) | Templates on kit partials, htmx/Alpine; screen islands where a region is an app |
@@ -641,7 +641,9 @@ Ship `quickscale_ui` as a
    get a 301. `quickscale check` fails when module-declared URL prefixes overlap.
 6. **Blog.** Move the blog module's templates onto kit partials, delete `blog.css`, keep
    only prose styles (possibly `@tailwindcss/typography`). Pagination and tag filters through
-   htmx. JSON-LD `BlogPosting` (allowed by the rewritten blog scope boundary, section 3).
+   htmx (original step; superseded for blog by SA554: pagination and tag links are plain
+   anchors because a partial swap cannot update the complete head). JSON-LD `BlogPosting`
+   (allowed by the rewritten blog scope boundary, section 3).
 7. **Listings.** Same for the listings module: index with htmx filters and `hx-push-url`, detail
    with JSON-LD, gallery through Alpine and `<dialog>`. Delete `listings.css`.
 8. **Auth.** allauth's templates are the auth UI, moved onto kit partials; delete `auth.css`.

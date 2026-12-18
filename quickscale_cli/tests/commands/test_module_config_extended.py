@@ -1269,8 +1269,8 @@ class TestFormsModuleConfig:
     @patch("quickscale_cli.commands.module_config.click.prompt")
     @patch("quickscale_cli.commands.module_config.click.confirm")
     def test_configure_forms_interactive(self, mock_confirm, mock_prompt):
-        mock_confirm.side_effect = [False, False, False]
-        mock_prompt.side_effect = [40, 25, "10/minute", 30]
+        mock_confirm.side_effect = [False, False, False, False]
+        mock_prompt.side_effect = [40, 25, 5, 7200, "10/minute", 30]
 
         config = MODULE_CONFIGURATOR_REGISTRY["forms"].configure(non_interactive=False)
 
@@ -1279,6 +1279,9 @@ class TestFormsModuleConfig:
             "submissions_per_page": 40,
             "per_page": 25,
             "spam_protection_enabled": False,
+            "signed_time_token_enabled": False,
+            "signed_time_token_min_age_seconds": 5,
+            "signed_time_token_max_age_seconds": 7200,
             "rate_limit": "10/minute",
             "retention_days": 30,
             "api_enabled": False,

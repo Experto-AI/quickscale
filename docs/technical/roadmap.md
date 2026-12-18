@@ -193,9 +193,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 3 | — | Optional |
-| SA576 | Apply Forms public metadata through the packaged hook | 2 | — | Optional |
-| SA627 | Add an optional signed time token to Forms submissions | 2 | — | Optional |
 | QST18 | Key contract steps by release version | 1 | — | Optional |
 | QST19 | Replace the history-walking vintage gate with diff checks | 1 | QST18 | Optional |
 | QST29 | Plan a three-way merge updater for site-owned files | 1 | QST19 | Optional |
@@ -216,26 +213,26 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 2 | — | — | SA576 → SA627 |
+| 2 | — | — | — |
 | 1 | — | — | QST18 → QST19 → QST29 |
-| 3 | — | — | SA554 |
+| 3 | — | — | — |
 | 4 | — | — | QST30 |
 
 ```text
          Before migration                Before publication     After release
-Track 2: — ► — ► SA576 → SA627
+Track 2: — ► — ► —
 Track 1: — ► — ► QST18 → QST19 … QST29
-Track 3: — ► — ► SA554
+Track 3: — ► — ► —
 Track 4: — ► — ► QST30
-Next ready work: QST18 (Track 1), SA576 (Track 2), SA554 (Track 3), QST30 (Track 4)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 2 | SA576 | yes: no open dependency | yes: no open dependency | task tier | after a clean review, serialized queue | — |
-| 1 | QST18 | yes: no open dependency | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA554 | yes: no open dependency | yes: no open dependency | task tier | after a clean review, serialized queue | — |
-| 4 | QST30 | yes: no open dependency | yes: no open dependency | task tier + generated-project lane | after a clean review, serialized queue | — |
+| 2 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
+| 1 | QST18 | in progress in `quickscale-wt-track1` (1 commits ahead) | no: user triage of the open findings | task tier + vintage gate | after a clean review of 93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD, serialized queue | — |
+| 3 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
+| 4 | QST30 | in progress in `quickscale-wt-track4` (dirty tree) | yes: no open dependency | task tier + generated-project lane | after a clean review, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -357,7 +354,21 @@ by walking git history; released step files are append-only. Recorded in
   `adoption_verification.py`. The ID-less-vintage duplicate-key advisory is
   decided: duplicate version keys refuse across all vintages including
   ID-less entries carrying an explicit key, and an ID-less vintage with no
-  derivable key stays pending and blocks derivation. Next: C, starting C1.
+  derivable key stays pending and blocks derivation. Slice C1 advanced: checkpoint
+  `edfffb478ed021e68673d7b14a4330593ea37bec` on `wt-track1`, not merged, green (`make check-change` exit 0;
+  snapshot `refs/salvage/QST18-20261218T1232`). Two delivery cycles ended without a clean round: user triage
+  (keep, defer or drop each closure criterion) is required before another cycle.
+  **Closure criteria** (1) Make apply's post-write `enforce_adoption_content` and deploy's witness admission
+  `declared_check_target_paths` (`deployment_commands.py:278`) use the covering-scalar floor window like
+  shared enforcement/pending/recording, or explicitly refuse with a recovery path, keeping the read-only
+  all-steps diagnostic window and completed keyed retry; exercise a retired manual witness through both
+  boundaries and reconcile docs if an exception remains. (2) Provide a supported module-vintage recording
+  path or explicit refusal naming recovery when confirmation reports an already-recorded project while an
+  installed module vintage is uncredited; keep byte-identical retries without new evidence. One actionable window at every boundary; explicit module obligation path, not another scalar guard.
+  **Sizing** Tier 2-full C1 closure (2 C1-owned files, deploy caller if needed; ~2,000 lines read, <150
+  changed, ~8 edit sites, two boundary controls) plus one resume cycle re-reviewing
+  `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD` and the task tier plus vintage gate; no split.
+  **Resume** Read `git log -1 edfffb478ed021e68673d7b14a4330593ea37bec` first. The next delivery reviews `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD` as one delta, checkpoint included.
 
 - [ ] **QST19 — Replace the history-walking vintage gate with diff checks. Tier 2-full, Track 1.**
   After release. **Problem** `make check-project-contract-vintage` (`scripts/gates.mk`) checks
@@ -439,40 +450,9 @@ by walking git history; released step files are append-only. Recorded in
 
 #### Post-release audit work
 
-- [ ] **SA576 — Apply Forms public metadata through the packaged hook. Tier 2-full, Track 2.**
-  After release. **Ownership** Forms public page view. **Scope and acceptance** Reuse the starter
-  metadata contract and prove canonical and missing-context behavior on declared public routes.
-  **Audit** T `public-page-seo-head`. **Dependencies** none. **Files** `quickscale_modules/forms/src/quickscale_modules_forms/views.py`, `quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html`.
-  Enumerate declared public routes and cover unpublished, preview, or tokenized access
-  where present. The kit must classify these before choosing whether to emit a public canonical.
+- [x] **SA576 — Apply Forms public metadata through the packaged hook. Tier 2-full, Track 2.**
 
-- [ ] **SA627 — Add an optional signed time token to Forms submissions. Tier 2-full, Track 2.**
-  After release. **Problem** (raised 2026-12-14, experto-ai-web's contact form is spammed by bots):
-  the honeypot (`_hp_name`) is Forms' only bot check besides the submit throttle, and it misses
-  scripts that post straight to the submit API, since leaving the field out passes. Content
-  heuristics and third-party CAPTCHAs (Turnstile, hCaptcha) were discarded (user decision
-  2026-12-14); this ticket is the chosen check (a proof-of-work layer is a watch under Deferred and monitored). **Scope** A new per-form option, off
-  by default behind a module setting like `spam_protection_enabled`: the server issues a token
-  signed with `django.core.signing` (salted with the form and its organization) that carries its
-  issue time; the form schema API (`FormSchemaAPIView`, next to the honeypot marker the serializer
-  adds) and `form_page.html` hand it out, and the submit service checks it. A submission whose
-  token is missing, invalid, for another form, younger than a minimum age (about 3 s) or older
-  than a maximum age (about 1 h) is stored with `is_spam=True` and answered with the normal success
-  response, the same way the honeypot treats a filled trap. Both ages are module options with
-  manifest validation. No database table and no third-party service. **Threat model** Actors: a
-  bot that posts straight to the submit API and a bot that fills the rendered page; a re-run is a
-  new submission with no state to recover. Out of scope: replaying one valid token many times
-  within its lifetime (the submit throttle bounds it) and bots running a full browser that waits.
-  **Files** (starting points) `quickscale_modules/forms/module.yml`,
-  `quickscale_modules/forms/src/quickscale_modules_forms/{models,services,serializers,views}.py`,
-  `quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html`,
-  their tests and the module README. **Acceptance** With the option on: a direct API post without
-  a token, a forged or other-form token, a submission under the minimum age and one past the
-  maximum age are each stored as spam and get the normal success response; a valid token
-  submitted in the window is accepted. With the option off, behavior is unchanged. The README shows
-  how a site-owned frontend (experto-ai-web's and bap-web's Alpine contact forms) fetches the token
-  and sends it back; adopting it on those sites is site work recorded at delivery.
-  **Dependencies** none. **Gate** Task tier with the forms module suite. why → user decision 2026-12-14
+- [x] **SA627 — Add an optional signed time token to Forms submissions. Tier 2-full, Track 2.**
 
 #### Roadmap tooling and ticket-ID sweep
 
@@ -485,11 +465,7 @@ against its integration branch and by inspecting its working tree.
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 
-- [ ] **SA554 — Keep enhanced Blog taxonomy navigation and its metadata in sync. Tier 2-full, Track 3.**
-  After release. **Ownership** Blog taxonomy routes and links. **Scope and acceptance** Use full
-  navigation where current partial swaps cannot update the complete head through the shared
-  contract. Prove JS-on, JS-off and history loads agree with direct load.
-  **Audit** T `blog-taxonomy-navigation-head`. **Dependencies** none. **Files** `quickscale_modules/blog/src/quickscale_modules_blog/views.py`, `quickscale_modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/_post_card.html`, `quickscale_modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/tag_list.html`.
+- [x] **SA554 — Keep enhanced Blog taxonomy navigation and its metadata in sync.**
 
 ### Track 4 — Embedded module behavior
 
@@ -510,7 +486,26 @@ against its integration branch and by inspecting its working tree.
   with no API settings call; a plan that would delete an undeclared variable or volume refuses
   before apply; both sites deploy with unchanged settings. **Threat model** Railway's apply
   deletes resources its file omits. **Dependencies** none. **Gate** Task tier with the
-  generated-project lane. why → user decision 2026-12-18, Config as Code deprecation
+  generated-project lane.
+  **Progress** Checkpoint `abf5f64b1f79b954880a18de169015cbbdcd2173` on `wt-track4`, not merged,
+  green (`make check-change` exit 0 on the checkpoint tree; salvage snapshot
+  `refs/salvage/QST30-20261218T1220`). Done: generated file reproduces the settings, no-API-settings
+  apply, destructive-plan refusal. Not started: both-sites cutover (operator-gated; Deferred lead).
+  Two delivery cycles ended without a clean round, so the next dispatch is user triage
+  (keep, defer or drop the closure criterion below), recorded here before another cycle.
+  **Closure criteria** (in order) Synchronize every operator instruction that still describes
+  plan/apply output as live proof — the deployment guide's manual sequence, the
+  generated-project structure contract, the migration and publish procedures, and the generated
+  migration handoff — so each requires same-target live settings verification before a manual
+  upload and stops presenting plan/apply output as proof the settings are live; then merge
+  `v91` (roadmap board; re-derive the 0.91.0 step order), re-review, run the task gate over the
+  merged tree, and merge back only on a clean result.
+  **Sizing for what remains** Tier 1 documentation sync (about 6 files) plus one Tier 2-full
+  resume cycle re-reviewing `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD` and the
+  merged-tree task gate; no split.
+  **Resume** Read `git log -1 abf5f64b1f79b954880a18de169015cbbdcd2173` first. The next delivery
+  reviews `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD` as one delta, checkpoint included.
+  why → user decision 2026-12-18, Config as Code deprecation
 
 ## Out of scope
 
@@ -546,7 +541,7 @@ gate ownership while keeping each cutover green. Unchanged: product packages, th
 | N4 | **Track 2.** `analytics` + `storage`: package, label, tag library, command, `app_name`, templates, settings, keys; no migrations or RLS. | N3 | 2-full | Revert; both module integration suites, conventions; downstream table counts and analytics/storage settings and entry-point parity. |
 | N5 | **Track 2.** `notifications` + `backups`: package, label, tables, constraints, `django_migrations`, content types, permissions, commands, templates, manifests, settings, keys. | N3 | 2-full | Pre-release backup restore; module integration, conventions; downstream table counts, notification/provider configuration and backup catalog parity. |
 | N6 | **Track 2.** `blog` + `listings`: package, label, constraints, 4 migrations, RLS targets, `django_migrations`, content types, permissions, templates/static, namespaces, settings, keys. | N3 | 2-full | Pre-release backup restore; module integration, `pg_policies` 22/44 parity against an inventory captured before MIG, downstream parity. |
-| N7 | **Track 2.** `crm` + `forms`: package, label, constraints, 3 migrations, composite FKs, RLS targets, `django_migrations`, content types, permissions, commands, settings, keys. | N3 | 2-full | Pre-release backup restore; module integration, composite-FK/RLS conformance with negative cross-tenant writes and catalog parity, downstream parity. |
+| N7 | **Track 2.** `crm` + `forms`: package, label, constraints, 4 migrations, composite FKs, RLS targets, `django_migrations`, content types, permissions, commands, settings, keys. | N3 | 2-full | Pre-release backup restore; module integration, composite-FK/RLS conformance with negative cross-tenant writes and catalog parity, downstream parity. |
 | N8 | **Track 2.** `billing` + `social`: package, label, constraints, 3 migrations, RLS targets, `django_migrations`, content types, permissions, provider keys, templates, settings. | N3 | 2-full | Pre-release backup restore; module integration, RLS conformance, provider key and downstream data parity. |
 | N11 | **Track 1.** Theme identity switch, one atomic green slice: `config_schema.py`, `theme_validation.py`, `generator.py`, `git mv themes/showcase_react themes/standard`, remove SA487 in `vite.config.ts` and emitted text in `quickscale_core/src/quickscale_core/generator/dev_proxy_routes.py`, SA391 in emitted text in `quickscale_core/src/quickscale_core/generator/island_entries.py`, SA377 in `e2e/public-pages.spec.ts`, and SA29 in `generator/templates/README.md.j2`, 6 Jinja theme gates, ~10 CLI labels/messages, contract/adoption step, and every affected test/gate pin. | — | 2-full | Revert; theme/generator/CLI tests, generated posture/automation, `check-project-contract-vintage`, existing-project apply with adoption. |
 | N12 | **Track 1.** Theme docs and remaining gate pins: 22 docs, script registries and suppressions, non-blocking test pins; `git grep showcase_react` intentional only. | N11 | 2-full | Revert; core/CLI suites, `make check-release`. |
@@ -664,9 +659,6 @@ In this naming batch, durable-record changes are limited to the accepted table r
   namespace vacancy through the daemon (labelled containers and volumes, unreachable daemon fails),
   rebuild the fixture after a split repair after stopping and verifying its owned stack, and,
   optionally and never enforced, pin `manage` commands to the fixture's project. (found in SA624)
-- The orgs throttle-inventory test pins the Forms `submit_public_form` resolver call at
-  `services.py:228`, while the scalar-field delivery moved it to line 254; the pin fails
-  identically on `v91` until the owning orgs test is updated. (found in SA529)
 - Forms presets set `layout_hint` (`half_left`/`half_right`) and the schema exposes it, but the
   form page template never reads it, so fields always stack full-width. (found in SA531)
 - The Forms retention backlog test matches the SQL batch limit as a substring (`LIMIT 2` also matches `LIMIT 200`); compare the numeric limit token instead. (found in SA532)
@@ -696,6 +688,8 @@ In this naming batch, durable-record changes are limited to the accepted table r
   repeat that entry at C4 closeout (distinct delivered behavior still gets its own entry). (found in QST18)
 - Restoring an older valid local verification sidecar after a newer remote append overwrites the newer remote history on the next append, because the classifier accepts any readable reports list; recovery must restore the exact current generation. (found in SA525)
 - The backups module integration run reports `_owner_probe.py` at 13% coverage, below the 80% per-file floor, identically on `v91`; its dedicated controls live in the core restore-boundary unit suite, outside the module-scoped coverage measurement. (found in SA525)
+- Listings filter navigation swaps only the results region, so a filtered page's head (including its noindex metadata) stays from the unfiltered page; apply the blog full-navigation pattern there when listings is next owned. (found in SA554)
+- The blog post-detail header links its category and tags with inline URL reversals, so a post carrying an empty-slug category or tag fails to render; apply the post-card unlinked-label fallback there when `post_detail.html` is next owned. (found in SA554)
 
 **Additional activation watches.** Automated restore fencing, concurrent retention and
 unattended multi-surface DR retry stay out of scope under Operating Scale (see the operator

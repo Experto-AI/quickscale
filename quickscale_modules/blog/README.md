@@ -124,9 +124,10 @@ There are no `/orgs/<slug>/blog/...` paths: the active organization is resolved 
 `request.org` at runtime (the System organization for anonymous readers, the session or personal
 organization for authenticated readers).
 
-The list, category and tag pages are ordinary pages enhanced with htmx: pagination links and tag
-links swap the page's content region from the page URL and push the new URL (`hx-push-url`), so a
-copied or reloaded link returns the full page. Without htmx, the same links navigate normally.
+The list, category and tag pages are ordinary full pages. Tag links and pagination links are
+plain anchors, so with or without JavaScript — and on history back or forward — the reader loads
+the complete page for the URL, including the head metadata (title, canonical, description and
+robots) that page renders; no blog navigation swaps a content fragment.
 
 ## Management commands
 
@@ -156,9 +157,9 @@ A manual installation embeds the orgs baseline first, then adds `rest_framework`
 render through), `django_vite` (the `django-vite` package's app, which serves the post-detail
 island entry), and `quickscale_modules_blog` to `INSTALLED_APPS`, adds
 `quickscale_modules_orgs.middleware.TenantMiddleware` after the session and authentication
-middleware, adds `django_htmx.middleware.HtmxMiddleware` followed by
-`quickscale_ui.middleware.QuickScaleHtmxMiddleware` (the list pages read `request.htmx`), sets the
-required `MEDIA_URL` (non-trivial), `QS_BLOG_RSS_ENABLED`, and `DJANGO_VITE` settings (the
+middleware (the blog pages make no htmx requests, so the `django_htmx` and kit
+htmx middleware pair is project-wide wiring for projects that use kit htmx surfaces, not a blog
+prerequisite), sets the required `MEDIA_URL` (non-trivial), `QS_BLOG_RSS_ENABLED`, and `DJANGO_VITE` settings (the
 `static/frontend/.vite/manifest.json` manifest and the `frontend` static prefix),
 relies on storage's shared staff-guarded Markdownx editor mount, and composes DRF through
 `quickscale_core.runtime.settings.compose_rest_framework` (the shared error handler, core's

@@ -46,15 +46,19 @@ from quickscale_core.runtime import (
     PlainListPagination,
     QuickscaleScopedRateThrottle,
     QuickscaleSessionAuthentication,
+    build_seo,
 )
 from quickscale_modules_forms import services
 from quickscale_modules_forms.exceptions import FormNotFoundError, FormsValidationError
 from quickscale_modules_forms.models import (
     HONEYPOT_FIELD_NAME,
+    TIME_TOKEN_FIELD_NAME,
     Form,
     FormField,
     FormFieldValue,
+    is_form_signed_time_token_enabled,
     is_form_spam_protection_enabled,
+    issue_signed_time_token,
 )
 from quickscale_modules_forms.serializers import (
     AdminFormListSerializer,
@@ -65,6 +69,7 @@ from quickscale_modules_forms.serializers import (
 from quickscale_modules_orgs.models import OrgRole
 from quickscale_modules_orgs.permissions import HasOrgRole
 from quickscale_modules_orgs.public_context import PublicReadPresentationMixin
+from quickscale_ui.pages import PublicPageMixin
 
 
 class FormsAdminApiMixin:
@@ -516,7 +521,9 @@ def _has_usable_options(field: FormField) -> bool:
     return any(isinstance(option, dict) and "value" in option for option in options)
 
 
-def _submitted_payload(request: Any, fields: list[FormField]) -> dict[str, Any]:
+def _submitted_payload(
+    request: Any, form: Form, fields: list[FormField]
+) -> dict[str, Any]:
     """Map the browser form body onto the service's submitted payload.
 
     A checkbox without declared options is the shipped boolean control: its
@@ -527,7 +534,12 @@ def _submitted_payload(request: Any, fields: list[FormField]) -> dict[str, Any]:
     repeated parameter arrives as the list of values and the service
     rejects the over-cardinality submission instead of silently keeping
     the first or last one.  Unknown keys are ignored here; the public API
-    keeps its strict unknown-field refusal.
+    keeps its strict unknown-field refusal.  The time-token input is
+    forwarded only while screening is enabled for the form and no
+    configured field owns its name, so a field defined before the
+    reservation keeps its normalized answer and a stale hidden input on a
+    page rendered under screening is ignored once screening is off; the
+    honeypot input keeps its shipped extraction unchanged.
     """
     payload: dict[str, Any] = {}
     for field in fields:
@@ -545,7 +557,31 @@ def _submitted_payload(request: Any, fields: list[FormField]) -> dict[str, Any]:
             payload[field.name] = values[0] if values else ""
     if HONEYPOT_FIELD_NAME in request.POST:
         payload[HONEYPOT_FIELD_NAME] = request.POST.get(HONEYPOT_FIELD_NAME, "")
+    field_names = {field.name for field in fields}
+    if (
+        TIME_TOKEN_FIELD_NAME in request.POST
+        and TIME_TOKEN_FIELD_NAME not in field_names
+        and is_form_signed_time_token_enabled(form)
+    ):
+        payload[TIME_TOKEN_FIELD_NAME] = request.POST.get(TIME_TOKEN_FIELD_NAME, "")
     return payload
+
+
+def _signed_time_token_for_page(form: Form, submitted: Any) -> str:
+    """Return the token the page hands out for *form*, or "" when disabled.
+
+    A validation re-render hands back the token the submitter sent, so its
+    age still counts from the original issue rather than restarting at
+    the error; a fresh render issues a new token.
+    """
+    if not is_form_signed_time_token_enabled(form):
+        return ""
+    candidate = (
+        submitted.get(TIME_TOKEN_FIELD_NAME, "") if submitted is not None else ""
+    )
+    if isinstance(candidate, str) and candidate:
+        return candidate
+    return issue_signed_time_token(form)
 
 
 class _SubmissionThrottleView:
@@ -560,14 +596,16 @@ def _submission_throttled(request: Any) -> bool:
     return not throttle.allow_request(DRFRequest(request), _SubmissionThrottleView)
 
 
-class FormPageView(FormPagePublicReadMixin, TemplateView):
+class FormPageView(PublicPageMixin, FormPagePublicReadMixin, TemplateView):
     """Public server-rendered form page.
 
     GET renders the active form's fields on the kit; POST validates through
     the same service the JSON adapter uses, re-renders with HTTP 422 on a
     field error, and redirects on acceptance.
     The page is public by design, so it declares the public-read mixin
-    (rule 19).
+    (rule 19) and the kit's public page classification: only an active
+    public form renders, and it supplies canonical seo metadata built from
+    the form's title and description with the request path as canonical.
     """
 
     template_name = "quickscale_forms/form_page.html"
@@ -608,6 +646,13 @@ class FormPageView(FormPagePublicReadMixin, TemplateView):
                     submitted = self.request.POST
                 context.update(
                     {
+                        "seo": build_seo(
+                            form.title,
+                            description=form.description,
+                            canonical=self.request.build_absolute_uri(
+                                self.request.path
+                            ),
+                        ),
                         "slug": slug,
                         "form_definition": form,
                         "fields": _field_rows(
@@ -622,6 +667,14 @@ class FormPageView(FormPagePublicReadMixin, TemplateView):
                             HONEYPOT_FIELD_NAME
                             if is_form_spam_protection_enabled(form)
                             else ""
+                        ),
+                        "time_token_name": (
+                            TIME_TOKEN_FIELD_NAME
+                            if is_form_signed_time_token_enabled(form)
+                            else ""
+                        ),
+                        "signed_time_token": _signed_time_token_for_page(
+                            form, submitted
                         ),
                     }
                 )
@@ -640,7 +693,7 @@ class FormPageView(FormPagePublicReadMixin, TemplateView):
         try:
             with services.public_form_scope(slug=slug) as form:
                 fields = list(form.fields.filter(is_active=True).order_by("order"))
-                payload = _submitted_payload(request, fields)
+                payload = _submitted_payload(request, form, fields)
                 result = services.submit_public_form(
                     form=form,
                     data=payload,
