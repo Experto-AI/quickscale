@@ -193,7 +193,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 3 | — | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 2 | — | Optional |
 | SA627 | Add an optional signed time token to Forms submissions | 2 | — | Optional |
 | QST18 | Key contract steps by release version | 1 | — | Optional |
@@ -218,24 +217,24 @@ a join and reads the merged files.
 |---|---|---|---|
 | 2 | — | — | SA576 → SA627 |
 | 1 | — | — | QST18 → QST19 → QST29 |
-| 3 | — | — | SA554 |
+| 3 | — | — | — |
 | 4 | — | — | QST30 |
 
 ```text
          Before migration                Before publication     After release
 Track 2: — ► — ► SA576 → SA627
 Track 1: — ► — ► QST18 → QST19 … QST29
-Track 3: — ► — ► SA554
+Track 3: — ► — ► —
 Track 4: — ► — ► QST30
-Next ready work: QST18 (Track 1), SA576 (Track 2), SA554 (Track 3), QST30 (Track 4)
+Next ready work: QST18 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 2 | SA576 | yes: no open dependency | yes: no open dependency | task tier | after a clean review, serialized queue | — |
+| 2 | SA576 | in progress in `quickscale-wt-track2` (dirty tree) | yes: no open dependency | task tier | after a clean review, serialized queue | — |
 | 1 | QST18 | yes: no open dependency | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA554 | yes: no open dependency | yes: no open dependency | task tier | after a clean review, serialized queue | — |
-| 4 | QST30 | yes: no open dependency | yes: no open dependency | task tier + generated-project lane | after a clean review, serialized queue | — |
+| 3 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
+| 4 | QST30 | in progress in `quickscale-wt-track4` (dirty tree) | yes: no open dependency | task tier + generated-project lane | after a clean review, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -485,11 +484,7 @@ against its integration branch and by inspecting its working tree.
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 
-- [ ] **SA554 — Keep enhanced Blog taxonomy navigation and its metadata in sync. Tier 2-full, Track 3.**
-  After release. **Ownership** Blog taxonomy routes and links. **Scope and acceptance** Use full
-  navigation where current partial swaps cannot update the complete head through the shared
-  contract. Prove JS-on, JS-off and history loads agree with direct load.
-  **Audit** T `blog-taxonomy-navigation-head`. **Dependencies** none. **Files** `quickscale_modules/blog/src/quickscale_modules_blog/views.py`, `quickscale_modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/_post_card.html`, `quickscale_modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/tag_list.html`.
+- [x] **SA554 — Keep enhanced Blog taxonomy navigation and its metadata in sync.**
 
 ### Track 4 — Embedded module behavior
 
@@ -696,6 +691,8 @@ In this naming batch, durable-record changes are limited to the accepted table r
   repeat that entry at C4 closeout (distinct delivered behavior still gets its own entry). (found in QST18)
 - Restoring an older valid local verification sidecar after a newer remote append overwrites the newer remote history on the next append, because the classifier accepts any readable reports list; recovery must restore the exact current generation. (found in SA525)
 - The backups module integration run reports `_owner_probe.py` at 13% coverage, below the 80% per-file floor, identically on `v91`; its dedicated controls live in the core restore-boundary unit suite, outside the module-scoped coverage measurement. (found in SA525)
+- Listings filter navigation swaps only the results region, so a filtered page's head (including its noindex metadata) stays from the unfiltered page; apply the blog full-navigation pattern there when listings is next owned. (found in SA554)
+- The blog post-detail header links its category and tags with inline URL reversals, so a post carrying an empty-slug category or tag fails to render; apply the post-card unlinked-label fallback there when `post_detail.html` is next owned. (found in SA554)
 
 **Additional activation watches.** Automated restore fencing, concurrent retention and
 unattended multi-surface DR retry stay out of scope under Operating Scale (see the operator

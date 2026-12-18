@@ -4,9 +4,7 @@
 {% block title %}{{ category.name }} - Blog{% endblock %}
 
 {% block blog_content %}
-<div id="blog-root" aria-live="polite"
-     hx-target="#blog-root" hx-swap="innerHTML">
-    {% partialdef results inline %}
+<div id="blog-root">
     <div data-view="category" class="space-y-6">
         {% url 'quickscale_blog:post_list' as blog_url %}
         <section class="space-y-3">
@@ -35,6 +33,5 @@
             {% endif %}
         </div>
     </div>
-    {% endpartialdef %}
 </div>
 {% endblock %}
