@@ -230,7 +230,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 2 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
-| 1 | QST18 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 1 | QST18 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 3 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
 | 4 | QST30 | in progress in `quickscale-wt-track4` (dirty tree) | yes: no open dependency | task tier + generated-project lane | after a clean review, serialized queue | — |
 
@@ -472,7 +472,26 @@ against its integration branch and by inspecting its working tree.
   with no API settings call; a plan that would delete an undeclared variable or volume refuses
   before apply; both sites deploy with unchanged settings. **Threat model** Railway's apply
   deletes resources its file omits. **Dependencies** none. **Gate** Task tier with the
-  generated-project lane. why → user decision 2026-12-18, Config as Code deprecation
+  generated-project lane.
+  **Progress** Checkpoint `abf5f64b1f79b954880a18de169015cbbdcd2173` on `wt-track4`, not merged,
+  green (`make check-change` exit 0 on the checkpoint tree; salvage snapshot
+  `refs/salvage/QST30-20261218T1220`). Done: generated file reproduces the settings, no-API-settings
+  apply, destructive-plan refusal. Not started: both-sites cutover (operator-gated; Deferred lead).
+  Two delivery cycles ended without a clean round, so the next dispatch is user triage
+  (keep, defer or drop the closure criterion below), recorded here before another cycle.
+  **Closure criteria** (in order) Synchronize every operator instruction that still describes
+  plan/apply output as live proof — the deployment guide's manual sequence, the
+  generated-project structure contract, the migration and publish procedures, and the generated
+  migration handoff — so each requires same-target live settings verification before a manual
+  upload and stops presenting plan/apply output as proof the settings are live; then merge
+  `v91` (roadmap board; re-derive the 0.91.0 step order), re-review, run the task gate over the
+  merged tree, and merge back only on a clean result.
+  **Sizing for what remains** Tier 1 documentation sync (about 6 files) plus one Tier 2-full
+  resume cycle re-reviewing `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD` and the
+  merged-tree task gate; no split.
+  **Resume** Read `git log -1 abf5f64b1f79b954880a18de169015cbbdcd2173` first. The next delivery
+  reviews `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD` as one delta, checkpoint included.
+  why → user decision 2026-12-18, Config as Code deprecation
 
 ## Out of scope
 
