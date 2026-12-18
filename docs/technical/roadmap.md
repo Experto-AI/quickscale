@@ -165,7 +165,7 @@ purge executors; Compose as the owner of its project's containers.
 | D2 (A) · Project recovery | Apply, update, remove and deploy share locked admission against unfinished work. Each operation keeps its own recovery record and continuation rules. Reaffirmed 2026-12-13 (user decision): no shared recovery record. |
 | D3 (A) · Forward restore | Use an empty replacement or prove the existing target compatible before any destructive step. Refuse incompatible targets before replacing data. |
 | D4 (A) · Restore execution | Drain ordinary traffic for M5. An operator runs the restore through the CLI or a scoped one-off job. Confirm previous writers have terminated before retrying. Automatic writer fencing is not planned (Operating Scale, 2026-12-18). |
-| D5 (B) · Backup retention | Narrowed 2026-12-18 by Operating Scale: operator guidance, not an enforced boundary. Suspend scheduled retention and do not prune or change pins while a restore runs; SA523's shipped exclusive boundary stays. Concurrent per-artifact claims are outside the adopted design. |
+| D5 (B) · Backup retention | Narrowed 2026-12-18 by Operating Scale: operator guidance, not an enforced boundary. Suspend scheduled retention and do not prune or change pins while a restore runs; the shipped exclusive catalog boundary stays. Concurrent per-artifact claims are outside the adopted design. |
 | D6 (A) · Release promotion | Build once, install and verify the exact distribution files, confirm those files on TestPyPI, then promote them to PyPI. Preserve the documented manual production-only path with exact-file verification and its existing approval. |
 | D7 (A) · Anonymous Auth metadata | Serve titles and explicit noindex for anonymous sign-in, sign-up and account recovery. |
 | D8 (A) · Readiness | Check the prerequisites for the configured service, including the database cache table when that backend is selected. Process liveness remains independent. |
@@ -240,7 +240,7 @@ Next ready work: QST18 (Track 1), SA554 (Track 2)
 | Architecture finding | Root change and delivery boundary |
 |---|---|
 | `recovery-lifecycle-protocol-unowned` · Recovery lifecycle | Accepted 2026-12-18 under Operating Scale: stale writers are outside the model. See the operator concurrency row under Deferred and monitored. |
-| `upgrade-path-manual-ledger` · Generated-project upgrades | Expire obsolete active predicates in SA488 and SA570 without altering historical IDs; SA571 delivered the effective-pin proof; QST18–QST19 cover the remaining ledger work. |
+| `upgrade-path-manual-ledger` · Generated-project upgrades | QST18–QST19 cover the remaining ledger work; the merge updater is a watch. |
 | `project-recovery-admission-procedural` · Project recovery admission | Each command keeps its own durable record (D2); the remainder is accepted under Operating Scale (operator concurrency row). |
 | `privilege-mode-multi-decider` · Privileged database roles | Only the per-site serving recheck remains, as a watch under Deferred and monitored. |
 
@@ -248,8 +248,7 @@ The `restore-source-evidence-unbound` watch stays under Deferred and monitored. 
 finding can share the same task when it has the same owner and proof. SA478 keeps the three rule
 37 exception retirements. Coherence `module-runtime-step-help-text` stays exempt: it predates the runtime-adoption rule.
 
-SA570 consumes the fired `ui-contract-not-kit-surface-bound` watch. Other watches follow their
-recorded triggers. Coherence gaps without a demonstrated defect, unverified historical IDs and
+Watches follow their recorded triggers. Coherence gaps without a demonstrated defect, unverified historical IDs and
 source-only package concerns remain verification scope.
 
 Production database or storage risk is bounded by read-only checks, preflight refusal,
@@ -262,7 +261,7 @@ production activation.
 - Track 1 owns generated templates, runtime launch and vintage contracts, kit internals, migration
   tooling, the runtime credential boundary and milestone/roadmap closeout. Track 2 owns orgs and auth
   module behavior, conventions and release/CI proof, and since 2026-12-15 Forms and Blog behavior,
-  the production image (SA617) and website-migration project apps (SA618). Track 3 owns project
+  the production image and website-migration project apps. Track 3 owns project
   operation admission, CLI apply and deploy workflow, DR internals after release and the kit shell
   fragment seam. Track 4 owns CRM, Billing, Social, Notifications and Analytics behavior.
 - Before concurrent dispatch, record concrete repo-relative write paths in the task or its Plan,
@@ -312,70 +311,19 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 ### Track 1 — Generated frontend, guidance and org API
 
-#### Post-release audit work
-
-- [x] **SA488 — Retire active checks older than the migrated v0.90 baseline. Tier 2-full, Track 1.**
-
-- [x] **QST25 — Settle wheelhouse-free update recovery at both crash points. Tier 2-full, Track 1.**
-
-- [x] **SA551 — Cache full-page and fragment responses by their actual variants. Tier 2-full, Track 1.**
-
-- [x] **SA552 — Use a bounded report decoder and dependable throttle. Tier 2-full, Track 1.**
-
-- [x] **SA553 — Bound discarded browser report work. Tier 2-fast, Track 1.**
-
-- [x] **SA570 — Replace stale adoption witnesses without rewriting history. Tier 2-full, Track 1.**
-
-- [x] **QST27 — Bound contract steps to declared ownership zones. Tier 2-fast, Track 1.**
-
-- [x] **SA571 — Validate adopted package proof against the effective pin. Tier 2-full, Track 1.**
-
-- [x] **SA630 — Record a newly added module's adoption step at install. Tier 2-full, Track 1.**
-
 #### Version-keyed contract steps
 
 User decision (2026-12-11): identify generated-project contract steps by the QuickScale release
 that ships them (`major.minor.patch`), not by global step IDs whose uniqueness is enforced
-by walking git history; released step files are append-only. Measured on `v91` 2026-12-11: `project_contract.yml` declares 206 steps (`minimum` 0.89.0 ×79, 0.90.0 ×119,
-0.91.0 ×8; classes manual 148, package 28, informational 27, managed 3); 4 module manifests carry
-a `contract_vintage` block; the vintage gate, its helpers, tests and the CLI/core adoption code
-are about 10,100 lines (`scripts/check_project_contract_vintage.py` plus `scripts/_vintage_*.py`
-alone are about 4,100). Every step already carries a
-`minimum` release, so the version already exists next to each ID. Closing QST18 supersedes the
-"Contract step identity" row of Decisions locked in [roadmap.md](roadmap.md) and narrows D14's
-"keep historical adoption evidence" to readable legacy IDs. Record that change in
-`decisions.md`. SA570 landed before QST18; QST18 carries the replacement steps into the 0.91.0
-release file.
+by walking git history; released step files are append-only. Recorded in
+[decisions § Contract Step Identity](decisions-upgrades.md#contract-step-identity).
 
 - [ ] **QST18 — Key contract steps by release version. Tier 2-full, Track 1. Plan first.**
   After release. **Problem** A project's adoption state is a list of step IDs
   (`.quickscale/state.yml` `project.adopted_contract_steps`), and every step needs a globally
   unique ID that no earlier revision used. Keeping that guarantee is what makes the vintage gate
   large and slow. **Slices** (dispatch one at a time; each keeps the old readers working):
-  (A) **Release files.** Split the declaration into one append-only file per release,
-  `quickscale_core/src/quickscale_core/data/contract_steps/<major.minor.patch>.yml`. A step's
-  identity is `<release>/<name>`, unique only inside its file (bare names stay globally
-  unique until QST19). The `*_since` boundary keys and
-  `railway` stay in a small index file. Fold the module `contract_vintage` blocks into the same
-  files, tagged with their module (modules pin in lockstep with core). **Files**
-  `quickscale_core/src/quickscale_core/data/project_contract.yml`, `quickscale_core/src/quickscale_core/manifest/loader.py`,
-  `quickscale_core/src/quickscale_core/manifest/schema.py`, the four module manifests and their bundled
-  snapshots, `docs/technical/decisions.md`; steps other tracks append (SA616, SA617) merge serialized before
-  it. **Acceptance** The loaded step set equals today's steps plus the module vintages, in order.
-  (B) **Contract version** (the state transition). Add `contract_version` to the project state: the
-  release up to which every applicable step is adopted. Pending steps are every applicable step
-  up to the installed QuickScale version that no recorded token credits, on either side of the
-  scalar, including module vintages for the project's installed modules; recorded tokens are
-  preserved, and per-step records stay for partly adopted releases. The installed pin alone
-  never advances it: manual steps still need their checks or the operator's confirmation.
-  Legacy derivation walks applicable releases ascending — project steps filtered by the floor,
-  installed module vintages entering at their own releases even below it — and stops at the
-  first incomplete applicable release, mapping old IDs through each step's `minimum`; old IDs stay readable as
-  aliases and nothing rewrites recorded history. **Files**
-  `quickscale_core/src/quickscale_core/schema/state_schema.py`, `quickscale_core/src/quickscale_core/project_state_manager.py`,
-  `quickscale_core/src/quickscale_core/contracts/adoption_verification.py`. **Acceptance** A legacy
-  state file upgrades without losing an ID; bumping only the installed pin leaves manual steps
-  pending; a partly adopted release stays pending with the missing steps named.
+  (A) release files and (B) contract version landed (see **Progress**).
   (C) **Readers.** Move `apply`, `update`, `status`, `deploy railway` and
   `--confirm-contract-adoption` to the version-keyed reader. **Files**
   `quickscale_cli/src/quickscale_cli/commands/contract_vintage.py`, `quickscale_cli/src/quickscale_cli/commands/_contract_vintage_support.py`,
@@ -383,7 +331,7 @@ release file.
   **Acceptance** Fixtures generated at 0.89 and 0.90 (reuse SA573's migrated fixtures) show the same
   pending steps through the old and new readers; `status` is idempotent.
   Each slice carries its focused tests. Leave the vintage gate in place; QST19 replaces it.
-  **Dependencies** none (the 0.90.0 floor is landed, so release files start at 0.89.0 at most).
+  **Dependencies** none.
   **Gate** Task tier and the vintage gate.
   why → user decision 2026-12-11, `upgrade-path-manual-ledger`
   **Plan** (planning cycle 2026-12-16, no product code; implement one slice at a time, A→B→C, from this block, each keeping old readers working and leaving the vintage gate's rules to QST19). **Measured at `6ec870f31`:** the declaration has 7 top-level keys (`direct_upgrade_floor "0.90.0"`, four `*_since`, `railway`, `steps`) and 237 steps — `minimum` 0.89.0×79/0.90.0×119/0.91.0×39, classes manual×179/package×28/informational×27/managed×3 — in 17 `minimum` runs (interleaved, not grouped), plus 4 module `contract_vintage` blocks (backups/social `0.87.0`, billing/orgs `0.89.0`); the 206-step count above is stale, and SA570's replacement steps are already among the 0.91.0 entries. No user decision is outstanding: layout, identity, state semantics and reader parity are fixed by the slices above, and the settlements below are their engineering reading. **Threat model (for B–C):** interruption at any apply/update/state-write step then a re-run; cooperating commands serialize on `.quickscale/state.lock`, an editor changing `quickscale.yml`/state during a run is out of scope (operating procedure, not proved by the lock) and no other actor is admitted; a kill after a state write must re-run to the same bytes or refuse before mutation, and never advance `contract_version` past an unverified applicable step. **Settled order and layout (A):** `project_contract.yml` stays the index at the same path (`direct_upgrade_floor`, the four `*_since`, `railway`); `steps` move to `data/contract_steps/<release>.yml` loaded ascending (0.87.0 module-only, 0.89.0 including the billing/orgs module entries, 0.90.0, 0.91.0), each project step's filename release equalling its `minimum` and carrying a unique `order` integer (0–240 in the delivered move; the planning snapshot measured 0–236 — derive the next order from the current files at append time; the split-path loader refuses missing/duplicate order and sorts by it, the legacy inline path synthesizes order from file position), so storage is release-grouped but loaded and rendered order is today's exactly — diagnostics and status display render in input order, and the A0/A1 controls assert identical ordered pending output, not only set equality. The retained gate's step-body comparison excludes `order` (exactly as it excludes `prose_only`) when hashing a step across layouts: a move that only relocates a step and adds its order passes identity, a real body edit still fails it, and any change to `order` values fails the ordered-digest control. Before the move, capture a canonical digest of every ordered step tuple plus the 4 module tuples, counts, `railway`, floor and `*_since`; after the move assert ordered equality against it, with a negative reorder/edit control. Module entries carry no project order and are exposed after the project steps, sorted by (release, module). **Settled identity (A, consumed by B–C):** release files keep the legacy `id:` value as the step name in A; loaded `ProjectContractStep.id` stays the legacy string so old readers, state and tests work unchanged, and the loader derives additive (defaulted) version keys `<release>/<name>` for project steps and `<release>/<module>/<name>` for module-tagged entries; a bare legacy name qualifies as an alias only when unique across all release files — the loader builds that alias map and refuses duplicate legacy names through A–C, so a legacy record can credit only that one step; recorded-token resolution (B's core helper, used by every C reader) credits a step iff the token is its version key or a qualifying bare alias, C writers record new adoptions by version key while preserving legacy tokens already in state by union, a `supersedes` value resolves first by exact version key then by qualifying alias (an ambiguous bare value refuses), and the resolved target is additionally exposed in an additive `supersedes_version_keys` field while the loaded legacy `supersedes` values stay byte-identical for pre-C readers — the shipped supersession fixture (`sa473-orgs-restore-finalizer-order` and its `-v2` successor stay retired at the floor) asserts the same active list in A1 and in C, and same-name reuse across releases stays refused until QST19 replaces the history-walking gate, which subtracts bare historical ids — a same-name/two-release control at the resolver level proves a bare legacy record never credits the second step. **Settled module vintages (A):** entries keep only their current semantics (`module`, legacy name, `minimum` = file release, `manual_adoption_steps`), validated by the existing contract-vintage parser, never converted into manual project steps and never subjected to direct-upgrade-floor retirement; the loader exposes them additively on the vintage object and synthesizes `manifest.contract_vintage` for shipped/bundled copies of the four modules (parity control against the embedded block), while project-embedded manifests still carrying a block parse exactly as today. The retained gate compares module vintages by logical `(module, legacy name)` identity aggregated across manifests and release files at each revision, so a byte-equivalent move (same minimum and adoption steps) is neither a removal nor a new step, while a changed or dropped logical tuple fails the existing manifest-identity/removal checks in staged, per-commit and merge-resolution modes. The four source blocks are then removed and snapshots regenerated by `sync_module_manifests.py` (never hand-edited). **Settled legacy path (A):** a declaration path with inline `steps:` (historical 0.89.0/0.90.0 tags, temp fixtures, the acceptance probe) parses exactly as today; an index without `steps` loads its sibling `contract_steps/`. **Step 1 — slices A0→A1→A2 in that order (A0 first executable).** Files `quickscale_core/src/quickscale_core/data/project_contract.yml` (index + header restated to the effective lockstep pin state; that restate landed in A1) and new `.../data/contract_steps/{0.87.0,0.89.0,0.90.0,0.91.0}.yml`; `quickscale_core/src/quickscale_core/manifest/{loader.py,loader_sections.py,schema.py}`; `quickscale_core/pyproject.toml` (add `src/quickscale_core/data/contract_steps/*.yml` to the include list and extend the wheel/sdist presence check past bundled manifests); A0 (4 production files: `loader.py`, `loader_sections.py`, `schema.py`, `pyproject.toml`) adds only the dual-path loader, additive fields (`order`, version keys, `supersedes_version_keys`, module exposure) and the packaging include — no shipped data or gate change, the single file still loads through the legacy path, and the split path is proved on a synthetic temp-layout fixture; A1 (0 production files: the index, the 4 release files, and gate/tooling files `scripts/_vintage_manifest.py` aggregation plus the project-side `DECLARATION_PATH` predicates in `scripts/_vintage_staged.py`, `scripts/_vintage_identity.py`, `scripts/_vintage_merge.py` and `scripts/check_project_contract_vintage.py` (any index or release-file path counts as a declaration change for watched-change, identity, class, collision and merge checks), `scripts/contract_step_zones.py`, `scripts/module_conventions/_env_names.py`, `.pre-commit-config.yaml` (vintage hook path filter widened to the index and `contract_steps/*.yml`, gate policy unchanged), `docs/planning/ticket-id-exceptions.md` and the raw-read harness test — no other sub-slice touches those paths for project-side purposes) moves the shipped project steps and updates every reader that breaks on the index losing `steps`, leaving the 4 module manifest blocks as the module-vintage source of truth (no module entries in release files yet), and is green only when the loaded ordered project-step list, the split-layout vintage gate for project steps, and wheel presence all pass with old CLI readers untouched; the 4 module manifests above are A2's files; `docs/technical/decisions.md` (A1; new entry: release version is the identity, superseding the Decisions-locked Contract-step-identity row and narrowing D14 — neither row is in `decisions.md` today, both live in this file); split-aware readers with gate rules unchanged: `scripts/_vintage_manifest.py` aggregation (index + release files per revision, inline steps for legacy revisions, any index/release path counts as a declaration change; consumers in `scripts/check_project_contract_vintage.py`, `_vintage_identity.py`, `_vintage_adoption.py`, `_vintage_staged.py`, `_vintage_merge.py`, `_vintage_classes.py`), `scripts/contract_step_zones.py` (aggregated loader steps, not a raw index read), `scripts/module_conventions/_env_names.py` (exempt `contract_steps/*.yml`), `docs/planning/ticket-id-exceptions.md` (moved-id path inventory), the raw-read test in `quickscale_core/tests/test_generator/test_generated_project_test_harness.py`, and every doc stating one namespace or the single file (`publish_procedure.md`, `module_architecture.md`, `versioning.md`, declaration header) found by grep sweep. A0 tests: loader digest/ordered-equality/duplicate-per-file/duplicate-order/legacy-inline controls on synthetic split fixtures against the shipped single file. A1 tests: shipped ordered equality, split-layout vintage-gate fixtures including the move-only pass and real-body-edit fail above, zones/env-name/ticket-id checks on the new paths, release-file-only controls through staged, per-commit and merge-resolution paths (a valid new step confined to `contract_steps/0.91.0.yml` passes the watched-change gate with no index edit; a body edit there without a new step fails), an actual-hook fixture (a release-file-only body edit invokes the installed pre-commit hook and is rejected), staged smoke, wheel presence. **Slice A2 — module folding (only after A1 lands).** A2 owns the remaining Step-1 files not in A1: the module entries in `0.87.0.yml`/`0.89.0.yml`, synthesis in `loader_sections.py` over A0's additive exposure field, the 4 manifest removals with regenerated snapshots, the gate consumers for the logical `(module, name)` comparison above (`_vintage_identity.py`, `_vintage_adoption.py`, `_vintage_merge.py`, `_vintage_classes.py`, `check_project_contract_vintage.py`, and the module-mode half of `_vintage_staged.py` — the project-side path predicates in those same files are A1's above, and A2 adds only the module-mode comparison after A1), the module entries in the release files, and doc statements about manifest `contract_vintage` blocks (the Step-1 doc sweep's project-split half is A1's; `contract_step_zones.py`, `_env_names.py`, `ticket-id-exceptions.md` and the raw-read harness test are A1's alone). A2 tests: synthesis parity for all four modules against their embedded blocks, gate controls proving a byte-equivalent module move passes while a dropped or changed tuple fails in staged, per-commit and merge-resolution modes, and the zones/env-name/ticket-id checks on the new paths. **Step 2 — slice B, contract version.** Files `quickscale_core/src/quickscale_core/schema/state_schema.py` (additive nullable `contract_version`, dotted-or-`None` validation, emitted only when set; parsing stays pure), `quickscale_core/src/quickscale_core/project_state_manager.py` (carry it through materialization, which today drops unknown project fields), `quickscale_core/src/quickscale_core/contracts/adoption_verification.py` (version-keyed helpers). Derive legacy `contract_version` in memory on read, never in `parse_state_document` and never by rewriting on load: the applicable set mirrors today's readers exactly (active window `minimum >=` floor with superseded retired at/after the floor, module entries only for installed modules, existing `requires_modules`/check applicability unchanged). `project_contract` stays the independent floor discriminator — never derived from or replaced by `contract_version`, which is the completion scalar only: a known below-floor value still refuses in enforce/deploy before witness reads, a missing value stays unknown with today's all-steps diagnostic window, and status/enforce preserve the legacy `(active count, below_floor)` diagnostic window while derivation uses the applicable window (project steps filtered by the floor; installed module vintages entering at their own releases). A release is fully recorded only when every applicable obligation in it is credited by a recorded token — its exact version key or a qualifying legacy alias; walk applicable releases ascending — project steps filtered by the floor, installed module vintages entering at their own releases even below it — and stop at the first incomplete applicable release — the derived version is the last contiguous fully recorded release (`None` if the first applicable release is incomplete), never the highest individually complete release, so completeness at 0.91.0 cannot hide a missing 0.90.0 manual step. Pending is never only “releases after `contract_version`”, and recorded tokens exclude an obligation on both sides of the scalar: pending is every applicable step up to the installed version not credited by a recorded token, in later releases or at/below the scalar — including module vintages for currently installed modules (a module installed after its vintage release was passed still surfaces its vintage), with recorded module-scoped witnesses rechecked independently exactly as today — so membership changes surface older obligations without lowering the stored version, and a locked publish reloads membership/state before writing; the gap fixture (only `sa486-tenant-isolation-lane-v3` missing) returns exactly that one step. The stored version never decreases on a write and never advances on the installed pin alone; a partly adopted release stays pending with the missing steps named. Persist only on the next locked write, include `contract_version` in the `already_recorded` byte-equality check, and keep `adopted_contract_steps` union/legacy IDs untouched. Tests: state round-trip and materialization, fresh 0.90 ledger omitting pre-floor/superseded ids deriving 0.90.0, floor parity (known pre-floor `0.89.0`, absent and partial at-floor `0.90.0` states keep today's diagnostic counts and refusals, deploy refusing before witness reads), partial-release, contiguous-gap (a fully recorded 0.91.0 cannot hide a missing 0.90.0 manual step) and pin-only controls, a membership-change case (a module installed after its vintage release: the vintage surfaces as pending, the stored version is unchanged, and a locked republish after the membership change records it without losing other obligations), and kill-after-write re-run to identical bytes. **Step 3 — slice C in four ordered sub-slices (dual-read boundary first).** Files `quickscale_cli/src/quickscale_cli/commands/contract_vintage.py`, `_contract_vintage_support.py` (the version-keyed pending reader behind `check_contract_vintage`), `_contract_vintage_enforce.py`, `_status_diagnostics.py`, `_state.py`, `_apply_evidence.py`, `_context_contract.py`, `_context.py`, `_steps_lock.py`, `apply_command.py`, `_module_update_flow.py`, `_module_update_finalize.py`, `deployment_commands.py`. Sub-slice ownership, sequential and each green before the next: C1 owns `_contract_vintage_support.py`, `_contract_vintage_enforce.py`, `_status_diagnostics.py` plus facade re-exports in `contract_vintage.py`, and lands dual-read recorded-token resolution (qualifying legacy alias or version key, from B) in every pending reader and in the recorder-side token reads in `contract_vintage.py` (`_automatic_recorded_ids`, the recorded sets in `_automatic_adoption`/`_confirmed_adoption`, the `already_recorded` save decision) — boundary: C1 changes no write format (writers still record legacy tokens), and before any version-key write exists a C1 control feeds synthetic C2-style version-key state through the recorder and requires a byte-identical already-recorded retry (or explicit refusal before mutation), so reverting C2 alone after it lands stays safe; reverting past C1 once version-key writes exist is not a supported rollback unit; C2 owns the writer functions in `contract_vintage.py`, `_state.py` and `_apply_evidence.py` (new adoptions recorded by version key, legacy tokens preserved by union, fresh stamp sets `contract_version`); C3a owns `_context_contract.py`, `_context.py`, `_steps_lock.py` and `apply_command.py` (apply preflight, pending predicates, record paths), C3b owns `_module_update_flow.py` and `_module_update_finalize.py` (update preflight and finalize), and C4 owns `deployment_commands.py` (admission, lock-repair proof, confirm). Each runs its owning suite — status/enforce parity for C1, adoption recording and idempotency for C2, apply predicates for C3a, update journal/finalize for C3b, deploy admission/confirm for C4 — and a writer sub-slice reverting alone is safe because C1 dual-reads legacy and version-key tokens on both reader and recorder sides. Pending/completion/writers move to `contract_version` plus per-step records for partly adopted releases, while status JSON/text output keeps legacy ids (aliases resolved for display), adopted-list union and monotonic versions are preserved, deploy floor refusal stays before witness reads, fresh-state stamping sets `contract_version`, and `status` stays read-only down to identical state bytes. Fixtures: parameterize the SA573 migrated-shape factory and the acceptance probe's pre-floor project to 0.89.0 and 0.90.0 baselines (recording applicable module vintage ids for the modules each shape installs, which today's factory omits) and assert old-vs-new pending output is equal as an ordered list (ids, classes, minimums, counts and order), including the membership-change and contiguous-gap cases above, `status --json` twice is byte-identical, and apply/update/deploy/`--confirm-contract-adoption` block and record the same steps. **Closeout (in C4, the last sub-slice):** mark this ticket `[x]`, delete its body and schedule row, drop QST19's dependency edge on it, one CHANGELOG line, declared roadmap checks; QST19's dependency on QST18 stands until A1–C4 have all landed. **Precondition/serialization:** re-measure counts and rebase on `v91` at A start; SA616/SA617 steps landed by then fold into `0.91.0.yml` at merge (serialized, never duplicated), and if still unlanded their appends rebase into that file. **Tests/gates per slice:** the focused loader/state/CLI suites named above, `make check-change T=<path-or-node>` per correction, task tier plus `make check-project-contract-vintage` (this ticket's Gate), and `roadmap_tool.py check|sync --check|check-audits|check-ids` on roadmap edits. **Stop** if the digest differs beyond the settled order; if a consumer is found to depend on global interleaving or legacy-id uniqueness beyond inventoried tests; if module synthesis needs a new public runtime API, schema or migration; if B cannot reproduce today's pending sets on the 0.89.0/0.90.0 fixtures or C would change status output or state bytes; or if a slice exceeds the slice size — then deliver the next ordered green sub-slice above (A0 is loader/schema/packaging only against the still-single shipped file, A1 is the data move plus project gate/tooling readers with module blocks still in manifests, and C1–C4 are each independently revertible behind the reader-and-recorder dual-read boundary) and queue the rest as a dependent slice, never a second source of truth.
@@ -474,14 +422,6 @@ release file.
 
 #### Post-release audit work
 
-- [x] **SA564 — Check post-redirect-get at its shared behavior boundary. Tier 2-full, Track 2.**
-
-- [x] **SA631 — Clear the pre-existing failures of the full local gates. Tier 2-full, Track 2.**
-
-- [x] **SA617 — Ship the whole frontend build output in the production image. Tier 2-full, Track 2.**
-
-- [x] **SA618 — Keep a project app's applied migrations through the website migration. Tier 2-full, Track 2.**
-
 - [ ] **SA554 — Keep enhanced Blog taxonomy navigation and its metadata in sync. Tier 2-full, Track 2.**
   After release. **Ownership** Blog taxonomy routes and links. **Scope and acceptance** Use full
   navigation where current partial swaps cannot update the complete head through the shared
@@ -534,30 +474,7 @@ against its integration branch and by inspecting its working tree.
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 
-#### Post-release audit work
-
-- [x] **SA523 — Rehearse exclusive backup maintenance and interrupted cleanup. Tier 2-full, Track 3.**
-- [x] **SA525 — Publish verification reports without losing history. Tier 2-full, Track 3.**
-
 ### Track 4 — Embedded module behavior
-
-#### Post-release audit work
-
-- [x] **SA541 — Prove disabled provider projections on a configured profile. Tier 2-full, Track 4.**
-
-- [x] **SA567 — Classify Social public pages in both runtime modes. Tier 2-full, Track 4.**
-
-- [x] **SA569 — Retain provider configuration through module disable. Tier 2-full, Track 4.**
-
-- [x] **SA557 — Apply direct typed snapshot reads where rule 42 governs. Tier 2-full, Track 4.**
-
-- [x] **SA574 — Verify a backend’s zero-send result is a delivery failure. Tier 2-full, Track 4.**
-
-- [x] **SA616 — Derive the PostHog CSP origins from the configured host, with no fallback. Tier 2-full, Track 4.**
-
-- [x] **SA632 — Close the PostHog SDK conformance gaps. Tier 2-full, Track 4.**
-
-- [x] **SA629 — Remove analytics' dependency on orgs. Tier 2-full, Track 4.**
 
 ## Out of scope
 
