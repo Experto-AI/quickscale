@@ -193,7 +193,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA627 | Add an optional signed time token to Forms submissions | 2 | — | Optional |
 | QST18 | Key contract steps by release version | 1 | — | Optional |
 | QST19 | Replace the history-walking vintage gate with diff checks | 1 | QST18 | Optional |
 | QST29 | Plan a three-way merge updater for site-owned files | 1 | QST19 | Optional |
@@ -214,23 +213,23 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 2 | — | — | SA627 |
+| 2 | — | — | — |
 | 1 | — | — | QST18 → QST19 → QST29 |
 | 3 | — | — | — |
 | 4 | — | — | QST30 |
 
 ```text
          Before migration                Before publication     After release
-Track 2: — ► — ► SA627
+Track 2: — ► — ► —
 Track 1: — ► — ► QST18 → QST19 … QST29
 Track 3: — ► — ► —
 Track 4: — ► — ► QST30
-Next ready work: SA627 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 2 | SA627 | yes: no open dependency | yes: no open dependency | task tier | after a clean review, serialized queue | — |
+| 2 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
 | 1 | QST18 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 3 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
 | 4 | QST30 | in progress in `quickscale-wt-track4` (dirty tree) | yes: no open dependency | task tier + generated-project lane | after a clean review, serialized queue | — |
@@ -439,33 +438,7 @@ by walking git history; released step files are append-only. Recorded in
 
 - [x] **SA576 — Apply Forms public metadata through the packaged hook. Tier 2-full, Track 2.**
 
-- [ ] **SA627 — Add an optional signed time token to Forms submissions. Tier 2-full, Track 2.**
-  After release. **Problem** (raised 2026-12-14, experto-ai-web's contact form is spammed by bots):
-  the honeypot (`_hp_name`) is Forms' only bot check besides the submit throttle, and it misses
-  scripts that post straight to the submit API, since leaving the field out passes. Content
-  heuristics and third-party CAPTCHAs (Turnstile, hCaptcha) were discarded (user decision
-  2026-12-14); this ticket is the chosen check (a proof-of-work layer is a watch under Deferred and monitored). **Scope** A new per-form option, off
-  by default behind a module setting like `spam_protection_enabled`: the server issues a token
-  signed with `django.core.signing` (salted with the form and its organization) that carries its
-  issue time; the form schema API (`FormSchemaAPIView`, next to the honeypot marker the serializer
-  adds) and `form_page.html` hand it out, and the submit service checks it. A submission whose
-  token is missing, invalid, for another form, younger than a minimum age (about 3 s) or older
-  than a maximum age (about 1 h) is stored with `is_spam=True` and answered with the normal success
-  response, the same way the honeypot treats a filled trap. Both ages are module options with
-  manifest validation. No database table and no third-party service. **Threat model** Actors: a
-  bot that posts straight to the submit API and a bot that fills the rendered page; a re-run is a
-  new submission with no state to recover. Out of scope: replaying one valid token many times
-  within its lifetime (the submit throttle bounds it) and bots running a full browser that waits.
-  **Files** (starting points) `quickscale_modules/forms/module.yml`,
-  `quickscale_modules/forms/src/quickscale_modules_forms/{models,services,serializers,views}.py`,
-  `quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html`,
-  their tests and the module README. **Acceptance** With the option on: a direct API post without
-  a token, a forged or other-form token, a submission under the minimum age and one past the
-  maximum age are each stored as spam and get the normal success response; a valid token
-  submitted in the window is accepted. With the option off, behavior is unchanged. The README shows
-  how a site-owned frontend (experto-ai-web's and bap-web's Alpine contact forms) fetches the token
-  and sends it back; adopting it on those sites is site work recorded at delivery.
-  **Dependencies** none. **Gate** Task tier with the forms module suite. why → user decision 2026-12-14
+- [x] **SA627 — Add an optional signed time token to Forms submissions. Tier 2-full, Track 2.**
 
 #### Roadmap tooling and ticket-ID sweep
 
@@ -535,7 +508,7 @@ gate ownership while keeping each cutover green. Unchanged: product packages, th
 | N4 | **Track 2.** `analytics` + `storage`: package, label, tag library, command, `app_name`, templates, settings, keys; no migrations or RLS. | N3 | 2-full | Revert; both module integration suites, conventions; downstream table counts and analytics/storage settings and entry-point parity. |
 | N5 | **Track 2.** `notifications` + `backups`: package, label, tables, constraints, `django_migrations`, content types, permissions, commands, templates, manifests, settings, keys. | N3 | 2-full | Pre-release backup restore; module integration, conventions; downstream table counts, notification/provider configuration and backup catalog parity. |
 | N6 | **Track 2.** `blog` + `listings`: package, label, constraints, 4 migrations, RLS targets, `django_migrations`, content types, permissions, templates/static, namespaces, settings, keys. | N3 | 2-full | Pre-release backup restore; module integration, `pg_policies` 22/44 parity against an inventory captured before MIG, downstream parity. |
-| N7 | **Track 2.** `crm` + `forms`: package, label, constraints, 3 migrations, composite FKs, RLS targets, `django_migrations`, content types, permissions, commands, settings, keys. | N3 | 2-full | Pre-release backup restore; module integration, composite-FK/RLS conformance with negative cross-tenant writes and catalog parity, downstream parity. |
+| N7 | **Track 2.** `crm` + `forms`: package, label, constraints, 4 migrations, composite FKs, RLS targets, `django_migrations`, content types, permissions, commands, settings, keys. | N3 | 2-full | Pre-release backup restore; module integration, composite-FK/RLS conformance with negative cross-tenant writes and catalog parity, downstream parity. |
 | N8 | **Track 2.** `billing` + `social`: package, label, constraints, 3 migrations, RLS targets, `django_migrations`, content types, permissions, provider keys, templates, settings. | N3 | 2-full | Pre-release backup restore; module integration, RLS conformance, provider key and downstream data parity. |
 | N11 | **Track 1.** Theme identity switch, one atomic green slice: `config_schema.py`, `theme_validation.py`, `generator.py`, `git mv themes/showcase_react themes/standard`, remove SA487 in `vite.config.ts` and emitted text in `quickscale_core/src/quickscale_core/generator/dev_proxy_routes.py`, SA391 in emitted text in `quickscale_core/src/quickscale_core/generator/island_entries.py`, SA377 in `e2e/public-pages.spec.ts`, and SA29 in `generator/templates/README.md.j2`, 6 Jinja theme gates, ~10 CLI labels/messages, contract/adoption step, and every affected test/gate pin. | — | 2-full | Revert; theme/generator/CLI tests, generated posture/automation, `check-project-contract-vintage`, existing-project apply with adoption. |
 | N12 | **Track 1.** Theme docs and remaining gate pins: 22 docs, script registries and suppressions, non-blocking test pins; `git grep showcase_react` intentional only. | N11 | 2-full | Revert; core/CLI suites, `make check-release`. |

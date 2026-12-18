@@ -44,6 +44,29 @@ config:
       description: "Enable honeypot spam protection globally for forms that also keep their per-form flag enabled."
       validation: {}
 
+    signed_time_token_enabled:
+      type: boolean
+      default: false
+      django_setting: QS_FORMS_SIGNED_TIME_TOKEN_ENABLED
+      description: "Enable the signed submission time token globally for forms that also keep their per-form flag enabled."
+      validation: {}
+
+    signed_time_token_min_age_seconds:
+      type: integer
+      default: 3
+      django_setting: QS_FORMS_SIGNED_TIME_TOKEN_MIN_AGE_SECONDS
+      description: "Minimum age in seconds a signed time token must reach before its submission is accepted; younger tokens are stored as spam."
+      validation:
+        min: 0
+
+    signed_time_token_max_age_seconds:
+      type: integer
+      default: 3600
+      django_setting: QS_FORMS_SIGNED_TIME_TOKEN_MAX_AGE_SECONDS
+      description: "Maximum age in seconds a signed time token may reach before its submission is stored as spam; it must be higher than the minimum age."
+      validation:
+        min: 1
+
     rate_limit:
       type: string
       default: "5/hour"
@@ -128,6 +151,7 @@ frontend_resources:
       success_message: string
       redirect_url?: string
       fields: "FormFieldSchema[]"
+      time_token?: string
 
 # Retired option keys are refused by name with the message declared here.
 retired_options:
