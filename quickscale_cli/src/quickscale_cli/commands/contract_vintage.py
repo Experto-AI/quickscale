@@ -535,15 +535,14 @@ def enforce_adoption_content(
     """Refuse a plain apply whose deferred checks or package proof still fail.
 
     Runs after the deterministic write, before the destructive/remote phase.
+    An absent recorded contract whose completion scalar covers the floor
+    window checks only that window, matching enforcement and pending readers;
+    read-only diagnostics keep the all-steps window.
     """
     if state is None:
         return
     full_steps = tuple(load_declared_project_steps())
-    steps = active_contract_steps(
-        full_steps,
-        state.project.project_contract,
-        load_direct_upgrade_floor(),
-    )
+    steps = adoption_window_steps(full_steps, state)
     credit = contract_token_credit(
         state.project.adopted_contract_steps,
         full_steps,

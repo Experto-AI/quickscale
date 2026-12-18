@@ -25,9 +25,12 @@
 # the verified steps. `project_contract` remains the independent direct-upgrade
 # floor marker; the optional `contract_version` is the completion scalar.
 # Confirming adoption advances `project_contract` only when every applicable
-# project step is credited; module vintages record only from their own credit
-# tokens, so a non-covering `contract_version` does not mint them. A changed
-# contract gets a new step id.
+# project step is credited; confirming also records installed modules'
+# uncredited vintage ids when all project steps verify, except that a present
+# `contract_version` which does not cover the declared vintage prevents that
+# minting. Readers credit a recorded module vintage by its release-keyed
+# version key or unique legacy id; minting a first token is the separate
+# confirmation path above. A changed contract gets a new step id.
 #
 # `scripts/check_project_contract_vintage.py` fails when a commit changes a
 # template the generator emits into a generated project, a generator change

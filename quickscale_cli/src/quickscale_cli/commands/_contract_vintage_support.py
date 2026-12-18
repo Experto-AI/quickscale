@@ -147,8 +147,10 @@ def active_contract_steps(
 
 def uses_floor_completion_window(state: QuickScaleState) -> bool:
     """Return whether an absent floor scalar records completion at the floor window."""
-    return state.project.project_contract is None and isinstance(
-        getattr(state.project, "contract_version", None), str
+    project = getattr(state, "project", None)
+    recorded = getattr(project, "project_contract", None)
+    return not isinstance(recorded, str) and isinstance(
+        getattr(project, "contract_version", None), str
     )
 
 
@@ -172,8 +174,9 @@ def adoption_floor_window_steps(
             state, declared_project_vintage(floor_steps)
         ):
             return floor_steps
+    recorded = getattr(getattr(state, "project", None), "project_contract", None)
     return active_contract_steps(
-        steps, state.project.project_contract, direct_upgrade_floor
+        steps, recorded if isinstance(recorded, str) else None, direct_upgrade_floor
     )
 
 
@@ -601,17 +604,24 @@ def _confirmed_selected_ids(
 def declared_check_target_paths(
     package: str | None,
     project_contract: str | None = None,
+    *,
+    state: QuickScaleState | None = None,
 ) -> tuple[str, ...]:
-    """Return the declared contract-check targets that stay inside the project.
+    """Return declared contract-check targets that stay inside the project.
 
-    Deploy admits these bytes with its other inputs; unsafe or retired-only
-    targets are skipped so they cannot refuse a supported deployment.
+    Deploy admits these bytes with its other inputs; *state* applies the
+    covering-scalar floor window like enforcement and pending readers.
     """
     vintage = load_project_contract_vintage()
+    steps = (
+        adoption_floor_window_steps(vintage.steps, state, vintage.direct_upgrade_floor)
+        if state is not None
+        else active_contract_steps(
+            vintage.steps, project_contract, vintage.direct_upgrade_floor
+        )
+    )
     paths: list[str] = []
-    for step in active_contract_steps(
-        vintage.steps, project_contract, vintage.direct_upgrade_floor
-    ):
+    for step in steps:
         check = step.content_check
         if check is None:
             continue

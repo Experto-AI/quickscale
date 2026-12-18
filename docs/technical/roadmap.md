@@ -231,7 +231,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 2 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
-| 1 | QST18 | in progress in `quickscale-wt-track1` (2 commits ahead) | yes: triage recorded 2026-12-18 | task tier + vintage gate | after a clean review of 93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD, serialized queue | — |
+| 1 | QST18 | in progress in `quickscale-wt-track1` (dirty tree) | yes: C1 landed; slice C2 next | task tier + vintage gate | after a clean review, serialized queue | — |
 | 3 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
 | 4 | QST30 | in progress in `quickscale-wt-track4` (dirty tree) | yes: no open dependency | task tier + generated-project lane | after a clean review, serialized queue | — |
 
@@ -355,19 +355,21 @@ by walking git history; released step files are append-only. Recorded in
   `adoption_verification.py`. The ID-less-vintage duplicate-key advisory is
   decided: duplicate version keys refuse across all vintages including
   ID-less entries carrying an explicit key, and an ID-less vintage with no
-  derivable key stays pending and blocks derivation. Slice C1 advanced: checkpoint
-  `edfffb478ed021e68673d7b14a4330593ea37bec` on `wt-track1`, not merged, green (`make check-change` exit 0;
-  snapshot `refs/salvage/QST18-20261218T1232`). User triage 2026-12-18, after two cycles without a clean
-  round: keep criterion (1), defer the module-vintage recording path to QST31.
-  **Closure criterion** Make apply's post-write `enforce_adoption_content` and deploy's witness admission
-  `declared_check_target_paths` (`deployment_commands.py:278`) use the covering-scalar floor window like
-  shared enforcement/pending/recording, or explicitly refuse with a recovery path, keeping the read-only
-  all-steps diagnostic window and completed keyed retry; exercise a retired manual witness through both
-  boundaries and reconcile docs if an exception remains. One actionable window at every boundary.
-  **Sizing** Tier 2-full C1 closure (2 C1-owned files, deploy caller if needed; ~2,000 lines read, <150
-  changed, ~8 edit sites, two boundary controls) plus one resume cycle re-reviewing
-  `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD` and the task tier plus vintage gate; no split.
-  **Resume** Read `git log -1 edfffb478ed021e68673d7b14a4330593ea37bec` first. The next delivery reviews `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD` as one delta, checkpoint included.
+  derivable key stays pending and blocks derivation. Slice C1 landed: dual-read recorded tokens
+  (version key or unique legacy alias) in shared pending/status/enforcement readers and recorder
+  token reads via `_contract_vintage_tokens.py`/`_contract_vintage_reporting.py`; legacy ids shown,
+  writers unchanged; docs/header updated; 0.89/0.90 fixture parity; version-key retry,
+  covering/partial absent-floor and locked first-write/retry tests pass. Apply's post-write
+  `enforce_adoption_content` and deploy's witness admission `declared_check_target_paths` use the
+  covering-scalar floor window like shared enforcement/pending/recording, keeping the read-only
+  all-steps diagnostic window and completed keyed retry; retired manual witnesses are exercised
+  through both boundaries, and docs are reconciled. Next: slice C2 (writers record version keys,
+  preserve legacy tokens by union, fresh stamp sets `contract_version`) per the Plan above. C4
+  also owns deploy's post-lock-repair package-proof recheck, which still uses the diagnostic
+  window and raw legacy ids until then (failures must become one per applicable package step
+  with identical output for either token form). C3a owns the no-delta completion predicate
+  (`_context_has_pending_vintage_completion`), which still reads raw legacy ids and ignores
+  scalar coverage; its proof-repair control must pass with either token form.
 
 - [ ] **QST19 — Replace the history-walking vintage gate with diff checks. Tier 2-full, Track 1.**
   After release. **Problem** `make check-project-contract-vintage` (`scripts/gates.mk`) checks

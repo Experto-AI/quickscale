@@ -275,7 +275,9 @@ def _admit_project_snapshot(
     admitted_inputs = list(snapshot)
     package = state.project.package if state is not None else None
     admitted_inputs.extend(
-        _contract_vintage.declared_check_target_paths(package, recorded_contract)
+        _contract_vintage.declared_check_target_paths(
+            package, recorded_contract, state=state
+        )
     )
     if package:
         admitted_inputs.append(f"{package}/settings/production.py")
