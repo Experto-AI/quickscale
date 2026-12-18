@@ -237,6 +237,11 @@ one bullet per path. Removing a value here withdraws the keep.
   `sa494-local-settings-build-exclusions`, `sa516-native-migration-privileged-mode` in
   `quickscale_core/tests/test_contract_adoption_checks.py`.
 
+- Keep `sa280-stripe-webhook-version`, `sa282-backups-pg18-tooling`,
+  `sa282-social-public-pages`, `sa221-orgs-check-id`,
+  `sa486-tenant-isolation-lane-v3` in
+  `quickscale_core/tests/test_contract_version.py`.
+
 - Keep `sa142` in `quickscale_core/tests/test_e2e_full_workflow.py`.
 
 - Keep `sa377b-strict-csp-report-only-v3`, `sa377c-strict-csp-enforcing`,
