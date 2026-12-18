@@ -645,9 +645,6 @@ In this naming batch, durable-record changes are limited to the accepted table r
   namespace vacancy through the daemon (labelled containers and volumes, unreachable daemon fails),
   rebuild the fixture after a split repair after stopping and verifying its owned stack, and,
   optionally and never enforced, pin `manage` commands to the fixture's project. (found in SA624)
-- The orgs throttle-inventory test pins the Forms `submit_public_form` resolver call at
-  `services.py:228`, while the scalar-field delivery moved it to line 254; the pin fails
-  identically on `v91` until the owning orgs test is updated. (found in SA529)
 - Forms presets set `layout_hint` (`half_left`/`half_right`) and the schema exposes it, but the
   form page template never reads it, so fields always stack full-width. (found in SA531)
 - The Forms retention backlog test matches the SQL batch limit as a substring (`LIMIT 2` also matches `LIMIT 200`); compare the numeric limit token instead. (found in SA532)
