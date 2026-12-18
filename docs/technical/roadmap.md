@@ -233,7 +233,7 @@ Next ready work: none ready
 | 2 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
 | 1 | QST18 | in progress in `quickscale-wt-track1` (dirty tree) | yes: C1 landed; slice C2 next | task tier + vintage gate | after a clean review, serialized queue | — |
 | 3 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
-| 4 | QST30 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: user triage of the open findings | task tier + generated-project lane | after a clean review of `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD`, serialized queue | — |
+| 4 | QST30 | in progress in `quickscale-wt-track4` (1 commits ahead) | yes: 2026-12-18 triage kept all three closure criteria | task tier + generated-project lane | after a clean review of `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD`, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -506,16 +506,19 @@ against its integration branch and by inspecting its working tree.
   record, emitted retries through the real gate, bounded `PARTIAL` in generation and
   identity rewrite, deliberate GitHub-source detach route (user decision 2026-12-18).
   Not started: both-sites cutover (operator-gated; Deferred lead). Two delivery cycles
-  after the 2026-12-18 triage (keep both criteria) ended without a clean round, so the
-  next dispatch is user triage of the closure criteria below before another review cycle.
+  after the 2026-12-18 triage (keep both criteria) ended without a clean round; the second
+  user triage (2026-12-18) kept all three closure criteria below, each with the fix it names,
+  so the next dispatch is one resume cycle.
   **Closure criteria** (in order) (1) Preparatory variable writes and deletions in the
-  migration procedure, both checklists and the generated handoff use a verified no-deploy
-  removal (Railway 5.78 `variable delete` accepts no `--skip-deploys`) or an explicit stop
-  until gated removal is safe. (2) The manual runtime-role flow sets the same password in
-  PostgreSQL and Railway with no echo and no plaintext in interactive SQL or process
-  arguments, and database-link verification reads back the reference without displaying
-  secret values. (3) The manual first-deploy example loads the runtime-role credential
-  securely or stops before writing the URL or applying IaC when it is missing. Then merge
+  migration procedure, both checklists and the generated handoff stop explicitly before any
+  removal (Railway 5.78 `variable delete` accepts no `--skip-deploys`), naming the deploy it
+  would trigger, until gated removal is safe; no unverified no-deploy removal is claimed.
+  (2) The manual runtime-role flow sets the password in PostgreSQL with psql's `\password`
+  (no echo, no plaintext in SQL) and in Railway with `railway variable set KEY --stdin` (CLI 5.78; no
+  process argument), and database-link verification reads back the reference name without
+  displaying secret values. (3) The manual first-deploy example reads the runtime-role
+  credential from a secured source and stops with an explicit check, before writing the URL
+  or applying IaC, when it is missing. Then merge
   current `v91`, re-review, run the task gate over the merged tree, and merge back only on
   a clean result.
   **Sizing for what remains** Tier 1 wording/test completion plus one Tier 2-full resume
