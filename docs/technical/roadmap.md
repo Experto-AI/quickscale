@@ -231,9 +231,9 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 2 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
-| 1 | QST18 | in progress in `quickscale-wt-track1` (dirty tree) | yes: C1 landed; slice C2 next | task tier + vintage gate | after a clean review, serialized queue | — |
+| 1 | QST18 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: resume note 300ffd715 | task tier + vintage gate | after a clean review of `b3b445a38..HEAD`, serialized queue | — |
 | 3 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
-| 4 | QST30 | in progress in `quickscale-wt-track4` (3 commits ahead) | yes: 2026-12-18 third triage kept criterion 1 and the combined control of 2; last cycle | task tier + generated-project lane | after a clean review of `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD`, serialized queue | — |
+| 4 | QST30 | in progress in `quickscale-wt-track4` (4 commits ahead) | yes: 2026-12-18 third triage kept criterion 1 and the combined control of 2; last cycle | task tier + generated-project lane | after a clean review of `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD`, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -362,13 +362,25 @@ by walking git history; released step files are append-only. Recorded in
   `enforce_adoption_content` and deploy's witness admission `declared_check_target_paths` use the
   covering-scalar floor window like shared enforcement/pending/recording, keeping the read-only
   all-steps diagnostic window and completed keyed retry; retired manual witnesses are exercised
-  through both boundaries, and docs are reconciled. Next: slice C2 (writers record version keys,
-  preserve legacy tokens by union, fresh stamp sets `contract_version`) per the Plan above. C4
-  also owns deploy's post-lock-repair package-proof recheck, which still uses the diagnostic
-  window and raw legacy ids until then (failures must become one per applicable package step
-  with identical output for either token form). C3a owns the no-delta completion predicate
-  (`_context_has_pending_vintage_completion`), which still reads raw legacy ids and ignores
-  scalar coverage; its proof-repair control must pass with either token form.
+  through both boundaries, and docs are reconciled. Slice C2 checkpoint `300ffd715` on
+  `wt-track1`, not merged, red: pre-existing `check-split-facade-imports` and `quality`
+  (4 critical complexity functions, `_state._build_project_state_snapshot` 24 unchanged);
+  salvage `refs/salvage/QST18-20261218T1947`. Done: version-key writers, legacy union,
+  monotonic `contract_version` with failed-proof holds, fresh/first-install/legacy-recovery
+  keys, acknowledgement forwarding, dual-read no-delta completion, marker/scalar reporting,
+  docs/regressions (green 142/150/30); Cycle 3 round 4 rollback-wording F-009 fixed in
+  checkpoint, not independently reviewed; C4/C3a remaining scope unchanged (C3a's
+  completion-predicate fix rides this checkpoint).
+  **Closure criteria** (in order) (1) Independent review confirms the user-manual
+  rollback paragraph restricts supported downgrade to the immediately preceding dual-read
+  build and warns `0.90.0` and earlier CLIs cannot read release keys and scalar clearing
+  does not make them. (2) Merge current `v91`, re-review `b3b445a38..HEAD` including
+  the checkpoint, add one CHANGELOG C2 line at delivery, run `make check-task`,
+  `make check-project-contract-vintage` and roadmap checks; merge back only clean.
+  **Sizing for what remains** Tier 1 confirmation of one docs paragraph plus one
+  Tier 2-full resume cycle re-reviewing `b3b445a38..HEAD` and merged-tree gates; no split.
+  **Resume** Read `git log -1 300ffd715` first. The next delivery reviews
+  `b3b445a38..HEAD` as one delta, checkpoint included.
 
 - [ ] **QST19 — Replace the history-walking vintage gate with diff checks. Tier 2-full, Track 1.**
   After release. **Problem** `make check-project-contract-vintage` (`scripts/gates.mk`) checks
