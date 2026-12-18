@@ -236,10 +236,10 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 2 | SA618 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes: triage recorded 2026-12-18 | task tier | after a clean review of `60f3a2ef9..HEAD`, serialized queue | — |
-| 1 | QST18 | in progress in `quickscale-wt-track1` (2 commits ahead) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 2 | SA618 | in progress in `quickscale-wt-track2` (2 commits ahead) | yes: triage recorded 2026-12-18 | task tier | after a clean review of `60f3a2ef9..HEAD`, serialized queue | — |
+| 1 | QST18 | in progress in `quickscale-wt-track1` (3 commits ahead) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA525 | in progress in `quickscale-wt-track3` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA632 | in progress in `quickscale-wt-track4` (dirty tree) | yes: triage recorded 2026-12-17 | task tier | after a clean review of `7f9430466..HEAD`, serialized queue | — |
+| 4 | SA632 | in progress in `quickscale-wt-track4` (11 commits ahead) | yes: triage recorded 2026-12-17 | task tier | after a clean review of `7f9430466..HEAD`, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -401,7 +401,13 @@ release file.
   vintages folded into `contract_steps/{0.87.0,0.89.0}.yml` as `module_steps`,
   shipped manifests synthesize `contract_vintage` from their entry, source
   blocks removed, and the gate compares logical `(module, name)` across
-  manifests and release files. Next: B, then C.
+  manifests and release files. **Checkpoint** `0d3e969b0c18681c37a52e4e35753c4d6473d63e`
+  on `wt-track1`, not merged, green: focused 49 passed, vintage gate green; check-task red only on
+  the pre-existing split-facade failure identical on `v91` and flaky workspace gate tests green
+  alone. **Closure criteria** merge `v91`, re-review `bc3e3772f..HEAD` including the checkpoint,
+  task+vintage gates on the merged tree, merge back and rebalance; decide the ID-less-vintage
+  duplicate-key advisory. **Resume** Read `git log -1 0d3e969b0c18681c37a52e4e35753c4d6473d63e`
+  first. The next delivery reviews `bc3e3772f..HEAD` as one delta, checkpoint included.
 
 - [ ] **QST19 — Replace the history-walking vintage gate with diff checks. Tier 2-full, Track 1.**
   After release. **Problem** `make check-project-contract-vintage` (`scripts/gates.mk`) checks
