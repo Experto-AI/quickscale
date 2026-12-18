@@ -9,7 +9,7 @@ key (module-owned and project-owned) is covered.
 
 Ratified 2026-07-12: every Option C composite FK is ``NOT
 DEFERRABLE`` — consistent with the fail-hard principle described in
-``docs/technical/decisions.md §Multi-tenant SaaS Architecture``.
+``docs/technical/decisions-tenancy.md §Multi-tenant SaaS Architecture``.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ _TENANT_REFERENCES = tuple(
 class TestCompositeFkDeferabilityConformance:
     """Verify every derived composite FK is present and NOT DEFERRABLE.
 
-    Uniform policy (``decisions.md §Multi-tenant SaaS Architecture``):
+    Uniform policy (``decisions-tenancy.md §Multi-tenant SaaS Architecture``):
     all child-table ``organization_id`` + local-key composite FKs must be
     ``NOT DEFERRABLE``.  A ``DEFERRABLE`` or ``INITIALLY DEFERRED`` FK
     would silently bypass the immediate FK enforcement that the fail-fast

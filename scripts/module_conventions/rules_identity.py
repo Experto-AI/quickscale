@@ -329,9 +329,7 @@ RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
     **{
         ("core", path, "backups"): Rule37Site(
             reason="existing projects store DR state under `.quickscale/backups/`",
-            trigger=(
-                "after v0.90 is released; with the backups DR-policy move or the N5 backups rename"
-            ),
+            trigger="the backups DR-policy move or the N5 backups rename",
             fix="move DR state to a core-owned directory with compatible adoption",
         )
         for path in ("dr_engine/_lock.py", "_purge_authority_journal.py", "purge_records.py")
@@ -390,7 +388,10 @@ RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
             "the DR media runtime loads storage's public service module behind a "
             "typed boundary so capture and restore select the project's storage backend"
         ),
-        trigger="after v0.90 is released; earlier on a second media provider",
+        trigger=(
+            "a second media provider, a module author outside the first-party set or "
+            "MIG (roadmap module-names watch)"
+        ),
         fix=(
             "storage declares a media-handle capability; `dr_engine` reaches media "
             "through it and stops importing storage by name"
@@ -401,7 +402,10 @@ RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
             "the DR media runtime loads storage's public service module behind a "
             "typed boundary so capture and restore select the project's storage backend"
         ),
-        trigger="after v0.90 is released; earlier on a second media provider",
+        trigger=(
+            "a second media provider, a module author outside the first-party set or "
+            "MIG (roadmap module-names watch)"
+        ),
         fix=(
             "storage declares a media-handle capability; `dr_engine` reaches media "
             "through it and stops importing storage by name"
@@ -413,7 +417,10 @@ RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
             "`OrganizationTombstone` model through the app registry; the lookup is "
             "optional, so a project without orgs records no such history"
         ),
-        trigger="after v0.90 is released; earlier on a second purge consumer",
+        trigger=(
+            "a second purge consumer, a module author outside the first-party set or "
+            "MIG (roadmap module-names watch)"
+        ),
         fix=(
             "orgs declares the tombstone lookup through the existing capability "
             "registrar; core stops naming the app label"
@@ -424,7 +431,10 @@ RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
             "the DR media runtime loads storage's public service module behind a "
             "typed boundary so capture and restore select the project's storage backend"
         ),
-        trigger="after v0.90 is released; earlier on a second media provider",
+        trigger=(
+            "a second media provider, a module author outside the first-party set or "
+            "MIG (roadmap module-names watch)"
+        ),
         fix=(
             "storage declares a media-handle capability; `dr_engine` reaches media "
             "through it and stops importing storage by name"
@@ -478,7 +488,10 @@ RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
             "module's install state; module-owned shell-fragment registration is the "
             "arch lead `kit-shell-fragment-registration`"
         ),
-        trigger=("after v0.90 is released; earlier on a second module needing a shell fragment"),
+        trigger=(
+            "a second module needing a shell fragment, a module author outside the "
+            "first-party set or MIG (roadmap module-names watch)"
+        ),
         fix=(
             "orgs registers the VIEW-AS banner fragment with the kit; `_shell.py` stops naming orgs"
         ),

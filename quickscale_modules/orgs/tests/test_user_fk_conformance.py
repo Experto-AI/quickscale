@@ -57,7 +57,7 @@ class TestUserFkDeleteRuleConformance:
     #   org may still have other members, and the user is gone.
     # OrganizationInvitation.invited_by:  a pending invite disappearing
     #   with its sender is acceptable — the invitation represents an
-    #   action by that specific user (decisions.md § Multi-tenant SaaS Architecture).
+    #   action by that specific user (decisions-tenancy.md § Multi-tenant SaaS Architecture).
     # AuthorProfile.user:  OneToOneField — the profile has no independent
     #   meaning without the user.  (Defined in blog, only checked when
     #   the blog module is installed.)

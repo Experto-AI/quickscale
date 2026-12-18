@@ -36,3 +36,6 @@ When review finds issues:
 - separate blockers from optional follow-up improvements
 - call out missing evidence such as validation gaps or documentation gaps explicitly
 - tie each finding to the rule it breaks (a `rules.md` number or a `decisions.md` section)
+- treat an interruption or concurrency scenario whose actor lies outside
+  [decisions.md § Operating Scale](../technical/decisions.md#operating-scale) as a known limit,
+  never a blocker (rules.md 3.3)
