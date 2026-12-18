@@ -238,7 +238,7 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 2 | SA618 | in progress in `quickscale-wt-track2` (2 commits ahead) | yes: triage recorded 2026-12-18 | task tier | after a clean review of `60f3a2ef9..HEAD`, serialized queue | — |
 | 1 | QST18 | in progress in `quickscale-wt-track1` (3 commits ahead) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA525 | in progress in `quickscale-wt-track3` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA525 | in progress in `quickscale-wt-track3` (1 commits ahead) | no: user triage of the open findings | task tier | after a clean review of `081e7a407..HEAD`, serialized queue | — |
 | 4 | SA632 | in progress in `quickscale-wt-track4` (11 commits ahead) | yes: triage recorded 2026-12-17 | task tier | after a clean review of `7f9430466..HEAD`, serialized queue | — |
 
 ### Audit integration and sizing
@@ -625,14 +625,21 @@ against its integration branch and by inspecting its working tree.
 - [ ] **SA525 — Publish verification reports without losing history. Tier 2-full, Track 3.**
   After release. **Progress** Serialized append under a lock held outside the snapshot root, atomic
   staged publish, absent/remote-only/unreadable evidence refusal, capture preservation, and
-  descriptor splicing are implemented uncommitted in `quickscale-wt-track3`; promotion is blocked
-  on the closure criteria below. **Audit** T `backup-verification-report-rewrite-truncates-sidecar`.
+  descriptor splicing are implemented in checkpoint `1e4cb19e9` on `wt-track3`, not merged, red:
+  change-tier lint F841 (unused local in the capture-state save-refusal control). **Audit** T
+  `backup-verification-report-rewrite-truncates-sidecar`.
   **Closure criteria**
   - Capture readiness honors a rival append that repairs the verification sidecar: discard only
     the obsolete verification failure when the adopted catalog generation proves the required
     verification publication succeeded, preserve unrelated sidecar failures, and cover both
     race directions (rival breaks capture, rival repairs capture).
   - The capture-state test file passes lint cleanly (one unused local in a save-refusal control).
+  **Sizing** Tier 2-full remainder: one capture-outcome edit, one lint line, and both-direction
+  race controls; re-reviewing `081e7a407..HEAD` is the larger half. No split.
+  **Review convergence** Two cycles without a clean round: the next dispatch is user triage of
+  the criteria above.
+  **Resume** Read `git log -1 1e4cb19e9` first. The next delivery reviews `081e7a407..HEAD` as
+  one delta, checkpoint included.
 
 - [ ] **SA445 — Let storage declare its media-handle capability to the DR engine. Tier 2-full, Track 3.**
   After release. **Files** `quickscale_core/src/quickscale_core/dr_engine/_media_transfer.py`, `quickscale_core/src/quickscale_core/dr_engine/_metadata.py`,
