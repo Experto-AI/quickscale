@@ -15,7 +15,11 @@ from _vintage_classes import (
     _step_class_violations,
     region_changes_confined,
 )
-from _vintage_declaration import DECLARATION_PATH, _any_declaration_path
+from _vintage_declaration import (
+    DECLARATION_PATH,
+    _any_declaration_path,
+    _declaration_paths_at,
+)
 from _vintage_emission import (
     TEMPLATE_ROOT,
     _generator_paths,
@@ -35,16 +39,26 @@ from _vintage_identity import _merge_commit_identity_violations
 from _vintage_manifest import (
     Violation,
     _declared_step_bodies_at,
-    _is_module_manifest_path,
+    _declared_step_ids_at,
+    _foreign_declared_step_ids,
+    _manifest_paths_present_at,
     _merge_combined_id_violations,
     _merge_declaration_id_collision,
     _merge_declares_new_step,
-    _merge_manifest_violation,
     _merge_new_declaration_step_ids,
+    _source_reference_path,
+    _tree_declared_module_ids_at,
 )
 from _vintage_module_runtime import (
     _module_runtime_contract_paths,
     _runtime_beyond_prose,
+)
+from _vintage_module_vintages import (
+    _historical_module_ids,
+    _module_vintages_violations,
+    _tree_manifest_modules_at,
+    _tree_module_vintages_at,
+    _tree_release_modules_at,
 )
 
 
@@ -126,16 +140,51 @@ def _merge_manifest_violations(
     resolution_paths: tuple[str, ...],
     pre_baseline: bool,
 ) -> list[Violation]:
-    """Return manifest-identity violations among a merge's resolution paths."""
+    """
+    Return module-vintage identity violations for a merge's whole tree.
+
+    The comparison runs against every parent's aggregate even when no
+    single file differs from both parents: a resolution can take one
+    parent's manifest and the other's release tree, dropping a vintage
+    both parents declared while no path is a combined-diff resolution.
+    A module whose aggregate equals any parent's is inherited and passes.
+    """
     if pre_baseline:
         return []
-    violations: list[Violation] = []
-    for path in resolution_paths:
-        if _is_module_manifest_path(path):
-            violation = _merge_manifest_violation(commit, path, parents)
-            if violation is not None:
-                violations.append(violation)
-    return violations
+
+    def historical_for(module: str) -> set[str]:
+        ids: set[str] = set()
+        for parent in parents:
+            ids |= _historical_module_ids(parent, module)
+        return ids
+
+    def foreign_for(module: str) -> frozenset[str]:
+        foreign = _tree_declared_module_ids_at(commit, exclude_module=module)
+        foreign |= frozenset(_declared_step_ids_at(commit))
+        for parent in parents:
+            foreign |= _foreign_declared_step_ids(parent, _source_reference_path(module))
+        return foreign
+
+    current_paths = (
+        tuple(_manifest_paths_present_at(commit))
+        + _declaration_paths_at(commit)
+        + (DECLARATION_PATH,)
+    )
+    return _module_vintages_violations(
+        parent_maps=[_tree_module_vintages_at(parent) for parent in parents],
+        current_map=_tree_module_vintages_at(commit),
+        changed_paths=tuple(dict.fromkeys((*resolution_paths, *current_paths))),
+        commit=commit,
+        subject=_git("show", "-s", "--format=%s", commit).strip(),
+        historical_for=historical_for,
+        foreign_for=foreign_for,
+        current_manifest_modules=_tree_manifest_modules_at(commit),
+        parent_release_modules=set().union(
+            *(_tree_release_modules_at(parent) for parent in parents)
+        )
+        if parents
+        else set(),
+    )
 
 
 def _merge_step_class_violations(

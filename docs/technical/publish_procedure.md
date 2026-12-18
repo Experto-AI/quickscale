@@ -46,9 +46,8 @@ the bundled data directory the wheel ships; the publish build runs it before the
 Manifests carry no pin to restamp — the dependency name stays bare and the specifier
 lives in the module `pyproject.toml` — so the core-compatibility gate covers that surface.
 
-`contract_vintage.minimum` is **not** a lockstep field. It is the adoption boundary for
-module-specific contracts; leave it alone, and give a genuinely new manual adoption step its own
-id instead. Contract changes are declared once in the shipping release's file,
+A module vintage's `minimum` is **not** a lockstep field: it is the adoption boundary for module-specific contracts; leave it alone and give a genuinely new manual adoption step its own id instead.
+Contract changes are declared once in the shipping release's file,
 `quickscale_core/src/quickscale_core/data/contract_steps/<major.minor.patch>.yml` (the
 `project_contract.yml` beside it stays the index): every change to a template the generator
 emits, every generator change that alters the emitted file set — the gate derives its watched
@@ -64,8 +63,8 @@ new step for a runtime change cannot be `informational`: a core runtime change i
 `package_minimum` or `manual`, while a shipped module runtime change is `manual` and its content
 check carries a target under `modules/<name>/` for every changed module, because the core pin does
 not prove the embedded copy.
-A module manifest's `contract_vintage` step whose
-text changes needs a new id in the same manifest. An existing project step's class, content/hash
+A module vintage whose text changes needs a new id in its release-file entry. A module carries at most one vintage in the shipped tree: while the entry is in the release in progress, replace it under the fresh id; renewing an entry in an already released file has no supported path yet — record it as a follow-up rather than rewriting that file or adding a second entry.
+An existing project step's class, content/hash
 check (including every target and its optionality), package minimum, or lockstep witness minimum
 release threshold is its evidence: changing one under the same id must reissue the step, while a
 prose-only edit keeps its id only with an explicit `prose_only: true` marker. That identity rule applies from the declaration's
@@ -332,7 +331,7 @@ make bump-version X.Y.Z
 This writes `VERSION` and propagates it to every package, module manifest, and core snapshot; the
 `quickscale-core` lockstep pin is derived from `VERSION`
 ([§1.1](#11-version-and-manifest-integrity)). Review
-`contract_vintage.minimum` if a module genuinely gained manual adoption steps. Stage every tracked
+the module vintage's release-file entry if a module genuinely gained manual adoption steps. Stage every tracked
 change — the refreshed pins and the version stamp must both be in this commit — inspect the staged
 set, and commit the release state with the conventional subject:
 

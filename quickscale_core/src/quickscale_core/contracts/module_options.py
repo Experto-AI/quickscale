@@ -42,21 +42,23 @@ BILLING_ENV_VAR_OPTION_NAMES: Final[tuple[str, ...]] = (
 #: The Stripe API version the billing module is written against: the version
 #: the pinned ``stripe`` SDK ships.  One authored constant — the billing
 #: module's settings re-export it, the CLI's apply next-steps read it, the
-#: generated operations guide renders it from the generator context, and a
-#: module manifest's contract-vintage prose references it as the
-#: ``{stripe_api_version}`` token (see :data:`ADOPTION_STEP_TOKENS`).
+#: generated operations guide renders it from the generator context, and
+#: the billing module vintage's release-file adoption prose references it
+#: as the ``{stripe_api_version}`` token (see :data:`ADOPTION_STEP_TOKENS`);
+#: a historical manifest block carries the same reference.
 STRIPE_API_VERSION: Final[str] = "2026-06-24.dahlia"
 
 
 # ---------------------------------------------------------------------------
-# Contract-prose tokens (module manifests)
+# Contract-prose tokens (module manifests and release-file entries)
 # ---------------------------------------------------------------------------
 #
-# A module manifest's contract-vintage adoption-step prose may reference a
-# core contract value as a ``{name}`` token instead of copying its current
-# text; the manifest loader resolves the vocabulary below when it reads the
-# manifest, so operator output carries the value while the manifest itself
-# holds no hand-synced copy.  Only these declared tokens are substituted, so
+# A module vintage's adoption-step prose — in its release-file entry, or in
+# a historical manifest block — may reference a core contract value as a
+# ``{name}`` token instead of copying its current text; the manifest loader
+# resolves the vocabulary below when it reads the vintage, so operator
+# output carries the value while the declaration itself holds no
+# hand-synced copy.  Only these declared tokens are substituted, so
 # unrelated braces in prose pass through unchanged.
 
 ADOPTION_STEP_TOKENS: Final[dict[str, str]] = {

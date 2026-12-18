@@ -514,7 +514,9 @@ def test_split_shipped_declaration_matches_inline_cli_diagnostics(tmp_path) -> N
         releases_dir = PROJECT_CONTRACT_DECLARATION_PATH.parent / "contract_steps"
         for release_file in sorted(releases_dir.glob("*.yml")):
             shipped_steps.extend(
-                yaml.safe_load(release_file.read_text(encoding="utf-8"))["steps"]
+                yaml.safe_load(release_file.read_text(encoding="utf-8")).get(
+                    "steps", []
+                )
             )
         shipped_steps.sort(key=lambda step: step["order"])
     index = {key: value for key, value in shipped_raw.items() if key != "steps"}

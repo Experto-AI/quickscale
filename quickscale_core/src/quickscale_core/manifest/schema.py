@@ -411,9 +411,11 @@ class ProjectContractVintage:
             split declaration's release files, sorted by (release,
             module).  They keep their manifest semantics under their
             module tag and never become project steps; empty for the
-            inline legacy layout (and until module folding lands), where
-            each module manifest's own ``contract_vintage`` block stays
-            the module-vintage source.
+            inline legacy layout, where each module manifest's own
+            ``contract_vintage`` block stays the module-vintage source.
+            A shipped manifest load synthesizes its ``contract_vintage``
+            from the entry for its module, so the exposed entries are the
+            shipped modules' vintage source.
     """
 
     steps: list[ProjectContractStep] = field(default_factory=list)
@@ -693,18 +695,23 @@ class ModuleManifest:
     # This optional field carries the module's contract-vintage step —
     # its id, minimum, and the manual-adoption steps an existing project
     # must follow when its generation contract predates the module's
-    # current vintage.  Populated when the loader encounters a
-    # ``contract_vintage`` section in the manifest YAML; a shipped section
-    # must carry a non-empty ``id`` — the loader refuses a missing one
-    # unless the read is the explicit embedded-historical-copy opt-out,
-    # and refuses any present id that is null, empty, or not a string.
-    # Existing ``module.yml`` files without that section leave this field
-    # as ``None``.
+    # current vintage.  Populated from the manifest's own
+    # ``contract_vintage`` section when present (a shipped section must
+    # carry a non-empty ``id`` — the loader refuses a missing one unless
+    # the read is the explicit embedded-historical-copy opt-out, and
+    # refuses any present id that is null, empty, or not a string);
+    # otherwise a strict shipped read synthesizes it from the module's
+    # release-file entry when one exists (a module with no entry keeps
+    # ``None``), and an embedded historical copy without a section keeps
+    # ``None`` as well.
     # ------------------------------------------------------------------ #
     contract_vintage: ContractVintage | None = None
     """Optional contract-vintage declaration for this module.
     ``None`` when the module has not declared a vintage boundary; a
-    shipped section must carry a non-empty id."""
+    shipped section must carry a non-empty id.  A shipped manifest
+    without a section synthesizes it from the module's release-file
+    entry when one exists (a module with no entry stays ``None``); an
+    embedded historical copy without one stays ``None``."""
 
     # ------------------------------------------------------------------ #
     # Readiness / lifecycle metadata

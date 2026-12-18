@@ -33,11 +33,13 @@ generator package is evaluated with that revision's own generator code, so a
 code change that starts, stops, or reroutes an emitted file is a watched
 contract change even when no template path changed.
 
-A commit that changes a module manifest's ``contract_vintage`` block must give
-the changed step a new id: the same id with changed text (or a removed id) is a
-violation, while a fresh id is a new identity.  Module manifests are the
-authoritative source manifests, ``quickscale_modules/<name>/module.yml``, and
-their bundled snapshots under ``quickscale_core/src/.../data/manifests/``.  A
+A commit that changes a module vintage — a manifest's ``contract_vintage``
+block (``quickscale_modules/<name>/module.yml`` and its bundled snapshot under
+``quickscale_core/src/.../data/manifests/``) or the module's ``module_steps``
+entry in a release file — must give the changed step a new id: the same id
+with changed text (or a removed id) is a violation, while a fresh id is a new
+identity, and a byte-equivalent move between the two declarations is neither.
+A
 new legacy id must also be unused by every other declaration while legacy ids
 stay readable aliases in applied state, so a colliding legacy id would let a
 project that adopted the other step pass the new text.  Merge resolutions are
@@ -108,8 +110,9 @@ Exit codes:
 # ``_vintage_emission`` (the emission mapping, watched-template, and runtime
 # derivations), ``_vintage_identity`` (the per-step identity digests, boundary,
 # and violations), ``_vintage_manifest`` (manifest vintages, declaration ids,
-# the manifest identity rules), ``_vintage_merge`` (the
-# merge-resolution walkers), and ``_vintage_staged`` (the staged-index
+# the manifest identity rules), ``_vintage_module_vintages`` (module vintages
+# aggregated across manifests and release-file entries), ``_vintage_merge``
+# (the merge-resolution walkers), and ``_vintage_staged`` (the staged-index
 # walkers).  This module owns the CLI and the ordinary-commit walker, and
 # re-exports the pre-split surface for unchanged import paths, so a test's
 # seam is the sibling that defines the name (decisions.md, Split-Facade Seams).
@@ -315,13 +318,13 @@ from _vintage_manifest import (
     _EVER_PRESENT_MANIFEST_PATHS as _EVER_PRESENT_MANIFEST_PATHS,
 )
 from _vintage_manifest import (
+    _MANIFEST_DECLARED_IDS_AT as _MANIFEST_DECLARED_IDS_AT,
+)
+from _vintage_manifest import (
     _MANIFEST_PATHS_AT as _MANIFEST_PATHS_AT,
 )
 from _vintage_manifest import (
     _MANIFEST_VINTAGES_AT as _MANIFEST_VINTAGES_AT,
-)
-from _vintage_manifest import (
-    _MODULE_DECLARED_IDS_AT as _MODULE_DECLARED_IDS_AT,
 )
 from _vintage_manifest import (
     MODULE_MANIFEST_FILENAME as MODULE_MANIFEST_FILENAME,
@@ -378,9 +381,6 @@ from _vintage_manifest import (
     _is_module_manifest_path as _is_module_manifest_path,
 )
 from _vintage_manifest import (
-    _manifest_identity_violation as _manifest_identity_violation,
-)
-from _vintage_manifest import (
     _manifest_ids_at as _manifest_ids_at,
 )
 from _vintage_manifest import (
@@ -400,9 +400,6 @@ from _vintage_manifest import (
 )
 from _vintage_manifest import (
     _module_declared_ids_at as _module_declared_ids_at,
-)
-from _vintage_manifest import (
-    _module_manifest_violation as _module_manifest_violation,
 )
 from _vintage_manifest import (
     _module_vintage as _module_vintage,
@@ -431,8 +428,20 @@ from _vintage_module_runtime import (
 from _vintage_module_runtime import (
     _runtime_beyond_prose as _runtime_beyond_prose,
 )
-from _vintage_staged import (
-    _staged_manifest_violation as _staged_manifest_violation,
+from _vintage_module_vintages import (
+    _historical_module_ids as _historical_module_ids,
+)
+from _vintage_module_vintages import (
+    _module_vintages_violations as _module_vintages_violations,
+)
+from _vintage_module_vintages import (
+    _tree_manifest_modules_at as _tree_manifest_modules_at,
+)
+from _vintage_module_vintages import (
+    _tree_module_vintages_at as _tree_module_vintages_at,
+)
+from _vintage_module_vintages import (
+    _tree_release_modules_at as _tree_release_modules_at,
 )
 from _vintage_staged import (
     _staged_merge_violations as _staged_merge_violations,
@@ -515,16 +524,27 @@ def _declaration_collision_violation(
 def _manifest_path_violations(
     commit: str, paths: tuple[str, ...], pre_baseline: bool
 ) -> list[Violation]:
-    """Return the manifest-identity violations among a commit's changed paths."""
+    """Return the module-vintage identity violations among a commit's paths."""
     if pre_baseline:
         return []
-    violations: list[Violation] = []
-    for path in paths:
-        if _is_module_manifest_path(path):
-            violation = _module_manifest_violation(commit, path)
-            if violation is not None:
-                violations.append(violation)
-    return violations
+    if not any(_is_module_manifest_path(path) or _is_declaration_path(path) for path in paths):
+        return []
+    parent = _first_parent(commit)
+    if parent is None:
+        return []
+    return _module_vintages_violations(
+        parent_maps=[_tree_module_vintages_at(parent)],
+        current_map=_tree_module_vintages_at(commit),
+        changed_paths=paths,
+        commit=commit,
+        subject=_git("show", "-s", "--format=%s", commit).strip(),
+        historical_for=lambda module: _historical_module_ids(parent, module),
+        foreign_for=lambda module: _foreign_declared_step_ids(
+            commit, _source_reference_path(module)
+        ),
+        current_manifest_modules=_tree_manifest_modules_at(commit),
+        parent_release_modules=_tree_release_modules_at(parent),
+    )
 
 
 def _ordinary_commit_violations(
@@ -692,8 +712,8 @@ def main(argv: list[str] | None = None) -> int:
             "Fail when a generated-project contract template, a public "
             "runtime module (a comment/docstring-only edit is exempt), a "
             "shipped module runtime tree (a comment/docstring-only Python "
-            "edit is exempt), or a module manifest adoption step changes "
-            "without a new step id."
+            "edit is exempt), or a module adoption step (a manifest block "
+            "or a release-file module entry) changes without a new step id."
         )
     )
     parser.add_argument("--base-ref", help="Commit or ref to diff from")

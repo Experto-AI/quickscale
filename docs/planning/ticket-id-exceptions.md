@@ -25,7 +25,7 @@ exact location and value. Line numbers are lookup anchors, not allowlist keys.
 
 ## Declared and historical step identities
 
-- Keep full declared contract-step IDs only at their inventoried locations below: the declaration index in `project_contract.yml` with its steps in the `data/contract_steps/<release>.yml` release files, and the module manifest `id:` lines, are the identity surface, and every other scanned occurrence is listed by exact path and value in the enumerated inventory. The same spelling elsewhere, or under an unlisted `-v<n>` suffix, fails the check.
+- Keep full declared contract-step IDs only at their inventoried locations below: the declaration index in `project_contract.yml` with its steps in the `data/contract_steps/<release>.yml` release files, and the release-file `module_steps` `id:` lines, are the identity surface, and every other scanned occurrence is listed by exact path and value in the enumerated inventory. The same spelling elsewhere, or under an unlisted `-v<n>` suffix, fails the check.
 - Keep the superseded IDs asserted absent in `quickscale_core/tests/test_manifest_loader.py` (`test_packaged_declaration_reissues_only_live_step_ids`): `sa318-generated-tenant-isolation-lane`, `sa372a-env-var-rename`, `sa372a-sa373-merged-env-names` and `sa485-runtime-database-selection`, each reissued under a current `sa486-...-v3` ID, plus the retired `sa321-production-deploy-contract` it also asserts absent.
 - Keep the historical shipped adoption IDs in the fixtures of `quickscale_cli/tests/test_contract_vintage_enforcement.py`: `sa209-stripe-webhook-version` and `sa208-provider-id-classification`, recorded there as identity-bearing fixtures, not citations.
 - Keep the `sa142` image-contract value in `scripts/test_e2e.sh`, `scripts/test_e2e_parallel.py` and `quickscale_core/tests/test_e2e_full_workflow.py`, where it selects and asserts the generated image-contract label and digest.
@@ -101,12 +101,16 @@ one bullet per path. Removing a value here withdraws the keep.
 
 - Keep `sa117b` in `quickscale_cli/tests/utils/test_docker_utils.py`.
 
+- Keep `sa282-backups-pg18-tooling`, `sa282-social-public-pages` in
+  `quickscale_core/src/quickscale_core/data/contract_steps/0.87.0.yml`.
+
 - Keep `sa153e1-properties-public-page`, `sa153e3-public-page-prerender-reverted-v2`,
   `sa192-shared-design`, `sa200-proxy-trust`, `sa201-throttling`, `sa206-runtime-settings-facade`,
   `sa214-design-layer`, `sa217-schema-import-exposure`, `sa217-settings-schema`,
   `sa218-drf-error-shape`, `sa219-billing-projected-secrets`, `sa219-discovery-seam-producer-v2`,
   `sa219-foundation-enabled-flags-v2`, `sa219-module-enabled-flags-v2`,
-  `sa219-orgs-mode-setting-v2`, `sa221-identity-stem`, `sa223-billing-url-mount-v2`,
+  `sa219-orgs-mode-setting-v2`, `sa221-identity-stem`, `sa221-orgs-check-id`,
+  `sa223-billing-url-mount-v2`,
   `sa223-crm-forms-url-mount-v2`, `sa223-orgs-url-mount-v2`, `sa223-theme-error-shape-forms-v2`,
   `sa223-theme-error-shape-social-v2`, `sa223-theme-error-shape-v2`,
   `sa225-generated-ci-test-credentials`, `sa225-vendor-secret-build-placeholders`,
@@ -119,7 +123,8 @@ one bullet per path. Removing a value here withdraws the keep.
   `sa262-social-resolution-marker`, `sa266-command-flags`,
   `sa272-generated-ci-notifications-secret`, `sa274-crm-theme-stats-v2`, `sa276-managed-seam-types`,
   `sa276-seam-manifest-rendering`, `sa276-theme-seam-consumers-v2`,
-  `sa280-operations-stripe-version`, `sa286-managed-ci-environment`,
+  `sa280-operations-stripe-version`, `sa280-stripe-webhook-version`,
+  `sa286-managed-ci-environment`,
   `sa286-managed-operations-page`, `sa289-theme-one-error-parser-v2`,
   `sa289-theme-request-client-and-seam-paths-v2`, `sa291-declared-throttle-scopes`,
   `sa299d-generated-test-harness`, `sa300b-generated-home-e2e`, `sa306-generated-ci-frontend-job`,
@@ -300,15 +305,7 @@ one bullet per path. Removing a value here withdraws the keep.
 - Keep `sa365-tailwind4-theme` in
   `quickscale_devtools/src/quickscale_devtools/website_migration/design_layer.py`.
 
-- Keep `sa282-backups-pg18-tooling` in `quickscale_modules/backups/module.yml`.
-
-- Keep `sa280-stripe-webhook-version` in `quickscale_modules/billing/module.yml`.
-
 - Keep `sa391b-island-convention-v2` in `quickscale_modules/blog/README.md`.
-
-- Keep `sa221-orgs-check-id` in `quickscale_modules/orgs/module.yml`.
-
-- Keep `sa282-social-public-pages` in `quickscale_modules/social/module.yml`.
 
 - Keep `sa365-tailwind4-theme` in `scripts/_website_migration_smoke_cases.py`.
 

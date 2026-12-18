@@ -29,6 +29,31 @@ _LIFECYCLE_SESSION_MARKERS: dict[int, str] = {}
 _LIFECYCLE_SESSION_MARKERS_LOCK = threading.Lock()
 
 
+def _validate_catalog_target_shape(
+    engine: str,
+    host: Any,
+    port: Any,
+    options: Any,
+) -> None:
+    """Refuse port, ``OPTIONS`` and inherited-host ambiguity for one catalog."""
+    from quickscale_core.dr_engine import _primitives
+
+    if isinstance(port, bool) or (
+        port is not None and not isinstance(port, (str, int))
+    ):
+        raise BackupConfigurationError(_CATALOG_IDENTITY_ERROR)
+    if isinstance(options, Mapping):
+        for option_name in _AMBIGUOUS_CATALOG_OPTION_KEYS:
+            if str(options.get(option_name) or "").strip():
+                raise BackupConfigurationError(_CATALOG_IDENTITY_ERROR)
+    if (
+        _primitives._database_engine_family(engine) == "postgresql"
+        and not str(host or "").strip()
+        and "," in str(os.environ.get("PGHOST") or "")
+    ):
+        raise BackupConfigurationError(_CATALOG_IDENTITY_ERROR)
+
+
 def _canonical_catalog_identity(
     connection_settings: Mapping[str, Any],
 ) -> dict[str, str]:
@@ -40,6 +65,8 @@ def _canonical_catalog_identity(
     port and database name.  A missing engine or database name, a host list
     or an ``OPTIONS`` override of the target database makes the identity
     missing or ambiguous, so the boundary refuses before any lock or change.
+    A blank configured host inherits libpq's ``PGHOST``, so an inherited
+    host list is ambiguous the same way.
     """
     from quickscale_core.dr_engine import _metadata
 
@@ -57,15 +84,12 @@ def _canonical_catalog_identity(
         raise BackupConfigurationError(_CATALOG_IDENTITY_ERROR)
     if isinstance(host, str) and "," in host:
         raise BackupConfigurationError(_CATALOG_IDENTITY_ERROR)
-    if isinstance(port, bool) or (
-        port is not None and not isinstance(port, (str, int))
-    ):
-        raise BackupConfigurationError(_CATALOG_IDENTITY_ERROR)
-    options = connection_settings.get("OPTIONS")
-    if isinstance(options, Mapping):
-        for option_name in _AMBIGUOUS_CATALOG_OPTION_KEYS:
-            if str(options.get(option_name) or "").strip():
-                raise BackupConfigurationError(_CATALOG_IDENTITY_ERROR)
+    _validate_catalog_target_shape(
+        engine,
+        host,
+        port,
+        connection_settings.get("OPTIONS"),
+    )
     identity = _metadata._source_database_identity(connection_settings)
     if not identity["engine"] or not identity["name"] or "," in identity["host"]:
         raise BackupConfigurationError(_CATALOG_IDENTITY_ERROR)

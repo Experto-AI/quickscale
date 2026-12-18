@@ -479,6 +479,20 @@ def test_main_classifies_a_split_layout_declaration(tmp_path: Path, capsys: Any)
         ),
         encoding="utf-8",
     )
+    (steps_dir / "0.87.0.yml").write_text(
+        yaml.safe_dump(
+            {
+                "module_steps": [
+                    {
+                        "module": "backups",
+                        "id": "backups-vintage-step",
+                        "manual_adoption_steps": ["do backups thing"],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
 
     assert zones.main(["--contract", str(contract)]) == 0
     text = capsys.readouterr().out
