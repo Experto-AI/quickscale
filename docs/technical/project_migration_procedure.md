@@ -49,7 +49,7 @@ migration's own record (revisions, commands, results) lives in its git history, 
 - **Operator gates.** Push, tag push, deploy, platform setting change, restore, deletion and
   package upload are human actions. Agents prepare, rehearse on local fixtures and record; they
   MUST NOT act on live services
-  ([external verification scope](decisions.md#beta-site-external-verification-scope)).
+  ([external verification scope](decisions-upgrades.md#beta-site-external-verification-scope)).
 - **Never copy** `.git`, `media/`, `.env`, `poetry.lock`, secrets or an unfinished recovery
   ledger between projects or into a fixture. Histories join only through the swap's fetch and
   merge.

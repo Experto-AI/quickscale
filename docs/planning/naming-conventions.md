@@ -174,7 +174,7 @@ What the release must migrate, because these are persisted or deployed:
 - **Backups:** archives taken before the release carry old table names; restore must map them or
   refuse them (decide with the backups module).
 
-**Open conflict with the migration freeze.** `decisions.md` § Clean-Break Migration History
+**Open conflict with the migration freeze.** `decisions-upgrades.md` § Clean-Break Migration History
 freezes module migration files from `0.89.0` (hashes in `scripts/migration_hashes.json`; an
 applied file is never rewritten). A label rename changes the `app_label` that every migration's
 `dependencies` names, so it cannot ship as a new numbered migration alone. Decided 2026-11-10:

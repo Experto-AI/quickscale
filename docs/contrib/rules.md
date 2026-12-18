@@ -24,6 +24,7 @@ a rule here. Repo-wide technical policy lives in
 ## 3. Failure handling
 - 3.1 Missing inputs, broken invariants and missing environment conditions fail explicitly, with a message that supports diagnosis.
 - 3.2 Silent fallbacks, blanket exception swallowing, unexplained retries and arbitrary default returns are prohibited.
+- 3.3 Interruption and concurrency hardening stops at [decisions.md § Operating Scale](../technical/decisions.md#operating-scale): one operator, one lifecycle command at a time, one web service. A scenario outside it is a documented known limit, never a blocker.
 
 ## 4. Architecture
 - 4.1 Only technologies approved in [decisions.md](../technical/decisions.md) are used. Bugs are fixed inside the approved stack. Any stack deviation is an architectural change and requires explicit approval.
