@@ -14,19 +14,13 @@ merge_strategy: append
 # Adaptive
 [include](#shared)
 
-# Plan
-[include](#shared)
-- CLI commands call into `quickscale_core` for heavy lifting. Scope CLI work to command wiring, argument parsing, and user-facing output.
-
 # Codebase Discovery
-[include](#shared)
-
-# External Research
 [include](#shared)
 
 # Implement
 [include](#shared)
 - New commands belong here. New scaffolding or generation logic belongs in `quickscale_core`. Do not put template or generation logic in CLI handlers.
+- CLI commands call into `quickscale_core` for heavy lifting. Scope CLI work to command wiring, argument parsing, and user-facing output.
 
 # Quality Gate
 [include](#shared)

@@ -13,22 +13,10 @@ merge_strategy: append
 # Adaptive
 [include](#shared)
 
-
-# Plan
-[include](#shared)
-[include](docs/technical/generated_project_structure.md)
-[include](docs/technical/repository_layout.md)
-[include](docs/contrib/plan.md)
-[include](docs/contrib/rules.md)
-
 # Codebase Discovery
 [include](#shared)
 [include](docs/technical/generated_project_structure.md)
 [include](docs/technical/repository_layout.md)
-
-
-# External Research
-[include](#shared)
 
 # Implement
 [include](#shared)
@@ -36,6 +24,7 @@ merge_strategy: append
 [include](docs/technical/repository_layout.md)
 [include](docs/contrib/code.md)
 [include](docs/contrib/rules.md)
+- **Read on demand** (not inlined): [docs/contrib/plan.md](docs/contrib/plan.md) — planning checklist and applied planning questions for the plan of a multi-file or staged task.
 
 # Quality Gate
 [include](#shared)
