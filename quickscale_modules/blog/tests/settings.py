@@ -13,6 +13,9 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SHARED_TEST_TEMPLATES = (
     Path(__file__).resolve().parents[3] / "tests_shared" / "templates"
 )
+# The blog-local base renders the kit SEO head (see tests/templates/base.html);
+# it shadows the shared stub's base.html for this suite only.
+LOCAL_TEST_TEMPLATES = Path(__file__).resolve().parent / "templates"
 
 # BYPASSRLS escape hatch removed from settings.py AND conftest.py.
 # No module test code automatically primes QS_ALLOW_BYPASSRLS.
@@ -59,9 +62,9 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
-    # The blog list pages answer htmx requests through the kit helpers, which
-    # read ``request.htmx``; the kit middleware attaches messages and turns
-    # login redirects and 403s into htmx answers.
+    # The kit htmx middleware installs as in a generated project, so requests
+    # carrying HX headers render exactly as they would there; the kit
+    # middleware attaches messages and turns login redirects into answers.
     "django_htmx.middleware.HtmxMiddleware",
     "quickscale_ui.middleware.QuickScaleHtmxMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -73,7 +76,7 @@ ROOT_URLCONF = "tests.urls"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [SHARED_TEST_TEMPLATES],
+        "DIRS": [LOCAL_TEST_TEMPLATES, SHARED_TEST_TEMPLATES],
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [

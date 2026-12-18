@@ -1,0 +1,33 @@
+{# Blog-local test base rendering the kit SEO head from the view's seo
+   object, like the emitted project base, so this suite can assert the
+   rendered document head. Suites that do not assert head output keep the
+   shared stub in tests_shared. #}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    {% load qs_ui %}
+    {% qs_page_metadata %}
+    {% if seo %}
+        {% qs_head %}
+    {% else %}
+        <title>{% block title %}Test Project{% endblock %}</title>
+    {% endif %}
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+    <main class="qs-main">
+        {% if messages %}
+        <div class="qs-messages">
+            {% for message in messages %}
+            <div class="qs-alert qs-alert-{{ message.tags }}">{{ message }}</div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        {% block content %}{% endblock %}
+    </main>
+
+    {% block extra_js %}{% endblock %}
+</body>
+</html>
