@@ -233,7 +233,7 @@ Next ready work: none ready
 | 2 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
 | 1 | QST18 | in progress in `quickscale-wt-track1` (dirty tree) | yes: C1 landed; slice C2 next | task tier + vintage gate | after a clean review, serialized queue | — |
 | 3 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
-| 4 | QST30 | in progress in `quickscale-wt-track4` (1 commits ahead) | yes: 2026-12-18 triage kept all three closure criteria | task tier + generated-project lane | after a clean review of `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD`, serialized queue | — |
+| 4 | QST30 | in progress in `quickscale-wt-track4` (3 commits ahead) | yes: 2026-12-18 third triage kept criterion 1 and the combined control of 2; last cycle | task tier + generated-project lane | after a clean review of `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD`, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -480,54 +480,11 @@ against its integration branch and by inspecting its working tree.
 ### Track 4 — Embedded module behavior
 
 - [ ] **QST30 — Declare Railway service settings as Python infrastructure as code. Tier 2-full, Track 4.**
-  After release. **Problem** `quickscale deploy railway` sets service settings (start and
-  pre-deploy commands, health check, restart policy, Dockerfile builder) through Railway's
-  public API because Config as Code is deprecated. User decision 2026-12-18: adopt Railway's
-  Python IaC (`.railway/railway.py`, beta; TypeScript is GA) now and update the generated file
-  when it stabilizes. **Scope** Generate `.railway/railway.py` from the contract index's
-  `railway` block; `deploy railway` runs `railway config plan` then `railway config apply --yes`
-  and refuses on a plan that removes a variable or volume the file does not declare; retire the
-  API settings path; add a contract step for existing projects; cut bap-web and experto-ai-web
-  over (operator-gated). **Files** `quickscale_core/src/quickscale_core/manifest/loader_railway.py`,
-  `quickscale_cli/src/quickscale_cli/commands/_deploy_service_config.py`,
-  `quickscale_cli/src/quickscale_cli/utils/_railway_api.py`, a new generator template for
-  `.railway/railway.py`, `contract_steps/0.91.0.yml`, their tests and the deploy guide.
-  **Acceptance** A generated project's file reproduces today's settings; a deploy applies them
-  with no API settings call; a plan that would delete an undeclared variable or volume refuses
-  before apply; both sites deploy with unchanged settings. **Threat model** Railway's apply
-  deletes resources its file omits. **Dependencies** none. **Gate** Task tier with the
-  generated-project lane.
-  **Progress** Checkpoint `eea50c06b82edcc608785e6b975d9857bfc53667` on `wt-track4`, not
-  merged, green at change tier (focused tests 22 passed; `make check-task` red only on the
-  pre-existing core collection failure also on `v91`; salvage snapshot
-  `refs/salvage/QST30-20261218T1718`). Done: generated file reproduces the settings,
-  no-API plan/apply with live readback, structured-plan refusal (destructive and
-  out-of-contract incl. source clear), recorded authorization in the migration/handoff
-  record, emitted retries through the real gate, bounded `PARTIAL` in generation and
-  identity rewrite, deliberate GitHub-source detach route (user decision 2026-12-18).
-  Not started: both-sites cutover (operator-gated; Deferred lead). Two delivery cycles
-  after the 2026-12-18 triage (keep both criteria) ended without a clean round; the second
-  user triage (2026-12-18) kept all three closure criteria below, each with the fix it names,
-  so the next dispatch is one resume cycle.
-  **Closure criteria** (in order) (1) Preparatory variable writes and deletions in the
-  migration procedure, both checklists and the generated handoff stop explicitly before any
-  removal (Railway 5.78 `variable delete` accepts no `--skip-deploys`), naming the deploy it
-  would trigger, until gated removal is safe; no unverified no-deploy removal is claimed.
-  (2) The manual runtime-role flow sets the password in PostgreSQL with psql's `\password`
-  (no echo, no plaintext in SQL) and in Railway with `railway variable set KEY --stdin` (CLI 5.78; no
-  process argument), and database-link verification reads back the reference name without
-  displaying secret values. (3) The manual first-deploy example reads the runtime-role
-  credential from a secured source and stops with an explicit check, before writing the URL
-  or applying IaC, when it is missing. Then merge
-  current `v91`, re-review, run the task gate over the merged tree, and merge back only on
-  a clean result.
-  **Sizing for what remains** Tier 1 wording/test completion plus one Tier 2-full resume
-  cycle re-reviewing `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD` (checkpoint included)
-  and the merged-tree task gate; no split (completion, re-review and gate share discovery
-  and checks, and no slice merges independently).
-  **Resume** Read `git log -1 eea50c06b82edcc608785e6b975d9857bfc53667` first. The next
-  delivery reviews `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD` as one delta,
-  checkpoint included.
+  After release. **Scope** Generate `.railway/railway.py` from the contract index's `railway` block; `deploy railway` runs `railway config plan` then `railway config apply --yes` and refuses on a plan that removes a variable or volume the file does not declare; retire the API settings path; add a contract step for existing projects; cut bap-web and experto-ai-web over (operator-gated). **Files** `quickscale_core/src/quickscale_core/manifest/loader_railway.py`, `quickscale_cli/src/quickscale_cli/commands/_deploy_service_config.py`, `quickscale_cli/src/quickscale_cli/utils/_railway_api.py`, a new generator template for `.railway/railway.py`, `contract_steps/0.91.0.yml`, their tests and the deploy guide. **Acceptance** A generated project's file reproduces today's settings; a deploy applies them with no API settings call; a plan that would delete an undeclared variable or volume refuses before apply; both sites deploy with unchanged settings. **Threat model** Railway's apply deletes resources its file omits. **Dependencies** none. **Gate** Task tier with the generated-project lane.
+  **Progress** Checkpoint `308ebee2b64d4af03120140e980615a335416b14` on `wt-track4`, not merged, green at change tier (guidance suite 19 passed; `make check-change` exit 0; `make check-task` red only on pre-existing `v91` failures: split-facade dr_engine violations and offline smoke-interpreter provisioning, identical on `v91`). The three triage criteria from `46c4ce7e9` are implemented in the checkpoint delta; review stopped blocked after the post-triage cycle. The third user triage (2026-12-18) kept criterion (1) and only the combined write-plan-apply control of (2); this is the last cycle: merge when its review has no blocking finding.
+  **Closure criteria** (1) Manual IaC apply prerequisite: the deploy guide's manual sequence requires the bootability checks (every enabled module's vendor credential present, media backend allowed) immediately before the apply step, linking the credential and media instructions. (2) Regression coverage: one combined write-plan-apply shell sequence control (rejecting and accepting). Dropped at triage: the Runtime Role and OPERATIONS positive controls and the bootability retry replay.
+  **Sizing for what remains** Tier 1 wording/test completion plus one Tier 2-full resume cycle re-reviewing `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD` (checkpoint included) and the merged-tree task gate; no split (completion, re-review and gate share discovery and checks, and no slice merges independently).
+  **Resume** Read `git log -1 308ebee2b64d4af03120140e980615a335416b14` first. The next delivery reviews `93b0287909c7f53f56de9a5e6d21674e31f166b8..HEAD` as one delta, checkpoint included. Ready for handoff: last cycle; findings outside the closure criteria above are recorded, not blocking.
   why → user decision 2026-12-18, Config as Code deprecation
 
 ## Out of scope

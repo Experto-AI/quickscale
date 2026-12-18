@@ -8,6 +8,7 @@ command module stays below the source-size gate.
 from __future__ import annotations
 
 from collections.abc import Mapping
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -27,6 +28,85 @@ from quickscale_cli.utils.project_manager import (
 )
 
 
+def _has_ci_entry(environment: object) -> bool:
+    """Return whether a resolved Compose environment already carries `CI`."""
+    if isinstance(environment, dict):
+        return "CI" in environment
+    if isinstance(environment, list):
+        return any(
+            entry == "CI" or entry.startswith("CI=")
+            if isinstance(entry, str)
+            else isinstance(entry, dict) and "CI" in entry
+            for entry in environment
+        )
+    return False
+
+
+def _command_confirms_purge(command: object) -> bool:
+    """Return whether a Compose command already confirms pnpm's purge.
+
+    Only the supported ``--config.<name>=false`` flag forms count, so a
+    command that merely mentions the setting name still receives the launch
+    override. Confirmations the command text cannot show — a project
+    ``.npmrc`` or workspace setting, an inline environment prefix — are not
+    detected; injecting `CI=true` beside them is harmless because the
+    install confirms the purge either way.
+    """
+    if isinstance(command, str):
+        text = command
+    elif isinstance(command, list):
+        text = " ".join(str(part) for part in command)
+    else:
+        return False
+    return (
+        "--config.confirm-modules-purge=false" in text
+        or "--config.confirmModulesPurge=false" in text
+    )
+
+
+def _with_frontend_pnpm_purge_confirmation(config_json: str) -> str:
+    """Return the frozen model with non-interactive pnpm purge for `frontend`.
+
+    A host-installed frontend `node_modules` bind-mounted into the frontend
+    container records the host pnpm store in `.modules.yaml`, while the
+    container's own store differs, so pnpm purges and reinstalls it — and
+    aborts with ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY because no TTY
+    confirms the removal. pnpm treats `CI=true` as that confirmation, and
+    the resolved model's frontend environment is the one place the launch
+    can carry it without rewriting the project's Compose file. A frontend
+    service that already sets `CI`, or whose command already passes a
+    purge-confirmation flag, keeps its model unchanged, as does a model
+    with no frontend service; an unparseable model is returned unchanged
+    so Compose itself stays the error source for the invalid launch.
+    """
+    try:
+        model = json.loads(config_json)
+    except json.JSONDecodeError:
+        return config_json
+    if not isinstance(model, dict):
+        return config_json
+    services = model.get("services")
+    if not isinstance(services, dict):
+        return config_json
+    frontend = services.get("frontend")
+    if not isinstance(frontend, dict):
+        return config_json
+    environment = frontend.get("environment")
+    if _has_ci_entry(environment) or _command_confirms_purge(frontend.get("command")):
+        return config_json
+    if isinstance(environment, dict):
+        environment["CI"] = "true"
+    elif isinstance(environment, list):
+        environment.append("CI=true")
+    elif environment is None:
+        frontend["environment"] = {"CI": "true"}
+    else:
+        return config_json
+    # ensure_ascii=False keeps supplementary Unicode literal: the escaped
+    # surrogate-pair form is invalid input for Compose's YAML parser.
+    return json.dumps(model, ensure_ascii=False)
+
+
 def _run_docker_compose_up(
     compose_cmd: list,
     build: bool,
@@ -38,10 +118,14 @@ def _run_docker_compose_up(
 ) -> None:
     """Execute docker compose up with appropriate flags.
 
-    When *config_json* is supplied, Compose reads that exact checked model from
-    stdin instead of re-reading the project's mutable inputs.  *project_name*
-    binds the launch namespace with the CLI flag, which outranks a dotenv
-    ``COMPOSE_PROJECT_NAME`` without changing interpolation.
+    When *config_json* is supplied, Compose reads the checked source model
+    from stdin instead of re-reading the project's mutable inputs, with the
+    narrowly scoped frontend launch override of
+    :func:`_with_frontend_pnpm_purge_confirmation` applied; the source
+    digest verification upstream is unaffected because it proves the source
+    model, not the launch stdin.  *project_name* binds the launch namespace
+    with the CLI flag, which outranks a dotenv ``COMPOSE_PROJECT_NAME``
+    without changing interpolation.
     """
     selected_project = project_name or _validated_verifier_compose_project()
     compose_prefix = compose_cmd + (
@@ -49,6 +133,11 @@ def _run_docker_compose_up(
     )
     if config_json:
         compose_prefix = [*compose_prefix, "-f", "-"]
+    launch_model = (
+        _with_frontend_pnpm_purge_confirmation(config_json)
+        if config_json
+        else config_json
+    )
     if build or no_cache:
         cmd = compose_prefix + ["--progress", "plain", "up", "-d"]
     else:
@@ -68,13 +157,13 @@ def _run_docker_compose_up(
             [*compose_prefix, "--progress", "plain", "build", "--no-cache"],
             show_output=True,
             environment=environment,
-            stdin_text=config_json,
+            stdin_text=launch_model,
         )
     _execute_compose_up(
         cmd,
         show_output=show_output,
         environment=environment,
-        stdin_text=config_json,
+        stdin_text=launch_model,
     )
 
     click.secho("✅ Services started successfully!", fg="green", bold=True)

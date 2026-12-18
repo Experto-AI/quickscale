@@ -12,21 +12,22 @@ merge_strategy: append
 - Tests live at quickscale_cli/tests/.
 
 # Adaptive
-[include](#shared)
+[include](#scout)
 
-# Codebase Discovery
-[include](#shared)
-
-# Implement
-[include](#shared)
 - New commands belong here. New scaffolding or generation logic belongs in `quickscale_core`. Do not put template or generation logic in CLI handlers.
 - CLI commands call into `quickscale_core` for heavy lifting. Scope CLI work to command wiring, argument parsing, and user-facing output.
 
-# Quality Gate
+[include](#gates)
+
+# Scout
 [include](#shared)
+
+# Review
+[include](#shared)
+
+[include](#gates)
+
+# Gates
 - Tier commands for this domain (see `docs/technical/validation_policy.md#validation-tiers`):
   `change` — `make check-change T=quickscale_cli/tests/<file-or-node>`;
   `task` — `make check-task`; `release` — `make check-release`.
-
-# Change Review
-[include](#shared)
