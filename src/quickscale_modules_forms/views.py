@@ -46,6 +46,7 @@ from quickscale_core.runtime import (
     PlainListPagination,
     QuickscaleScopedRateThrottle,
     QuickscaleSessionAuthentication,
+    build_seo,
 )
 from quickscale_modules_forms import services
 from quickscale_modules_forms.exceptions import FormNotFoundError, FormsValidationError
@@ -65,6 +66,7 @@ from quickscale_modules_forms.serializers import (
 from quickscale_modules_orgs.models import OrgRole
 from quickscale_modules_orgs.permissions import HasOrgRole
 from quickscale_modules_orgs.public_context import PublicReadPresentationMixin
+from quickscale_ui.pages import PublicPageMixin
 
 
 class FormsAdminApiMixin:
@@ -560,14 +562,16 @@ def _submission_throttled(request: Any) -> bool:
     return not throttle.allow_request(DRFRequest(request), _SubmissionThrottleView)
 
 
-class FormPageView(FormPagePublicReadMixin, TemplateView):
+class FormPageView(PublicPageMixin, FormPagePublicReadMixin, TemplateView):
     """Public server-rendered form page.
 
     GET renders the active form's fields on the kit; POST validates through
     the same service the JSON adapter uses, re-renders with HTTP 422 on a
     field error, and redirects on acceptance.
     The page is public by design, so it declares the public-read mixin
-    (rule 19).
+    (rule 19) and the kit's public page classification: only an active
+    public form renders, and it supplies canonical seo metadata built from
+    the form's title and description with the request path as canonical.
     """
 
     template_name = "quickscale_forms/form_page.html"
@@ -608,6 +612,13 @@ class FormPageView(FormPagePublicReadMixin, TemplateView):
                     submitted = self.request.POST
                 context.update(
                     {
+                        "seo": build_seo(
+                            form.title,
+                            description=form.description,
+                            canonical=self.request.build_absolute_uri(
+                                self.request.path
+                            ),
+                        ),
                         "slug": slug,
                         "form_definition": form,
                         "fields": _field_rows(
