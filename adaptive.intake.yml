@@ -1,13 +1,6 @@
-# Project intake
-#
-# Consumed by the Adaptive orchestrator's PROJECT INTAKE BOOTSTRAP GATE
-# (see ~/.claude/agents/Adaptive.md). This artifact is the confirmed project
-# profile: when it is present and referenced (PROJECT INTAKE REF), Adaptive
-# loads it instead of re-inferring from repo signals and asking the user to
-# confirm on every non-trivial task.
-#
-# Keep in sync with the authoritative sources listed under ssot_authority.
-# If any field here conflicts with those docs, the docs win.
+# Project intake: the confirmed project profile Adaptive loads instead of re-inferring it.
+# On conflict the docs under ssot_authority win. Hydration budget: keep this file compact
+# (it is inlined into every role; docs/technical/ai_hydration_topology.md).
 
 readiness: ready            # ready | partial | blocked
 
@@ -16,19 +9,8 @@ stack_profile: Poetry / Python 3.14–3.15 (Django)
 quality_gate_authority:
   owner: Make targets
   policy_doc: docs/technical/validation_policy.md
-  # Gates are tiered by VALIDATION TIER: run the tier the work owns and stop
-  # there. Use one tier command rather than stacking a narrower target before a
-  # wider one that repeats it: check-change runs the change-aware selection and
-  # focused node; check-task runs the detected section unit suites and touched
-  # module integration suites (a repository gate match runs a scoped `make
-  # check` instead of the standalone unit dispatch, while touched-module
-  # integration still runs; a full-set, unplaced-path or suite-less fallback
-  # runs plain `make check`; lint and typecheck are omitted only when the task
-  # plan dispatches no `make check`, so run `make lint` and `make typecheck`
-  # alongside it); check-release runs VERSION parity and the release lanes.
-  # Never run a wider tier to establish a baseline - a pre-existing failure is
-  # discovered at the tier that reaches it.
-  # A roadmap task closes at `task` while its milestone owns `release`.
+  # Run the tier the work owns, once, and stop; never run a wider tier to establish a
+  # baseline. A roadmap task closes at `task`; its milestone owns `release`.
   # docs/technical/validation_policy.md#validation-tiers is authoritative.
   gates:
     change:                   # one phase, one correction - the default

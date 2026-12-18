@@ -189,6 +189,12 @@ fail-closed proof, generated-workflow syntax, migration-manifest currency, and
 seal freshness — and none duplicates an existing station. The completed roadmap
 ticket no longer carries its body, so the reason is recorded here.
 
+**Recorded non-registration.** The AI hydration budget check (`scripts/check_ai_hydration.py`) is
+not a gate: it needs the `adaptive` binary, which the hosted runner does not install, and it guards
+agent context rather than product behavior. It runs as a script test under `make check-gate-suites` where the
+binary exists and as a once-per-release step in
+[ai_hydration_topology.md § Release check](ai_hydration_topology.md#release-check).
+
 ---
 
 ## Quality Thresholds Gate {#quality-thresholds-gate}
