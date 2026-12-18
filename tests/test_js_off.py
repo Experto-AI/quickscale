@@ -1,18 +1,18 @@
 """Server-side JS-off proof for the blog's public pages.
 
-Every public blog page is a complete server-rendered document.  A plain GET,
-with no htmx headers, returns the full page with its post content, category
-and tag links and pagination links as ordinary ``href`` anchors, so a reader
-without JavaScript (or a crawler) reaches the same content an htmx request
-gets from the same URL.  The htmx fragment is an enhancement, never the only
-place a reader can reach the content.
-
-The proof covers the four public HTML page routes: list, detail, category and
-tag.  The RSS feed and sitemap are non-page endpoints with their own suites.
+Every public blog page is a complete server-rendered document on every load
+path: a plain GET, JS-off navigation, a request carrying htmx headers and a
+history restore all return the full page, with post content and category,
+tag and pagination links as ordinary ``href`` anchors.  No blog navigation
+is a partial swap, so the document head a reader receives is always the one
+its URL's page renders.  The proof covers the four public HTML page routes:
+list, detail, category and tag.  The RSS feed and sitemap are non-page
+endpoints with their own suites.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 
 import pytest
@@ -34,8 +34,8 @@ def _assert_js_off_page(
     """Assert a response is the complete page a JS-off reader receives.
 
     The check demands the page document itself, not only the content region:
-    the same check run against an htmx-only fragment must fail, which is the
-    rejecting control in ``TestTheProofRejectsAFragment``.
+    the same check run against a response without the page shell must fail,
+    which is the rejecting control in ``TestTheProofRejectsAnIncompletePage``.
     """
     assert response.status_code == 200, response.status_code
     html = response.content.decode()
@@ -49,19 +49,27 @@ def _assert_js_off_page(
         assert f'href="{link}"' in html, f"missing plain link: {link}"
 
 
-def _assert_fragment_content_in_page(fragment_html: str, full_html: str) -> None:
-    """Assert every byte of the fragment's content also renders in the page.
+def _document_head(html: str) -> tuple[str, ...] | None:
+    """Return every rendered SEO head tag, or ``None`` without a head.
 
-    The fragment is the page's own results region rendered from the same
-    template and context, so its complete markup — text, links, attributes and
-    all — must appear in the full page.  A field that only the fragment renders
-    breaks the containment.
+    The tuple is the complete metadata the shell renders from the view's
+    ``seo`` object — title, description, canonical, robots and Open Graph
+    tags in document order — so any dropped or altered field on one load
+    path compares unequal to the direct load's head.
     """
-    content_region = fragment_html.strip()
-    assert content_region, "the fragment rendered no content"
-    assert content_region in full_html, (
-        "the full page is missing content the htmx fragment returned"
+    head = re.search(r"<head>(.*?)</head>", html, re.DOTALL | re.IGNORECASE)
+    if head is None:
+        return None
+    tags = re.findall(
+        r"<title>.*?</title>|<meta\b[^>]*>|<link rel=\"canonical\"[^>]*>",
+        head.group(1),
+        re.DOTALL,
     )
+    if not any(tag.startswith("<title>") for tag in tags):
+        return None
+    if not any(tag.startswith('<link rel="canonical"') for tag in tags):
+        return None
+    return tuple(tags)
 
 
 def _create_published_post(
@@ -281,129 +289,121 @@ class TestPublicPagesWithoutJavascript:
         assert "Untagged post" not in response.content.decode()
 
 
-class TestNoContentIsOnlyInTheFragment:
-    """All content an htmx fragment returns also renders in the full page."""
+class TestEveryLoadPathReturnsTheFullPage:
+    """Plain, htmx-header and history-restore requests return the full page.
 
-    def _assert_fragment_is_contained_in_the_page(self, client, url, scope) -> None:
+    Blog list navigation carries no htmx attributes, so no load path is a
+    partial swap: a request sent with htmx headers, or with a
+    history-restore header, receives the same server-rendered document a
+    JS-off reader and a direct load receive.
+    """
+
+    def _assert_every_load_path_is_the_full_page(
+        self, client, url, scope, markers
+    ) -> None:
         with scope(None):
-            full_page = client.get(url)
-            fragment = htmx_request(client, "get", url, current_url=url)
+            responses = (
+                client.get(url),
+                htmx_request(client, "get", url, current_url=url),
+                htmx_request(client, "get", url, history_restore=True),
+            )
+        for response in responses:
+            _assert_js_off_page(response, markers=markers)
+            assert 'id="blog-root"' in response.content.decode()
+        heads = [_document_head(response.content.decode()) for response in responses]
+        assert heads[0] is not None, "the direct load rendered no title/canonical head"
+        assert all(head == heads[0] for head in heads[1:]), (
+            "an htmx or history-restore load rendered a different head than direct"
+        )
 
-        full_html = full_page.content.decode()
-        fragment_html = fragment.content.decode()
-        assert fragment.status_code == 200, fragment.status_code
-        assert "<html" not in fragment_html, "an htmx request must get a fragment"
-        assert 'id="blog-results"' in fragment_html
-
-        page_titles = [post.title for post in full_page.context["page_obj"]]
-        fragment_titles = [post.title for post in fragment.context["page_obj"]]
-        assert fragment_titles == page_titles
-        assert "Page 1 of 2" in fragment_html
-
-        _assert_fragment_content_in_page(fragment_html, full_html)
-
-    def test_content_parity_rejects_content_only_in_the_fragment(
+    def test_post_list_every_load_path_returns_the_full_page(
         self, client, author_user, system_org, blog_org_scope
     ):
-        """Rejecting control: a page missing fragment content fails parity."""
-        post = _create_published_post(
+        _create_published_post(
             author=author_user,
             org=system_org,
             scope=blog_org_scope,
-            title="Parity control post",
+            title="Load path post",
         )
-        url = reverse("quickscale_blog:post_list")
 
-        with blog_org_scope(None):
-            full_page = client.get(url)
-            fragment = htmx_request(client, "get", url, current_url=url)
+        self._assert_every_load_path_is_the_full_page(
+            client,
+            reverse("quickscale_blog:post_list"),
+            blog_org_scope,
+            markers=('id="blog-results"', "Load path post"),
+        )
 
-        full_html = full_page.content.decode()
-        fragment_html = fragment.content.decode()
-        _assert_fragment_content_in_page(fragment_html, full_html)
-
-        tampered_full_html = full_html.replace(post.title, "", 1)
-        assert tampered_full_html != full_html
-        with pytest.raises(AssertionError, match="missing content"):
-            _assert_fragment_content_in_page(fragment_html, tampered_full_html)
-
-    def test_post_list_fragment_content_is_in_the_full_page(
+    def test_post_list_page_two_every_load_path_returns_the_noindex_page(
         self, client, author_user, system_org, settings, blog_org_scope
     ):
+        """Page 2 keeps its noindex head on htmx and history-restore loads."""
         settings.QS_BLOG_POSTS_PER_PAGE = 2
         for index in range(3):
             _create_published_post(
                 author=author_user,
                 org=system_org,
                 scope=blog_org_scope,
-                title=f"Contained post {index}",
+                title=f"Paged load path post {index}",
             )
 
-        self._assert_fragment_is_contained_in_the_page(
-            client, reverse("quickscale_blog:post_list"), blog_org_scope
+        url = reverse("quickscale_blog:post_list") + "?page=2"
+        self._assert_every_load_path_is_the_full_page(
+            client,
+            url,
+            blog_org_scope,
+            markers=('id="blog-results"', "Page 2 of 2"),
         )
 
-    def test_category_fragment_content_is_in_the_full_page(
-        self, client, author_user, system_org, settings, blog_org_scope
-    ):
-        settings.QS_BLOG_POSTS_PER_PAGE = 1
-        with blog_org_scope(system_org):
-            category = Category.objects.create(
-                name="Engineering", organization=system_org
-            )
-        for index in range(2):
-            _create_published_post(
-                author=author_user,
-                org=system_org,
-                scope=blog_org_scope,
-                title=f"Category post {index}",
-                category=category,
-            )
-
-        self._assert_fragment_is_contained_in_the_page(
-            client, category.get_absolute_url(), blog_org_scope
-        )
-
-    def test_tag_fragment_content_is_in_the_full_page(
-        self, client, author_user, system_org, settings, blog_org_scope
-    ):
-        settings.QS_BLOG_POSTS_PER_PAGE = 1
-        with blog_org_scope(system_org):
-            tag = Tag.objects.create(name="Python", organization=system_org)
-        for index in range(2):
-            _create_published_post(
-                author=author_user,
-                org=system_org,
-                scope=blog_org_scope,
-                title=f"Tag post {index}",
-                tag=tag,
-            )
-
-        self._assert_fragment_is_contained_in_the_page(
-            client, tag.get_absolute_url(), blog_org_scope
-        )
-
-
-class TestTheProofRejectsAFragment:
-    """Rejecting control: an htmx-only fragment fails the JS-off check."""
-
-    def test_the_js_off_check_rejects_an_htmx_only_fragment(
+    def test_category_every_load_path_returns_the_full_page(
         self, client, author_user, system_org, blog_org_scope
     ):
-        post = _create_published_post(
+        with blog_org_scope(system_org):
+            category = Category.objects.create(
+                name="Engineering",
+                description="Engineering posts and notes",
+                organization=system_org,
+            )
+        _create_published_post(
             author=author_user,
             org=system_org,
             scope=blog_org_scope,
-            title="Fragment-only post",
+            title="Category load path post",
+            category=category,
         )
-        url = reverse("quickscale_blog:post_list")
 
-        with blog_org_scope(None):
-            fragment = htmx_request(client, "get", url, current_url=url)
+        self._assert_every_load_path_is_the_full_page(
+            client,
+            category.get_absolute_url(),
+            blog_org_scope,
+            markers=('id="blog-results"', "Category load path post"),
+        )
 
-        fragment_html = fragment.content.decode()
-        assert post.title in fragment_html
-        assert "<html" not in fragment_html
+    def test_tag_every_load_path_returns_the_full_page(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        with blog_org_scope(system_org):
+            tag = Tag.objects.create(name="Python", organization=system_org)
+        _create_published_post(
+            author=author_user,
+            org=system_org,
+            scope=blog_org_scope,
+            title="Tag load path post",
+            tag=tag,
+        )
+
+        self._assert_every_load_path_is_the_full_page(
+            client,
+            tag.get_absolute_url(),
+            blog_org_scope,
+            markers=('id="blog-results"', "Tag load path post"),
+        )
+
+
+class TestTheProofRejectsAnIncompletePage:
+    """Rejecting control: content without the page shell fails the check."""
+
+    def test_the_js_off_check_rejects_a_response_without_the_page_shell(self):
+        incomplete = HttpResponse("<div>content only</div>")
 
         with pytest.raises(AssertionError, match="full page document"):
-            _assert_js_off_page(fragment, markers=(post.title,))
+            _assert_js_off_page(incomplete, markers=("content only",))
