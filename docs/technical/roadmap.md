@@ -227,13 +227,13 @@ Track 2: — ► — ► SA554 → SA576 … SA627
 Track 1: — ► — ► QST18 → QST19
 Track 3: — ► — ► SA525
 Track 4: — ► — ► SA632
-Next ready work: SA554 (Track 2)
+Next ready work: QST18 (Track 1), SA554 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 2 | SA554 | yes: no open dependency | yes: triage recorded 2026-12-18 | task tier | after a clean review of `60f3a2ef9..HEAD`, serialized queue | — |
-| 1 | QST18 | in progress in `quickscale-wt-track1` (7 commits ahead) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 1 | QST18 | yes: no open dependency | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA525 | in progress in `quickscale-wt-track3` (dirty tree) | yes: triage recorded 2026-12-18 | task tier | after a clean review of `081e7a407..HEAD`, serialized queue | — |
 | 4 | SA632 | in progress in `quickscale-wt-track4` (14 commits ahead) | yes: triage recorded 2026-12-17 | task tier | after a clean review of `7f9430466..HEAD`, serialized queue | — |
 
