@@ -104,6 +104,8 @@ class _ContractAdoption:
     automatic: bool = False
     outstanding_steps: tuple[str, ...] = ()
     failed_checks: tuple[ContentCheckResult, ...] = ()
+    marker_changed: bool = False
+    scalar_changed: bool = False
 
     @property
     def complete(self) -> bool:
@@ -198,11 +200,33 @@ def report_contract_adoption(adoption: _ContractAdoption) -> str | None:
         click.echo(f"   Outstanding steps: {', '.join(adoption.outstanding_steps)}")
         return adoption.target_contract
 
-    click.secho(
-        "✅ Recorded generated-project contract steps: "
-        + ", ".join(adoption.recorded_steps),
-        fg="green",
-    )
+    if adoption.recorded_steps:
+        click.secho(
+            "✅ Recorded generated-project contract steps: "
+            + ", ".join(adoption.recorded_steps),
+            fg="green",
+        )
+    elif adoption.marker_changed and adoption.scalar_changed:
+        click.secho(
+            f"✅ Recorded project_contract as {adoption.target_contract} and the "
+            "completion scalar.",
+            fg="green",
+        )
+    elif adoption.marker_changed:
+        click.secho(
+            f"✅ Recorded project_contract as {adoption.target_contract}.",
+            fg="green",
+        )
+    elif adoption.scalar_changed:
+        click.secho(
+            "✅ Recorded the project contract completion scalar.",
+            fg="green",
+        )
+    else:
+        click.secho(
+            "✅ Recorded the project contract completion.",
+            fg="green",
+        )
     if not adoption.complete:
         click.echo(f"   Outstanding steps: {', '.join(adoption.outstanding_steps)}")
     return adoption.target_contract

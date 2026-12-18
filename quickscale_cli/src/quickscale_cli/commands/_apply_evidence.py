@@ -9,6 +9,9 @@ import quickscale_cli.utils.module_checkpoints as _module_checkpoints
 from quickscale_cli.commands._contract_vintage_support import (
     load_shipped_contract_manifests,
 )
+from quickscale_cli.commands._contract_vintage_tokens import (
+    module_vintage_version_key,
+)
 from quickscale_cli.commands._types import ApplyContext
 from quickscale_cli.utils.module_provenance import _run_git
 from quickscale_core.apply import LedgerManager, RecoveryLedger
@@ -185,13 +188,13 @@ def verified_first_install_modules(
 
 
 def capture_first_install_modules(ctx: ApplyContext) -> frozenset[str]:
-    """Stamp verified first-install ids onto the in-memory state once.
+    """Stamp verified first-install tokens onto the in-memory state once.
 
     Called under the apply lock before provenance repair or any other
     authoritative write can consolidate legacy read-through state: the
     raw persisted state still names which modules this operation
     embedded.  Stamping the in-memory adopted list makes every later
-    write in this invocation (repair, snapshot, finalize) carry the id.
+    write in this invocation (repair, snapshot, finalize) carry the token.
     """
     existing = getattr(ctx, "existing_state", None)
     output_path = getattr(ctx, "output_path", None)
@@ -217,11 +220,11 @@ def capture_first_install_modules(ctx: ApplyContext) -> frozenset[str]:
     if not verified:
         return frozenset()
     adopted = list(existing.project.adopted_contract_steps or ())
-    for step_id in first_install_adoption_step_ids(
+    for token in first_install_adoption_step_ids(
         existing, verified, verified_first_installs=verified
     ):
-        if step_id not in adopted:
-            adopted.append(step_id)
+        if token not in adopted:
+            adopted.append(token)
     existing.project.adopted_contract_steps = adopted
     return frozenset(verified)
 
@@ -233,11 +236,11 @@ def first_install_adoption_step_ids(
     *,
     verified_first_installs: Iterable[str] | None = None,
 ) -> list[str]:
-    """Return vintage ids for first-install modules.
+    """Return release-keyed vintage tokens for first-install modules.
 
     Absent from *state*, plus *verified_first_installs* (see
     ``verified_first_install_modules``).  A first install carries
-    current code, so its id records at install.
+    current code, so its token records at install.
     """
     absent = sorted(
         (set(module_names) - set(state.modules)) | set(verified_first_installs or ())
@@ -247,10 +250,12 @@ def first_install_adoption_step_ids(
     shipped = (
         manifests if manifests is not None else load_shipped_contract_manifests(absent)
     )
-    step_ids: list[str] = []
+    tokens: list[str] = []
     for module_name in absent:
         manifest = shipped.get(module_name)
         vintage = manifest.contract_vintage if manifest is not None else None
-        if vintage is not None and vintage.id and vintage.id not in step_ids:
-            step_ids.append(vintage.id)
-    return step_ids
+        if vintage is not None and vintage.id:
+            token = module_vintage_version_key(module_name, vintage)
+            if token and token not in tokens:
+                tokens.append(token)
+    return tokens

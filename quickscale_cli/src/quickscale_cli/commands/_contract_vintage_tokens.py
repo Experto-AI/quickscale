@@ -2,19 +2,25 @@
 
 A recorded adoption token is either a step's legacy id or its release-keyed
 version key.  A legacy id credits an obligation only while it is unique
-across the declaration; a version key names exactly one obligation.  The
-helpers stay pure over loaded declarations and state values.
+across the declaration; a version key names exactly one obligation.  Token
+resolution stays pure over loaded declarations and state values, while the
+completion predicate also reads project proof.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import cast
 
 import click
 
+from quickscale_core.contracts.adoption_checks import recorded_package_proof_failures
 from quickscale_core.contracts.adoption_verification import (
+    confirmed_content_failures,
+    derive_contract_version,
+    merged_contract_version,
     qualifying_legacy_aliases,
     recorded_token_credits,
 )
@@ -197,6 +203,185 @@ def union_recorded_tokens(
     return list(dict.fromkeys([*adopted_before, *recorded_ids]))
 
 
+def confirmed_target_contract(
+    current: str | None,
+    steps: Sequence[ProjectContractStep],
+    complete: bool,
+) -> str | None:
+    """Return the vintage to record, never moving a newer one backwards."""
+    if not steps or not complete:
+        return current
+    recorded = max(steps, key=lambda step: parse_version_tuple(step.minimum)).minimum
+    if current is not None and parse_version_tuple(current) > parse_version_tuple(
+        recorded
+    ):
+        return current
+    return recorded
+
+
+def module_vintage_minting_allowed(
+    state: QuickScaleState,
+    current: str | None,
+    target_contract: str | None,
+    complete: bool,
+    direct_upgrade_floor: str | None,
+) -> bool:
+    """Return whether a completed confirmation may mint module vintages.
+
+    A stored completion scalar that does not cover the declared vintage still
+    blocks minting when the project marker is unknown or already at the target,
+    while a known marker that advances on this confirmation, or any stored
+    scalar below the floor from a partial writer run, keeps the legacy
+    minting path; an already covering scalar always allows it.
+    """
+    if not complete:
+        return False
+    stored = state.project.contract_version
+    if not isinstance(stored, str):
+        return True
+    if contract_completion_recorded(state, target_contract):
+        return True
+    below_floor = direct_upgrade_floor is not None and parse_version_tuple(
+        stored
+    ) < parse_version_tuple(direct_upgrade_floor)
+    if below_floor:
+        return True
+    if not isinstance(current, str):
+        return False
+    return current != target_contract
+
+
+def automatic_completion_advances(
+    state: QuickScaleState,
+    full_steps: Sequence[ProjectContractStep],
+    window_steps: Sequence[ProjectContractStep],
+    project_path: Path,
+    credited_ids: Iterable[str],
+    direct_upgrade_floor: str | None,
+) -> bool:
+    """Return whether the automatic recorder can advance marker or scalar."""
+    resolved = state_with_resolved_adoption(state, credited_ids)
+    _, adopted_failures = confirmed_content_failures(
+        window_steps, resolved, project_path
+    )
+    if adopted_failures or recorded_package_proof_failures(
+        window_steps, project_path, adopted_steps=credited_ids
+    ):
+        return False
+    current = state.project.project_contract
+    target = confirmed_target_contract(current, window_steps, True)
+    if not contract_completion_recorded(state, target) and target != current:
+        return True
+    entries = shipped_declaration_vintage_entries()
+    tagged_vintages = tuple(
+        replace(
+            vintage,
+            module=vintage.module or module_name,
+            version_key=module_vintage_version_key(module_name, vintage),
+        )
+        for module_name, vintage in entries
+    )
+    derived = derive_contract_version(
+        full_steps,
+        tagged_vintages,
+        recorded_steps=state.project.adopted_contract_steps or (),
+        installed_modules=state.modules,
+        direct_upgrade_floor=direct_upgrade_floor,
+    )
+    stored = state.project.contract_version
+    merged = merged_contract_version(
+        stored if isinstance(stored, str) else None, derived
+    )
+    return merged != stored
+
+
+def adoption_version_keys(
+    legacy_ids: Iterable[str],
+    steps: Sequence[ProjectContractStep],
+    module_vintages: Iterable[tuple[str, ContractVintage]] = (),
+) -> list[str]:
+    """Return release-keyed tokens for recorded legacy ids, preserving order."""
+    step_keys = {step.id: project_step_version_key(step) for step in steps}
+    module_keys = {
+        vintage.id: module_vintage_version_key(module_name, vintage)
+        for module_name, vintage in module_vintages
+        if vintage.id
+    }
+    tokens: list[str] = []
+    for legacy_id in legacy_ids:
+        token = step_keys.get(legacy_id) or module_keys.get(legacy_id)
+        if token is None:
+            raise click.ClickException(
+                f"Cannot resolve the release-keyed contract token for {legacy_id!r}."
+            )
+        tokens.append(token)
+    return tokens
+
+
+def record_contract_version(
+    state: QuickScaleState,
+    steps: Sequence[ProjectContractStep],
+    recorded_tokens: Sequence[str],
+    module_vintages: Sequence[tuple[str, ContractVintage]] | None = None,
+    *,
+    direct_upgrade_floor: str | None = None,
+    failed_step_ids: Iterable[str] = (),
+) -> bool:
+    """Persist the monotonic completion scalar for recorded tokens; report change.
+
+    *failed_step_ids* names obligations whose proof failed on this run; their
+    recorded tokens stay in state but do not credit a release here, so the
+    scalar never advances through an unverified applicable release.
+    """
+    entries = (
+        tuple(module_vintages)
+        if module_vintages is not None
+        else shipped_declaration_vintage_entries()
+    )
+    tagged_vintages = tuple(
+        replace(
+            vintage,
+            module=vintage.module or module_name,
+            version_key=module_vintage_version_key(module_name, vintage),
+        )
+        for module_name, vintage in entries
+    )
+    recorded_contract = getattr(state.project, "project_contract", None)
+    if (
+        isinstance(recorded_contract, str)
+        and direct_upgrade_floor is not None
+        and parse_version_tuple(recorded_contract)
+        < parse_version_tuple(direct_upgrade_floor)
+    ):
+        return False
+    failed = set(failed_step_ids)
+    if failed:
+        blocked_tokens = {
+            token
+            for step in steps
+            if step.id in failed
+            for token in (step.id, project_step_version_key(step))
+        }
+        recorded_tokens = [
+            token for token in recorded_tokens if token not in blocked_tokens
+        ]
+    derived = derive_contract_version(
+        steps,
+        tagged_vintages,
+        recorded_steps=recorded_tokens,
+        installed_modules=state.modules,
+        direct_upgrade_floor=direct_upgrade_floor,
+    )
+    stored = getattr(state.project, "contract_version", None)
+    merged = merged_contract_version(
+        stored if isinstance(stored, str) else None, derived
+    )
+    if merged == stored:
+        return False
+    state.project.contract_version = merged
+    return True
+
+
 def automatic_recorded_ids(
     steps: Sequence[ProjectContractStep],
     step_classes: frozenset[str],
@@ -205,10 +390,10 @@ def automatic_recorded_ids(
     adopted_before: list[str],
     credited_ids: Iterable[str] = (),
 ) -> tuple[list[str], list[str]]:
-    """Return the new ids an automatic run records and the adopted list."""
+    """Return the new legacy ids and adopted tokens an automatic run records."""
     credited = set(credited_ids)
-    recorded_ids = [
-        step.id
+    new_steps = [
+        step
         for step in steps
         if step.id not in credited
         and (
@@ -218,7 +403,9 @@ def automatic_recorded_ids(
             or step.id in package_ids
         )
     ]
-    return recorded_ids, union_recorded_tokens(adopted_before, recorded_ids)
+    recorded_ids = [step.id for step in new_steps]
+    recorded_tokens = [project_step_version_key(step) for step in new_steps]
+    return recorded_ids, union_recorded_tokens(adopted_before, recorded_tokens)
 
 
 def module_ids_credited_by(

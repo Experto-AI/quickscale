@@ -16,7 +16,7 @@ from typing import Any
 import click
 
 
-from quickscale_core.manifest import ModuleManifest, parse_version_tuple
+from quickscale_core.manifest import ModuleManifest
 
 # Core step bodies shared with the apply executor.
 from quickscale_cli.commands._types import ApplyContext, _APPLY_RECOVERY_FILENAME
@@ -34,6 +34,7 @@ import quickscale_cli.commands._types as _types
 import quickscale_cli.commands.apply_support as _apply_support
 import quickscale_core.utils.theme_validation as _theme_validation
 import quickscale_cli.commands._contract_vintage_support as _contract_vintage_support
+import quickscale_cli.commands._contract_vintage_tokens as _contract_vintage_tokens
 from quickscale_cli.commands.contract_vintage import (
     enforce_adoption_content,
     record_automatic_contract_adoption,
@@ -538,7 +539,11 @@ def _regenerate_and_record_adoption(
         ctx.output_path
     ).load_state()
     if automatic:
-        record_automatic_contract_adoption(current_state, ctx.output_path)
+        record_automatic_contract_adoption(
+            current_state,
+            ctx.output_path,
+            acknowledged=_context_acknowledges_contract_vintage(ctx),
+        )
         # A plain run may defer a manual check to this write; if the write
         # could not satisfy it, stop before the destructive phase.  The
         # operator's one-invocation acknowledgement explicitly permits the
@@ -674,30 +679,41 @@ def _context_has_stale_kit_styles(ctx: Any) -> bool:
 
 
 def _context_has_pending_vintage_completion(ctx: Any) -> bool:
-    """Return whether every active id is recorded but the vintage lags behind.
+    """Return whether every active step is credited but completion lags.
 
     A repaired package proof after an earlier refusal leaves nothing
-    pending to record, yet the declared vintage is still unadvanced:
-    only the automatic adoption pass can advance it, so a plain no-delta
-    retry must take the adoption path to complete it.
+    pending to record, yet the declared vintage or completion scalar is
+    still behind: only the automatic adoption pass can advance it, so a
+    plain no-delta retry must take the adoption path to complete it.
     """
     existing_state = getattr(ctx, "existing_state", None)
     if not isinstance(existing_state, _state_schema.QuickScaleState):
         return False
+    full_steps = _contract_vintage_support.load_declared_project_steps()
+    floor = _contract_vintage_support.load_direct_upgrade_floor()
     steps = _contract_vintage_support.active_contract_steps(
-        _contract_vintage_support.load_declared_project_steps(),
+        full_steps,
         existing_state.project.project_contract,
-        _contract_vintage_support.load_direct_upgrade_floor(),
+        floor,
     )
     if not steps:
         return False
-    adopted = set(existing_state.project.adopted_contract_steps or ())
-    if any(step.id not in adopted for step in steps):
+    credit = _contract_vintage_support.contract_token_credit(
+        existing_state.project.adopted_contract_steps,
+        full_steps,
+        _contract_vintage_support.shipped_declaration_vintage_entries(),
+    )
+    credited = _contract_vintage_support.credited_step_ids(steps, credit)
+    if any(step.id not in credited for step in steps):
         return False
     declared = _contract_vintage_support.declared_project_vintage(steps)
-    current = existing_state.project.project_contract
-    return current is None or parse_version_tuple(declared) > parse_version_tuple(
-        current
+    if _contract_vintage_support.contract_completion_recorded(existing_state, declared):
+        return False
+    output_path = getattr(ctx, "output_path", None)
+    if not isinstance(output_path, Path):
+        return False
+    return _contract_vintage_tokens.automatic_completion_advances(
+        existing_state, full_steps, steps, output_path, credited, floor
     )
 
 

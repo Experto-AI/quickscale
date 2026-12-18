@@ -212,12 +212,12 @@ def active_adoption_step_ids(
     module_names: Iterable[str],
     project_contract: str | None,
 ) -> list[str]:
-    """Return the adoption ids a fresh ledger records at *project_contract*.
+    """Return intermediate legacy ids for a fresh ledger's active adoption.
 
-    Active project steps at the recorded version plus each shipped
-    module's vintage id.  Retired pre-floor project steps are not
-    stamped on a fresh ledger; an existing ledger keeps ids it already
-    recorded.
+    Active project steps at the recorded version plus each shipped module's
+    vintage id; the snapshot maps these identifiers to release-keyed tokens
+    before saving.  Retired pre-floor project steps are not stamped on a fresh
+    ledger; an existing ledger keeps ids it already recorded.
     """
     vintage = load_project_contract_vintage()
     step_ids = [

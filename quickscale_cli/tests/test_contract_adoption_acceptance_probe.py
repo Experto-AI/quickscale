@@ -64,6 +64,7 @@ from django.urls import clear_url_caches, re_path, resolve, set_urlconf
 
 from quickscale_cli.commands import _module_update, _module_update_guard
 from quickscale_cli.commands import _module_update_seal as _seal_module
+from quickscale_cli.commands._contract_vintage_tokens import project_step_version_key
 from quickscale_cli.commands._module_update import update
 from quickscale_core import __version__ as CORE_VERSION
 from quickscale_core.manifest import load_project_contract_vintage
@@ -403,6 +404,8 @@ def test_existing_project_records_the_package_step_and_serves_request_only_route
     user_views_before = user_views_path.read_text()
     before = StateManager(project).load()
     assert before is not None
+    package_key = project_step_version_key(_declared_steps(_PACKAGE_STEP)[0])
+    assert package_key not in (before.project.adopted_contract_steps or ())
     assert _PACKAGE_STEP not in (before.project.adopted_contract_steps or ())
 
     result = _run_update_with_declared_steps(project, monkeypatch, _PACKAGE_STEP)
@@ -410,7 +413,7 @@ def test_existing_project_records_the_package_step_and_serves_request_only_route
 
     state = StateManager(project).load()
     assert state is not None
-    assert _PACKAGE_STEP in (state.project.adopted_contract_steps or ())
+    assert package_key in (state.project.adopted_contract_steps or ())
 
     # The package step carries no project edit: the managed URLconf and the
     # user-owned views are byte-identical, and the managed file delegates the
@@ -685,6 +688,8 @@ def test_pre_floor_project_is_refused_then_passes_candidate_preflight_at_baselin
     state = StateManager(project).load()
     assert state is not None
     assert state.project.project_contract == "0.89.0"
+    package_key = project_step_version_key(_declared_steps(_PACKAGE_STEP)[0])
+    assert package_key not in (state.project.adopted_contract_steps or ())
     assert _PACKAGE_STEP not in (state.project.adopted_contract_steps or ())
 
     # The documented intermediate route, exercised through the shipped
@@ -879,5 +884,7 @@ def test_unchanged_manual_target_blocks_a_plain_update_and_stays_unrecorded(
 
     state = StateManager(project).load()
     assert state is not None
+    manual_key = project_step_version_key(_declared_steps(_MANUAL_STEP)[0])
+    assert manual_key not in (state.project.adopted_contract_steps or ())
     assert _MANUAL_STEP not in (state.project.adopted_contract_steps or ())
     assert production_path.read_text() == unchanged

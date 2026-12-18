@@ -370,7 +370,8 @@ class ProjectContractStep:
             Empty only on a directly constructed step.  Readers credit the
             step by this version key or by its legacy ``id`` when that id
             is unique across the declaration; displayed ids stay the legacy
-            names, while writers record the legacy id.
+            names, while writers record a new adoption's version key and
+            preserve legacy alias tokens already in state by union.
     """
 
     id: str

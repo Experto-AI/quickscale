@@ -168,9 +168,9 @@ def state_with_first_install_adoption(
     *,
     verified_first_installs: Iterable[str] | None = None,
 ) -> _state_schema.QuickScaleState:
-    """Copy *state* with first-install vintage ids recorded for a gate.
+    """Copy *state* with first-install vintage tokens recorded for a gate.
 
-    Carries the ids the install snapshot will persist, without mutating
+    Carries the tokens the install snapshot will persist, without mutating
     the caller's state before the module is embedded.
     """
     copied = copy.deepcopy(state)

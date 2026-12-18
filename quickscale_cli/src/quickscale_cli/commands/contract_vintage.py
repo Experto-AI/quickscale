@@ -38,12 +38,17 @@ from quickscale_cli.commands._contract_vintage_enforce import (
     enforce_contract_vintage as _enforce_contract_vintage_impl,
     enforce_shipped_contract_vintage as _enforce_shipped_contract_vintage_impl,
 )
+from quickscale_cli.commands._contract_vintage_tokens import (
+    adoption_version_keys as _adoption_version_keys,
+    confirmed_target_contract as _confirmed_target_contract,
+    module_vintage_minting_allowed as _module_vintage_minting_allowed,
+    record_contract_version as _record_contract_version,
+)
 from quickscale_core.manifest import (
     MECHANICAL_CONTRACT_STEP_CLASSES,
     ContractVintage,
     ModuleManifest,
     ProjectContractStep,
-    parse_version_tuple,
 )
 from quickscale_core.project_state import ProjectStateManager
 from quickscale_core.schema.state_schema import (
@@ -280,6 +285,7 @@ def _automatic_adoption(
     *,
     project_path: Path | None,
     step_classes: frozenset[str],
+    acknowledged: bool = False,
 ) -> _ContractAdoption:
     """Record every step the project proves without a confirmation flag."""
     full_steps = tuple(steps)
@@ -292,15 +298,19 @@ def _automatic_adoption(
         _shipped_declaration_vintage_entries(),
     )
     credited_ids = credited_step_ids(steps, credit)
+    adopted_failures: tuple[ContentCheckResult, ...] = ()
+    if project_path is not None:
+        _, adopted_failures = _confirmed_failures(
+            steps, _state_with_resolved_adoption(state, credited_ids), project_path
+        )
+        if adopted_failures and not acknowledged:
+            raise click.ClickException(_format_adopted_check_failures(adopted_failures))
     automatic = (
         _automatic_step_ids(
             steps,
             state,
             project_path,
-            # Recording is a claim about the tree as it is now: a check the
-            # preflight deferred to a write is not proof until that write has
-            # happened.  The recorder runs after the deterministic write, so
-            # strict verification sees the final content.
+            # Recording claims the tree after the deterministic write.
             writes_managed_files=False,
             credit=credit,
         )
@@ -321,11 +331,13 @@ def _automatic_adoption(
         steps, step_classes, automatic, package_ids, adopted_before, credited_ids
     )
     recorded_set = set(credited_ids) | set(recorded_ids)
+    recorded_set -= {failure.step_id for failure in adopted_failures}
     package_failures, outstanding = _package_failure_outstanding(
         steps, project_path, recorded_set
     )
     failed_checks = (
         failed_checks
+        + adopted_failures
         + package_failures
         + _unrecorded_package_failures(steps, project_path, recorded_set)
     )
@@ -341,7 +353,16 @@ def _automatic_adoption(
         and target_contract != current
         and not (_uses_floor_completion_window(state) and not complete)
     )
-    already_recorded = not recorded_ids and not advance_contract
+    scalar_changed = _record_contract_version(
+        state,
+        full_steps,
+        adopted,
+        direct_upgrade_floor=load_direct_upgrade_floor(),
+        failed_step_ids={
+            failure.step_id for failure in (*package_failures, *adopted_failures)
+        },
+    )
+    already_recorded = not recorded_ids and not advance_contract and not scalar_changed
     adoption = _ContractAdoption(
         target_contract=target_contract,
         adopted_steps=tuple(adopted),
@@ -350,6 +371,8 @@ def _automatic_adoption(
         automatic=True,
         outstanding_steps=outstanding,
         failed_checks=failed_checks,
+        marker_changed=advance_contract,
+        scalar_changed=scalar_changed,
     )
     if adopted != adopted_before:
         state.project.adopted_contract_steps = adopted
@@ -367,9 +390,8 @@ def _confirmed_recorded_ids(
     """Return the selected ids to record plus module vintages when included.
 
     A completed active set includes the module vintage ids once allowed,
-    whose proof is the step record itself; retired pre-floor ids are never
-    minted by completion — an id recorded before retirement stays recorded
-    through the caller's union with the previously adopted set.
+    whose proof is the record itself; retired pre-floor ids stay recorded
+    only through the caller's union, never newly minted.
     """
     recorded_ids = [step.id for step in steps if step.id in selected_ids]
     if not include_module_vintages:
@@ -381,22 +403,6 @@ def _confirmed_recorded_ids(
         if step_id not in project_ids
     ]
     return list(dict.fromkeys([*recorded_ids, *module_ids]))
-
-
-def _confirmed_target_contract(
-    current: str | None,
-    steps: Sequence[ProjectContractStep],
-    complete: bool,
-) -> str | None:
-    """Return the vintage to record, never moving a newer one backwards."""
-    if not steps or not complete:
-        return current
-    recorded = declared_project_vintage(steps)
-    if current is not None and parse_version_tuple(current) > parse_version_tuple(
-        recorded
-    ):
-        return current
-    return recorded
 
 
 def _confirmed_adoption(
@@ -432,9 +438,7 @@ def _confirmed_adoption(
     selected_ids = _confirmed_selected_ids(
         steps, failed_step_ids, applied_mechanical, project_path
     )
-    # Current completion is decided before module vintage ids are minted:
-    # a recorded package step whose proof broke blocks completion, so the
-    # confirmation neither advances nor mints module ids until it is repaired.
+    # A broken recorded package proof blocks completion and module minting until repaired.
     package_failures = _recorded_package_proof_failures(
         steps, project_path, adopted_steps=credited_ids
     )
@@ -445,11 +449,8 @@ def _confirmed_adoption(
     )
     target_contract = _confirmed_target_contract(current, steps, complete)
     completion_recorded = _contract_completion_recorded(state, target_contract)
-    has_completion_scalar = isinstance(
-        getattr(state.project, "contract_version", None), str
-    )
-    include_module_vintages = complete and (
-        not has_completion_scalar or completion_recorded
+    include_module_vintages = _module_vintage_minting_allowed(
+        state, current, target_contract, complete, load_direct_upgrade_floor()
     )
     recorded_ids = _newly_confirmed_recorded_ids(
         full_steps,
@@ -460,9 +461,11 @@ def _confirmed_adoption(
         declaration_vintages,
         credited_ids,
     )
-    # Union with the previously recorded ids: an older CLI confirming a newer
-    # project's state must not discard ids it does not declare.
-    adopted = _union_recorded_tokens(adopted_before, recorded_ids)
+    # Union keeps previously recorded ids an older CLI does not declare.
+    recorded_tokens = _adoption_version_keys(
+        recorded_ids, full_steps, declaration_vintages
+    )
+    adopted = _union_recorded_tokens(adopted_before, recorded_tokens)
     recorded_set = set(credited_ids) | set(recorded_ids)
     _raise_recorded_manual_lockstep_failures(steps, state, project_path, recorded_set)
     outstanding = tuple(
@@ -475,7 +478,14 @@ def _confirmed_adoption(
         and target_contract != current
         and not (_uses_floor_completion_window(state) and not complete)
     )
-    already_recorded = not recorded_ids and not advance_contract
+    scalar_changed = _record_contract_version(
+        state,
+        full_steps,
+        adopted,
+        direct_upgrade_floor=load_direct_upgrade_floor(),
+        failed_step_ids=failing_package_ids,
+    )
+    already_recorded = not recorded_ids and not advance_contract and not scalar_changed
     if adopted != adopted_before:
         state.project.adopted_contract_steps = adopted
     if advance_contract:
@@ -488,6 +498,8 @@ def _confirmed_adoption(
         automatic=False,
         outstanding_steps=outstanding,
         failed_checks=failed_checks,
+        marker_changed=advance_contract,
+        scalar_changed=scalar_changed,
     )
 
 
@@ -497,13 +509,13 @@ def apply_contract_adoption(
     step_classes: frozenset[str] | None = None,
     project_path: Path | None = None,
     mechanical_classes: frozenset[str] | None = None,
+    acknowledged: bool = False,
 ) -> _ContractAdoption | None:
     """Apply the declared project vintage to in-memory state.
 
-    With *step_classes*: the automatic path (records proven steps, advances
-    the vintage when complete).  Without: the explicit confirmation (records
-    only passing steps plus the mechanical steps this run wrote).  Callers
-    that own the save report via :func:`report_contract_adoption`.
+    With *step_classes*: the automatic path records proven steps and advances
+    the vintage when complete.  Without: the explicit confirmation records
+    only passing steps plus the mechanical steps this run wrote.
     """
     if not isinstance(state, QuickScaleState):
         return None
@@ -514,6 +526,7 @@ def apply_contract_adoption(
             state,
             project_path=project_path,
             step_classes=step_classes,
+            acknowledged=acknowledged,
         )
     if project_path is None:
         raise click.ClickException(
@@ -557,10 +570,8 @@ def enforce_adoption_content(
         adopted_steps=adopted_steps,
         include_adopted_module_checks=True,
     )
-    # The recheck adjudicates the lock/install this run established; a
-    # project whose generation recorded a skipped lock has no lock to
-    # adjudicate and keeps the pre-existing proceed behavior (status and
-    # recording still report its proof as unsatisfied).
+    # A skipped-lock generation has no lock to adjudicate; status and
+    # recording still report its proof as unsatisfied.
     has_lock = not lock_absent_by_skip(project_path)
     adopted_failures = tuple(
         failure for failure in failures if failure.step_id in adopted_steps
@@ -592,6 +603,7 @@ def record_contract_adoption(
     *,
     step_classes: frozenset[str] | None = None,
     mechanical_classes: frozenset[str] | None = None,
+    acknowledged: bool = False,
 ) -> str | None:
     """Record the declared project vintage from the automatic or flag path.
 
@@ -605,6 +617,7 @@ def record_contract_adoption(
         step_classes=step_classes,
         project_path=project_path,
         mechanical_classes=mechanical_classes,
+        acknowledged=acknowledged,
     )
     if adoption is None:
         return None
@@ -623,6 +636,8 @@ def record_contract_adoption(
 def apply_automatic_contract_adoption(
     state: QuickScaleState | None,
     project_path: Path,
+    *,
+    acknowledged: bool = False,
 ) -> _ContractAdoption | None:
     """Apply every step this project proves without the confirmation flag.
 
@@ -633,18 +648,22 @@ def apply_automatic_contract_adoption(
         state,
         step_classes=applied_mechanical_step_classes(project_path),
         project_path=project_path,
+        acknowledged=acknowledged,
     )
 
 
 def record_automatic_contract_adoption(
     state: QuickScaleState | None,
     project_path: Path,
+    *,
+    acknowledged: bool = False,
 ) -> str | None:
     """Record the steps a plain apply/update proves without the flag."""
     return record_contract_adoption(
         state,
         project_path,
         step_classes=applied_mechanical_step_classes(project_path),
+        acknowledged=acknowledged,
     )
 
 

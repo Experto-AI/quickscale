@@ -1,9 +1,9 @@
 """Dual-read parity controls for contract-vintage readers and recorders.
 
 Every pending/preflight/status reader credits a recorded token when it is a
-step's release-keyed version key or a unique legacy alias, while displaying
-the same legacy ids and leaving writer output format unchanged.  The
-synthetic version-keyed states here stand in for slice C2's writer format.
+step's release-keyed version key or a unique legacy alias while displaying
+the same legacy ids, and C2 writers now record new adoptions by version key
+while preserving legacy tokens by union.
 """
 
 from __future__ import annotations

@@ -11,26 +11,36 @@
 # live in the release files as project steps. Each step's `order` is its global loaded
 # position across the release files.
 #
-# Current writers record each step's legacy `id` in `.quickscale/state.yml`
-# (`project.adopted_contract_steps`); readers credit a recorded token that is
-# the obligation's release-keyed version key or a legacy id unique across the
-# declaration. `apply` and `update` record an `informational` step and a
-# `manual` step whose declared check passes with no flag, write and record the
-# `managed`/`region` classes themselves, and record a `package` step whose
-# installed pin proves it. A manual check that still fails blocks a plain run
-# and names its step; `--confirm-contract-adoption` may proceed for one
-# invocation while recording only the steps whose check passes and naming each
-# failing file. `deploy railway` does not regenerate the project, so it refuses
-# while any applicable obligation is uncredited unless the confirmation records
-# the verified steps. `project_contract` remains the independent direct-upgrade
-# floor marker; the optional `contract_version` is the completion scalar.
+# Current writers record each newly adopted step's release-keyed version key
+# in `.quickscale/state.yml` (`project.adopted_contract_steps`) and preserve
+# any tokens already recorded by union; readers credit a recorded token that
+# is the obligation's release-keyed version key or a legacy id unique across
+# the declaration. A fresh project snapshot stamps `contract_version` with
+# the generation release and records active steps by version key. `apply` and
+# `update` record an `informational` step and a `manual` step whose declared
+# check passes with no flag, write and record the `managed`/`region` classes
+# themselves, and record a `package` step whose installed pin proves it. A
+# manual check that still fails blocks a plain run and names its step;
+# `--confirm-contract-adoption` may proceed for one invocation while recording
+# only the steps whose check passes and naming each failing file.
+# `deploy railway` does not regenerate the project, so it refuses while any
+# applicable obligation is uncredited unless the confirmation records the
+# verified steps. `project_contract` remains the independent direct-upgrade
+# floor marker; the nullable `contract_version` is the monotonic completion
+# scalar. Every locked recording write persists `contract_version` from the
+# recorded tokens without lowering a stored value; a recorded package proof
+# that fails on that run blocks advancement through its release without
+# lowering a stored scalar.
 # Confirming adoption advances `project_contract` only when every applicable
 # project step is credited; confirming also records installed modules'
-# uncredited vintage ids when all project steps verify, except that a present
-# `contract_version` which does not cover the declared vintage prevents that
-# minting. Readers credit a recorded module vintage by its release-keyed
-# version key or unique legacy id; minting a first token is the separate
-# confirmation path above. A changed contract gets a new step id.
+# uncredited vintage version keys when all project steps verify, except that
+# a present `contract_version` which does not cover the declared vintage
+# prevents that minting when `project_contract` is unknown or already equals
+# the declared vintage, unless the stored scalar lies below the direct-upgrade
+# floor. Readers credit a
+# recorded module vintage by its release-keyed version key or unique legacy
+# id; minting a first token is the separate confirmation path above. A changed
+# contract gets a new step id.
 #
 # `scripts/check_project_contract_vintage.py` fails when a commit changes a
 # template the generator emits into a generated project, a generator change

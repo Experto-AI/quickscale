@@ -304,4 +304,8 @@ def _run_locked_apply_sequence(
                 mechanical_classes=(applied_mechanical_step_classes(ctx.output_path)),
             )
         else:
-            record_automatic_contract_adoption(current_state, ctx.output_path)
+            record_automatic_contract_adoption(
+                current_state,
+                ctx.output_path,
+                acknowledged=_context._context_acknowledges_contract_vintage(ctx),
+            )
