@@ -196,7 +196,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | QST18 | Key contract steps by release version | 1 | — | Optional |
 | QST19 | Replace the history-walking vintage gate with diff checks | 1 | QST18 | Optional |
 | QST29 | Plan a three-way merge updater for site-owned files | 1 | QST19 | Optional |
-| QST30 | Declare Railway service settings as Python infrastructure as code | 4 | — | Optional |
 | QST31 | Record installed module vintages on already-recorded projects | 1 | QST18 | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. No track delivers in the main checkout. Track N uses
@@ -217,23 +216,23 @@ a join and reads the merged files.
 | 2 | — | — | — |
 | 1 | — | — | QST18 → QST19 → QST31 → QST29 |
 | 3 | — | — | — |
-| 4 | — | — | QST30 |
+| 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
 Track 2: — ► — ► —
 Track 1: — ► — ► QST18 → QST19 … QST29
 Track 3: — ► — ► —
-Track 4: — ► — ► QST30
+Track 4: — ► — ► —
 Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 2 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
-| 1 | QST18 | in progress in `quickscale-wt-track1` (dirty tree) | yes: C1 landed; slice C2 next | task tier + vintage gate | after a clean review, serialized queue | — |
+| 1 | QST18 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: C1 landed; slice C2 next | task tier + vintage gate | after a clean review, serialized queue | — |
 | 3 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
-| 4 | QST30 | in progress in `quickscale-wt-track4` (3 commits ahead) | yes: 2026-12-18 third triage kept criterion 1 and the combined control of 2; last cycle | task tier + generated-project lane | after a clean review of `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD`, serialized queue | — |
+| 4 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -479,13 +478,7 @@ against its integration branch and by inspecting its working tree.
 
 ### Track 4 — Embedded module behavior
 
-- [ ] **QST30 — Declare Railway service settings as Python infrastructure as code. Tier 2-full, Track 4.**
-  After release. **Scope** Generate `.railway/railway.py` from the contract index's `railway` block; `deploy railway` runs `railway config plan` then `railway config apply --yes` and refuses on a plan that removes a variable or volume the file does not declare; retire the API settings path; add a contract step for existing projects; cut bap-web and experto-ai-web over (operator-gated). **Files** `quickscale_core/src/quickscale_core/manifest/loader_railway.py`, `quickscale_cli/src/quickscale_cli/commands/_deploy_service_config.py`, `quickscale_cli/src/quickscale_cli/utils/_railway_api.py`, a new generator template for `.railway/railway.py`, `contract_steps/0.91.0.yml`, their tests and the deploy guide. **Acceptance** A generated project's file reproduces today's settings; a deploy applies them with no API settings call; a plan that would delete an undeclared variable or volume refuses before apply; both sites deploy with unchanged settings. **Threat model** Railway's apply deletes resources its file omits. **Dependencies** none. **Gate** Task tier with the generated-project lane.
-  **Progress** Checkpoint `308ebee2b64d4af03120140e980615a335416b14` on `wt-track4`, not merged, green at change tier (guidance suite 19 passed; `make check-change` exit 0; `make check-task` red only on pre-existing `v91` failures: split-facade dr_engine violations and offline smoke-interpreter provisioning, identical on `v91`). The three triage criteria from `46c4ce7e9` are implemented in the checkpoint delta; review stopped blocked after the post-triage cycle. The third user triage (2026-12-18) kept criterion (1) and only the combined write-plan-apply control of (2); this is the last cycle: merge when its review has no blocking finding.
-  **Closure criteria** (1) Manual IaC apply prerequisite: the deploy guide's manual sequence requires the bootability checks (every enabled module's vendor credential present, media backend allowed) immediately before the apply step, linking the credential and media instructions. (2) Regression coverage: one combined write-plan-apply shell sequence control (rejecting and accepting). Dropped at triage: the Runtime Role and OPERATIONS positive controls and the bootability retry replay.
-  **Sizing for what remains** Tier 1 wording/test completion plus one Tier 2-full resume cycle re-reviewing `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD` (checkpoint included) and the merged-tree task gate; no split (completion, re-review and gate share discovery and checks, and no slice merges independently).
-  **Resume** Read `git log -1 308ebee2b64d4af03120140e980615a335416b14` first. The next delivery reviews `93b0287909c7f53f56de9a5e6d21674e31f166b8..HEAD` as one delta, checkpoint included. Ready for handoff: last cycle; findings outside the closure criteria above are recorded, not blocking.
-  why → user decision 2026-12-18, Config as Code deprecation
+- [x] **QST30 — Declare Railway service settings as Python infrastructure as code.**
 
 ## Out of scope
 
@@ -603,7 +596,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - `quickscale_backups_restore --snapshot-id` cannot restore into a different database whose catalog lacks the snapshot row, and `--file` is always refused; a cross-database restore today runs only through the DR adapter (`quickscale dr execute --database`). A fresh target also needs `QS_RUNTIME_DB_PASSWORD` for `predeploy.sh` to grant the runtime role. Document both in the restore runbook. (found in SA448)
 - `quickscale manage <command>` reported "Container not running" against a healthy local stack, while `docker compose exec backend python manage.py …` worked. (found in SA448)
 - Orgs' four-worker integration run can leave a worker database behind when a threaded test still holds a session at teardown; pytest-django reports the failed `DROP DATABASE` as a warning and the run passes. (found in SA614)
-- The Apply `.railway` auto-deploy path still keys on a `.railway` directory the Railway CLI no longer writes; align it with the deploy's link and recovery flow as a v0.91 task. (found in SA596)
+- The Apply `.railway` auto-deploy path still keys on a `.railway` directory the Railway CLI no longer writes for projects without `.railway/railway.py`; align that remaining legacy-marker path with the deploy's link and recovery flow as a v0.91 task. Projects carrying `.railway/railway.py` never auto-upload through Apply: IaC uploads use the guarded `quickscale deploy railway` sequence. (found in SA596)
 - The `quickscale apply --split-ref` override resolves remote branches only: a sealed `splits/<module>-module/<version>` tag passed to it is refused before embedding, so sealed tags must use the default version-tag path. Document the distinction between pre-seal branch overrides and sealed tags. (found in SA395)
 - experto-ai-web's host make targets source `.env` with `set -a` after inheriting the shell, while Docker Compose gives the shell precedence, so a shell-exported `QS_DB_HOST_PORT` that differs from `.env` can publish one port while the fixture phases use another; the site's `.env` sets no port today. Deferred by the 2026-12-04 triage. (found in SA395)
 - A project data migration that writes FORCE-RLS tenant rows must run inside `org_scope(...)`: the generated tenant-isolation lane builds its test database as the NOBYPASSRLS runtime role and refuses an unscoped insert, while privileged deploy migrations hide it (experto's `case_studies` seed, fixed in the site). Add the rule to organizations.md's non-request paths and the migration procedure's Phase 3 carry notes. (found in SA395)
@@ -672,7 +665,6 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - Listings filter navigation swaps only the results region, so a filtered page's head (including its noindex metadata) stays from the unfiltered page; apply the blog full-navigation pattern there when listings is next owned. (found in SA554)
 - The blog post-detail header links its category and tags with inline URL reversals, so a post carrying an empty-slug category or tag fails to render; apply the post-card unlinked-label fallback there when `post_detail.html` is next owned. (found in SA554)
 - Adopt `.railway/railway.py` on bap-web and experto-ai-web as a v0.91 prerequisite: each site deletes any root `railway.json`/`railway.toml`, adopts the generated file declaring its service, and installs `railway-sdk` in the deploy environment. The operator-gated remote cutover (stored Config File path clear after the inheritance-scope check) and same-target live verification at first deploy remain site work after adoption. (found in QST30)
-- The staged-apply recovery retry drops the invocation's adoption flags and can refuse at the vintage gate after the patch is resolved; preserve the flags there. (found in QST30)
 
 **Additional activation watches.** Automated restore fencing, concurrent retention and
 unattended multi-surface DR retry stay out of scope under Operating Scale (see the operator

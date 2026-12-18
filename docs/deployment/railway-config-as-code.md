@@ -172,7 +172,12 @@ other than the proved app service, or on any planned change outside the project 
 service settings — including a `source` change or clear, group, tracing, CDN, networking,
 volume or variable changes — before applying anything, because the live readback below
 compares only the contract's settings and cannot detect those changes. Manage an
-out-of-contract setting deliberately in Railway instead, then runs
+out-of-contract setting deliberately in Railway instead. Before that apply, the operator
+confirms the bootability checks the automated deploy performs — every enabled module's
+vendor credential is present on the app service ([Module Vendor
+Credentials](railway.md#module-vendor-credentials)) and the media backend is allowed
+([Media Storage on Railway](railway-operations.md#media-storage-on-railway)) — and stops
+when either check fails. The operator then runs
 `railway config apply --yes --file .railway/railway.py --environment <environment-id>`, and
 then — before every manual upload — reads the live
 service settings back on the same verified project, environment and service target and

@@ -329,7 +329,14 @@ railway config plan --file .railway/railway.py --environment <environment-id>
 )
 ```
 
-Read the whole plan and stop on a failed, destructive or out-of-contract plan. Then
+Read the whole plan and stop on a failed, destructive or out-of-contract plan. Then,
+immediately before applying, confirm the bootability checks on the proved target: every
+enabled module's vendor credential is present on the app service (see
+[Module Vendor Credentials](#module-vendor-credentials)) and the media backend is
+allowed — production serving refuses container-local media unless
+`QS_ALLOW_LOCAL_MEDIA=1` (see
+[Media Storage on Railway](railway-operations.md#media-storage-on-railway) and
+[Optional Configuration](#optional-configuration)). Stop when either check fails. Then
 apply in a second guarded subshell with the same credential check:
 
 ```bash

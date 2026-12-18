@@ -150,6 +150,34 @@ def test_manual_first_deploy_stops_on_missing_credential() -> None:
     assert role_check < manual_role.index("variable set QS_RUNTIME_DB_URL")
 
 
+def test_manual_apply_requires_bootability_checks_before_apply() -> None:
+    """Manual IaC apply is preceded immediately by the bootability checks."""
+    guide = GUIDE.read_text(encoding="utf-8")
+    manual = _manual_deployment_slice(guide)
+    normalized = " ".join(manual.split())
+    plan_at = normalized.index("railway config plan")
+    bootability_at = normalized.index("bootability checks")
+    apply_at = normalized.index("railway config apply")
+    assert plan_at < bootability_at < apply_at
+    assert "every enabled module's vendor credential is present" in normalized
+    assert "media backend is allowed" in normalized
+    assert "QS_ALLOW_LOCAL_MEDIA=1" in manual
+    assert "[Module Vendor Credentials](#module-vendor-credentials)" in manual
+    assert "railway-operations.md#media-storage-on-railway" in manual
+
+    settings = SERVICE_SETTINGS.read_text(encoding="utf-8")
+    manual_settings = settings.split("## Manual Deployments", 1)[1].split("## Why", 1)[
+        0
+    ]
+    normalized_settings = " ".join(manual_settings.split())
+    assert normalized_settings.index("bootability checks") < normalized_settings.index(
+        "railway config apply --yes"
+    )
+    assert "every enabled module's vendor credential is present" in normalized_settings
+    assert "railway.md#module-vendor-credentials" in manual_settings
+    assert "railway-operations.md#media-storage-on-railway" in manual_settings
+
+
 def test_rename_guidance_stops_before_deleting_retired_names() -> None:
     """The QS_ rename section gates deletion instead of directing it preparatorily."""
     guide = GUIDE.read_text(encoding="utf-8")
@@ -267,6 +295,24 @@ def _plan_fence_block() -> str:
     )
 
 
+def _apply_fence_block() -> str:
+    """Return the guarded IaC apply fence of the manual deployment."""
+    manual = _manual_deployment_slice(GUIDE.read_text(encoding="utf-8"))
+    blocks = re.findall(r"```bash\n(.*?)```", manual, re.DOTALL)
+    return next(
+        block
+        for block in blocks
+        if block.lstrip().startswith("(") and "railway config apply" in block
+    )
+
+
+def _run_write_plan_apply(tmp_path: Path, typed: str) -> tuple[str, str]:
+    """Run credential read, variable writes, IaC plan and apply as one typed flow."""
+    read_block, guarded_block = _manual_flow_blocks()
+    following = "\n".join([guarded_block, _plan_fence_block(), _apply_fence_block()])
+    return _run_combined(tmp_path, read_block, typed, following)
+
+
 def test_read_and_role_flow_rejects_padded_credential_before_connect(
     tmp_path: Path,
 ) -> None:
@@ -318,6 +364,29 @@ def test_iac_plan_fence_runs_with_url_safe_credential(tmp_path: Path) -> None:
     )
 
     assert "config plan" in log
+
+
+def test_write_plan_apply_flow_rejects_padded_credential_before_any_railway_call(
+    tmp_path: Path,
+) -> None:
+    """A padded typed credential stops writes, plan and apply before any Railway call."""
+    log, output = _run_write_plan_apply(tmp_path, " pSafe-123 ")
+
+    assert "not URL-safe" in output
+    assert log == ""
+
+
+def test_write_plan_apply_flow_runs_writes_plan_then_apply(
+    tmp_path: Path,
+) -> None:
+    """An exact URL-safe typed credential writes, plans and applies in order."""
+    log, _output = _run_write_plan_apply(tmp_path, "pSafe-123")
+
+    write_at = log.index("variable set QS_RUNTIME_DB_URL")
+    plan_at = log.index("config plan")
+    apply_at = log.index("config apply")
+    assert write_at < plan_at < apply_at
+    assert "up --detach" not in log
 
 
 def test_runtime_role_read_rejects_padded_credential_before_connect(
