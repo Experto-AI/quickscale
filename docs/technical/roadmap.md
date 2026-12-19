@@ -259,13 +259,13 @@ Track 1: — ► QST18 → QST37 … QST71 ► QST72
 Track 2: — ► QST36 → QST43 … QST61 ► QST74
 Track 3: — ► QST34 → QST32 … QST52 ► QST73
 Track 4: — ► QST30 → QST35 … QST70 ► QST29
-Next ready work: none ready
+Next ready work: QST36 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST18 | in progress; parked at 300ffd715 | resume after root and state handoff; 2026-12-18 triage kept F-009 only; last cycle | task + vintage + rollback review | clean review of b3b445a38..HEAD in queue | QST36 |
-| 2 | QST36 | in progress in `quickscale-wt-track2` (dirty tree) | — | task + plan/status/apply migration fixtures | clean review in queue | — |
+| 2 | QST36 | yes: no open dependency | — | task + plan/status/apply migration fixtures | clean review in queue | — |
 | 3 | QST34 | in progress in `quickscale-wt-track3` (dirty tree) | yes, isolated staging fixtures | release + publish script tests | clean review in queue | — |
 | 4 | QST30 | in progress; closeout b8c83b768 on wt-track4 | verify existing closeout against third triage and last-cycle limit | task + generated lane | clean review in queue | — |
 
