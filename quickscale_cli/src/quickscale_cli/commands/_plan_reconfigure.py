@@ -70,6 +70,7 @@ def _handle_reconfigure(
     expected_link: _config_write._LinkBinding | None = None,
     inspected_desired: _theme_validation.InspectedDesiredSource | None = None,
     expect_absent: bool = False,
+    desired_config_path: Path | None = None,
 ) -> None:
     """Handle --reconfigure flag: reconfigure existing project
 
@@ -220,8 +221,9 @@ def _handle_reconfigure(
         non_interactive=non_interactive,
     )
 
-    # Save configuration
-    config_path = project_path / "quickscale.yml"
+    # Save configuration: the selected desired YAML stays the write
+    # target even when state reads resolved to an applied child root.
+    config_path = desired_config_path or project_path / "quickscale.yml"
     _config_write._write_desired_config(
         config_path,
         yaml_content,
@@ -298,6 +300,7 @@ def _handle_existing_project_mode(
                 source_snapshot.source, source_snapshot.desired_absent
             ),
             expect_absent=source_snapshot.absent,
+            desired_config_path=_pathlib.Path.cwd() / "quickscale.yml",
         )
     else:
         _handle_reconfigure(
@@ -313,6 +316,7 @@ def _handle_existing_project_mode(
                 source_snapshot.source, source_snapshot.desired_absent
             ),
             expect_absent=source_snapshot.absent,
+            desired_config_path=_pathlib.Path.cwd() / "quickscale.yml",
         )
 
     return True
