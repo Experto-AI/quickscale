@@ -44,6 +44,7 @@ from typing import NoReturn
 import click
 
 import quickscale_cli.commands._state as _state
+import quickscale_cli.utils._railway_project as _railway_project
 import quickscale_cli.utils.module_checkpoints as _module_checkpoints
 import quickscale_core.apply as _apply
 import quickscale_core.utils.git_errors as _git_errors
@@ -290,7 +291,13 @@ def _build_invocation_intent(
                 split_refs=split_refs,
                 split_refs_from_branches=split_refs_from_branches,
             ),
-            deploy_requested=(output_path / ".railway").is_dir(),
+            # An IaC-carrying project deploys only through the guarded
+            # deploy sequence, so apply never requests an unverified upload
+            # for it, even when a legacy link entry remains beside the file.
+            deploy_requested=(
+                _railway_project.has_railway_link_marker(output_path)
+                and not _railway_project.has_railway_iac_file(output_path)
+            ),
         )
     except (
         _apply.ApplyIntentError,

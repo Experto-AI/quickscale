@@ -33,6 +33,8 @@ from quickscale_cli.utils._railway_project import (
     get_app_service_name,
     get_deployment_url,
     get_railway_variables,
+    get_railway_variable_definition,
+    has_railway_link_marker,
     link_database_to_service,
     verify_dockerfile,
     verify_no_railway_config_file,
@@ -120,13 +122,13 @@ class TestCheckRailwayCliVersion:
             mock_run.return_value = Mock(returncode=0, stdout="railway 3.0.0")
             assert check_railway_cli_version("3.0.0") is True
 
-    def test_default_minimum_requires_the_api_command(self):
-        """The deploy needs railway api, shipped from 5.77.1."""
+    def test_default_minimum_requires_the_config_command(self):
+        """The deploy needs railway config IaC, verified from 5.78.0."""
         with patch("subprocess.run") as mock_run:
-            mock_run.return_value = Mock(returncode=0, stdout="railway 5.77.1")
+            mock_run.return_value = Mock(returncode=0, stdout="railway 5.78.0")
             assert check_railway_cli_version() is True
         with patch("subprocess.run") as mock_run:
-            mock_run.return_value = Mock(returncode=0, stdout="railway 5.77.0")
+            mock_run.return_value = Mock(returncode=0, stdout="railway 5.77.1")
             assert check_railway_cli_version() is False
 
     def test_version_check_fails_on_error(self):
@@ -1434,6 +1436,147 @@ class TestVerifyNoRailwayConfigFile:
             assert is_valid is False
             assert "Error reading railway.json" in error_msg
             assert "Permission denied" in error_msg
+
+
+class TestHasRailwayLinkMarker:
+    """An IaC-only .railway directory is not a legacy link marker."""
+
+    def test_no_directory_is_unlinked(self, tmp_path):
+        assert has_railway_link_marker(tmp_path) is False
+
+    def test_generated_iac_file_alone_is_unlinked(self, tmp_path):
+        railway_dir = tmp_path / ".railway"
+        railway_dir.mkdir()
+        (railway_dir / "railway.py").write_text("# iaC\n", encoding="utf-8")
+
+        assert has_railway_link_marker(tmp_path) is False
+
+    def test_iac_support_files_alone_are_unlinked(self, tmp_path):
+        railway_dir = tmp_path / ".railway"
+        railway_dir.mkdir()
+        (railway_dir / "railway.py").write_text("# iaC\n", encoding="utf-8")
+        (railway_dir / "README.md").write_text("# Railway\n", encoding="utf-8")
+        (railway_dir / ".cac-migration.json").write_text("{}\n", encoding="utf-8")
+
+        assert has_railway_link_marker(tmp_path) is False
+
+    def test_id_named_cutover_archive_alone_is_unlinked(self, tmp_path):
+        railway_dir = tmp_path / ".railway"
+        railway_dir.mkdir()
+        (railway_dir / "railway.py").write_text("# iaC\n", encoding="utf-8")
+        (railway_dir / "production-app.cac-migration.json").write_text(
+            "{}\n", encoding="utf-8"
+        )
+
+        assert has_railway_link_marker(tmp_path) is False
+
+    def test_evaluator_bytecode_cache_alone_is_unlinked(self, tmp_path):
+        railway_dir = tmp_path / ".railway"
+        cache_dir = railway_dir / "__pycache__"
+        cache_dir.mkdir(parents=True)
+        (railway_dir / "railway.py").write_text("# iaC\n", encoding="utf-8")
+        (cache_dir / "railway.cpython-314.pyc").write_bytes(b"bytecode")
+
+        assert has_railway_link_marker(tmp_path) is False
+
+    def test_a_legacy_entry_still_counts_as_linked(self, tmp_path):
+        railway_dir = tmp_path / ".railway"
+        railway_dir.mkdir()
+        (railway_dir / "railway.py").write_text("# iaC\n", encoding="utf-8")
+        (railway_dir / "legacy-link").write_text("{}\n", encoding="utf-8")
+
+        assert has_railway_link_marker(tmp_path) is True
+
+    def test_an_empty_directory_keeps_the_historical_meaning(self, tmp_path):
+        (tmp_path / ".railway").mkdir()
+
+        assert has_railway_link_marker(tmp_path) is True
+
+
+class TestGetRailwayVariableDefinition:
+    """The unrendered read proves stored definitions, not resolved values."""
+
+    def _payload(self, value):
+        import json as _json
+
+        return Mock(
+            returncode=0,
+            stdout=_json.dumps(
+                {
+                    "data": {
+                        "variables": {
+                            "OTHER": "x",
+                            "DATABASE_URL": value,
+                        }
+                    }
+                }
+            ),
+            stderr="",
+        )
+
+    def test_returns_the_stored_reference(self):
+        with patch.object(
+            _railway_project._railway_cli,
+            "run_railway_command",
+            return_value=self._payload("${{Postgres.DATABASE_URL}}"),
+        ) as run:
+            definition = get_railway_variable_definition(
+                "project-id", "environment-id", "service-id", "DATABASE_URL"
+            )
+
+        assert definition == "${{Postgres.DATABASE_URL}}"
+        args = run.call_args.args[0]
+        assert args[:2] == ["api", "--variables"]
+        assert '"projectId":"project-id"' in args[2]
+        assert "unrendered: true" in args[-1]
+        assert "edges" not in args[-1]
+
+    def test_returns_a_distinct_resolved_value_as_stored(self):
+        with patch.object(
+            _railway_project._railway_cli,
+            "run_railway_command",
+            return_value=self._payload("postgresql://host/db"),
+        ):
+            definition = get_railway_variable_definition(
+                "project-id", "environment-id", "service-id", "DATABASE_URL"
+            )
+
+        assert definition == "postgresql://host/db"
+
+    def test_absent_or_sealed_variable_is_none(self):
+        with patch.object(
+            _railway_project._railway_cli,
+            "run_railway_command",
+            return_value=self._payload(None),
+        ):
+            assert (
+                get_railway_variable_definition(
+                    "project-id", "environment-id", "service-id", "DATABASE_URL"
+                )
+                is None
+            )
+        with patch.object(
+            _railway_project._railway_cli,
+            "run_railway_command",
+            return_value=self._payload("x"),
+        ):
+            assert (
+                get_railway_variable_definition(
+                    "project-id", "environment-id", "service-id", "MISSING"
+                )
+                is None
+            )
+
+    def test_malformed_output_refuses(self):
+        with patch.object(
+            _railway_project._railway_cli,
+            "run_railway_command",
+            return_value=Mock(returncode=0, stdout="not json", stderr=""),
+        ):
+            with pytest.raises(ValueError, match="non-JSON"):
+                get_railway_variable_definition(
+                    "project-id", "environment-id", "service-id", "DATABASE_URL"
+                )
 
 
 class TestVerifyDockerfile:

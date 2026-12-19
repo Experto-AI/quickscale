@@ -197,6 +197,25 @@ class TestAmbiguousRailwayDeployRecovery:
         # checkpoint to clear (the fake checkpoint here does not).
         assert _marker(tmp_path) is not None
 
+    def test_iac_present_legacy_marker_skips_without_submit(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # A legacy link entry beside the generated IaC file must never make
+        # apply upload unverified: only the guarded deploy may submit.
+        _seed_ledger(tmp_path, submitted_at=None)
+        railway_dir = tmp_path / ".railway"
+        (railway_dir / "railway.py").write_text("# IaC\n", encoding="utf-8")
+        (railway_dir / "legacy-link").write_text("{}\n", encoding="utf-8")
+        ctx = _ctx(tmp_path)
+        deploy = Mock(side_effect=AssertionError("must not submit"))
+        checkpointed: list[str] = []
+        with patch(_DEPLOY_PATCH, deploy):
+            _run_final_steps(ctx, checkpointed)
+
+        deploy.assert_not_called()
+        assert checkpointed == ["railway deploy"]
+        assert "Railway IaC project" in capsys.readouterr().out
+
     def test_unlinked_project_skips_without_submit(self, tmp_path: Path) -> None:
         LedgerManager(tmp_path).save(RecoveryLedger(git_index_checkpoint="tree-id"))
         ctx = _ctx(tmp_path)

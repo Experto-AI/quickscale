@@ -38,6 +38,7 @@ from quickscale_core.project_state import (
 from quickscale_core.apply.steps.types import StepOutcome
 from quickscale_cli.commands._types import _APPLY_RECOVERY_FILENAME
 
+import quickscale_cli.utils._railway_project as _railway_project
 import quickscale_cli.utils.module_checkpoints as _module_checkpoints
 import quickscale_core.project_state_manager as _project_state_manager
 import quickscale_core.project_state_drift as _project_state_drift
@@ -745,7 +746,7 @@ def _finish_partial_embed_recovery(output_path: Path, config: QuickScaleConfig) 
         ledger.railway_deploy_submitted_at is not None
         or (
             ledger.railway_deploy_tracking_format < 1
-            and (output_path / ".railway").is_dir()
+            and _railway_project.has_railway_link_marker(output_path)
         )
     ):
         return

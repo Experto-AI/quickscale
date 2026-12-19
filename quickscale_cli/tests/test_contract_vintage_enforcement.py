@@ -218,6 +218,22 @@ def _declared_pin_floor(spec: object) -> str:
     return ".".join(str(part) for part in parts[:3])
 
 
+def _write_iac_service(project: Path, service_name: str) -> None:
+    """Write a valid generated IaC file declaring *service_name*.
+
+    Deploy validates the admitted IaC definition before remote setup, so
+    command fixtures that exercise later stages need a parseable file
+    naming the targeted service.
+    """
+    iac_file = project / ".railway" / "railway.py"
+    iac_file.parent.mkdir(parents=True, exist_ok=True)
+    iac_file.write_text(
+        "from railway_sdk import define_railway, project, service\n"
+        f'service("{service_name}", start="./start.sh")\n',
+        encoding="utf-8",
+    )
+
+
 def _write_effective_pin_state(project: Path) -> None:
     """Write the lock and fake project interpreter the package proof reads.
 
@@ -1731,6 +1747,7 @@ def test_deploy_confirm_contract_adoption_records(
     state = _state("0.90.0", modules=())
     _write_declared_content_checks(tmp_path, package="example", modules=())
     StateManager(tmp_path).save(state)
+    _write_iac_service(tmp_path, "example")
     manager = Mock()
     manager.load_state.return_value = state
     first_step = Mock()
@@ -1767,6 +1784,11 @@ def test_deploy_confirm_contract_adoption_records(
     monkeypatch.setattr(
         _deploy_service_config,
         "_apply_service_settings_step",
+        Mock(return_value=Mock()),
+    )
+    monkeypatch.setattr(
+        _deploy_service_config,
+        "_prove_railway_target",
         Mock(return_value=Mock()),
     )
     monkeypatch.setattr(_deploy_service_config, "_deploy_app_step", Mock())
@@ -1808,6 +1830,7 @@ def _run_deploy_with_lock_repair(
     comment: str = "",
 ) -> tuple[object, Mock]:
     """Invoke deploy with every Railway step stubbed except the vintage gates."""
+    _write_iac_service(project, "example")
 
     def _repair(**_kwargs: object) -> bytes:
         content = (
@@ -1850,6 +1873,11 @@ def _run_deploy_with_lock_repair(
     monkeypatch.setattr(
         _deploy_service_config,
         "_apply_service_settings_step",
+        Mock(return_value=Mock()),
+    )
+    monkeypatch.setattr(
+        _deploy_service_config,
+        "_prove_railway_target",
         Mock(return_value=Mock()),
     )
     monkeypatch.setattr(_deploy_service_config, "_deploy_app_step", Mock())
@@ -2735,6 +2763,7 @@ def test_deploy_enforces_vintage_before_preflight(
 
     monkeypatch.chdir(tmp_path)
     _write_lockstep_pins(tmp_path)
+    _write_iac_service(tmp_path, "example")
     monkeypatch.setattr(
         _project_state_manager, "ProjectStateManager", Mock(return_value=manager)
     )
@@ -2766,6 +2795,11 @@ def test_deploy_enforces_vintage_before_preflight(
     monkeypatch.setattr(
         _deploy_service_config,
         "_apply_service_settings_step",
+        Mock(return_value=Mock()),
+    )
+    monkeypatch.setattr(
+        _deploy_service_config,
+        "_prove_railway_target",
         Mock(return_value=Mock()),
     )
     monkeypatch.setattr(_deploy_service_config, "_deploy_app_step", Mock())

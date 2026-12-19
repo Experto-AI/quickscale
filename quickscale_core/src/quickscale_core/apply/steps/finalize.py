@@ -22,17 +22,22 @@ def step_railway_deploy(
     is_railway_linked: bool,
     deploy_railway_fn: Callable[..., Any],
     get_service_name_fn: Callable[..., str],
+    is_iac_project: bool = False,
 ) -> StepOutcome:
     """Step 14: Trigger Railway deployment if the project is Railway-linked.
 
     Args:
         ctx: Core-safe step context.
-        is_railway_linked: Whether the project has a ``.railway``
-            directory (indicating a linked Railway project).
+        is_railway_linked: Whether the project carries a Railway link
+            marker (an IaC-only ``.railway`` directory does not count).
         deploy_railway_fn: Callable that deploys the Railway service.
             May raise ``FileNotFoundError`` or ``TimeoutError``.
         get_service_name_fn: Callable that returns the Railway service
             name for the project slug.
+        is_iac_project: Whether the project carries the generated
+            ``.railway/railway.py``; such projects deploy only through the
+            guarded deploy command, so the skip names that policy instead
+            of an absent link.
 
     Returns:
         :class:`StepOutcome` with ``failed_step_label`` set to
@@ -41,7 +46,13 @@ def step_railway_deploy(
     """
     if not is_railway_linked:
         return StepOutcome(
-            success=True, message="Not a Railway-linked project, skipping deploy"
+            success=True,
+            message=(
+                "Railway IaC project: apply does not deploy; use "
+                "quickscale deploy railway"
+                if is_iac_project
+                else "Not a Railway-linked project, skipping deploy"
+            ),
         )
 
     service_name = get_service_name_fn(ctx.qs_config.project.slug)

@@ -8274,7 +8274,7 @@ def test_run_fresh_first_writes_handoff_prompt_matching_snapshot(
     assert all(action.rule for action in report.pending_manual_actions)
     assert "auto-deploy" in actions["create-pr-and-merge"].rule
     assert "quickscale deploy railway" in actions["deploy-and-verify"].detail
-    assert "retain that evidence" in actions["deploy-and-verify"].detail
+    assert "retain the plan and apply output" in actions["deploy-and-verify"].detail
     adoption = actions["adopt-production-deployment-contract"]
     assert "Do not deploy from the throwaway recipient" in adoption.detail
     assert "deploy's confirmation" not in adoption.detail

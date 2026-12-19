@@ -103,7 +103,6 @@ continuation:
     - {"id": "variants-hosted-e2e-chromium-cache", "state": "sampled", "runs_sampled": 1, "last_basis": "46c4ce7e9a0f193120e1ab49005bd370bf5d91e0", "note": "Hosted E2E selects two Chromium cache paths. Checked direct siblings and related tests in hosted-ci."}
 items:
   - {"id": "dr-env-copy-hides-follow-up", "status": "open", "severity": "S2", "category": "VI", "title": "Successful variable copies hide unresolved recovery work", "effort": "Small", "confidence": "High", "reality": "dr-cli", "anchors": ["quickscale_cli/src/quickscale_cli/commands/_dr_env_sync.py", "quickscale_cli/src/quickscale_cli/commands/dr_commands.py", "quickscale_cli/src/quickscale_cli/commands/_dr_report.py"], "fix_files": ["quickscale_cli/src/quickscale_cli/commands/_dr_env_sync.py", "quickscale_cli/src/quickscale_cli/commands/dr_output.py", "quickscale_cli/tests/commands/test_dr_commands.py"], "depends_on": [], "chain": ["dr-resume-target-mismatch"], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
-  - {"id": "railway-deploy-after-link-failure", "status": "open", "severity": "S2", "category": "VI", "title": "Deployment continues after database linking fails", "effort": "Small", "confidence": "High", "reality": "railway-cli", "anchors": ["quickscale_cli/src/quickscale_cli/commands/_deploy_steps.py", "quickscale_cli/src/quickscale_cli/commands/deployment_commands.py"], "fix_files": ["quickscale_cli/src/quickscale_cli/commands/deployment_commands.py", "quickscale_cli/tests/commands/test_deployment_commands.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
   - {"id": "railway-upload-timeout-success", "status": "open", "severity": "S2", "category": "VI", "title": "A timed-out Railway upload exits successfully", "effort": "Small", "confidence": "High", "reality": "railway-cli", "anchors": ["quickscale_cli/src/quickscale_cli/commands/_deploy_service_config.py", "quickscale_cli/src/quickscale_cli/commands/deployment_commands.py"], "fix_files": ["quickscale_cli/src/quickscale_cli/commands/_deploy_service_config.py", "quickscale_cli/tests/commands/test_deployment_commands.py", "quickscale_cli/tests/commands/test_deployment_commands_extended.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
   - {"id": "empty-content-slug-breaks-index", "status": "open", "severity": "S2", "category": "I", "title": "One blank slug breaks published Blog or Listings pages", "effort": "Small", "confidence": "High", "reality": "generated-content", "anchors": ["quickscale_modules/blog/src/quickscale_modules_blog/models.py", "quickscale_modules/listings/src/quickscale_modules_listings/models.py", "quickscale_modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/_post_card.html", "quickscale_modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/listing_list.html"], "fix_files": ["quickscale_modules/blog/src/quickscale_modules_blog/admin.py", "quickscale_modules/listings/src/quickscale_modules_listings/admin.py", "quickscale_modules/blog/src/quickscale_modules_blog/views.py", "quickscale_modules/listings/src/quickscale_modules_listings/views.py", "quickscale_modules/blog/src/quickscale_modules_blog/_sitemap.py", "quickscale_modules/listings/src/quickscale_modules_listings/_sitemap.py", "quickscale_modules/blog/src/quickscale_modules_blog/feeds.py", "quickscale_modules/blog/tests/test_views.py", "quickscale_modules/listings/tests/test_views.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
   - {"id": "forms-required-field-no-answer", "status": "open", "severity": "S2", "category": "I", "title": "The Forms editor can publish a field nobody can answer", "effort": "Small", "confidence": "High", "reality": "generated-forms", "anchors": ["quickscale_modules/forms/src/quickscale_modules_forms/admin.py", "quickscale_modules/forms/src/quickscale_modules_forms/models.py", "quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html"], "fix_files": ["quickscale_modules/forms/src/quickscale_modules_forms/admin.py", "quickscale_modules/forms/tests/test_admin.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
@@ -174,12 +173,11 @@ items:
 
 ## Summary table
 
-**20 open** · S1 0 · S2 7 · S3 9 · S4 4. All are new this pass. Three quick wins are marked below.
+**19 open** · S1 0 · S2 6 · S3 9 · S4 4. All are new this pass. Three quick wins are marked below.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
 | `dr-env-copy-hides-follow-up` | S2 | VI | Successful variable copies hide unresolved recovery work | Small | High | new |
-| `railway-deploy-after-link-failure` | S2 | VI | Deployment continues after database linking fails | Small | High | new |
 | `railway-upload-timeout-success` | S2 | VI | A timed-out Railway upload exits successfully | Small | High | new |
 | `empty-content-slug-breaks-index` | S2 | I | One blank slug breaks published Blog or Listings pages | Small | High | new |
 | `forms-required-field-no-answer` | S2 | I | The Forms editor can publish a field nobody can answer | Small | High | new |
@@ -237,24 +235,7 @@ Source locations use the following repository-relative prefixes. Unqualified fil
 - **Effort** Small · **Depends on** none
 - **Fix files** `C/_dr_env_sync.py`, `C/dr_output.py`, `quickscale_cli/tests/commands/test_dr_commands.py`
 
-#### Finding 2 · Deployment continues after database linking fails
-
-- **ID** `railway-deploy-after-link-failure` · **Severity** S2 · **Category** VI · **Deployment** `railway-cli`
-- **Confidence** High. Source trace and independent review of the failure path.
-- **Severity** High × Common. A routine failed service binding leaves the selected database unconfirmed while the CLI proceeds. No extra assumption for dispatch. Actual writes to an older database depend on remote state and are unverified. See [Railway deployment](../deployment/railway.md) lines 367–415.
-- **Location and defect** `C/_deploy_steps.py:463–494` returns false on a failed link. `C/deployment_commands.py:509–570`, `railway`, uses it only in the summary.
-- **Failure scenario** Paper replay of `quickscale_cli/tests/commands/test_deployment_commands.py:1713–1809`. Select a replacement PostgreSQL service, keep the old database variable in the service readback, make linking fail and let the remaining operations succeed. Source submission is called and the command exits zero.
-- **Evidence** `C/_deploy_service_config.py:210–229,255–275` prepares separate runtime variables. The generated `G/predeploy.sh.j2:67–102,110–131` uses the privileged database address before serving preflight. There is no proof that address changed to the selected service.
-- **Refutation** The test deliberately expects manual guidance and success. Guidance printed before continuing gives no chance to repair the link before dispatch. Later verification checks presence only. Service-side refusal might stop rollout after submission.
-- **Fix** Stop before step 8 on a negative result, keep selected-service guidance and require a verified link before a new submission.
-- **Verification** In the existing test expect exit 1 and no variable batch or upload. Retain the successful custom-service case.
-- **Fix risk** A valid operator-managed link may need explicit confirmation following a transient provider failure.
-- **Detection signal** A failed link warning followed by a deployment-started message in the same invocation.
-- **Deliberate?** Warning-only behavior predates the deploy split (`dcb558ceb`). Automated pre-deploy work makes continuing consequential.
-- **Effort** Small · **Depends on** none
-- **Fix files** `C/deployment_commands.py`, `quickscale_cli/tests/commands/test_deployment_commands.py`
-
-#### Finding 3 · A timed-out Railway upload exits successfully
+#### Finding 2 · A timed-out Railway upload exits successfully
 
 - **ID** `railway-upload-timeout-success` · **Severity** S2 · **Category** VI · **Deployment** `railway-cli`
 - **Confidence** High. Source trace and independent review of the failure path.
@@ -271,7 +252,7 @@ Source locations use the following repository-relative prefixes. Unqualified fil
 - **Effort** Small · **Depends on** none
 - **Fix files** `C/_deploy_service_config.py`, `quickscale_cli/tests/commands/test_deployment_commands.py`, `quickscale_cli/tests/commands/test_deployment_commands_extended.py`
 
-#### Finding 4 · One blank slug breaks published Blog or Listings pages
+#### Finding 3 · One blank slug breaks published Blog or Listings pages
 
 - **ID** `empty-content-slug-breaks-index` · **Severity** S2 · **Category** I · **Deployment** `generated-content`
 - **Confidence** High. Source trace and independent review of the failure path.
@@ -289,7 +270,7 @@ Source locations use the following repository-relative prefixes. Unqualified fil
 - **Effort** Small · **Depends on** none
 - **Fix files** `B/admin.py`, `L/admin.py`, `B/views.py`, `L/views.py`, `B/_sitemap.py`, `L/_sitemap.py`, `B/feeds.py`, `quickscale_modules/blog/tests/test_views.py`, `quickscale_modules/listings/tests/test_views.py`
 
-#### Finding 5 · The Forms editor can publish a field nobody can answer
+#### Finding 4 · The Forms editor can publish a field nobody can answer
 
 - **ID** `forms-required-field-no-answer` · **Severity** S2 · **Category** I · **Deployment** `generated-forms`
 - **Confidence** High. Source trace and independent review of the failure path.
@@ -307,7 +288,7 @@ Source locations use the following repository-relative prefixes. Unqualified fil
 - **Effort** Small · **Depends on** none
 - **Fix files** `F/admin.py`, `quickscale_modules/forms/tests/test_admin.py`
 
-#### Finding 6 · The browser blocks valid fractional form answers
+#### Finding 5 · The browser blocks valid fractional form answers
 
 - **ID** `forms-fractional-step` · **Severity** S2 · **Category** I · **Deployment** `generated-forms`
 - **Confidence** High. Source trace and independent review of the failure path.
@@ -324,7 +305,7 @@ Source locations use the following repository-relative prefixes. Unqualified fil
 - **Effort** Trivial · **quick win** · **Depends on** none
 - **Fix files** `F/templates/quickscale_forms/form_page.html`, `quickscale_modules/forms/tests/test_scalar_field_contract.py`
 
-#### Finding 7 · Prune can delete the last complete snapshot
+#### Finding 6 · Prune can delete the last complete snapshot
 
 - **ID** `backup-prune-incomplete-successor` · **Severity** S2 · **Category** VI · **Deployment** `backup-retention`
 - **Confidence** High. Source trace and independent review of the failure path.
@@ -403,7 +384,7 @@ Cells identify the responsible mechanism or the open ID. “Unknown” means the
 | Plan and config writes | Schema and `validate_package_name` | `_config_write` staged replacement | Refusal and quoted next command |
 | Apply, embed, update, remove | Locked admission, project and module contract checks | SHA checkpoints, intent and staged rollback, `apply-partial-embed-advances-options` | Recovery ledger and removal refusal. Status display checks stored delta only |
 | Compose and website verification | Resolved model, ports, per-run project | Volume labels and promotion recovery | Native child failure propagates. Live daemon unknown |
-| Railway apply and standalone | `apply-railway-marker-only` and `railway-deploy-after-link-failure` | Apply records submission, standalone `railway-upload-timeout-success` | Variable readback, `railway-summary-domain`. Provider acceptance unknown |
+| Railway apply and standalone | `apply-railway-marker-only`; database link refusal proved against the stored definition | Apply records submission, standalone `railway-upload-timeout-success` | Variable readback, `railway-summary-domain`. Provider acceptance unknown |
 | Generated startup and probes | Settings facade, migration checks | Predeploy bootstrap and cache creation | `urls.py.j2` readiness checks table and migrations. Actual traffic drain unknown |
 | Forms authoring and submission | `forms-required-field-no-answer`, `forms-fractional-step` | Shared value validation, per-field snapshots. No promised deduplication for independent submissions | HTML errors and JSON field feedback. Retention uses 200-row batches |
 | Blog, Listings and Social reads | Published query and System org context, `listings-sold-filter` | Read-only. Social partition locks coordinate cache fill and removal | `empty-content-slug-breaks-index`, `blog-taxonomy-blank-links`, `listings-filter-stale-head`, `social-missing-table-savepoint`, `blog-rss-related-queries` |
@@ -419,7 +400,7 @@ Cells identify the responsible mechanism or the open ID. “Unknown” means the
 | Outbound operation | Deadline and attempts | Completion boundary |
 |---|---|---|
 | Detached standalone upload | 60 seconds. No automatic CLI resubmit in this step | Requires acknowledgment, timeout gap above |
-| Database link | Up to 12 attempts in `U/_railway_project.py`. Total provider deadline unknown | Negative result currently only warns |
+| Database link | Up to 12 attempts in `U/_railway_project.py`. Total provider deadline unknown | Negative result refuses before submission unless the stored definition proves the exact reference |
 | Registry reads | Five retries configured, 30-second delay. Hosted network timing unknown | Production manifest filename and digest check |
 | Backup runners and storage | Connection timeout mapping observed. Total command and storage retry budgets unknown | Dump plus child descriptors. Remote object durability unmeasured |
 | Stripe, mail and analytics | End-to-end SDK and proxy budgets unknown | Event row, per-delivery records or best-effort callback. Provider acceptance outside database commit |
@@ -428,7 +409,7 @@ Cells identify the responsible mechanism or the open ID. “Unknown” means the
 
 1. Protect complete recovery points first. In a separate change preserve uncataloged dumps with explicit manual cleanup. Exercise both against retention.
 2. Combine DR planning, mixed environment results and resume identity checks in one CLI change. Share receipt fixtures. Reject incompatible prior work before copying its results.
-3. Fix link refusal, upload timeouts and domain reporting together. They share deployment tests. Keep Apply linkage separate and preserve confirmation and ambiguous-outcome recovery.
+3. Fix upload timeouts and domain reporting together (the link refusal landed with QST30). They share deployment tests. Keep Apply linkage separate and preserve confirmation and ambiguous-outcome recovery.
 4. In parallel fix form authoring and fractional HTML input. Use a rendered browser submission in addition to the direct POST. Batch Blog and Listings URL handling with legacy-data fixtures. Coordinate the shared feed and list edits with RSS prefetch and filtering.
 5. The partial-embed snapshot, shared publication markers and Social savepoint changes are independent. Release shell changes share `scripts/publish.sh`. The workflow cache fix can ship separately.
 
@@ -460,7 +441,7 @@ No strict inter-PR dependencies were established. Changes to embedded modules re
 |---|---|
 | Run failed verification append → real prune with controlled storage, plus migration-hash failure after dump | `backup-prune-incomplete-successor`, `backup-metadata-discards-readable-dump` |
 | Compare persisted and displayed DR outcomes under unavailable, mixed and changed-target inputs | `dr-plan-unavailable-ready`, `dr-env-copy-hides-follow-up`, `dr-resume-target-mismatch` |
-| Mock provider return values and assert last side effect, exit and summary together | `railway-deploy-after-link-failure`, `railway-upload-timeout-success`, `railway-summary-domain`, `apply-railway-marker-only` |
+| Mock provider return values and assert last side effect, exit and summary together | `railway-upload-timeout-success`, `railway-summary-domain`, `apply-railway-marker-only` |
 | Fail a combined add and reconfiguration, then compare generated values with recorded state | `apply-partial-embed-advances-options` |
 | Save stock admin definitions and content, then visit and submit actual browser pages | `forms-required-field-no-answer`, `forms-fractional-step`, `empty-content-slug-breaks-index`, `blog-taxonomy-blank-links`, `listings-sold-filter`, `listings-filter-stale-head` |
 | Count RSS queries, use partial model saves and exercise an actual PostgreSQL statement error | `blog-rss-related-queries`, `partial-save-publishes-markers`, `social-missing-table-savepoint` |
@@ -545,6 +526,8 @@ D3 answers the earlier restore question by requiring an empty or proven-compatib
 - The Vite proxy and Django-first route inventories differ. No failing supported Django-first request was established.
 
 ## Reconciliation log
+
+- 2026-12-19 — `railway-deploy-after-link-failure` · **Resolved** (QST30), verified in code and focused tests: the standalone deploy proves a failed database link against the stored `DATABASE_URL` definition and refuses before the domain step, variable writes, IaC apply and upload unless it exactly matches the selected service reference, naming the guarded manual link command and re-run; a definition already carrying the exact reference proceeds. Controls `test_railway_custom_database_link_failure_shows_exact_guidance` and `test_failed_link_write_with_existing_reference_definition_proceeds` in `quickscale_cli/tests/commands/test_deployment_commands.py` pass. Total open **S1 0 · S2 6 · S3 11 · S4 4**; the watchlist stays **43**; accepted **3**.
 
 - 2026-12-18 — `public-page-seo-head` · **Resolved** (SA576), verified in code and focused tests: the public form page is classified public (`PublicPageMixin`) and supplies a canonical `build_seo` object from the active form's title and description (absolute request-path canonical, query string ignored, noindex false), so its pageload renders title, description and canonical with no `robots` noindex tag; suppressing the view's `build_seo` makes the pageload raise the public-page template error, and missing, inactive and slugless forms return 404 with no canonical. The forms test shell now mirrors the generated shell head so the controls run through the kit policy. With Forms adopted, every inspected public family (starter home, billing pricing, anonymous auth, social, forms) has adopted its classification, closing the finding. Total open **S1 0 · S2 0 · S3 0 · S4 1**; the watchlist stays **44**; accepted **3**.
 - 2026-12-18 — `backup-verification-report-rewrite-truncates-sidecar` · **Resolved** (SA525), verified in code and focused tests: verification appends publish through one boundary that serializes competing appends under a lock file outside the snapshot root, stages the JSON beside its destination and replaces it atomically so a failed publish keeps the prior reports, and refuses locally missing evidence with a recorded remote copy or local generation, unreadable evidence, and malformed evidence (including a missing reports list) explicitly instead of rewriting from an empty read; capture and resume saves splice the current verification descriptor under the same lock instead of overwriting a rival append, and a dumpless snapshot refuses verification recording. Controls in `quickscale_core/tests/test_dr_engine_sidecar.py`, `test_dr_engine_capture_metadata_state_failures.py`, `test_dr_engine_orchestration_a3.py` and `test_dr_engine_primitives.py` plus the two-process append controls in `quickscale_modules/backups/tests/test_dr_services.py` cover the lock, staged-publish failure, evidence refusal, capture preservation, descriptor splicing and dumpless refusal. Total open **S1 0 · S2 0 · S3 0 · S4 2**; the watchlist stays **44**; accepted **3**.

@@ -2,8 +2,8 @@
 # Railway deployment startup script
 # This script starts Gunicorn under the restricted runtime role.
 # Schema work and runtime-role provisioning run in ./predeploy.sh before the
-# deployment starts; the deploy applies it as the service's pre-deploy command
-# through the Railway API, and the readiness endpoint fails closed while
+# deployment starts; the deploy declares it as the service's pre-deploy command
+# in .railway/railway.py, and the readiness endpoint fails closed while
 # migrations are pending.
 
 set -e  # Exit on error

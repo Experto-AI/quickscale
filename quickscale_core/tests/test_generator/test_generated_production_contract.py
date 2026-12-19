@@ -43,11 +43,16 @@ _TEMPLATE_DIR = (
 
 def _render(template_name: str, **overrides: object) -> str:
     """Render one generated-project template with the generator's sample context."""
+    from quickscale_core.generator.generator import railway_partial_name
+    from quickscale_core.manifest import load_project_contract_vintage
+
     environment = Environment(
         loader=FileSystemLoader(str(_TEMPLATE_DIR)),
         keep_trailing_newline=True,
     )
     context: dict[str, object] = {
+        "railway_settings": load_project_contract_vintage().railway,
+        "railway_partial": railway_partial_name("testproject"),
         "project_name": "testproject",
         "package_name": "testproject",
         "theme": "showcase_react",
@@ -68,26 +73,178 @@ def _render(template_name: str, **overrides: object) -> str:
     return environment.get_template(template_name).render(context)
 
 
-def test_project_contract_carries_the_api_railway_settings() -> None:
-    """The contract is the one source of the deploy's Railway settings."""
+def test_project_contract_carries_the_railway_settings() -> None:
+    """The contract is the one source of the generated IaC settings."""
     from quickscale_core.manifest import load_project_contract_vintage
 
     railway = load_project_contract_vintage().railway
 
     assert railway is not None
-    assert railway.api_input() == {
-        "startCommand": "./start.sh",
-        "preDeployCommand": ["./predeploy.sh"],
-        "healthcheckPath": "/ready/",
-        "healthcheckTimeout": 100,
-        "restartPolicyType": "ON_FAILURE",
-        "restartPolicyMaxRetries": 10,
-    }
+    assert railway.start_command == "./start.sh"
+    assert railway.pre_deploy_command == ("./predeploy.sh",)
+    assert railway.healthcheck_path == "/ready/"
+    assert railway.healthcheck_timeout == 100
+    assert railway.restart_policy_type == "ON_FAILURE"
+    assert railway.restart_policy_max_retries == 10
 
 
 def test_railway_config_template_is_retired() -> None:
-    """No generated Config File may override the API-applied settings."""
+    """No generated Config File may override the IaC-applied settings."""
     assert not (_TEMPLATE_DIR / "railway.json.j2").exists()
+
+
+def test_generated_railway_iac_declares_the_contract_settings(tmp_path: Path) -> None:
+    """The rendered ``.railway/railway.py`` reproduces the contract values."""
+    import ast
+
+    rendered = _render(".railway/railway.py.j2")
+
+    # The emitted file evicts any cached ``railway_sdk`` module before
+    # importing, so inject the fake SDK as a real module on ``sys.path``
+    # rather than only in ``sys.modules``.
+    stub_dir = tmp_path / "sdk"
+    stub_dir.mkdir()
+    (stub_dir / "railway_sdk.py").write_text(
+        "captured = {}\n"
+        "class _FakeService:\n"
+        "    def __init__(self, name, **config):\n"
+        "        captured['service'] = (name, config)\n"
+        "service = _FakeService\n"
+        "def define_railway(fn):\n"
+        "    return fn\n"
+        "def project(name, **config):\n"
+        "    captured['project'] = (name, config)\n"
+        "    return {'name': name, **config}\n",
+        encoding="utf-8",
+    )
+    namespace: dict[str, object] = {}
+    original = sys.modules.get("railway_sdk")
+    sys.modules.pop("railway_sdk", None)
+    sys.path.insert(0, str(stub_dir))
+    try:
+        exec(compile(ast.parse(rendered), ".railway/railway.py", "exec"), namespace)
+        captured = sys.modules["railway_sdk"].captured  # type: ignore[attr-defined]
+    finally:
+        sys.path.remove(str(stub_dir))
+        sys.modules.pop("railway_sdk", None)
+        if original is not None:
+            sys.modules["railway_sdk"] = original
+
+    assert namespace["PARTIAL"] == "testproject"
+    main = namespace["main"]
+    assert callable(main)
+    main()  # type: ignore[operator]
+
+    service_name, service_config = captured["service"]  # type: ignore[misc]
+    assert service_name == "testproject"
+    assert service_config["start"] == "./start.sh"
+    assert service_config["preDeployCommand"] == ["./predeploy.sh"]
+    assert service_config["healthcheck"] == "/ready/"
+    assert service_config["healthcheckTimeout"] == 100
+    assert service_config["deploy"] == {
+        "healthcheckType": "HTTP",
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+    }
+    project_name, project_config = captured["project"]  # type: ignore[misc]
+    assert project_name == "testproject"
+    assert project_config["variables"] == {"managed": False}
+
+
+def test_railway_partial_name_stays_within_railway_limit() -> None:
+    """Railway caps partial names at 64 characters; long slugs hash-shorten."""
+    from quickscale_core.generator.generator import railway_partial_name
+
+    assert railway_partial_name("a" * 64) == "a" * 64
+    shortened = railway_partial_name("a" * 65)
+    assert len(shortened) == 64
+    assert shortened.startswith("a" * 55 + "-")
+    assert shortened == railway_partial_name("a" * 65)
+    # Distinct long slugs sharing the kept prefix still diverge.
+    assert railway_partial_name("a" * 65) != railway_partial_name("a" * 64 + "b")
+
+
+def test_generated_railway_iac_imports_the_sdk_past_a_shadowing_package(
+    tmp_path: Path,
+) -> None:
+    """A project package named ``railway_sdk`` cannot shadow the installed SDK.
+
+    Railway evaluates the file with ``python3 -c`` at the project root, which
+    puts the root first on ``sys.path``; the emitted file removes it before
+    importing, so the stub SDK on PYTHONPATH wins over the shadow package.
+    """
+    project = tmp_path / "railway_sdk"
+    (project / ".railway").mkdir(parents=True)
+    (project / ".railway" / "railway.py").write_text(
+        _render(".railway/railway.py.j2", project_name="railway_sdk"),
+        encoding="utf-8",
+    )
+    (project / "railway_sdk").mkdir()
+    (project / "railway_sdk" / "__init__.py").write_text(
+        '"""A generated Django package with the SDK name."""\n', encoding="utf-8"
+    )
+    sdk_dir = tmp_path / "sdk"
+    sdk_dir.mkdir()
+    (sdk_dir / "railway_sdk.py").write_text(
+        "def define_railway(fn):\n"
+        "    return fn\n"
+        "def service(name, **config):\n"
+        "    print('SDK-OK', name)\n"
+        "    return {'name': name}\n"
+        "def project(name, **config):\n"
+        "    return {'name': name, **config}\n",
+        encoding="utf-8",
+    )
+    environment = dict(os.environ)
+    environment["PYTHONPATH"] = str(sdk_dir)
+    # Replay Railway 5.78.0's evaluator order: its context probe imports
+    # ``railway_sdk`` (caching the shadow package) before loading this file.
+    script = (
+        "try:\n"
+        "    from railway_sdk import create_railway_context\n"
+        "except Exception:\n"
+        "    pass\n"
+        "exec(open('.railway/railway.py').read())\n"
+        "main()\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=project,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "SDK-OK railway_sdk" in result.stdout
+
+
+def test_generated_railway_iac_passes_the_generated_lint(tmp_path: Path) -> None:
+    """The emitted file passes the generated project's own Ruff checks.
+
+    The generated ``scripts/lint.sh`` runs ``ruff check .`` and the format
+    check over the project, which discovers ``.railway/railway.py``.
+    """
+    iac_dir = tmp_path / ".railway"
+    iac_dir.mkdir()
+    iac_file = iac_dir / "railway.py"
+    iac_file.write_text(_render(".railway/railway.py.j2"), encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text(
+        _render("pyproject.toml.j2"), encoding="utf-8"
+    )
+
+    for args in (["check"], ["format", "--check"]):
+        result = subprocess.run(
+            [sys.executable, "-m", "ruff", *args, ".railway/railway.py"],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_start_sh_leaves_schema_work_to_the_pre_deploy_script() -> None:

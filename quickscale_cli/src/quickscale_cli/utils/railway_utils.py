@@ -17,7 +17,6 @@ from quickscale_cli.utils._railway_api import (
     RailwayApiError as RailwayApiError,
     RailwayLink as RailwayLink,
     ServiceInstanceSettings as ServiceInstanceSettings,
-    ensure_service_instance_settings as ensure_service_instance_settings,
     read_service_instance as read_service_instance,
     resolve_railway_link as resolve_railway_link,
 )
@@ -48,6 +47,9 @@ from quickscale_cli.utils._railway_project import (
     get_app_service_name as get_app_service_name,
     get_deployment_url as get_deployment_url,
     get_railway_variables as get_railway_variables,
+    get_railway_variable_definition as get_railway_variable_definition,
+    has_railway_iac_file as has_railway_iac_file,
+    has_railway_link_marker as has_railway_link_marker,
     link_database_to_service as link_database_to_service,
     verify_dockerfile as verify_dockerfile,
     verify_no_railway_config_file as verify_no_railway_config_file,

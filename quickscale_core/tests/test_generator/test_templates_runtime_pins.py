@@ -194,12 +194,18 @@ class TestRuntimeDatabaseProvisioningContract:
             role=QS_RUNTIME_DB_ROLE,
             database="<database>",
         )
+        assert "Replace `<database>` with the" in operations
         assert (
-            "Replace `<password>` with a strong, unique password and `<database>` with the"
+            "database name from `DATABASE_URL` before running the grant block"
             in operations
         )
+        assert "\\password" in operations
+        assert "PASSWORD '<password>'" not in operations
+        assert "variable set QS_RUNTIME_DB_URL --stdin" in operations
+        assert operations.index("isLinked: true") < operations.index("railway connect")
         assert (
-            "database name from `DATABASE_URL` before running the block" in operations
+            "railway connect <postgres-service> --project <project-id> "
+            "--environment <environment-id>" in operations
         )
 
     def test_adoption_checks_match_the_rendered_templates(

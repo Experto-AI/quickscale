@@ -3949,20 +3949,19 @@ class TestLoadProjectContractVintage:
         } <= step_ids
 
     def test_packaged_declaration_carries_the_railway_service_settings(self) -> None:
-        """The contract is the deploy's one source of the Railway settings."""
+        """The contract is the one source of the generated IaC settings."""
         declaration = load_project_contract_vintage()
 
         assert declaration.railway is not None
-        assert declaration.railway.api_input() == {
-            "startCommand": "./start.sh",
-            "preDeployCommand": ["./predeploy.sh"],
-            "healthcheckPath": "/ready/",
-            "healthcheckTimeout": 100,
-            "restartPolicyType": "ON_FAILURE",
-            "restartPolicyMaxRetries": 10,
-        }
+        assert declaration.railway.start_command == "./start.sh"
+        assert declaration.railway.pre_deploy_command == ("./predeploy.sh",)
+        assert declaration.railway.healthcheck_path == "/ready/"
+        assert declaration.railway.healthcheck_timeout == 100
+        assert declaration.railway.restart_policy_type == "ON_FAILURE"
+        assert declaration.railway.restart_policy_max_retries == 10
         step_ids = {step.id for step in declaration.steps}
         assert "sa596-railway-service-settings" in step_ids
+        assert "railway-python-service-settings" in step_ids
         assert "sa321-production-deploy-contract" not in step_ids
 
     def _railway_declaration(self, railway_body: str) -> str:

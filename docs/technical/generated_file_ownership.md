@@ -36,15 +36,20 @@ and asserts every emitted file is classified.
    database-selection contract moves to the tool, which re-expresses it
    versioned rather than copying it forward.
 
-2. **``start.sh``, ``predeploy.sh`` and ``gunicorn.conf.py`` follow the
-   recipient scaffold's identity.** The fresh scaffold's launchers and its
-   Gunicorn configuration are the effective copies and are reconciled in
+2. **``start.sh``, ``predeploy.sh``, ``gunicorn.conf.py`` and
+   ``.railway/railway.py`` follow the recipient scaffold's identity.** The
+   fresh scaffold's launchers, its Gunicorn configuration and its generated
+   Railway Python IaC file are the effective copies and are reconciled in
    place: their embedded slug/package references follow the reconciled
-   identity, so the createcachetable env-pair fix, the pre-deploy schema split
-   and the shared access-log policy reach the migrated project through the
-   fresh-first path. Classified under ``FRESH_FIRST_IDENTITY_ROOT_FILES``; the
-   privileged command contract is read from ``predeploy.sh``, and the Gunicorn
-   config carries no identity-bearing value for the rewrite to change.
+   identity, so the createcachetable env-pair fix, the pre-deploy schema split,
+   the shared access-log policy and the declared service name and ``PARTIAL``
+   reach the migrated project through the fresh-first path. Classified under
+   ``FRESH_FIRST_IDENTITY_ROOT_FILES``; the privileged command contract is
+   read from ``predeploy.sh``, and the Gunicorn config carries no
+   identity-bearing value for the rewrite to change. A donor's Railway
+   definition is never copied over the recipient's IaC file: identity
+   reconciliation rewrites only its declared identity tokens (the
+   ``project(...)`` name, the service name and ``PARTIAL``) in the recipient copy.
 
 3. **``INTENTIONALLY_UNMANAGED`` is an explicit-only replacement/merge
    ownership class.** Existing files listed there are deliberately outside

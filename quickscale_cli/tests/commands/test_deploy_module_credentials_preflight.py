@@ -15,8 +15,18 @@ from quickscale_cli.commands._deploy_service_config import (
     _module_credential_variables,
     _refuse_unbootable_service_configuration,
 )
+from quickscale_cli.utils._railway_api import RailwayLink
 
 _S3_STORAGE = {"backend": "s3", "public_base_url": "https://media.example.com"}
+
+_LINK = RailwayLink(
+    project_id="project-id",
+    environment_id="environment-id",
+    environment_name="production",
+    environment_is_fork=False,
+    service_id="service-id",
+    service_name="myapp",
+)
 
 
 class TestModuleCredentialVariables:
@@ -47,6 +57,7 @@ class TestRefuseUnbootableServiceConfiguration:
                 "myapp",
                 {"analytics": {}, "notifications": {}, "storage": _S3_STORAGE},
                 {"RESEND_API_KEY": "re_live"},
+                link=_LINK,
             )
 
         message = excinfo.value.message
@@ -54,8 +65,9 @@ class TestRefuseUnbootableServiceConfiguration:
         assert "QS_NOTIFICATIONS_WEBHOOK_SECRET (notifications)" in message
         assert "RESEND_API_KEY (" not in message
         assert (
-            "railway variable set POSTHOG_API_KEY --stdin --service myapp "
-            "--skip-deploys" in message
+            "railway variable set POSTHOG_API_KEY --stdin --project project-id "
+            "--environment environment-id --service service-id --skip-deploys"
+            in message
         )
         assert "re_live" not in message
 
@@ -65,22 +77,26 @@ class TestRefuseUnbootableServiceConfiguration:
                 "myapp",
                 {"analytics": {}, "storage": _S3_STORAGE},
                 {"POSTHOG_API_KEY": "  "},
+                link=_LINK,
             )
 
     def test_local_media_needs_the_allowance(self) -> None:
         with pytest.raises(click.ClickException, match="QS_ALLOW_LOCAL_MEDIA=1"):
             _refuse_unbootable_service_configuration(
-                "myapp", {"storage": {"backend": "local"}}, {}
+                "myapp", {"storage": {"backend": "local"}}, {}, link=_LINK
             )
 
     def test_a_project_without_storage_serves_local_media(self) -> None:
         with pytest.raises(click.ClickException, match="container-local storage"):
-            _refuse_unbootable_service_configuration("myapp", {}, {})
+            _refuse_unbootable_service_configuration("myapp", {}, {}, link=_LINK)
 
     @pytest.mark.parametrize("value", ["1", "True", "yes", "on"])
     def test_the_allowance_accepts_settings_true_values(self, value: str) -> None:
         _refuse_unbootable_service_configuration(
-            "myapp", {"storage": {"backend": "local"}}, {"QS_ALLOW_LOCAL_MEDIA": value}
+            "myapp",
+            {"storage": {"backend": "local"}},
+            {"QS_ALLOW_LOCAL_MEDIA": value},
+            link=_LINK,
         )
 
     def test_a_bootable_service_passes(self) -> None:
@@ -88,4 +104,5 @@ class TestRefuseUnbootableServiceConfiguration:
             "myapp",
             {"analytics": {}, "storage": _S3_STORAGE},
             {"POSTHOG_API_KEY": "phc_live"},
+            link=_LINK,
         )

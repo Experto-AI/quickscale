@@ -499,9 +499,21 @@ Prepare:
    runs, and an auto-deployed push skips that command.
 2. From `~/code/<site>`, push `migrate/v<version>` and open a PR. Its diff carries the intended
    deletions too (the root `railway.json`/`railway.toml` stays deleted). Get review and approval.
-3. On **every** service, develop included, set: the runtime role password and URL, every enabled
-   module's vendor credentials (including a required module's key even when its feature is off,
-   e.g. a PostHog key for Forms), the storage backend; remove retired names. See
+3. On **every** service, develop included, first link and prove that environment's intended
+   target as in step 9 below (the `isLinked: true` entry of
+   `railway environment list --json`, with the project, environment and service IDs
+   recorded) — never write one environment's values while linked to another — then set,
+   pinned to those proved IDs, every write with `--skip-deploys` so no preparatory write
+   deploys before the rehearsal and IaC gate: the runtime role password and URL, every
+   enabled module's vendor credentials (including a required module's key even when its
+   feature is off, e.g. a PostHog key for Forms), the storage backend. Every secret value
+   travels through `railway variable set <KEY> --stdin`, never a process argument. For the
+   runtime role credential, load the value from its secured source into the shell and stop
+   when it is absent, before writing `QS_RUNTIME_DB_URL` or applying IaC. STOP before any
+   variable removal (retired names included): Railway 5.78 `variable delete` accepts no
+   `--skip-deploys` and triggers a deployment of that service, so a removal is a separately
+   gated operator action taken only when that triggered deployment is safe — never a
+   preparatory no-deploy step. See
    [module environment variables](#module-environment-variables).
 4. Configure live email delivery. The console backend writes every notification to stdout, which
    hits Railway's log rate limit.
@@ -517,14 +529,41 @@ Prepare:
 Deploy:
 
 8. Merge the approved branch.
-9. From a clean checkout of the merged revision, link the environment
-   (`railway environment <name>`) and run `quickscale deploy railway`. It names every gap before
-   the upload. Check that the readback's environment ID is the intended one. Every existing
-   service's first deploy goes through this command.
-10. If it prompts to clear the Config File path, record the printed pre-clear path and the verified
-    project/environment/service IDs before authorizing.
-11. Record the final readback: same-instance IDs, applied settings, Config File value (explicit
-    `None` when no path existed).
+9. Before any deployment, link and prove the intended target — whether or not a Config File
+   path is set: link the intended environment (`railway environment <name>`), install the
+   Railway Python SDK in the deploy environment (`pip install railway-sdk`; the CLI evaluates
+   the IaC file with it), and prove the active target: the `isLinked: true` entry of
+   `railway environment list --json` is the intended environment (project status alone does
+   not prove which environment is linked), `.railway/railway.py` exists, and no
+   `.railway/railway.ts` sits beside it (the CLI discovers TypeScript first). Record the
+   project ID (`railway status --json`), that linked environment's ID, and the app service ID.
+   Only the clear that follows is conditional: when the service still carries a stored Config
+   File path, record that path from the service settings, then — only after the deployment
+   guide's inheritance-scope check proves every affected environment and the
+   migration/handoff record contains recorded authorization for the selected
+   environment and every affected inheritor (stop if any inheriting environment is
+   unidentified or that recorded authorization is missing from the record) — run
+   `railway config migrate cutover --service <app-service-name>` from the linked project directory
+   and retain the `.railway/.cac-migration.json` snapshot it writes (the cutover prints names
+   and paths, not the IDs). Archive each snapshot outside that fixed path
+   as `<environment-id>-<app-service-id>.cac-migration.json` before cutting over another
+   environment (the next cutover overwrites the fixed path); to undo, copy the archived snapshot for that environment back
+   to `.railway/.cac-migration.json` before `railway config migrate undo`. If the service
+   carries a GitHub source, detach it in the dashboard before step 10 and record the
+   detachment in the migration/handoff record: the generated file omits `source` and the
+   deploy refuses a plan that would clear it.
+   `railway config plan` refuses a service whose path is set, so the deploy refuses at the
+   plan step until the path is cleared; deleting the root files does not clear the stored path.
+10. From a clean checkout of the merged revision, run `quickscale deploy railway`. It names
+    every gap before the upload. Check that the printed project/environment/service IDs from
+    its config step are the intended environment. Every existing service's first deploy goes
+    through this command.
+11. Record the verified settings evidence: the same-target live settings readback on
+    the verified project/environment/service IDs, matched against the contract's typed
+    `railway` values. The printed `railway config plan` output (no destroy line) and
+    the `railway config apply --yes` output are apply evidence only and do not prove
+    the settings are live; a mismatch or unreadable live settings means the settings
+    are not verified.
 12. On a fresh database, set the `django_site` domain (it starts as `example.com`), then restart
     to clear the per-process Site cache.
 13. Confirm the running revision, migrations in the pre-deploy logs, served pages, login and the
@@ -557,8 +596,14 @@ Deploy:
 
 On a branch of the project:
 
-0. Adopt every applicable PostHog frontend prerequisite and commit them before
-   updating. The `posthog-js` SDK refresh applies to every project: raise the floor
+0. Adopt every applicable prerequisite and commit them before updating. First, unconditionally
+   and independent of any module, adopt the Railway IaC file locally: create
+   `.railway/railway.py` when absent (the module-independent manual contract step
+   `railway-python-service-settings`; fresh generations emit it) and install `railway-sdk` in
+   the deploy environment — `quickscale update` and plain `quickscale apply` refuse the
+   pending manual step before pulling, so this local adoption belongs in the same pre-update
+   commit (the remote Config File clear stays operator-gated at deploy time, Phase 5 step 9).
+   Also adopt every applicable PostHog frontend prerequisite: the `posthog-js` SDK refresh applies to every project: raise the floor
    in `frontend/package.json` to `^1.458.9`, run `pnpm update posthog-js` in
    `frontend/`, leaving `frontend/pnpm-lock.yaml` for the same clean-tree commit
    below. If the project has analytics installed or is adding it in this run
@@ -601,8 +646,17 @@ On a branch of the project:
 2. `quickscale manage migrate`.
 3. Run the project's tests; check the modules' pages and routes resolve through Django templates
    (there are no client-side module files to look for).
-4. Set any new module environment variables ([below](#module-environment-variables)).
-5. Merge, then deploy through the operator gate.
+4. Set any new module environment variables
+   ([below](#module-environment-variables)): for each environment, first link and prove
+   that environment's intended target as in step 5 below, then write that environment's
+   values pinned to its proved project, environment and service IDs, every write with
+   `--skip-deploys`. STOP before any variable removal: Railway 5.78 `variable delete`
+   accepts no `--skip-deploys` and triggers a deployment of that environment, so a removal
+   is a separately gated operator action taken only when that triggered deployment is safe.
+5. Merge, then deploy through the operator gate: first link and prove the intended
+   project/environment/service as in Phase 5 step 9 (the `isLinked` environment entry, its ID
+   and the app service ID recorded; a stored Config File path cleared only when one is set),
+   then deploy.
 
 ## 4. Slicing, review and tickets
 
@@ -687,9 +741,11 @@ project-owned code; **operator** = gated human action.
   and clears inherited `QS_RUNTIME_DB_URL`. Reviewed shape: an `*_e2e` database, a fixture guard on
   the seed path, fixed fixture ports, killing only its own positively identified stale listeners.
   Copy it (project).
-- Deploy configuration as code → remove `railway.json`/`railway.toml`; `quickscale deploy railway`
-  applies the contract's settings through the API and clears the Config File path
-  (project + operator).
+- Deploy configuration as code → remove `railway.json`/`railway.toml`; adopt `.railway/railway.py`,
+  clear a stored Config File path only through the guarded cutover in Phase 5 step 9 (link and
+  prove the intended environment first, record IDs/path, `--service` selector, archive the
+  snapshot), and `quickscale deploy railway` applies the contract's settings through
+  `railway config plan`/`apply` (project + operator).
 - No Backups module selected → no supported restore route; stop until the operator picks one
   (operator).
 - Restore target without the runtime role → set `QS_RUNTIME_DB_PASSWORD` before the drill so
@@ -744,8 +800,13 @@ Set before the first migrated deploy, for the selected modules:
 - **storage** — the S3/R2 variables in
   [Railway operations](../deployment/railway-operations.md#media-storage-on-railway).
 - **notifications** — `RESEND_API_KEY` and `QS_NOTIFICATIONS_WEBHOOK_SECRET` (one per
-  environment); delete old `EMAIL_*` and `DEFAULT_FROM_EMAIL`; remove a rehearsal environment's
-  Resend endpoint once production is live.
+  environment), each written with `--skip-deploys`. STOP before removing retired Railway
+  variable names: old `EMAIL_*` and `DEFAULT_FROM_EMAIL` are Railway variables, and Railway
+  5.78 `variable delete` accepts no `--skip-deploys` and triggers a deployment of that
+  environment — remove them only as a separately gated operator action once that triggered
+  deployment is safe, never as a preparatory write. A rehearsal environment's Resend webhook
+  endpoint is a Resend registration, not a Railway variable: remove it in Resend only once
+  production is live.
 - **analytics** — a non-empty `POSTHOG_API_KEY` wherever another enabled module requires
   Analytics, and `modules.analytics.posthog_host` in `quickscale.yml` matching the PostHog
   project's region (`https://eu.i.posthog.com` for an EU project). Browser analytics reads
@@ -827,14 +888,14 @@ Swap
 Phase 5 — Deploy (operator)
 [ ] Rollback rehearsed on a non-production environment
 [ ] Auto-deploy disabled on every service before any push; PR reviewed and approved
-[ ] Every service (develop included) has runtime role vars, every enabled module's vendor credential (incl. required modules), storage; retired names removed
+[ ] Every service (develop included) has runtime role vars, every enabled module's vendor credential (incl. required modules), storage — every variable write pinned to the proved IDs with --skip-deploys; STOP before any variable removal (retired names included): Railway 5.78 variable delete accepts no --skip-deploys and triggers a deployment, so removal is a separately gated operator action taken only when that deployment is safe
 [ ] Live email delivery configured
 [ ] Every deployed database (develop too) dumped, django_migrations apps listed, predeploy.sh rehearsed on a copy; upgraded schema == fresh install's
 [ ] Serving-preflight launcher step adopted; CLI with pre-upload credential refusal
 [ ] make prod-local green before each attempt
-[ ] Railway CLI linked to the target environment; first deploy per service via quickscale deploy railway; readback environment ID checked
-[ ] Config File clear: pre-clear path and project/environment/service IDs recorded before authorizing
-[ ] Final readback recorded (IDs, settings, Config File value or None)
+[ ] Intended environment linked and proved active before any deployment via the `isLinked: true` entry of `railway environment list --json` (with `.railway/railway.py` present and no `.railway/railway.ts` beside it); `railway-sdk` installed; project/environment/service IDs recorded beforehand; stored Config File path cleared with `railway config migrate cutover --service <app-service-name>` (exact declared name, not ID) only when set and after the inheritance-scope check proves every affected environment and the migration/handoff record contains recorded authorization for the selected environment and each affected inheritor, stopping if scope or that recorded authorization is missing from the record (stored path recorded first); each `.railway/.cac-migration.json` snapshot archived as `<environment-id>-<app-service-id>.cac-migration.json` before the next cutover
+[ ] First deploy per service via quickscale deploy railway; printed environment ID checked
+[ ] Same-target live settings readback on verified project/environment/service IDs matched against the contract recorded as the settings proof; config plan (no destroy) and apply output recorded as apply evidence only
 [ ] django_site domain set on a fresh database; service restarted
 [ ] Running revision, pre-deploy migrations, pages, login and journeys confirmed
 [ ] Tested revert and data recovery point recorded in CUTOVER.md
@@ -848,6 +909,7 @@ Phase 7 — Close
 
 ```
 [ ] Branch created
+[ ] Railway IaC file adopted locally (`.railway/railway.py` present) and `railway-sdk` installed in the deploy environment, before any update/apply
 [ ] `posthog-js` SDK refresh adopted (raised floor and updated lockfile)
 [ ] Analytics cutover adopted where Analytics is installed or being added
     (`posthog_host` required when enabled, settings composition, browser reader
@@ -864,7 +926,7 @@ Phase 7 — Close
 [ ] quickscale manage migrate
 [ ] Module pages and routes resolve through Django templates
 [ ] pytest and pnpm test pass
-[ ] Env vars set in Railway for new modules
-[ ] Merged; Railway deployment confirmed; served analytics block and capture verified
+[ ] Env vars set in Railway for new modules after per-environment target proof (Phase 5 step 9 proof per environment), pinned to the proved IDs with --skip-deploys on every write; STOP before any variable removal — Railway 5.78 variable delete accepts no --skip-deploys and triggers a deployment, so removal is a separately gated operator action taken only when that deployment is safe
+[ ] Merged; intended environment linked and proved active before deploy (Phase 5 step 9); Railway deployment confirmed; served analytics block and capture verified
     (enabled analytics only; disabled analytics: no origins and a disabled payload)
 ```

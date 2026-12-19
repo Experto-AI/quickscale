@@ -514,22 +514,13 @@ every missing module credential at the serving preflight. It reads `.env` and `.
 so put the Phase 4a test-only module credentials in one of those files; the target does not forward
 a shell export. It MUST pass before Step 1: a failure fixed here costs no Railway deployment.
 
-**Step 1 — Deploy.** From the Phase 4a project directory (`cd <recorded Phase 4a project path>`
-first if the shell is not there), choosing *create a new project* when prompted:
+**Step 1 — Deploy.** Install the Railway Python SDK in the environment that runs the deploy (`pip install railway-sdk`): the CLI evaluates `.railway/railway.py` with that environment's `python3`, and a missing SDK fails the config plan before any settings write. From the Phase 4a project directory (`cd <recorded Phase 4a project path>` first if needed), choosing *create a new project* when prompted. Pass the recorded Phase 4a slug explicitly, so a sibling `--output` directory whose name differs from the slug cannot retarget the deploy:
 
 ```bash
-quickscale deploy railway
+quickscale deploy railway --project-name myapp
 ```
 
-It must finish with `✅ Deployment process completed successfully!` and no `⚠️ Warning` lines. The
-deploy also provisions the restricted runtime database role: it sets `QS_RUNTIME_DB_ROLE`,
-`QS_RUNTIME_DB_PASSWORD`, and `QS_RUNTIME_DB_URL`. It applies the project contract's service
-settings through the Railway API, reads them back, and refuses a mismatch before deploying; the
-applied pre-deploy command runs `./predeploy.sh` (runtime-role provisioning, migrations and the
-cache table) before the new deployment starts, and the generated `start.sh` strips the superuser and dedicated backup URLs before serving under the
-restricted role
-([railway.md §Runtime Role Setup](../deployment/railway.md#runtime-role-setup)).
-There is no manual database step.
+It must finish with `✅ Deployment process completed successfully!` and no `⚠️ Warning` lines. The deploy provisions the restricted runtime database role (`QS_RUNTIME_DB_ROLE`, `QS_RUNTIME_DB_PASSWORD`, `QS_RUNTIME_DB_URL`). It runs `railway config plan` on `.railway/railway.py`, refuses any plan that destroys an undeclared resource, applies the contract's settings with `railway config apply --yes`, reads the live service settings back on the same verified project, environment and service IDs and refuses the upload unless they match the contract, and only then uploads; the printed plan and apply output are apply evidence only, and that same-target live readback is the settings proof. The declared pre-deploy command runs `./predeploy.sh` (role, migrations, cache table) before the new deployment starts, and `start.sh` strips the superuser and dedicated backup URLs before serving under the restricted role ([railway.md §Runtime Role Setup](../deployment/railway.md#runtime-role-setup)). There is no manual database step.
 
 The verification deployment must also satisfy the production media contract: a project whose
 `storage` module still uses its default `local` backend refuses to serve, because container-local
@@ -538,9 +529,9 @@ media is lost on redeploy. Configure S3-compatible object storage for this deplo
 storage and never sets that flag.
 
 The deploy's variable batch covers the core variables only. For a selection with vendor-backed
-modules, expect the first boot to fail its module startup checks until the Phase 4a test-only
-credentials are set on the application service; `railway redeploy --service myapp` then picks them
-up ([railway.md § Module Vendor Credentials](../deployment/railway.md#module-vendor-credentials)).
+modules, the deploy refuses before the IaC apply and upload while a required Phase 4a test-only
+credential is missing on the application service; set each missing credential without triggering
+a deployment, then rerun `quickscale deploy railway --project-name myapp` on the intended target ([railway.md § Module Vendor Credentials](../deployment/railway.md#module-vendor-credentials)).
 Run without a TTY, the deploy's initialization creates the Railway project non-interactively and
 names it automatically; record the created project for cleanup. A directory already linked with
 `railway link` is reused, so a pre-linked project is not initialized again
