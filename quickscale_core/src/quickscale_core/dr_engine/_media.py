@@ -188,17 +188,21 @@ def _collect_snapshot_media_capture_issues(
     snapshot: Any,
     *,
     verify_checksums: bool,
+    manifest: dict[str, Any] | None = None,
 ) -> list[str]:
     """Return why a snapshot's captured media set cannot be trusted.
 
     A snapshot without a capture descriptor is a legacy database-only
     recovery point and reports no issue.  A recorded capture must name every
     file it froze; checksums are verified only when the caller reads the bytes.
+    ``manifest`` may supply an already-loaded payload (for example one proven
+    from a remote copy) instead of the local file.
     """
-    try:
-        manifest = _load_snapshot_media_manifest(snapshot)
-    except _primitives.BackupError as exc:
-        return [str(exc)]
+    if manifest is None:
+        try:
+            manifest = _load_snapshot_media_manifest(snapshot)
+        except _primitives.BackupError as exc:
+            return [str(exc)]
 
     capture = manifest.get("capture")
     if not isinstance(capture, dict):
