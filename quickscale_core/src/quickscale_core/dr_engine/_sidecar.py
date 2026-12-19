@@ -473,6 +473,19 @@ def _apply_captured_sidecar_upload(
         descriptor["remote_key"] = remote_key
 
 
+def _restore_verification_remote_key(
+    descriptor: dict[str, Any],
+    filename: str,
+    baseline_remote_key: str,
+) -> None:
+    """Restore the baseline remote key when this capture recorded none."""
+    if filename == _PROMOTION_VERIFICATION_FILENAME and not descriptor.get(
+        "remote_key"
+    ):
+        if baseline_remote_key:
+            descriptor["remote_key"] = baseline_remote_key
+
+
 def _capture_one_snapshot_sidecar(
     *,
     snapshot: Any,
@@ -505,24 +518,10 @@ def _capture_one_snapshot_sidecar(
             else payload_builder()
         )
         if filename == _PROMOTION_VERIFICATION_FILENAME:
-            append_stack.enter_context(
-                _verification_publication._snapshot_sidecar_append_lock(
-                    snapshot, filename
+            verification_baseline, baseline_remote_key = (
+                _verification_publication._read_verification_baseline_under_lock(
+                    snapshot, filename, append_stack
                 )
-            )
-            # Read the catalog generation under the lock at capture time:
-            # the caller's save splice compares against this baseline, so
-            # an append committed before this point is captured evidence,
-            # not a concurrent overwrite to be spliced back over it.
-            verification_baseline = (
-                _verification_publication._current_snapshot_descriptor(
-                    snapshot, filename
-                )
-            )
-            baseline_remote_key = (
-                str(verification_baseline.get("remote_key", "")).strip()
-                if verification_baseline
-                else ""
             )
             preserved_payload, evidence_error = (
                 _verification_publication._existing_verification_evidence(
@@ -558,11 +557,7 @@ def _capture_one_snapshot_sidecar(
             snapshot=snapshot,
             uploader=uploader,
         )
-        if filename == _PROMOTION_VERIFICATION_FILENAME and not descriptor.get(
-            "remote_key"
-        ):
-            if baseline_remote_key:
-                descriptor["remote_key"] = baseline_remote_key
+        _restore_verification_remote_key(descriptor, filename, baseline_remote_key)
         if filename == _MEDIA_SYNC_MANIFEST_FILENAME and isinstance(
             payload.get("capture"), dict
         ):
