@@ -464,7 +464,9 @@ No strict inter-PR dependencies were established. Changes to embedded modules re
 | Fail a combined add and reconfiguration, then compare generated values with recorded state | `apply-partial-embed-advances-options` |
 | Save stock admin definitions and content, then visit and submit actual browser pages | `forms-required-field-no-answer`, `forms-fractional-step`, `empty-content-slug-breaks-index`, `blog-taxonomy-blank-links`, `listings-sold-filter`, `listings-filter-stale-head` |
 | Count RSS queries, use partial model saves and exercise an actual PostgreSQL statement error | `blog-rss-related-queries`, `partial-save-publishes-markers`, `social-missing-table-savepoint` |
-| Compare a fake staging index with a same-name changed file, require root pytest and compare resolved browser cache paths | `manual-testpypi-skipped-bytes`, `manual-release-member-test-env`, `hosted-e2e-chromium-cache` |
+| Compare a fake staging index with a same-name changed file | `manual-testpypi-skipped-bytes` (closed, QST34) |
+| Require the root Poetry interpreter in member suites, including against an unrelated active virtualenv | `manual-release-member-test-env` (closed, QST34) |
+| Compare resolved browser cache paths | `hosted-e2e-chromium-cache` |
 
 ## Watchlist and accepted trade-offs
 
@@ -965,12 +967,12 @@ The pre-run working document had zero open findings. Of November’s 65 open fin
 - 2026-12-18 — `listings-sold-filter` · new open (S3).
 - 2026-12-18 — `blog-rss-related-queries` · new open (S3).
 - 2026-12-18 — `manual-release-member-test-env` · new open (S3).
-- 2026-12-19 — `manual-release-member-test-env` · **Resolved** (QST34), verified in code and hermetic shell tests: `scripts/publish.sh` captures the root Poetry interpreter before entering members and runs the Core, CLI and UI suites through it, failing closed when no absolute root interpreter resolves; `scripts/test_publish_script.py` traces interpreter, working directory and suite for all three roots in a fresh shell and records no ambient `poetry run pytest`. Total open **21** (S1 0 · S2 7 · S3 10 · S4 4); the watchlist stays **44**.
+- 2026-12-19 — `manual-release-member-test-env` · **Resolved** (QST34), verified in code and hermetic shell tests: `scripts/publish.sh` captures the root Poetry interpreter before entering members and runs the Core, CLI and UI suites through it, failing closed when no absolute root interpreter resolves; `scripts/test_publish_script.py` traces interpreter, working directory and suite for all three roots in a fresh shell and records no ambient `poetry run pytest`. Total open **21** (S1 0 · S2 7 · S3 10 · S4 4); the watchlist stays **43**.
 - 2026-12-18 — `dr-plan-unavailable-ready` · new open (S3).
 - 2026-12-18 — `backup-metadata-discards-readable-dump` · new open (S3).
 - 2026-12-18 — `dr-resume-target-mismatch` · new open (S3).
 - 2026-12-18 — `manual-testpypi-skipped-bytes` · new open (S3).
-- 2026-12-19 — `manual-testpypi-skipped-bytes` · **Resolved** (QST34), verified in code and hermetic shell tests: manual `test`/`full` staging reuses the hosted `check_release_published.py` manifest verification against TestPyPI (`--index-url https://test.pypi.org/pypi`, pinned candidate manifest, five retries at thirty seconds) after upload and before success or the production prompt, so skipped absent or changed bytes fail the run while identical retries pass; production-only mode keeps its PyPI verification and approval unchanged. Total open **20** (S1 0 · S2 7 · S3 9 · S4 4); the watchlist stays **44**.
+- 2026-12-19 — `manual-testpypi-skipped-bytes` · **Resolved** (QST34), verified in code and hermetic shell tests: manual `test`/`full` staging reuses the hosted `check_release_published.py` manifest verification against TestPyPI (`--index-url https://test.pypi.org/pypi`, pinned candidate manifest, five retries at thirty seconds) after upload and before success or the production prompt, so skipped absent or changed bytes fail the run while identical retries pass; production-only mode keeps its PyPI verification and approval unchanged. Total open **20** (S1 0 · S2 7 · S3 9 · S4 4); the watchlist stays **43**.
 - 2026-12-18 — `social-missing-table-savepoint` · new open (S3).
 - 2026-12-18 — `railway-summary-domain` · new open (S4).
 - 2026-12-18 — `listings-filter-stale-head` · new open (S4).

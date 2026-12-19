@@ -45,7 +45,7 @@ def _fake_poetry(bin_dir: Path) -> None:
                 print("https://test.pypi.org/legacy/")
             sys.exit(0)
         if args[:2] == ["env", "info"]:
-            print(os.environ["FAKE_VENV"])
+            print(os.environ.get("VIRTUAL_ENV") or os.environ["FAKE_VENV"])
             sys.exit(0)
         if args[:2] == ["run", "python"]:
             os.execv(sys.executable, [sys.executable, *args[2:]])
@@ -258,6 +258,7 @@ def _publish_repo(tmp_path: Path) -> tuple[Path, dict[str, str]]:
             "FAKE_VENV": str(fake_venv),
         }
     )
+    env.pop("VIRTUAL_ENV", None)
     return repo, env
 
 
@@ -1521,6 +1522,32 @@ def test_run_tests_ignores_a_separate_python_override_for_member_suites(tmp_path
     assert result.returncode == 0, result.stdout + result.stderr
     assert _lines(py_log) == _expected_trace_lines(repo, env)
     assert not separate_log.exists()
+    assert _ambient_pytest_lines(tmp_path) == []
+
+
+def test_run_tests_ignores_an_unrelated_active_virtualenv(tmp_path: Path) -> None:
+    repo, env, py_log = _member_test_repo(tmp_path)
+    foreign_python = tmp_path / "foreign-venv" / "bin" / "python"
+    foreign_python.parent.mkdir(parents=True)
+    foreign_log = tmp_path / "foreign-python.log"
+    foreign_python.write_text(
+        textwrap.dedent(
+            f"""\
+            #!/usr/bin/env bash
+            printf 'foreign invoked: %s\\n' "$*" >> "{foreign_log}"
+            exit 1
+            """
+        ),
+        encoding="utf-8",
+    )
+    foreign_python.chmod(0o755)
+    env["VIRTUAL_ENV"] = str(tmp_path / "foreign-venv")
+
+    result = _run_member_tests(repo, env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _lines(py_log) == _expected_trace_lines(repo, env)
+    assert not foreign_log.exists()
     assert _ambient_pytest_lines(tmp_path) == []
 
 

@@ -282,7 +282,11 @@ root_test_python() {
     # root environment does not resolve instead of falling back to an
     # ambient interpreter.
     local env_path=""
-    env_path="$(cd "$ROOT" && poetry env info --path 2>/dev/null)"
+    # Poetry honors an unrelated active virtualenv over the project
+    # environment, so probe with VIRTUAL_ENV unset: Poetry then selects the
+    # environment owned by the project at $ROOT (re-selecting the root env
+    # itself when the activated env is the root env).
+    env_path="$(cd "$ROOT" && unset VIRTUAL_ENV && poetry env info --path 2>/dev/null)"
     # Poetry can report a relative environment path (for example ".venv"
     # under VIRTUAL_ENV=.venv); anchor it at $ROOT while still here, because
     # the captured interpreter must keep resolving inside member directories.
