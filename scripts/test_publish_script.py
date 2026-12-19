@@ -1476,15 +1476,9 @@ def _ambient_pytest_lines(tmp_path: Path) -> list[str]:
     return [line for line in _lines(tmp_path / "fake_poetry_log.log") if line.startswith("pytest ")]
 
 
-def test_run_tests_traces_the_root_interpreter_for_core_ui_and_cli(tmp_path: Path) -> None:
-    repo, env, py_log = _member_test_repo(tmp_path)
-
-    result = _run_member_tests(repo, env)
-
-    assert result.returncode == 0, result.stdout + result.stderr
+def _expected_trace_lines(repo: Path, env: dict[str, str]) -> list[str]:
     venv_python = Path(env["FAKE_VENV"]) / "bin" / "python"
-    lines = _lines(py_log)
-    assert lines == [
+    return [
         (
             f"interpreter={venv_python} cwd={repo}/quickscale_core "
             f"args=-m pytest pythonpath={repo}/quickscale/src:"
@@ -1493,12 +1487,46 @@ def test_run_tests_traces_the_root_interpreter_for_core_ui_and_cli(tmp_path: Pat
         (f"interpreter={venv_python} cwd={repo} args=-m pytest quickscale_ui/tests -q pythonpath="),
         (f"interpreter={venv_python} cwd={repo}/quickscale_cli args=-m pytest pythonpath="),
     ]
+
+
+def test_run_tests_traces_the_root_interpreter_for_core_ui_and_cli(tmp_path: Path) -> None:
+    repo, env, py_log = _member_test_repo(tmp_path)
+
+    result = _run_member_tests(repo, env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _lines(py_log) == _expected_trace_lines(repo, env)
+    assert _ambient_pytest_lines(tmp_path) == []
+
+
+def test_run_tests_ignores_a_separate_python_override_for_member_suites(tmp_path: Path) -> None:
+    repo, env, py_log = _member_test_repo(tmp_path)
+    separate = tmp_path / "separate-python"
+    separate_log = tmp_path / "separate-python.log"
+    separate.write_text(
+        textwrap.dedent(
+            f"""\
+            #!/usr/bin/env bash
+            printf 'separate invoked: %s\\n' "$*" >> "{separate_log}"
+            exit 1
+            """
+        ),
+        encoding="utf-8",
+    )
+    separate.chmod(0o755)
+    env["PYTHON"] = str(separate)
+
+    result = _run_member_tests(repo, env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _lines(py_log) == _expected_trace_lines(repo, env)
+    assert not separate_log.exists()
     assert _ambient_pytest_lines(tmp_path) == []
 
 
 def test_run_tests_refuses_an_unresolvable_root_interpreter(tmp_path: Path) -> None:
     repo, env, py_log = _member_test_repo(tmp_path)
-    env["PYTHON"] = "relative/not-absolute/python"
+    env["FAKE_VENV"] = str(tmp_path / "missing-venv")
 
     result = _run_member_tests(repo, env)
 

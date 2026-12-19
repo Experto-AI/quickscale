@@ -1250,13 +1250,12 @@ These are the unsettled decisions only. Items with an existing authority call fo
 
 ## 7. Enforcement gaps
 
-**25 distinct gaps.** Each ranked item has one separately numbered proposed contract check with accepting and rejecting cases in §5. Gap 52 reopens for ordinary readers. Gap 77 is the one additional guard gap. Numbers reference the index, independent of rank. Existing mechanisms below are observed-in-source. None was run by this audit.
+**23 distinct gaps.** Each ranked item has one separately numbered proposed contract check with accepting and rejecting cases in §5. Gap 52 reopens for ordinary readers. Gap 77 is the one additional guard gap. Gaps 80 and 89 closed with QST34 (2026-12-19). Numbers reference the index, independent of rank. Existing mechanisms below are observed-in-source. None was run by this audit.
 
 | Gap IDs | Observed check and reach | What remains |
 |---|---|---|
 | 52, 99 | MC/_settings_reads.py 318–368, _settings_snapshots.py 175–200 and _package_commands.py 559–594 discover shipped sources. Open-world patterns cover specific casts, flags and raises. | Ordinary scalar wrappers and inline transaction placement require separate invariants. The promotion rollback test remains useful. |
 | 77 | MC/_routes_http_api_rules.py 624–722 checks class-based get/list handlers. CT/test_collection_ordering_contract.py also reaches two nested actions. | Ordering does not prove response shape. Discover router GET actions, reject an unpaged one-list envelope, accept both current CRM actions and a composite Orgs document. |
-| 80, 89 | W/publish.yml 96–144 and S/test_check_release_published.py 807–836 cover hosted manifest identity. S/test_publish_script.py 52–54 uses a stand-in. | Manual staging and actual interpreter selection need cross-route evidence. Production-only remains exempt from staging. |
 | 81, 82, 87, 95 | KT/commands/test_deployment_commands.py 960–1011 observes warnings. Extended summary tests 664–697 and Backups test_dr_management_commands.py 95–120,322–404 exercise selected outcomes. | Discover both callers and assert effect, exit and final message together. Raised errors alone miss returned partial states. |
 | 83, 88, 96, 97 | MC/_routes_urls.py and KT/test_docs_command_parity.py scan code and current docs respectively. The latter is open-world for arguments and excludes module READMEs. | Include the installed-module guides. Human review must distinguish manual host assumptions and the scope of linked prerequisites. |
 | 84–86, 92–93 | Blog test_views.py 1207–1238 covers the card. Forms test_scalar_field_contract.py checks submissions. Listings test_views.py 74–130 and Theme browser checks cover selected values and swaps. | Discover field types and public options. Compare rendering consumers and direct loads. Successful service calls cannot prove native browser validity. |

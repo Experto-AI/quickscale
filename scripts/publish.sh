@@ -272,22 +272,22 @@ check_version_consistency() {
 ROOT_TEST_PYTHON=""
 
 root_test_python() {
-    # Capture the root Poetry interpreter before run_tests enters any member
-    # directory. Poetry resolves its project from the working directory, so a
-    # member-local `poetry run pytest` would use that member's environment
-    # (or no environment) instead of the root test environment. Resolving at
-    # $ROOT here and keeping the absolute path makes the later member runs
-    # use the root interpreter from any working directory.
-    local captured=""
-    captured="$(cd "$ROOT" && repo_python_executable)"
-    if [[ -n "$captured" && "$captured" != */* ]]; then
-        captured="$(command -v "$captured" 2>/dev/null || true)"
-    fi
-    if [[ -z "$captured" || "$captured" != /* || ! -x "$captured" ]]; then
-        printf '[ERROR] Cannot resolve the root Poetry interpreter for member tests. Run publish.sh from the repository root Poetry environment, or set PYTHON to its absolute interpreter path.\n' >&2
+    # Capture the interpreter Poetry selects at the repository root, before
+    # run_tests enters any member directory. Poetry resolves its project
+    # from the working directory, so a member-local `poetry run pytest`
+    # would use that member's environment (or none) instead of the root
+    # test environment. This deliberately ignores the caller's PYTHON and
+    # the smoke/build interpreter selection: PYTHON chooses the candidate
+    # smoke interpreter, which need not carry pytest. Fail closed when the
+    # root environment does not resolve instead of falling back to an
+    # ambient interpreter.
+    local env_path=""
+    env_path="$(cd "$ROOT" && poetry env info --path 2>/dev/null)"
+    if [[ -z "$env_path" || ! -x "$env_path/bin/python" ]]; then
+        printf '[ERROR] Cannot resolve the root Poetry interpreter for member tests. Run publish.sh from the repository root Poetry environment (poetry env info --path must name an installed environment), then retry.\n' >&2
         return 1
     fi
-    ROOT_TEST_PYTHON="$captured"
+    ROOT_TEST_PYTHON="$env_path/bin/python"
 }
 
 run_tests() {
