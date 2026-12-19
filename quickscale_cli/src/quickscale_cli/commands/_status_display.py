@@ -63,19 +63,38 @@ def _display_pending_changes(
     config: QuickScaleConfig | None,
     state: QuickScaleState | None,
     manifests: dict[str, ModuleManifest] | None = None,
+    *,
+    project_path: Path | None = None,
 ) -> None:
     """Display pending changes between config and state"""
     if config is None:
         return
 
     delta = _delta.compute_delta(config, state, manifests)
+    # The delta omits project identity: a slug disagreement is reported
+    # here instead of claiming a match.  Status stays read-only; package
+    # disagreement remains the apply-side identity check's territory.
+    recorded_slug = _status_context._effective_recorded_slug(project_path, state)
+    slug_conflict = recorded_slug is not None and config.project.slug != recorded_slug
 
-    if delta.has_changes:
+    if delta.has_changes or slug_conflict:
         click.echo("\n⚡ Pending Changes:")
-        change_summary = _delta.format_delta(delta)
-        for line in change_summary.splitlines():
-            click.echo(f"   {line}")
-        click.echo("\n💡 Run 'quickscale apply' to apply these changes")
+        if delta.has_changes:
+            change_summary = _delta.format_delta(delta)
+            for line in change_summary.splitlines():
+                click.echo(f"   {line}")
+        if slug_conflict:
+            click.secho(
+                f"   • Project slug differs: configuration names "
+                f"'{config.project.slug}' but applied state records "
+                f"'{recorded_slug}'",
+                fg="yellow",
+            )
+            click.echo(
+                "\n💡 Reconcile quickscale.yml or the recorded state before apply"
+            )
+        else:
+            click.echo("\n💡 Run 'quickscale apply' to apply these changes")
     else:
         click.secho("\n✅ Configuration matches applied state", fg="green")
 
@@ -118,6 +137,8 @@ def _display_drift_warnings(state_manager: StateManager) -> None:
 
 def _display_managed_file_drift_warnings(
     project_state_manager: ProjectStateManager,
+    *,
+    slug_conflict: bool = False,
 ) -> None:
     """Display warnings about managed wiring files that drifted since apply."""
     drifted = project_state_manager.detect_managed_file_drift()
@@ -130,14 +151,23 @@ def _display_managed_file_drift_warnings(
             f"   • {record.path} (expected hash {record.hash[:12]}…)",
             fg="yellow",
         )
-    click.echo(
-        "   These managed files were modified after the last 'quickscale apply'. "
-        "Re-run apply to restore them, or commit your edits if they are intentional."
-    )
+    if slug_conflict:
+        click.echo(
+            "   These managed files were modified after the last 'quickscale apply'. "
+            "Reconcile the recorded project slug first — apply refuses it — "
+            "or commit your edits if they are intentional."
+        )
+    else:
+        click.echo(
+            "   These managed files were modified after the last 'quickscale apply'. "
+            "Re-run apply to restore them, or commit your edits if they are intentional."
+        )
 
 
 def _display_version_drift_warnings(
     project_state_manager: ProjectStateManager,
+    *,
+    slug_conflict: bool = False,
 ) -> None:
     """Display warnings about module version drift between state and config."""
     try:
@@ -164,9 +194,16 @@ def _display_version_drift_warnings(
     )
     for warning in drift:
         click.secho(f"   • {warning.message}", fg="yellow")
-    click.echo(
-        "   Apply will reconcile .quickscale/config.yml to the canonical state version."
-    )
+    if slug_conflict:
+        click.echo(
+            "   Reconcile the recorded project slug first — apply refuses "
+            "it; a later apply reconciles .quickscale/config.yml to the "
+            "canonical state version."
+        )
+    else:
+        click.echo(
+            "   Apply will reconcile .quickscale/config.yml to the canonical state version."
+        )
 
 
 def _display_state_consolidation(diagnostics: dict) -> None:
@@ -279,13 +316,18 @@ def _display_managed_file_drift(diagnostics: dict) -> None:
         )
 
 
-def _display_region_drift(diagnostics: dict) -> None:
+def _display_region_drift(diagnostics: dict, *, slug_conflict: bool = False) -> None:
     """Display managed-region marker and content drift."""
     entries = diagnostics.get("region_drift", [])
     if not entries:
         click.secho("   Region drift: ✅ clean", fg="green")
         return
 
+    reconcile_first = (
+        "First reconcile the recorded project slug (apply refuses it); then "
+        if slug_conflict
+        else ""
+    )
     labels = {
         "markers_missing": "missing marker pair",
         "markers_malformed": "malformed marker pair",
@@ -302,7 +344,8 @@ def _display_region_drift(diagnostics: dict) -> None:
         click.echo(f"     {entry['path']} [{entry['region']}]: {label}")
     if missing:
         click.echo(
-            "     Add each missing marker pair, then run 'quickscale apply' "
+            reconcile_first
+            + "     Add each missing marker pair, then run 'quickscale apply' "
             "(or 'quickscale update' when the project embeds modules) to "
             "refresh and record the region; no adoption flag is needed. A "
             "body modified since the last apply is refreshed by the same "
@@ -312,7 +355,8 @@ def _display_region_drift(diagnostics: dict) -> None:
     malformed = [entry for entry in entries if entry["state"] == "markers_malformed"]
     if malformed:
         click.echo(
-            "     Fix each malformed marker pair first: a region-bearing file "
+            reconcile_first
+            + "     Fix each malformed marker pair first: a region-bearing file "
             "must carry exactly one start marker and one end marker, in that "
             "order, and the sync refuses a malformed pair. Then run "
             "'quickscale apply' (or 'quickscale update' when the project "
@@ -321,14 +365,16 @@ def _display_region_drift(diagnostics: dict) -> None:
     unreadable = [entry for entry in entries if entry["state"] == "unreadable"]
     if unreadable:
         click.echo(
-            "     Make each unreadable region file readable, then run "
+            reconcile_first
+            + "     Make each unreadable region file readable, then run "
             "'quickscale apply' (or 'quickscale update' when the project "
             "embeds modules) to refresh and record the region."
         )
     refreshable = [entry for entry in entries if entry["state"] == "modified"]
     if refreshable:
         click.echo(
-            "     Run 'quickscale apply' (or 'quickscale update' when the "
+            reconcile_first
+            + "     Run 'quickscale apply' (or 'quickscale update' when the "
             "project embeds modules) to refresh and record the region; no "
             "adoption flag is needed."
         )
@@ -453,7 +499,9 @@ def _display_recorded_failures(
         click.echo(footer)
 
 
-def _display_contract_vintage(diagnostics: dict) -> None:
+def _display_contract_vintage(
+    diagnostics: dict, *, slug_conflict: bool = False
+) -> None:
     """Display contract-vintage diagnostics."""
     cv = diagnostics.get("contract_vintage", {})
     module_count = cv.get("module_count", 0)
@@ -471,6 +519,11 @@ def _display_contract_vintage(diagnostics: dict) -> None:
         has_state = cv.get("has_state", True)
         if has_state:
             msg = "   Project contract: unknown (legacy project — pre-v0.87.0)"
+        elif slug_conflict:
+            msg = (
+                "   Project contract: unknown (no state yet — reconcile the "
+                "recorded project slug before apply)"
+            )
         else:
             msg = "   Project contract: unknown (no state yet — run 'quickscale apply')"
         click.secho(msg, fg="yellow")
@@ -524,15 +577,24 @@ def _display_contract_vintage(diagnostics: dict) -> None:
         cv.get("content_check_failures", []),
         "Recorded steps failing their content check",
     )
+    _package_footer = (
+        "     Restore the declared lockstep bounds, lock resolution, and "
+        "installed quickscale-core/quickscale-ui versions so they agree, "
+        "then run 'quickscale apply' (or 'quickscale update') to re-prove "
+        "the step. The recorded step id is kept either way."
+    )
+    if slug_conflict:
+        _package_footer = (
+            "     First reconcile the recorded project slug (apply refuses "
+            "it); then restore the declared lockstep bounds, lock "
+            "resolution, and installed quickscale-core/quickscale-ui "
+            "versions so they agree, then re-prove the step. The recorded "
+            "step id is kept either way."
+        )
     _display_recorded_failures(
         package_failures,
         "Recorded package steps failing their effective pin proof",
-        footer=(
-            "     Restore the declared lockstep bounds, lock resolution, and "
-            "installed quickscale-core/quickscale-ui versions so they agree, "
-            "then run 'quickscale apply' (or 'quickscale update') to re-prove "
-            "the step. The recorded step id is kept either way."
-        ),
+        footer=_package_footer,
     )
 
     if module_count == 0:
@@ -561,7 +623,9 @@ def _display_contract_vintage(diagnostics: dict) -> None:
                 click.echo(f"     {step}")
 
 
-def _display_drift_diagnostics(diagnostics: dict) -> None:
+def _display_drift_diagnostics(
+    diagnostics: dict, *, slug_conflict: bool = False
+) -> None:
     """Display M2 drift and compatibility diagnostics in text format."""
     click.echo("\n🔍 M2 Drift & Compatibility:")
     _display_state_consolidation(diagnostics)
@@ -569,10 +633,10 @@ def _display_drift_diagnostics(diagnostics: dict) -> None:
     _display_managed_files(diagnostics)
     _display_filesystem_drift(diagnostics)
     _display_managed_file_drift(diagnostics)
-    _display_region_drift(diagnostics)
+    _display_region_drift(diagnostics, slug_conflict=slug_conflict)
     _display_module_content_drift(diagnostics)
     _display_version_drift(diagnostics)
-    _display_contract_vintage(diagnostics)
+    _display_contract_vintage(diagnostics, slug_conflict=slug_conflict)
 
 
 def _build_json_output(
@@ -627,8 +691,15 @@ def _build_json_output(
         }
 
         delta = _delta.compute_delta(config, state, manifests)
+        recorded_slug = _status_context._effective_recorded_slug(project_path, state)
+        slug_conflict = (
+            recorded_slug is not None and config.project.slug != recorded_slug
+        )
         output["pending_changes"] = {
-            "has_changes": delta.has_changes,
+            "has_changes": delta.has_changes or slug_conflict,
+            "slug_conflict": slug_conflict,
+            "configuration_slug": config.project.slug,
+            "recorded_slug": recorded_slug,
             "modules_to_add": delta.modules_to_add,
             "modules_to_remove": delta.modules_to_remove,
             "modules_unchanged": delta.modules_unchanged,
@@ -672,20 +743,41 @@ def _display_text_status(
             click.echo(f"   Expected state: {state_path}")
         raise click.Abort()
 
+    recorded_slug = _status_context._effective_recorded_slug(project_path, state)
+    slug_conflict = (
+        config is not None
+        and recorded_slug is not None
+        and config.project.slug != recorded_slug
+    )
+
+    if slug_conflict and config is not None:
+        click.secho(
+            f"\n⚠️  Project slug differs: configuration names "
+            f"'{config.project.slug}' but recorded state names "
+            f"'{recorded_slug}'; reconcile quickscale.yml or the recorded "
+            "state before apply — apply refuses this identity",
+            fg="yellow",
+        )
+
     # Display state information
     if state:
         _display_project_info(state)
         _display_modules(state)
         _display_drift_warnings(state_manager)
-        _display_managed_file_drift_warnings(project_state_manager)
-        _display_version_drift_warnings(project_state_manager)
+        _display_managed_file_drift_warnings(
+            project_state_manager, slug_conflict=slug_conflict
+        )
+        _display_version_drift_warnings(
+            project_state_manager, slug_conflict=slug_conflict
+        )
     else:
         click.secho("\n⚠️  No state file found (.quickscale/state.yml)", fg="yellow")
-        click.echo("   Run 'quickscale apply' to initialize the project state.")
+        if not slug_conflict:
+            click.echo("   Run 'quickscale apply' to initialize the project state.")
 
     # Phase 4: display explicit M2 drift & compatibility diagnostics.
     if drift_diagnostics is not None:
-        _display_drift_diagnostics(drift_diagnostics)
+        _display_drift_diagnostics(drift_diagnostics, slug_conflict=slug_conflict)
         _display_template_overrides(drift_diagnostics)
 
     resolved_manifests = manifests
@@ -696,7 +788,9 @@ def _display_text_status(
         )
 
     # Display pending changes
-    _display_pending_changes(config, state, resolved_manifests)
+    _display_pending_changes(
+        config, state, resolved_manifests, project_path=project_path
+    )
 
     # Display Docker status
     _display_docker_status()

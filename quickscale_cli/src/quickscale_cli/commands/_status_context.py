@@ -8,9 +8,13 @@ rule 28), so existing import paths and test patch targets keep working.
 from __future__ import annotations
 
 
+from collections.abc import Mapping
 from pathlib import Path
 
 import click
+import yaml
+
+from quickscale_core.utils.regular_file import ProjectInputError, read_regular_bytes
 
 from quickscale_core.contracts.module_discovery import ModulePresenceRecord
 from quickscale_core.manifest import ModuleManifest
@@ -22,6 +26,7 @@ from quickscale_core.schema.state_schema import (
 )
 
 
+import quickscale_cli.commands._generation_target as _generation_target
 import quickscale_core.schema.config_schema as _config_schema
 import quickscale_core.contracts.module_discovery as _module_discovery
 import quickscale_core.contracts.module_catalog as _module_catalog
@@ -70,7 +75,13 @@ def _format_datetime(iso_string: str) -> str:
 
 
 def _detect_project_context() -> tuple[Path | None, Path | None, Path | None]:
-    """Detect project context from current directory
+    """Detect project context beside the selected configuration
+
+    The selected configuration is the current directory's ``quickscale.yml``;
+    the root selection is the one plan and apply share, so a project kept in
+    a directory not named for its slug resolves to that directory here too.
+    Status is read-only reporting, so it passes no slug: it selects the same
+    root without refusing on identity drift it exists to report.
 
     Returns:
         Tuple of (project_path, config_path, state_path) - any may be None
@@ -83,14 +94,64 @@ def _detect_project_context() -> tuple[Path | None, Path | None, Path | None]:
     state_path = cwd / ".quickscale" / "state.yml"
 
     if config_path.exists() or state_path.exists():
+        root = _generation_target._resolve_existing_project_root(config_path)
+        if root is None:
+            # No existing project beside the selected YAML: apply would
+            # target the standalone child, so status reads that child's
+            # state (retaining the selected YAML) instead of reporting no
+            # state for a project apply can already see.
+            slug = _raw_config_slug(config_path)
+            if slug:
+                child = cwd / slug
+                if _generation_target._has_existing_project_identity(child):
+                    root = child
+        root = root or cwd
+        resolved_state = root / ".quickscale" / "state.yml"
         return (
-            cwd,
+            root,
             config_path if config_path.exists() else None,
-            state_path if state_path.exists() else None,
+            resolved_state if resolved_state.exists() else None,
         )
 
     # Not in a QuickScale project
     return None, None, None
+
+
+def _raw_config_slug(config_path: Path) -> str | None:
+    """Return the slug a raw desired-YAML parse names, if readable."""
+    try:
+        raw_bytes = read_regular_bytes(config_path)
+    except ProjectInputError, OSError:
+        return None
+    if raw_bytes is None:
+        return None
+    try:
+        raw = yaml.safe_load(raw_bytes.decode("utf-8"))
+    except UnicodeDecodeError, yaml.YAMLError:
+        return None
+    if not isinstance(raw, Mapping):
+        return None
+    project = raw.get("project")
+    if not isinstance(project, Mapping):
+        return None
+    slug = project.get("slug")
+    return slug if isinstance(slug, str) and slug else None
+
+
+def _effective_recorded_slug(
+    project_path: Path | None, state: QuickScaleState | None
+) -> str | None:
+    """Return the slug apply would read as recorded identity, if any.
+
+    Authoritative state wins; a legacy recovery snapshot supplies the slug
+    when ``state.yml`` is absent, matching the precedence apply validates.
+    """
+    if state is not None:
+        return state.project.slug
+    if project_path is None:
+        return None
+    recorded = _generation_target._recorded_project_slug(project_path)
+    return recorded[0] if recorded is not None else None
 
 
 def _load_config(config_path: Path) -> QuickScaleConfig | None:

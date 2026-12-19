@@ -8,14 +8,21 @@ belongs to another writer.
 from __future__ import annotations
 
 import os
+import stat
+from collections.abc import Mapping
 from pathlib import Path
 
 import click
+import yaml
+
+from quickscale_core.apply import LedgerError
+from quickscale_core.utils.regular_file import ProjectInputError, read_regular_bytes
 
 import quickscale_cli.commands._apply_lock as _apply_lock
 import quickscale_cli.commands._generation_files as _files
 import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._remove_recovery as _remove_recovery
+import quickscale_cli.commands._state as _state
 import quickscale_cli.utils.module_checkpoints as _module_checkpoints
 from quickscale_core.schema.config_schema import QuickScaleConfig
 from quickscale_core.schema.state_schema import (
@@ -264,19 +271,293 @@ def _refuse_changed_fresh_target(
         )
 
 
-def _determine_output_path(config_path: Path, project_slug: str) -> Path:
-    """Determine the output directory for a project.
+_EXISTING_PROJECT_STATE_FILES = (
+    "state.yml",
+    "update-journal.yml",
+    "apply-recovery.yml",
+)
 
-    A symlink-free path selects the immediate parent when it is named the
-    project slug, and ``cwd / slug`` otherwise, so an unrelated ancestor named
-    like the project never captures the path.  A path with a symlink component
-    walks its directory links in the order they were written; the nearest real
-    directory named the project slug becomes the root, an ancestor alias above
-    the project is followed, and a link inside the project never moves the root
-    to an external same-slug directory.  ``..`` is applied to the components
-    already walked; a ``..`` immediately after a symlink is ambiguous and
-    refused before mutation.  The config link's own referent never selects the
-    root.
+
+def _has_existing_project_identity(root: Path) -> bool:
+    """Return whether durable project state sits beside a selected config.
+
+    Evidence that cannot be inspected (for example an untraversable
+    ``.quickscale`` directory) refuses with its path instead of reading as
+    absent and falling back to standalone creation.  When no record is
+    found, the state directory binding itself is inspected: a symbolic
+    link (reachable or dangling) or a non-directory at ``.quickscale`` is
+    an invalid binding, while a genuinely absent state directory simply
+    records no identity.  Records found through a linked directory still
+    count as identity here; apply refuses the linked state directory at
+    its selected root downstream.
+    """
+    if _has_own_identity_records(root):
+        return True
+    state_dir = root / ".quickscale"
+    try:
+        binding = os.lstat(state_dir)
+    except FileNotFoundError, NotADirectoryError:
+        binding = None
+    except OSError as error:
+        raise click.ClickException(
+            f"Existing project state directory at {state_dir} could not be "
+            f"inspected: {error.strerror or error}. Fix its permissions "
+            "and re-run; no project files were changed."
+        ) from error
+    if binding is not None and stat.S_ISLNK(binding.st_mode):
+        raise click.ClickException(
+            "The existing project state directory is a symbolic link: "
+            f"{state_dir}. Fix or remove it and re-run; "
+            "no project files were changed."
+        )
+    if binding is not None and not stat.S_ISDIR(binding.st_mode):
+        raise click.ClickException(
+            f"Existing project state path at {state_dir} is not a "
+            "directory. Fix or remove it and re-run; "
+            "no project files were changed."
+        )
+    return _bound_backup_with_records(root) is not None
+
+
+def _has_own_identity_records(root: Path) -> bool:
+    """Return whether this root itself holds a durable identity record."""
+    for name in _EXISTING_PROJECT_STATE_FILES:
+        candidate = root / ".quickscale" / name
+        try:
+            os.lstat(candidate)
+        except FileNotFoundError, NotADirectoryError:
+            continue
+        except OSError as error:
+            raise click.ClickException(
+                f"Existing project state at {candidate} could not be "
+                f"inspected: {error.strerror or error}. Fix its permissions "
+                "and re-run; no project files were changed."
+            ) from error
+        return True
+    return False
+
+
+def _bound_backup_with_records(root: Path) -> Path | None:
+    """Return this root's inode-bound swap backup holding records, if any.
+
+    A force-swap interrupted after its backup moved the only identity
+    record leaves that record in a sibling backup named for this root's
+    device/inode.  The retained backup is restart-visible evidence that
+    this directory was the admitted root, so a retry stays here instead
+    of falling back to a fresh child; backups bound to other roots do
+    not count.  An unlistable parent refuses with the manual step.
+    """
+    try:
+        root_info = os.stat(root)
+    except OSError:
+        return None
+    prefix = f".qs-swap-{root_info.st_dev:x}-{root_info.st_ino:x}-"
+    try:
+        os.listdir(root.parent)
+    except PermissionError as error:
+        raise click.ClickException(
+            f"Existing project state beside {root} could not be verified: "
+            f"{root.parent} cannot be listed, so an interrupted apply "
+            f"backup ({prefix}*) cannot be ruled out. Manually inspect "
+            f"{root.parent} for a {prefix}* sibling and restore its "
+            ".quickscale records, or fix the directory permissions, then "
+            "re-run; no project files were changed."
+        ) from error
+    except OSError:
+        return None
+    try:
+        siblings = list(root.parent.glob(prefix + "*"))
+    except OSError:
+        return None
+    for sibling in siblings:
+        backup_state = sibling / ".quickscale"
+        if any(
+            os.path.lexists(backup_state / name)
+            for name in _EXISTING_PROJECT_STATE_FILES
+        ):
+            return sibling
+    return None
+
+
+def _stranded_swap_backup(root: Path) -> Path | None:
+    """Return the bound backup stranding this root's only identity, if any.
+
+    A retained backup after a completed swap is ordinary history once the
+    root holds its own records or its published scaffold again; stranded
+    only while the root still has neither.
+    """
+    if (root / "manage.py").exists() or _has_own_identity_records(root):
+        return None
+    return _bound_backup_with_records(root)
+
+
+def _recorded_project_slug(root: Path) -> tuple[str, str] | None:
+    """Return the effective recorded slug and its source file for a root.
+
+    Authoritative ``state.yml`` wins; when it records no slug, a legacy
+    apply-recovery ledger's embedded snapshot supplies the identity apply
+    itself would materialize, so a fallback target is never admitted under
+    a conflicting legacy project.  An unreadable legacy record records no
+    slug here; the authoritative loaders refuse it loudly downstream.
+    """
+    slug = _state_file_slug(root)
+    if slug is not None:
+        return slug, "state.yml"
+    try:
+        legacy_state = _state._load_legacy_ledger_state(root)
+    except LedgerError, OSError, UnicodeError:
+        return None
+    if legacy_state is None:
+        return None
+    return legacy_state.project.slug, "apply-recovery.yml"
+
+
+def _state_file_slug(root: Path) -> str | None:
+    """Return the slug recorded in a root's authoritative state, if readable.
+
+    The state file is read through the nonblocking regular-file primitive:
+    a FIFO, device or link at ``state.yml`` refuses instead of blocking or
+    being followed, and a missing file simply records no slug.
+    """
+    state_path = root / ".quickscale" / "state.yml"
+    try:
+        raw_bytes = read_regular_bytes(state_path)
+    except ProjectInputError as error:
+        raise click.ClickException(
+            f"Existing project state at {state_path} cannot be read as a "
+            f"regular file: {error}. Fix or restore it and re-run; "
+            "no project files were changed."
+        ) from error
+    if raw_bytes is None:
+        return None
+    try:
+        raw = yaml.safe_load(raw_bytes.decode("utf-8"))
+    except UnicodeDecodeError, yaml.YAMLError:
+        return None
+    if not isinstance(raw, Mapping):
+        return None
+    project = raw.get("project")
+    if not isinstance(project, Mapping):
+        return None
+    slug = project.get("slug")
+    return slug if isinstance(slug, str) and slug else None
+
+
+def _refuse_conflicting_project_identity(root: Path, project_slug: str) -> None:
+    """Refuse when recorded state belongs to a different project slug."""
+    recorded = _recorded_project_slug(root)
+    if recorded is None:
+        return
+    recorded_slug, source_name = recorded
+    if recorded_slug == project_slug:
+        return
+    raise click.ClickException(
+        f"The selected configuration names project '{project_slug}', but the "
+        f"existing project at {root} records project '{recorded_slug}' in "
+        f".quickscale/{source_name}. Refusing a conflicting project identity "
+        "before any write; reconcile the configuration with that project "
+        "or select the configuration that belongs to it. "
+        "No project files were changed."
+    )
+
+
+def _same_path(left: Path, right: Path) -> bool:
+    """Return whether two paths name the same directory."""
+    try:
+        return left.resolve() == right.resolve()
+    except OSError, RuntimeError:
+        return left == right
+
+
+def _refuse_ambiguous_project_roots(
+    root: Path, project_slug: str, cwd: Path | None = None
+) -> None:
+    """Refuse when a second existing project claims the standalone child."""
+    if not _has_existing_project_identity(root):
+        return
+    standalone = (cwd or Path.cwd()) / project_slug
+    if _same_path(standalone, root) or not _has_existing_project_identity(standalone):
+        return
+    raise click.ClickException(
+        f"Ambiguous project roots for project '{project_slug}': existing "
+        f"project state is beside the selected configuration at {root} and "
+        f"at the standalone child path {standalone}. Refusing to guess "
+        "before any write; run the command for the project the selected "
+        "configuration belongs to. No project files were changed."
+    )
+
+
+def _existing_root_from_walk(
+    beside_dir: Path,
+    candidate: Path | None,
+    project_slug: str | None,
+    *,
+    stopped_at_alias: bool = False,
+    cwd: Path | None = None,
+) -> Path | None:
+    """Select the existing-project root a config-parent walk found, if any.
+
+    Durable state beside the selected file outranks a slug-named ancestor
+    reached through an alias: a candidate basename alone never displaces
+    beside-config evidence, and two different existing projects refuse as
+    ambiguous instead of guessing.  A walk stopped at an internal alias
+    never treats its partial directory as beside-config evidence; the
+    legacy slug candidate keeps that boundary.
+    """
+    if stopped_at_alias:
+        root = candidate
+        if root is None:
+            return None
+        if project_slug:
+            _refuse_conflicting_project_identity(root, project_slug)
+            _refuse_ambiguous_project_roots(root, project_slug, cwd)
+        return root
+    beside_has_identity = _has_existing_project_identity(beside_dir)
+    candidate_has_identity = candidate is not None and _has_existing_project_identity(
+        candidate
+    )
+    if (
+        candidate is not None
+        and beside_has_identity
+        and candidate_has_identity
+        and not _same_path(beside_dir, candidate)
+    ):
+        raise click.ClickException(
+            "Ambiguous project roots: existing project state is beside the "
+            f"selected configuration at {beside_dir} and at the "
+            f"alias-selected directory {candidate}. Refusing to guess "
+            "before any write; pass a direct configuration path for the "
+            "project being changed. No project files were changed."
+        )
+    if candidate is not None and beside_has_identity and not candidate_has_identity:
+        root = beside_dir if not _same_path(beside_dir, candidate) else candidate
+    elif candidate is not None:
+        root = candidate
+    elif beside_has_identity:
+        root = beside_dir
+    else:
+        return None
+    if project_slug:
+        _refuse_conflicting_project_identity(root, project_slug)
+        _refuse_ambiguous_project_roots(root, project_slug, cwd)
+    return root
+
+
+def _walk_config_parent(
+    config_path: Path,
+    project_slug: str | None,
+) -> tuple[Path, Path | None, bool, bool]:
+    """Walk a selected config's parent components in written order.
+
+    Returns ``(beside_dir, slug_candidate, unresolvable, stopped_at_alias)``:
+    *beside_dir* is the directory holding the configuration after walking,
+    *slug_candidate* is the nearest real directory named the project slug
+    under the legacy symlink rules, *unresolvable* marks a link that could
+    not be resolved, and *stopped_at_alias* marks a walk frozen at an
+    internal link after a candidate was found (its beside directory is a
+    partial walk, not beside-config evidence).  A ``..`` immediately after
+    a symlink is ambiguous and refused before mutation.  The config link's
+    own referent never selects the root.
     """
     absolute = config_path.absolute()
     parts = absolute.parts
@@ -298,30 +579,134 @@ def _determine_output_path(config_path: Path, project_slug: str) -> Path:
 
     normalized = Path(*stack)
     if not _path_has_symlink(normalized):
-        if normalized.name == project_slug:
-            return normalized.resolve()
-        return Path.cwd() / project_slug
+        resolved = normalized.resolve()
+        candidate = resolved if normalized.name == project_slug else None
+        return resolved, candidate, False, False
 
-    candidate: Path | None = None
+    candidate = None
+    stopped_at_alias = False
     current = Path(normalized.parts[0])
     for part in normalized.parts[1:]:
         component = current / part
         if component.is_symlink():
             if candidate is not None:
-                return candidate
+                stopped_at_alias = True
+                break
             try:
                 current = component.resolve()
             except OSError, RuntimeError:
-                return Path.cwd() / project_slug
-            if current.name == project_slug and current.is_dir():
+                return current, None, True, False
+            if (
+                project_slug is not None
+                and current.name == project_slug
+                and current.is_dir()
+            ):
                 candidate = current
             continue
         current = component
-        if current.name == project_slug and current.is_dir():
+        if (
+            project_slug is not None
+            and current.name == project_slug
+            and current.is_dir()
+        ):
             candidate = current
-    if candidate is not None:
-        return candidate
-    return Path.cwd() / project_slug
+    return current, candidate, False, stopped_at_alias
+
+
+def _resolve_existing_project_root(
+    config_path: Path,
+    project_slug: str | None = None,
+    *,
+    cwd: Path | None = None,
+) -> Path | None:
+    """Resolve the existing project root beside a selected configuration.
+
+    Plan, status and apply share this selection: a slug-named directory, or
+    a configuration directory holding durable project state (applied
+    ``state.yml``, a pending update journal or an apply-recovery ledger) is
+    the root, before and after a migration folder swap.  Returns ``None``
+    when no existing project sits beside the configuration, leaving explicit
+    standalone creation to the caller.  With *project_slug* a conflicting
+    recorded slug, or a second existing project at the standalone child
+    path, refuses before any write; slug-less callers select the root only.
+    """
+    beside_dir, candidate, unresolvable, stopped_at_alias = _walk_config_parent(
+        config_path, project_slug
+    )
+    if unresolvable:
+        return None
+    return _existing_root_from_walk(
+        beside_dir,
+        candidate,
+        project_slug,
+        stopped_at_alias=stopped_at_alias,
+        cwd=cwd,
+    )
+
+
+def _determine_output_path(
+    config_path: Path, project_slug: str, *, cwd: Path | None = None
+) -> Path:
+    """Determine the output directory for a project.
+
+    A symlink-free path selects the immediate parent when it is named the
+    project slug, and ``cwd / slug`` otherwise, so an unrelated ancestor named
+    like the project never captures the path.  A path with a symlink component
+    walks its directory links in the order they were written; the nearest real
+    directory named the project slug becomes the root, an ancestor alias above
+    the project is followed, and a link inside the project never moves the root
+    to an external same-slug directory.  ``..`` is applied to the components
+    already walked; a ``..`` immediately after a symlink is ambiguous and
+    refused before mutation.  The config link's own referent never selects the
+    root.
+
+    An existing project beside the selected configuration wins over the
+    standalone child: durable state in the configuration's directory makes
+    that directory the root even when its name is not the slug (for example
+    a version-suffixed migration recipient), so the parent keeps owning the
+    lock and journal and no unintended child is created.  A configuration
+    with no beside-config project keeps explicit standalone creation at
+    ``cwd / slug``.
+    """
+    beside_dir, candidate, unresolvable, stopped_at_alias = _walk_config_parent(
+        config_path, project_slug
+    )
+    if not unresolvable:
+        existing = _existing_root_from_walk(
+            beside_dir,
+            candidate,
+            project_slug,
+            stopped_at_alias=stopped_at_alias,
+            cwd=cwd,
+        )
+        if existing is not None:
+            stranded = _stranded_swap_backup(existing)
+            if stranded is not None:
+                raise click.ClickException(
+                    "An interrupted apply backup at "
+                    f"{stranded} holds this project's only recovery "
+                    f"records beside {existing}. Restore its .quickscale "
+                    f"records into {existing}/.quickscale (or remove the "
+                    "backup after reconciling manually) and re-run "
+                    "'quickscale apply'; refusing to publish over the "
+                    "stranded root. No project files were changed."
+                )
+            return existing
+    return _standalone_fallback(project_slug, cwd)
+
+
+def _standalone_fallback(project_slug: str, cwd: Path | None = None) -> Path:
+    """Return the explicit standalone child path, validating its identity.
+
+    A vacant child stays standalone creation and a child recording the
+    requested slug stays a matching retry; a child recording another
+    project refuses instead of admitting that project under this
+    configuration.
+    """
+    standalone = (cwd or Path.cwd()) / project_slug
+    if _has_existing_project_identity(standalone):
+        _refuse_conflicting_project_identity(standalone, project_slug)
+    return standalone
 
 
 def _path_has_symlink(path: Path) -> bool:

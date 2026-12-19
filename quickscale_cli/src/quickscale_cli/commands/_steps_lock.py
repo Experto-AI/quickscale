@@ -19,6 +19,7 @@ import quickscale_cli.commands._apply_evidence as _apply_evidence
 import quickscale_cli.commands._apply_intent as _apply_intent
 import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._context as _context
+import quickscale_cli.commands.apply_support as _apply_support
 import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._split_refs as _split_refs
 import quickscale_cli.commands._state as _state
@@ -57,6 +58,10 @@ def _run_locked_apply_gates(
     """
     if verify_lock is not None:
         verify_lock()
+
+    # The beside-config root preparation resolved must still be the locked
+    # root; a changed identity refuses before admission reads any journal.
+    _apply_support._verify_resolved_root_after_lock(ctx)
 
     # The pre-lock preflight cannot see a journal another command created
     # while this apply waited for the lock; re-read it under the lock.
