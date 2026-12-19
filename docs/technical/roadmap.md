@@ -262,7 +262,7 @@ Next ready work: QST55 (Track 4)
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST18 | in progress; parked at 300ffd715 | resume after root and state handoff; 2026-12-18 triage kept F-009 only; last cycle | task + vintage + rollback review | clean review of b3b445a38..HEAD in queue | QST36 |
-| 2 | QST36 | in progress in `quickscale-wt-track2` (dirty tree) | — | task + plan/status/apply migration fixtures | clean review in queue | — |
+| 2 | QST36 | in progress in `quickscale-wt-track2` (1 commits ahead) | — | task + plan/status/apply migration fixtures | clean review in queue | — |
 | 3 | QST32 | in progress in `quickscale-wt-track3` (dirty tree) | yes: QST46 landed on v91 | task + Backups retention and fake remote tests | clean review in queue | — |
 | 4 | QST55 | yes: no open dependency | — | release + workflow parity and launch controls | clean review in queue | — |
 
@@ -513,8 +513,18 @@ policy. The default threat model in Rules applies throughout.
   **Files** `quickscale_cli/src/quickscale_cli/commands/_generation_target.py`, `quickscale_cli/src/quickscale_cli/commands/apply_support.py`, `quickscale_cli/src/quickscale_cli/commands/_context.py`, `quickscale_cli/src/quickscale_cli/commands/_plan_validation.py`, `quickscale_cli/src/quickscale_cli/commands/_status_context.py`.
   **Acceptance** Before and after the migration swap the version-suffixed parent owns the lock and journal. Test missing and occupied children, parent recovery, symlinks and explicit standalone creation. Never create an unintended child.
   **Dependencies** Independent.
-  **Sizing** Trace path selection and refusal through CLI fixtures. No move or rename.
+  **Sizing** Remaining criteria are five bounded fixes over the checkpointed delta (review-base..HEAD re-review included); one Tier 2-full dispatch with the resume note, no re-discovery.
   **Gate** Task + plan/status/apply migration fixtures.
+  **Progress** Checkpoint `4416d9aab` on `wt-track2`, not merged, green (48 focused tests).
+  Two cycles ended without a clean round, so the ticket stops for user triage below.
+  **Closure criteria** (1) Interrupted force-swap retry refuses before publication naming the exact
+  stranded backup and manual step on every target (beside-config and fallback alike), distinguishes
+  completed from partial installs durably, and regresses both interruption points. (2) Status shares
+  apply's child target decision for slug-named-parent and symlinked-YAML cases, retaining the YAML.
+  (3) Public status regression combines slug+version drift: prerequisite precedes qualified footer.
+  (4) Status reports a pending stranded backup instead of advising plain apply. (5) Status Docker
+  probes run against the resolved project root, covered launcher-to-child.
+  **Resume** Read `git log -1 4416d9aab` first; next delivery reviews `91cc30315..HEAD` as one delta.
   why → arch `project-target-identity-unbound`
 
 - [ ] **QST43 — Make stock Forms answerable in a browser. Tier 2-full, Track 2.**
