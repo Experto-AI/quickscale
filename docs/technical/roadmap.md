@@ -191,10 +191,9 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | QST36 | Resolve one existing project before preflight | 2 | — | Required |
-| QST32 | Prove which recovery points must survive prune | 3 | — | Required |
 | QST18 | Resume the version-key writer checkpoint (C2) | 1 | QST36 | Required |
 | QST43 | Make stock Forms answerable in a browser | 2 | — | Required |
-| QST33 | Veto unsafe prune candidates | 3 | QST32 | Required |
+| QST33 | Veto unsafe prune candidates | 3 | — | Required |
 | QST37 | Reject package disagreement across lifecycle commands | 1 | QST18 | Required |
 | QST44 | Keep Blog URLs and feeds usable with legacy data | 2 | — | Required |
 | QST38 | Make DR plans and resumed receipts truthful | 3 | — | Required |
@@ -229,7 +228,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST70 | Rehearse site adoption of the Railway configuration | 4 | — | Required |
 | QST67 | Check build integrations at owned boundaries | 1 | QST66 | Required |
 | QST61 | Check nested collection response shape | 2 | — | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST36, QST18, QST32, QST37, QST33, QST38, QST48, QST39, QST49, QST43, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST69, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67, QST70 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST36, QST18, QST37, QST33, QST38, QST48, QST39, QST49, QST43, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST69, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67, QST70 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -237,7 +236,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 A dash means no open prerequisite. Each wave is a feasible set of concurrent deliveries, with no global barrier.
 Run one delivery per track, skip blocked work only after reordering and syncing, and serialize merges.
-Track 2 proceeds to the project resolver while Track 3 proves which recovery points must survive prune.
+Track 2 proceeds to the project resolver while Track 3 proceeds to veto unsafe prune candidates.
 Run shared validation on the merged baseline. Track 1 retains its parked review.
 
 ### Track board
@@ -246,14 +245,14 @@ Run shared validation on the merged baseline. Track 1 retains its parked review.
 |---|---|---|---|
 | 1 | — | QST18 → QST37 → QST48 → QST49 → QST50 → QST31 → QST63 → QST65 → QST66 → QST67 → QST71 | QST72 |
 | 2 | — | QST36 → QST43 → QST44 → QST45 → QST47 → QST58 → QST75 → QST59 → QST53 → QST60 → QST61 | QST74 |
-| 3 | — | QST32 → QST33 → QST38 → QST40 → QST39 → QST42 → QST41 → QST54 → QST51 → QST52 | QST73 |
+| 3 | — | QST33 → QST38 → QST40 → QST39 → QST42 → QST41 → QST54 → QST51 → QST52 | QST73 |
 | 4 | — | QST70 → QST69 → QST57 → QST56 → QST68 → QST62 → QST64 → QST19 | QST29 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST18 → QST37 … QST71 ► QST72
 Track 2: — ► QST36 → QST43 … QST61 ► QST74
-Track 3: — ► QST32 → QST33 … QST52 ► QST73
+Track 3: — ► QST33 → QST38 … QST52 ► QST73
 Track 4: — ► QST70 → QST69 … QST19 ► QST29
 Next ready work: none ready
 ```
@@ -262,7 +261,7 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 1 | QST18 | in progress; parked at 300ffd715 | resume after root and state handoff; 2026-12-18 triage kept F-009 only; last cycle | task + vintage + rollback review | clean review of b3b445a38..HEAD in queue | QST36 |
 | 2 | QST36 | in progress in `quickscale-wt-track2` (dirty tree) | — | task + plan/status/apply migration fixtures | clean review in queue | — |
-| 3 | QST32 | in progress in `quickscale-wt-track3` (dirty tree) | no: user triage of the open findings | task + Backups retention and fake remote tests | after a clean review of 01df86b22..HEAD, serialized queue | — |
+| 3 | QST33 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + isolated retention integration | clean review in queue | — |
 | 4 | QST70 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + generated-project lane and offline site configuration comparisons | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
@@ -273,10 +272,9 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
 | QST36 | arch `project-target-identity-unbound` | 2-full | 2 | — | B |
-| QST32 | tech `backup-prune-incomplete-successor` | 2-full | 3 | — | B |
 | QST18 | arch `upgrade-path-manual-ledger` | 2-full | 1 | QST36 | C |
 | QST43 | tech `forms-required-field-no-answer`, tech `forms-fractional-step`, coherence `forms-answerable-definitions`, coherence `forms-number-step` · gaps 85, 86 | 2-full | 2 | — | C |
-| QST33 | tech `backup-prune-incomplete-successor` | 2-full | 3 | QST32 | C |
+| QST33 | tech `backup-prune-incomplete-successor` | 2-full | 3 | — | C |
 | QST37 | arch `project-target-identity-unbound` | 2-full | 1 | QST18 | D |
 | QST44 | tech `empty-content-slug-breaks-index`, tech `blog-taxonomy-blank-links`, tech `blog-rss-related-queries`, coherence `blog-taxonomy-linkability` · gaps 84 | 2-full | 2 | — | D |
 | QST38 | tech `dr-env-copy-hides-follow-up`, tech `dr-plan-unavailable-ready`, tech `dr-resume-target-mismatch` | 2-full | 3 | — | D |
@@ -311,7 +309,7 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 | QST70 | QST30 downstream prerequisite for bap-web and experto-ai-web | 2-full | 4 | — | L |
 | QST67 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 1 | QST66 | M |
 | QST61 | coherence `http-api-shape` · gaps 77 | 2-full | 2 | — | M |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST36, QST18, QST32, QST37, QST33, QST38, QST48, QST39, QST49, QST43, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST69, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67, QST70 | N |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST36, QST18, QST37, QST33, QST38, QST48, QST39, QST49, QST43, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST69, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67, QST70 | N |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | O |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | O |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | O |
@@ -633,25 +631,14 @@ policy. The default threat model in Rules applies throughout.
 
 - [x] **QST34 — Bind manual staging and member tests to one build. Tier 2-full, Track 3.**
 
-- [ ] **QST32 — Prove which recovery points must survive prune. Tier 2-full, Track 3.**
-  Before publication. **Scope** Add a read-only completeness classifier using restore prerequisites. Replay the two retention slots without touching deletion paths.
-  **Files** `quickscale_core/src/quickscale_core/dr_engine/_prune.py`, `quickscale_core/src/quickscale_core/dr_engine/_report.py`, `quickscale_core/src/quickscale_core/dr_engine/_completeness.py`, `quickscale_core/src/quickscale_core/dr_engine/_completeness_media.py`, `quickscale_modules/backups/src/quickscale_modules_backups/_persistence_snapshots.py`, `quickscale_modules/backups/tests/test_services.py`, `quickscale_core/tests/test_dr_engine_snapshot_completeness.py`.
-  **Acceptance** With complete A then newer B missing a verification sidecar, select A and protect B’s readable dump. Exercise remote read errors, missing media, no complete set and repaired B. Distinguish unknown from proven incomplete.
-  **Dependencies** Independent.
-  **Sizing** Three bounded proof fixes over the checkpointed delta (review-base..HEAD re-review included); one Tier 2-full dispatch after triage, no re-discovery.
-  **Gate** Task + Backups retention and fake remote tests.
-  **Progress** Checkpoint `b8db0b4d01b8d0b5d012dc0dee56a6a19f2f7f97` on `wt-track3`, not merged, green (core 55 + backups classifier 8 focused tests). Two cycles ended without a clean round. **Triage 2026-12-19 (user):** keep (1); keep (2) after verifying it against the current tree (the no-reader case already returns unknown); defer (3) and the joint multi-sidecar remote combinations. One more cycle for the kept criteria; verify each finding before fixing.
-  **Closure criteria** (1) Dump manifest identity: a dump whose recorded module migration map holds no file hashes at all cannot classify complete (an empty project migration map stays valid). (2) Provenance fallback stays unknown when no reader can inspect recorded copies (close only if the current tree does not already do so).
-  **Deferred by triage** (3) One coherent selection of sidecar copies satisfying both provenance agreement and captured-media integrity, and jointly consistent multi-sidecar remote combinations; QST33's rule that unknown blocks deletion is the backstop.
-  **Resume** Read `git log -1 b8db0b4d01b8d0b5d012dc0dee56a6a19f2f7f97` first. The next delivery reviews `01df86b22..HEAD` as one delta, checkpoint included.
-  why → tech `backup-prune-incomplete-successor`
+- [x] **QST32 — Prove which recovery points must survive prune. Tier 2-full, Track 3.**
 
 - [ ] **QST33 — Veto unsafe prune candidates. Tier 2-full, Track 3.**
   Before publication. **Scope** Apply the classifier as additional exclusions to preview and execution. Keep existing pins, lease, owner checks and live dump protection. Never expand the old deletion set.
   **Files** `quickscale_core/src/quickscale_core/dr_engine/_prune.py`, `quickscale_modules/backups/tests/test_services.py`.
   **Acceptance** Compare old and new candidate sets. Unknown eligibility or no safe fallback blocks deletion. Preview and actual prune on disposable copies keep A and B’s dump through failure and retry. After repair normal expiry can resume.
   **Threat model** Scheduled pruning and an interrupted append under D5.
-  **Dependencies** QST32.
+  **Dependencies** Independent.
   **Sizing** Only subtract candidates. Check both selection and final recheck with scheduled invocation.
   **Gate** Task + isolated retention integration.
   why → tech `backup-prune-incomplete-successor`
@@ -957,6 +944,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The hashed media owner is not bound to the exact backend image reference through Apply's census handoff and dispatch; the child recomputes the owner and can differ after `QS_RESOURCE_PREFIX` injection. A CLI package fix, so D1 places it after release; deferred to v91 by the 2026-11-30 triage. (found in SA448)
 - `quickscale status` and `quickscale apply` can choose different project targets for a slug-named parent folder and a symlinked YAML; status is read-only. Promote on a report of a wrong status target. (found in QST36)
 - The retention classifier can accept a jointly inconsistent combination of local and remote sidecar copies (provenance and captured-media proofs are checked separately); needs a local/remote copy disagreement. Promote if a false complete is shown without a chained failure. (found in QST32)
+- Media capture validation accepts captured entries with no recorded snapshot checksum and duplicate inventory paths on size and existence alone; the completeness classifier refuses both. (found in QST32)
 - The media-volume adoption guidance does not prove the recreation selects the inspected physical volume before removal; the step tells the operator to use the inspected volume and forbids `down -v`. Once released, a prose-only edit to that step carries the reviewed marker (Contract step identity); deferred to v91 by the 2026-11-30 triage. (found in SA448)
 - On a host without an IPv6 default route, Docker Hub pulls of `docker/dockerfile:1` can pick an IPv6 address and fail `network is unreachable`, reddening the CLI E2E lane (`ci-e2e-6.log`). (found in SA597)
 - A first `quickscale apply` whose Docker startup fails (here while the frontend container was still installing npm packages) leaves a stale `.quickscale/state.lock` and Compose `.pending` marker, and the retry then refuses re-attachment for lack of saved target evidence; the startup failure reason was also not kept in the captured log. (found in SA448)
