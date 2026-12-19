@@ -314,6 +314,13 @@ class TestRailwayCommand:
                                                 / ".quickscale"
                                                 / "state.lock"
                                             ).exists()
+                                            # The completed command clears its
+                                            # submission evidence at the end.
+                                            assert not (
+                                                checks["project"]
+                                                / ".quickscale"
+                                                / "deploy-railway-submission.lock"
+                                            ).exists()
 
     def test_railway_initializes_new_project(self):
         """Test railway command initializes new project."""
@@ -986,7 +993,7 @@ class TestRailwayCommand:
                                             )
 
     def test_railway_handles_timeout(self):
-        """Test railway command handles deployment timeout gracefully."""
+        """A lost submission acknowledgement exits 1 as an unknown outcome."""
         runner = CliRunner()
 
         with mock_preflight_checks():
@@ -1032,10 +1039,218 @@ class TestRailwayCommand:
 
                                             result = runner.invoke(railway)
 
+                                            assert result.exit_code == 1
+                                            assert "unknown" in result.output
                                             assert (
-                                                "Deployment command timed out"
-                                                in result.output
+                                                "deployment history in the "
+                                                "Railway dashboard" in result.output
                                             )
+                                            assert (
+                                                "Deployment process completed "
+                                                "successfully!" not in result.output
+                                            )
+                                            assert (
+                                                "Deployment started"
+                                                not in result.output
+                                            )
+                                            mock_deploy.assert_called_once()
+
+    def test_railway_refuses_an_unreconciled_earlier_submission(self):
+        """A recorded unacknowledged submission refuses before any setup."""
+        runner = CliRunner()
+
+        with mock_preflight_checks() as checks:
+            marker = (
+                checks["project"] / ".quickscale" / "deploy-railway-submission.lock"
+            )
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text(
+                json.dumps(
+                    {
+                        "submitted_at": "2026-12-19T00:00:00+00:00",
+                        "service": "myapp",
+                        "project_id": "project-id",
+                        "environment_id": "environment-id",
+                        "service_id": "service-id",
+                        "retry_args": [
+                            "--project-name",
+                            "myapp",
+                            "--acknowledge-contract-vintage",
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            result = runner.invoke(railway)
+
+            assert result.exit_code == 1
+            assert "is unreconciled" in result.output
+            assert "never acknowledged" not in result.output
+            assert "deployment history in the Railway dashboard" in result.output
+            assert "deploy-railway-submission.lock" in result.output
+            assert (
+                "re-run 'quickscale deploy railway --project-name myapp "
+                "--acknowledge-contract-vintage'" in result.output
+            )
+            # The refusal precedes the first pre-flight step.
+            checks["git"].assert_not_called()
+
+    def test_railway_no_domain_transcript_is_list_first_on_the_proved_target(self):
+        """The public no-domain transcript has one bound list-first path."""
+        runner = CliRunner()
+        selector = (
+            "--project project-id --environment environment-id --service service-id"
+        )
+        with mock_preflight_checks():
+            with (
+                patch(
+                    "quickscale_cli.utils._railway_cli.is_railway_cli_installed",
+                    return_value=True,
+                ),
+                patch(
+                    "quickscale_cli.utils._railway_cli.is_railway_authenticated",
+                    return_value=True,
+                ),
+                patch(
+                    "quickscale_cli.utils._railway_cli.is_railway_project_initialized",
+                    return_value=True,
+                ),
+                patch(
+                    "quickscale_cli.utils._railway_cli.run_railway_command",
+                    return_value=Mock(
+                        returncode=0, stdout='[{"name": "Postgres"}]', stderr=""
+                    ),
+                ),
+                patch(
+                    "quickscale_cli.utils._railway_cli.deploy_railway_service",
+                    return_value=Mock(
+                        returncode=0, stdout="Deployment started", stderr=""
+                    ),
+                ) as mock_deploy,
+                patch(
+                    "quickscale_cli.utils._railway_cli.set_railway_variables_batch",
+                    return_value=(True, []),
+                ),
+                patch(
+                    "quickscale_cli.utils._railway_project.generate_django_secret_key",
+                    return_value="test-secret-key",
+                ),
+                patch(
+                    "quickscale_cli.utils._railway_project.generate_railway_domain",
+                    return_value=None,
+                ),
+            ):
+                result = runner.invoke(railway)
+
+            assert result.exit_code == 0, result.output
+            mock_deploy.assert_called_once()
+            assert result.output.count("railway domain list") == 1
+            assert result.output.count(f"railway domain {selector}") == 1
+            assert result.output.index("railway domain list") < result.output.index(
+                f"generate manually: railway domain {selector}"
+            )
+            assert (
+                f"Only if no domain is listed, generate manually: "
+                f"railway domain {selector}" in result.output
+            )
+            assert f"railway logs --latest {selector}" in result.output
+            # History verification precedes every --latest instruction.
+            assert result.output.index(
+                "Verify this submission is the latest"
+            ) < result.output.index("railway logs --latest")
+            assert f"railway domain list {selector}" in result.output
+            assert "railway status" not in result.output
+            assert "Public domain not confirmed" in result.output
+            assert "<custom-hostname>" not in result.output
+            # Every domain/log command line in the transcript is bound
+            # to the proved target; logs select the latest deployment.
+            command_lines = [
+                line
+                for line in result.output.splitlines()
+                if "railway domain" in line or "railway logs" in line
+            ]
+            assert command_lines
+            assert all(selector in line for line in command_lines)
+            assert all(
+                "--latest" in line for line in command_lines if "railway logs" in line
+            )
+
+    def test_railway_acknowledged_then_incomplete_rerun_refuses(self):
+        """An acknowledgement followed by failure refuses the public rerun."""
+        runner = CliRunner()
+        with mock_preflight_checks() as checks:
+            with (
+                patch(
+                    "quickscale_cli.utils._railway_cli.is_railway_cli_installed",
+                    return_value=True,
+                ),
+                patch(
+                    "quickscale_cli.utils._railway_cli.is_railway_authenticated",
+                    return_value=True,
+                ),
+                patch(
+                    "quickscale_cli.utils._railway_cli.is_railway_project_initialized",
+                    return_value=True,
+                ),
+                patch(
+                    "quickscale_cli.utils._railway_cli.run_railway_command",
+                    return_value=Mock(
+                        returncode=0, stdout='[{"name": "Postgres"}]', stderr=""
+                    ),
+                ),
+                patch(
+                    "quickscale_cli.utils._railway_cli.deploy_railway_service",
+                    return_value=Mock(
+                        returncode=0, stdout="Deployment started", stderr=""
+                    ),
+                ) as mock_deploy,
+                patch(
+                    "quickscale_cli.utils._railway_cli.set_railway_variables_batch",
+                    return_value=(True, []),
+                ),
+                patch(
+                    "quickscale_cli.utils._railway_project.generate_django_secret_key",
+                    return_value="test-secret-key",
+                ),
+                patch(
+                    "quickscale_cli.utils._railway_project.generate_railway_domain",
+                    return_value="https://myapp-production-abc123.up.railway.app",
+                ),
+                patch(
+                    "quickscale_cli.commands.contract_vintage.enforce_shipped_contract_vintage"
+                ),
+                patch(
+                    "quickscale_cli.commands._deploy_service_config._verify_deployment_step",
+                    side_effect=click.ClickException("readback unavailable"),
+                ),
+            ):
+                invocation = [
+                    "--project-name",
+                    "myapp",
+                    "--acknowledge-contract-vintage",
+                ]
+                first = runner.invoke(railway, invocation)
+                marker = (
+                    checks["project"] / ".quickscale" / "deploy-railway-submission.lock"
+                )
+                assert marker.exists()
+                assert checks["git"].call_count == 1
+                second = runner.invoke(railway, invocation)
+
+            assert first.exit_code == 1
+            assert "Deployment started" in first.output
+            assert "readback unavailable" in first.output
+            assert second.exit_code == 1
+            assert "is unreconciled" in second.output
+            assert "never acknowledged" not in second.output
+            assert (
+                "re-run 'quickscale deploy railway --project-name myapp "
+                "--acknowledge-contract-vintage'" in second.output
+            )
+            # The rerun refused before setup: pre-flight ran only once.
+            assert checks["git"].call_count == 1
+            mock_deploy.assert_called_once()
 
     def test_railway_uncommitted_changes_user_cancels(self):
         """Test railway command when user cancels deployment due to uncommitted changes."""

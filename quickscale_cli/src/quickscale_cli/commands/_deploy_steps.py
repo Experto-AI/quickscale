@@ -521,9 +521,18 @@ def _link_database_step(
 
 
 def _generate_domain_step(
-    app_service: str, verify: Callable[[], None] | None = None
+    app_service: str,
+    verify: Callable[[], None] | None = None,
+    target_selector: str | None = None,
 ) -> str | None:
-    """Generate public domain and return the domain name."""
+    """Generate public domain and return the domain name.
+
+    *target_selector* names the proved project/environment/service for
+    the manual follow-up guidance (the caller proved those IDs before
+    this step); without it the guidance selects the app service by name,
+    never a bare command that could act on a differently linked default
+    service.
+    """
     try:
         if verify is not None:
             verify()
@@ -536,7 +545,19 @@ def _generate_domain_step(
         click.secho(f"✅ Domain generated: {domain_url}", fg="green")
         return domain_url.replace("https://", "").replace("http://", "")
     else:
+        # No confirmed URL is not proof no domain exists (generation may
+        # have timed out after creating one): check the proved service
+        # first, and bind every follow-up write to that same target.
+        selector = target_selector or f"--service {app_service}"
         click.secho("⚠️  Warning: Could not auto-generate domain", fg="yellow")
-        click.echo("💡 Generate manually: railway domain")
-        click.echo("💡 Then set: railway variable set ALLOWED_HOSTS=<your-domain>")
+        click.echo(f"💡 Check the proved service first: railway domain list {selector}")
+        click.echo(
+            f"💡 Only if no domain is listed, generate manually: "
+            f"railway domain {selector}"
+        )
+        click.echo(
+            "💡 Only then set ALLOWED_HOSTS on the same target: "
+            f"printf '%s' '<your-domain>' | railway variable set "
+            f"ALLOWED_HOSTS --stdin {selector} --skip-deploys"
+        )
         return None

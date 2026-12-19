@@ -80,7 +80,8 @@ Loop until the rehearsal passes:
 make prod-local      # fix any refusal, then repeat
 make prod-local
 quickscale deploy railway
-railway logs --service myapp
+# Verify this submission is the latest deployment in the dashboard history for the proved target, then:
+railway logs --latest --project <project-id> --environment <environment-id> --service <app-service-id>
 ```
 
 The target lives in the generated `Makefile`, which is user-owned: an existing project adds it by
@@ -133,10 +134,10 @@ The `quickscale deploy railway` command automatically:
 - ✅ Reuses the service's SECRET_KEY, generating one only on the first deploy
 - ✅ Sets DEBUG=False for production
 - ✅ Sets DJANGO_SETTINGS_MODULE
-- ✅ **Auto-generates public domain** (e.g., myapp-production-abc123.up.railway.app)
-- ✅ **Auto-configures ALLOWED_HOSTS** with detected domain
+- ✅ **Auto-generates public domain when Railway returns one** (e.g., myapp-production-abc123.up.railway.app); when no domain is confirmed it reports the domain unconfirmed and leaves ALLOWED_HOSTS unchanged, with check-first guidance for the proved service
+- ✅ **Auto-configures ALLOWED_HOSTS** with the detected domain when one is confirmed
 - ✅ Applies the project contract's Railway service settings from `.railway/railway.py` through `railway config plan`/`apply`, refuses a plan that destroys an undeclared resource, reads the live settings back on the same verified project, environment and service IDs and refuses the upload unless they match the contract, and then deploys with those verified IDs
-- ✅ Provides deployment URL and next steps
+- ✅ Provides the confirmed deployment URL when one was obtained and next steps; an unconfirmed domain is reported with the check-first remedy for the proved service
 
 - ✅ Provisions the restricted runtime database role: sets ``QS_RUNTIME_DB_ROLE``,
   ``QS_RUNTIME_DB_PASSWORD``, and ``QS_RUNTIME_DB_URL``; ``predeploy.sh`` creates the role and
@@ -362,6 +363,15 @@ target IDs:
 railway up --detach --project <project-id> --environment <environment-id> --service <app-service-id>
 ```
 
+If that upload times out or otherwise ends without Railway acknowledging the submission, the
+outcome is unknown: Railway may have accepted it. Stop and check the service's deployment
+history in the Railway dashboard; resubmit only when that history proves no deployment was
+created by that submission — an empty or unchanged listing does not prove that. The CLI deploy
+reports the same unknown outcome and exits 1 without retrying or printing a success summary,
+even when the variable readback succeeds. It records the submission before dispatching it and
+refuses a rerun while that record is unreconciled, so an interrupted attempt cannot resubmit
+blindly.
+
 If the pre-deploy command fails, Railway does not promote the new deployment; the previous version
 stays live. The shared database may already be ahead, so migrations must remain backward-compatible
 until the new deployment is accepted. Run the bootstrap manually only when you deploy outside Railway's pre-deploy path:
@@ -495,13 +505,13 @@ The `quickscale deploy railway` command follows this contract-applied workflow:
 2. **Add PostgreSQL**: Provisions PostgreSQL 18 database service
 3. **Create App Service**: Creates empty service container via `railway add --service <app-name>`
 4. **Link DATABASE_URL Reference**: Links app `DATABASE_URL` to PostgreSQL with retry/backoff and `--skip-deploys`
-5. **Generate Public Domain**: Auto-generates Railway domain (e.g., myapp-production-abc123.up.railway.app)
+5. **Generate Public Domain**: Auto-generates a Railway domain when Railway returns one (e.g., myapp-production-abc123.up.railway.app); when none is confirmed the deploy reports it unconfirmed, leaves ALLOWED_HOSTS unchanged, and prints the proved-target domain-list check
 6. **Configure Environment (per-variable stdin)**: Writes each variable with `railway variable set KEY --stdin --skip-deploys` — values never reach process arguments, earlier writes remain when a later one fails, and the writes themselves start no deployment; the bootability refusal for missing module credentials and container-local media runs right after these writes, before the step-7 settings apply that can start one
 7. **Apply Service Settings**: Proves the linked project, environment and app service once, runs `railway config plan` on `.railway/railway.py`, refuses any plan that destroys an undeclared resource, applies with `railway config apply --yes`, reads the live settings back on the same verified project, environment and service IDs and refuses the upload unless they match the contract, and refuses unless the apply and that readback succeed. Printed plan/apply output alone does not prove the settings are live. This step runs after the variable writes and bootability refusal because an IaC apply that changes deploy settings can itself trigger a deployment of the committed source; a settings-triggered deployment therefore always carries the configured variables
    - SECRET_KEY (generated once, reused on re-deploy)
    - DEBUG=False
    - DJANGO_SETTINGS_MODULE
-   - ALLOWED_HOSTS (using generated domain)
+   - ALLOWED_HOSTS (using the confirmed generated domain when one was obtained)
    - QS_RUNTIME_DB_ROLE, QS_RUNTIME_DB_PASSWORD (generated once, reused on re-deploy), QS_RUNTIME_DB_URL
      (see [Runtime Role Setup](#runtime-role-setup))
 8. **Deploy Application**: Deploys with the verified project, environment and service IDs via `railway up --project <id> --environment <id> --service <id>`

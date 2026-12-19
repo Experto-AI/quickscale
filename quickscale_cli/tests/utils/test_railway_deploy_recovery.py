@@ -131,6 +131,36 @@ class TestAmbiguousRailwayDeployRecovery:
         assert "'myapp'" in output
         assert _marker(tmp_path) is not None
 
+    def test_interruption_during_submission_keeps_marker_and_refuses(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _seed_ledger(tmp_path, submitted_at=None)
+        ctx = _ctx(tmp_path)
+        deploy = Mock(side_effect=KeyboardInterrupt)
+        with patch(_DEPLOY_PATCH, deploy):
+            with pytest.raises(click.Abort):
+                _finalize._exec_step_railway_deploy(
+                    ctx,  # type: ignore[arg-type]
+                    None,  # type: ignore[arg-type]
+                    checkpoint_tree_id="tree-id",
+                )
+            assert deploy.call_count == 1
+            # The interrupt keeps the marker: the acknowledgement may
+            # have been lost after Railway accepted the submission.
+            assert _marker(tmp_path) is not None
+
+            checkpointed: list[str] = []
+            with pytest.raises(click.Abort):
+                _run_final_steps(ctx, checkpointed)
+
+        assert deploy.call_count == 1
+        assert checkpointed == []
+        output = capsys.readouterr().out
+        assert "unknown outcome" in output
+        assert "deployment history in the Railway dashboard" in output
+        assert "ambiguous Railway deployment" in output
+        assert _marker(tmp_path) is not None
+
     def test_recorded_marker_refuses_before_any_submit(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:

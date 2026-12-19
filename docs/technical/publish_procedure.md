@@ -539,9 +539,13 @@ names it automatically; record the created project for cleanup. A directory alre
 
 **Step 2 — Watch it boot.**
 
+First verify in the Railway dashboard history for the proved project, environment and service that the deployment just submitted is the latest one, then watch that deployment:
+
 ```bash
-railway logs --service myapp
+railway logs --latest --project <project-id> --environment <environment-id> --service <app-service-id>
 ```
+
+If it is no longer the latest, open the submitted deployment in the dashboard to inspect its logs instead. Service-name-only logs select the most recent successful deployment by default and never prove this submission.
 
 Pass: `✅ Runtime role 'quickscale_runtime' created`, then pre-deploy migrations and the cache table
 complete, then `Booting worker` with no traceback, and `/healthcheck/` plus `/ready/` green in the

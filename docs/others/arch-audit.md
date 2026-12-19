@@ -331,7 +331,7 @@ Five near-term decisions follow. The inherited trigger register below retains th
 - `privilege-mode-multi-decider` · Launcher adoption. Deferred by R:245,590. `d7c8badfb` and `79b077f75` moved role synchronization to predeploy and derive the URLs to remove from the serving environment. Reopen if any migrated site cannot keep privileged URLs out of serving. Images unverified.
 - `independently-rebuilt-release-candidates` · Release closeout. Deferred by R:596. `8e432ff34`, `4791cb2af`, `17c40be11` and `c70d48cad` remove the rebuild. The pre-tag presence check in `5faf619aa` cannot prove promotion. Close on matching v0.91 Phase 7 evidence, reopen on mismatch.
 - `restore-source-evidence-unbound` · Saved-report pairing. Deferred by R:593. Both `D/adapter.py:349–373,570–615` file calls still lack byte expectations (`D/recovery.py:122–138`). Ops:642–646 requires manual hash and size comparison. Promote on separately sourced pairs. None established.
-- `railway-deploy-outcome-unowned` · Railway outcome. No unattended retry, second target or lost acknowledgement incident was evident. `60efd8b02` records before apply dispatch and refuses ambiguity. Direct deploy checks variables after timeout (`K/_deploy_service_config.py:410–471`). Revisit on any trigger or a new caller.
+- `railway-deploy-outcome-unowned` · Railway outcome. No unattended retry, second target or lost acknowledgement incident was evident. `60efd8b02` records before apply dispatch and refuses ambiguity. Direct deploy records its submission before dispatch, fails a lost acknowledgement as unknown before variable readback, and refuses a rerun while that record is unreconciled. Revisit on any trigger or a new caller.
 - `runtime-facade-surface-growth` · Runtime API. Fired at 176 exports, above 175. AST comparison found 69 imported names beyond the list, all in Backups, up from 68. Many are re-exports. `C/runtime/__init__.py:450–495` deliberately resolves DR names. The load-bearing gate fails without a break or independent second consumer. Promote on either.
 
 ### Project and module contracts
@@ -427,7 +427,7 @@ No new urgent issue was established. The prior flag `unsigned-default-media-urls
 
 ## Coherence hand-offs
 
-- `K/_deploy_service_config.py:410–471` warns on timeout while apply retains ambiguous submission evidence. Align operator-facing outcome language without implying a verified deployment.
+- `K/_deploy_service_config.py` outcome language now aligns with apply: both submitters report a lost submission acknowledgement as an unknown outcome with Railway dashboard-history guidance and no automatic retry, without implying a verified deployment (QST35). No alignment work remains.
 - `U/reporting.py:379–395` and `U/static/quickscale_ui/js/qs-errors.js:37–46` have narrower UUID matching than `C/runtime/_log_redaction.py:40–54`. Reconcile the shared cases.
 - Analytics tests retain a host where the manifest default is blank. Mark intentional overrides separately from mirrored defaults. Review Listings fragment navigation against Blog's full navigation (R:712).
 - The kit's browser lane and ordinary rendered frontend checks cover different behaviors. Preserve keyboard and focus evidence on the next release review.

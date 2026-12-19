@@ -2,7 +2,7 @@
 
 Audited: `7e89c9ce834b9793c0c585ed185c174fb369e0d9` (v91) · 2026-12-18 · working tree dirty · visibility unknown · prompt: deep-coherence-audit v5 · passes: 4 · stopping reason: source census, comparative probes, independent counterchecks and reconciliation reached the evidence and review budget · run: partial
 
-**22 confirmed items need work.** Manual staging byte verification and the manual-release test environment are resolved (QST34, 2026-12-19); the remaining items are ranked below. [Ranked summary](#summary) · [Evidence](#evidence) · [Remaining work](#remaining) · [Reconciliation](#log)
+**20 confirmed items need work.** Manual staging byte verification and the manual-release test environment are resolved (QST34, 2026-12-19), as are both Railway outcome items (QST35); the remaining items are ranked below. [Ranked summary](#summary) · [Evidence](#evidence) · [Remaining work](#remaining) · [Reconciliation](#log)
 
 ## 1. Orientation and coverage
 
@@ -154,7 +154,7 @@ JSON subset of YAML. Item checks describe the recommended guard for active items
   ],
   "items": [
     {"id": "manual-testpypi-candidate", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "U", "population": "release", "cost": ["defect", "ambiguity"], "members_affected": ["manual test/full"], "rule_ref": "Roadmap D6, publish_procedure.md 132–163,905–911", "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-19", "confidence": "high", "gap": 80},
-    {"id": "railway-submission-outcome", "kind": "rule-violation", "status": "decided", "verification": "confirmed", "aspect": "J", "population": "cli", "cost": ["defect", "ambiguity"], "members_affected": ["deploy railway"], "rule_ref": "Roadmap D13, implementation_contract.md 159–164", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 81},
+    {"id": "railway-submission-outcome", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "J", "population": "cli", "cost": ["defect", "ambiguity"], "members_affected": [], "rule_ref": "Roadmap D13, implementation_contract.md 159–164", "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-19", "verification_basis": "QST35 makes a lost submission acknowledgement an unknown outcome on both Railway submitters: the standalone deploy fails before variable readback or any success summary, the apply step returns the same diagnostic while keeping its recorded submission marker, neither retries automatically, and an acknowledged detached submission still completes; controls in the CLI deployment tests and the core finalize-step tests", "confidence": "high", "gap": 81},
     {"id": "command-failure-exit-contract", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "J", "population": "django-commands", "cost": ["defect", "ambiguity"], "members_affected": ["quickscale_backups_sync_media"], "rule_ref": "Module Conventions 17, user_manual.md 719", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-04", "last_verified": "2026-12-18", "confidence": "high", "gap": 82, "regressed": true},
     {"id": "orgs-manual-route-mount", "kind": "rule-violation", "status": "decided", "verification": "confirmed", "aspect": "O", "population": "modules", "cost": ["collision", "defect"], "members_affected": ["auth README"], "rule_ref": "Module Conventions 7, lines 192–200", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 83},
     {"id": "blog-taxonomy-linkability", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "P", "population": "ui", "cost": ["defect"], "members_affected": ["blog detail", "blog sitemap"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 84},
@@ -168,7 +168,7 @@ JSON subset of YAML. Item checks describe the recommended guard for active items
     {"id": "listings-filter-stale-head", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "P", "population": "ui", "cost": ["defect", "ambiguity"], "members_affected": ["listings"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 92},
     {"id": "listings-filter-domain", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "P", "population": "ui", "cost": ["defect"], "members_affected": ["listings status"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 93},
     {"id": "adoption-project-policy-checks", "kind": "rule-violation", "status": "decided", "verification": "confirmed", "aspect": "R", "population": "adoption", "cost": ["tax", "ambiguity"], "members_affected": ["frontend-whole-output-copy", "posthog-csp-from-configured-host", "compose-frontend-confirm-modules-purge"], "rule_ref": "decisions-upgrades.md 68–76", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["architectural"], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 94},
-    {"id": "railway-domain-summary", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "K", "population": "cli", "cost": ["defect", "ambiguity"], "members_affected": ["public domain bullet"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 95},
+    {"id": "railway-domain-summary", "kind": "drift", "status": "resolved", "verification": "confirmed", "aspect": "K", "population": "cli", "cost": ["defect", "ambiguity"], "members_affected": [], "rule_ref": null, "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-19", "verification_basis": "QST35 conditions the public-domain summary bullet on the confirmed domain URL, reports an unavailable domain with manual generation guidance instead of a generated claim, and keeps the database-link bullet on its own result across all four combinations; controls in TestRemainingHelpers in the extended deployment tests", "confidence": "high", "gap": 95},
     {"id": "module-migration-guidance", "kind": "rule-violation", "status": "decided", "verification": "confirmed", "aspect": "O", "population": "modules", "cost": ["defect", "ambiguity"], "members_affected": ["auth troubleshooting", "blog troubleshooting"], "rule_ref": "decisions.md 455–498", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 96},
     {"id": "settings-reader-coercion-defaults", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "B", "population": "modules", "cost": ["tax", "ambiguity"], "members_affected": ["analytics", "auth", "backups", "billing", "blog", "crm", "forms", "listings", "notifications", "orgs", "social", "storage"], "rule_ref": "Module Conventions 3, lines 87–105", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-11-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 52, "regressed": true},
     {"id": "manual-orgs-prerequisites", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "O", "population": "modules", "cost": ["tax", "ambiguity"], "members_affected": ["crm", "forms"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 97},
@@ -325,7 +325,7 @@ JSON subset of YAML. Item checks describe the recommended guard for active items
     {"id": 78, "state": "closed", "evidence": "observed-in-source", "title": "Root-only environments", "linked_item": "root-poetry-venv-scope"},
     {"id": 79, "state": "closed", "evidence": "observed-in-source", "title": "Readiness and bootstrap parity", "linked_item": "production-readiness-predeploy-cache"},
     {"id": 80, "state": "closed", "linked_item": "manual-testpypi-candidate", "title": "Verify the staged bytes before promotion", "evidence": "observed-in-source"},
-    {"id": 81, "state": "open", "linked_item": "railway-submission-outcome", "title": "Treat lost submission acknowledgement as unresolved", "evidence": "observed-in-source", "remedy": "proposed"},
+    {"id": 81, "state": "closed", "linked_item": "railway-submission-outcome", "title": "Treat lost submission acknowledgement as unresolved", "evidence": "observed-in-source", "remedy": "implemented", "note": "QST35 fails both Railway submitters on a lost acknowledgement as an unknown outcome with dashboard-history guidance and no automatic retry, even when readback succeeds; the apply marker refusal is unchanged"},
     {"id": 82, "state": "open", "linked_item": "command-failure-exit-contract", "title": "Propagate a partial media copy to the command exit", "evidence": "observed-in-source", "remedy": "proposed"},
     {"id": 83, "state": "open", "linked_item": "orgs-manual-route-mount", "title": "Keep the project home reachable in the Auth example", "evidence": "observed-in-source", "remedy": "proposed"},
     {"id": 84, "state": "open", "linked_item": "blog-taxonomy-linkability", "title": "Handle labels without a routable slug consistently", "evidence": "observed-in-source", "remedy": "proposed"},
@@ -339,7 +339,7 @@ JSON subset of YAML. Item checks describe the recommended guard for active items
     {"id": 92, "state": "open", "linked_item": "listings-filter-stale-head", "title": "Keep document metadata aligned with the visible URL", "evidence": "observed-in-source", "remedy": "proposed"},
     {"id": 93, "state": "open", "linked_item": "listings-filter-domain", "title": "Offer only reachable public filter values", "evidence": "observed-in-source", "remedy": "proposed"},
     {"id": 94, "state": "open", "linked_item": "adoption-project-policy-checks", "title": "Check project integration points independently of implementation spelling", "evidence": "observed-in-source", "remedy": "proposed"},
-    {"id": 95, "state": "open", "linked_item": "railway-domain-summary", "title": "Report the result of domain provisioning", "evidence": "observed-in-source", "remedy": "proposed"},
+    {"id": 95, "state": "closed", "linked_item": "railway-domain-summary", "title": "Report the result of domain provisioning", "evidence": "observed-in-source", "remedy": "implemented", "note": "QST35 renders the public-domain bullet only from the confirmed domain result and reports an unavailable domain with manual follow-up; all four domain/database-link combinations are exercised"},
     {"id": 96, "state": "open", "linked_item": "module-migration-guidance", "title": "Give generated projects an executable migration remedy", "evidence": "observed-in-source", "remedy": "proposed"},
     {"id": 97, "state": "open", "linked_item": "manual-orgs-prerequisites", "title": "State the organization baseline before manual setup", "evidence": "observed-in-source", "remedy": "proposed"},
     {"id": 98, "state": "open", "linked_item": "module-discovery-count-consumers", "title": "Avoid a second release count in provisioning", "evidence": "observed-in-source", "remedy": "proposed"},
@@ -348,7 +348,7 @@ JSON subset of YAML. Item checks describe the recommended guard for active items
     {"id": 101, "state": "open", "linked_item": "hosted-harness-repeat", "title": "Avoid repeating the same three script suites", "evidence": "observed-in-source", "remedy": "proposed"},
     {"id": 102, "state": "open", "linked_item": "gate-suite-reproduction", "title": "Publish the actual suite invocation", "evidence": "observed-in-source", "remedy": "proposed"}
   ],
-  "counts": {"unique_confirmed_needing_work": 22, "cost_classes": {"defect": 12, "ambiguity": 15, "collision": 1, "tax": 9}, "prior_ids": 114, "prior_unverified": 48, "open_enforcement_gaps": 23, "coverage": {"complete": 6, "partial": 40, "blocked": 1, "inert": 3}}
+  "counts": {"unique_confirmed_needing_work": 20, "cost_classes": {"defect": 10, "ambiguity": 13, "collision": 1, "tax": 9}, "prior_ids": 114, "prior_unverified": 48, "open_enforcement_gaps": 21, "coverage": {"complete": 6, "partial": 40, "blocked": 1, "inert": 3}}
 }
 ```
 
@@ -356,32 +356,30 @@ JSON subset of YAML. Item checks describe the recommended guard for active items
 
 ## 3. Summary table
 
-**22 unique confirmed items** · 12 defect · 15 ambiguity · 1 collision · 9 tax. Costs overlap. 48 prior IDs retain unverified status. No unjudged item is included. 23 distinct open guard gaps include one without a current violation.
+**20 unique confirmed items** · 10 defect · 13 ambiguity · 1 collision · 9 tax. Costs overlap. 48 prior IDs retain unverified status. No unjudged item is included. 21 distinct open guard gaps include one without a current violation.
 
 | Rank and ID | Kind | Aspect / population | Cost | Affected / applicable | Status | Verification |
 |---|---|---|---|---|---|---|
-| 1 · [`railway-submission-outcome`](#railway-submission-outcome) | rule-violation | [cli / J](#cli-j) | defect, ambiguity | 1/2 Railway submitters | decided | confirmed / high |
-| 2 · [`command-failure-exit-contract`](#command-failure-exit-contract) | rule-violation | [django-commands / J](#django-commands-j) | defect, ambiguity | 1/2 operator entry points | open | confirmed / high |
-| 3 · [`orgs-manual-route-mount`](#orgs-manual-route-mount) | rule-violation | [modules / O](#modules-o) | collision, defect | 1/2 manual includes | decided | confirmed / high |
-| 4 · [`blog-taxonomy-linkability`](#blog-taxonomy-linkability) | drift | [ui / P](#ui-p) | defect | 2/3 taxonomy consumers | open | confirmed / high |
-| 5 · [`forms-answerable-definitions`](#forms-answerable-definitions) | drift | [ui / P](#ui-p) | defect | 3/11 default field kinds | open | confirmed / high |
-| 6 · [`forms-number-step`](#forms-number-step) | drift | [ui / P](#ui-p) | defect, ambiguity | 1/3 numeric kit sites | open | confirmed / high |
-| 7 · [`railway-link-discovery`](#railway-link-discovery) | drift | [cli / D](#cli-d) | defect, ambiguity | 1/2 Railway submitters | open | confirmed / high |
-| 8 · [`module-plan-add-examples`](#module-plan-add-examples) | drift | [modules / O](#modules-o) | defect, ambiguity | 4/7 README recipes | open | confirmed / high |
-| 9 · [`adoption-embedded-source-checks`](#adoption-embedded-source-checks) | rule-violation | [adoption / R](#adoption-r) | tax, ambiguity | 16/18 new manual steps | decided | confirmed / high |
-| 10 · [`release-browser-required`](#release-browser-required) | rule-violation | [validation / M](#validation-m) | ambiguity | 2/3 release invocations | decided | confirmed / high |
-| 11 · [`listings-filter-stale-head`](#listings-filter-stale-head) | drift | [ui / P](#ui-p) | defect, ambiguity | 1/2 content lists | open | confirmed / high |
-| 12 · [`listings-filter-domain`](#listings-filter-domain) | drift | [ui / P](#ui-p) | defect | 1/4 controls | open | confirmed / high |
-| 13 · [`adoption-project-policy-checks`](#adoption-project-policy-checks) | rule-violation | [adoption / R](#adoption-r) | tax, ambiguity | 3/18 new manual steps | decided | confirmed / high |
-| 14 · [`railway-domain-summary`](#railway-domain-summary) | drift | [cli / K](#cli-k) | defect, ambiguity | 1/2 conditional outcomes | open | confirmed / high |
-| 15 · [`module-migration-guidance`](#module-migration-guidance) | rule-violation | [modules / O](#modules-o) | defect, ambiguity | 2/3 generated-compatible examples | decided | confirmed / high |
-| 16 · [`settings-reader-coercion-defaults`](#settings-reader-coercion-defaults) | rule-violation | [modules / B](#modules-b) | tax, ambiguity | 12/12 modules | open | confirmed / high |
-| 17 · [`manual-orgs-prerequisites`](#manual-orgs-prerequisites) | drift | [modules / O](#modules-o) | tax, ambiguity | 2/5 recipes | open | confirmed / high |
-| 18 · [`module-discovery-count-consumers`](#module-discovery-count-consumers) | drift | [modules / M](#modules-m) | tax | 1/2 shell consumers | open | confirmed / high |
-| 19 · [`command-off-refusal-and-atomic`](#command-off-refusal-and-atomic) | rule-violation | [django-commands / J](#django-commands-j) | tax | 1/19 public commands | open | confirmed / high |
-| 20 · [`vintage-check-discovery`](#vintage-check-discovery) | rule-violation | [validation / N](#validation-n) | tax, ambiguity | 2/2 prose guides | decided | confirmed / high |
-| 21 · [`hosted-harness-repeat`](#hosted-harness-repeat) | drift | [validation / N](#validation-n) | tax | 2/4 contexts | open | confirmed / high |
-| 22 · [`gate-suite-reproduction`](#gate-suite-reproduction) | drift | [validation / N](#validation-n) | tax, ambiguity | 2/2 exact-command claims | open | confirmed / high |
+| 3 · [`command-failure-exit-contract`](#command-failure-exit-contract) | rule-violation | [django-commands / J](#django-commands-j) | defect, ambiguity | 1/2 operator entry points | open | confirmed / high |
+| 4 · [`orgs-manual-route-mount`](#orgs-manual-route-mount) | rule-violation | [modules / O](#modules-o) | collision, defect | 1/2 manual includes | decided | confirmed / high |
+| 5 · [`blog-taxonomy-linkability`](#blog-taxonomy-linkability) | drift | [ui / P](#ui-p) | defect | 2/3 taxonomy consumers | open | confirmed / high |
+| 6 · [`forms-answerable-definitions`](#forms-answerable-definitions) | drift | [ui / P](#ui-p) | defect | 3/11 default field kinds | open | confirmed / high |
+| 7 · [`forms-number-step`](#forms-number-step) | drift | [ui / P](#ui-p) | defect, ambiguity | 1/3 numeric kit sites | open | confirmed / high |
+| 8 · [`railway-link-discovery`](#railway-link-discovery) | drift | [cli / D](#cli-d) | defect, ambiguity | 1/2 Railway submitters | open | confirmed / high |
+| 9 · [`module-plan-add-examples`](#module-plan-add-examples) | drift | [modules / O](#modules-o) | defect, ambiguity | 4/7 README recipes | open | confirmed / high |
+| 11 · [`adoption-embedded-source-checks`](#adoption-embedded-source-checks) | rule-violation | [adoption / R](#adoption-r) | tax, ambiguity | 16/18 new manual steps | decided | confirmed / high |
+| 12 · [`release-browser-required`](#release-browser-required) | rule-violation | [validation / M](#validation-m) | ambiguity | 2/3 release invocations | decided | confirmed / high |
+| 13 · [`listings-filter-stale-head`](#listings-filter-stale-head) | drift | [ui / P](#ui-p) | defect, ambiguity | 1/2 content lists | open | confirmed / high |
+| 14 · [`listings-filter-domain`](#listings-filter-domain) | drift | [ui / P](#ui-p) | defect | 1/4 controls | open | confirmed / high |
+| 15 · [`adoption-project-policy-checks`](#adoption-project-policy-checks) | rule-violation | [adoption / R](#adoption-r) | tax, ambiguity | 3/18 new manual steps | decided | confirmed / high |
+| 17 · [`module-migration-guidance`](#module-migration-guidance) | rule-violation | [modules / O](#modules-o) | defect, ambiguity | 2/3 generated-compatible examples | decided | confirmed / high |
+| 18 · [`settings-reader-coercion-defaults`](#settings-reader-coercion-defaults) | rule-violation | [modules / B](#modules-b) | tax, ambiguity | 12/12 modules | open | confirmed / high |
+| 19 · [`manual-orgs-prerequisites`](#manual-orgs-prerequisites) | drift | [modules / O](#modules-o) | tax, ambiguity | 2/5 recipes | open | confirmed / high |
+| 20 · [`module-discovery-count-consumers`](#module-discovery-count-consumers) | drift | [modules / M](#modules-m) | tax | 1/2 shell consumers | open | confirmed / high |
+| 21 · [`command-off-refusal-and-atomic`](#command-off-refusal-and-atomic) | rule-violation | [django-commands / J](#django-commands-j) | tax | 1/19 public commands | open | confirmed / high |
+| 22 · [`vintage-check-discovery`](#vintage-check-discovery) | rule-violation | [validation / N](#validation-n) | tax, ambiguity | 2/2 prose guides | decided | confirmed / high |
+| 23 · [`hosted-harness-repeat`](#hosted-harness-repeat) | drift | [validation / N](#validation-n) | tax | 2/4 contexts | open | confirmed / high |
+| 24 · [`gate-suite-reproduction`](#gate-suite-reproduction) | drift | [validation / N](#validation-n) | tax, ambiguity | 2/2 exact-command claims | open | confirmed / high |
 
 Ranking gives priority to irreversible publication and misleading operational success, then reachable page, setup and validation failures, followed by recurring author work. Confidence describes the cited cases, independent of pair coverage.
 
@@ -937,7 +935,7 @@ Hosted verifies the staged manifest before PyPI (W/publish.yml 96–144). Manual
 
 ### Item 2 — Treat lost submission acknowledgement as unresolved
 
-`railway-submission-outcome` · rule-violation · decided · [cli / J](#cli-j) · 1/2 Railway submitters · defect, ambiguity · high confidence · technical hand-off
+`railway-submission-outcome` · rule-violation · resolved · [cli / J](#cli-j) · 1/2 Railway submitters at audit; 0/2 remain · defect, ambiguity · high confidence · technical hand-off
 
 K/_finalize.py 507–563,603–689 and C/apply/steps/finalize.py 49–59 keep evidence and stop. K/_deploy_service_config.py 426–471,585–587 warns on the same timeout and returns. With successful variable readback K/deployment_commands.py 554–572 can finish successfully. Detachment excuses waiting for the build. It does not acknowledge the upload.
 
@@ -946,6 +944,8 @@ K/_finalize.py 507–563,603–689 and C/apply/steps/finalize.py 49–59 keep ev
 **Compliance** A lost Railway submission reply must produce an unknown-outcome diagnostic, exit 1 and instructions to reconcile provider history before resubmission.
 
 **Guard 81 and migration.** Cover both callers of CLI/utils/_railway_cli.py 376–440. Reject success after a timeout even when readback succeeds, accept an acknowledged detached submission. Update automation notes before changing the status. Do not retry automatically.
+
+**Resolution.** QST35 makes a lost acknowledgement an unknown outcome on both submitters: the standalone deploy raises the failure before variable readback or the success summary, the apply step returns the same diagnostic while keeping its recorded submission marker, and neither retries automatically; an acknowledged detached submission still completes. The Railway deployment guide states the provider-history reconciliation rule for automation. Gap 81 is closed.
 
 <a id="command-failure-exit-contract"></a>
 
@@ -1119,13 +1119,15 @@ Orders 240, 244 and 250 couple credit to Docker copy text, a settings statement 
 
 ### Item 16 — Report the result of domain provisioning
 
-`railway-domain-summary` · drift · open · [cli / K](#cli-k) · 1/2 conditional outcomes · defect, ambiguity · high confidence · technical hand-off
+`railway-domain-summary` · drift · resolved · [cli / K](#cli-k) · 1/2 conditional outcomes at audit; 0/2 remain · defect, ambiguity · high confidence · technical hand-off
 
 K/_deploy_steps.py 497–516 warns and returns no domain on a normal unsuccessful attempt. K/deployment_commands.py 518–531,567 passes that result through. K/_deploy_service_config.py 528–541 qualifies database linking and the URL but always lists domain creation as successful. This needs the remaining steps to reach the summary.
 
 **Proposed rule** Summary claims for conditional setup steps must reflect their returned outcome. Keep optional failures distinct from required failures.
 
 **Guard 95 and migration.** Exercise both bullets for all combinations, reject a generated-domain claim without a result and accept a manual follow-up. Omit the bullet or report unavailable. The latter preserves operator guidance. Update transcript fixtures and operator docs.
+
+**Resolution.** QST35 conditions the public-domain summary bullet on the confirmed domain URL the domain step returned, reports an unavailable domain with the manual `railway domain` follow-up instead of a generated claim, and keeps the database-link bullet on its own result; the four domain/database combinations are exercised in the deployment summary controls. Gap 95 is closed.
 
 <a id="module-migration-guidance"></a>
 
@@ -1242,7 +1244,6 @@ These are the unsettled decisions only. Items with an existing authority call fo
 - [`module-plan-add-examples`](#module-plan-add-examples) · Published add examples must select the module through the supported interface. Show a new slug with the new-project wizard or run plan --add inside an existing project and name the picker choice in prose.
 - [`listings-filter-stale-head`](#listings-filter-stale-head) · A list that changes the browser URL must expose the same head policy as a direct load, including back and forward. Preserve the required same-page filter interaction.
 - [`listings-filter-domain`](#listings-filter-domain) · A selectable public filter value must be satisfiable within the base visibility policy. Preserve the published-only queryset.
-- [`railway-domain-summary`](#railway-domain-summary) · Summary claims for conditional setup steps must reflect their returned outcome. Keep optional failures distinct from required failures.
 - [`manual-orgs-prerequisites`](#manual-orgs-prerequisites) · A manual installation recipe must name its direct app prerequisites or link to a baseline that installs them. Generated dependency closure remains automatic.
 - [`module-discovery-count-consumers`](#module-discovery-count-consumers) · Consumers of validated discovery must follow the approved inventory. Preserve independently scoped release fixtures and validation for a copied standalone shim.
 - [`hosted-harness-repeat`](#hosted-harness-repeat) · Run each harness once per full validation context unless a named second configuration tests a distinct obligation. Retain focused commands.
@@ -1250,19 +1251,19 @@ These are the unsettled decisions only. Items with an existing authority call fo
 
 ## 7. Enforcement gaps
 
-**23 distinct gaps.** Each ranked item has one separately numbered proposed contract check with accepting and rejecting cases in §5. Gap 52 reopens for ordinary readers. Gap 77 is the one additional guard gap. Gaps 80 and 89 closed with QST34 (2026-12-19). Numbers reference the index, independent of rank. Existing mechanisms below are observed-in-source. None was run by this audit.
+**21 distinct gaps.** Each ranked item has one separately numbered proposed contract check with accepting and rejecting cases in §5. Gap 52 reopens for ordinary readers. Gap 77 is the one additional guard gap. Gaps 80 and 89 closed with QST34 (2026-12-19); gaps 81 and 95 closed with QST35. Numbers reference the index, independent of rank. Existing mechanisms below are observed-in-source. None was run by this audit.
 
 | Gap IDs | Observed check and reach | What remains |
 |---|---|---|
 | 52, 99 | MC/_settings_reads.py 318–368, _settings_snapshots.py 175–200 and _package_commands.py 559–594 discover shipped sources. Open-world patterns cover specific casts, flags and raises. | Ordinary scalar wrappers and inline transaction placement require separate invariants. The promotion rollback test remains useful. |
 | 77 | MC/_routes_http_api_rules.py 624–722 checks class-based get/list handlers. CT/test_collection_ordering_contract.py also reaches two nested actions. | Ordering does not prove response shape. Discover router GET actions, reject an unpaged one-list envelope, accept both current CRM actions and a composite Orgs document. |
-| 81, 82, 87, 95 | KT/commands/test_deployment_commands.py 960–1011 observes warnings. Extended summary tests 664–697 and Backups test_dr_management_commands.py 95–120,322–404 exercise selected outcomes. | Discover both callers and assert effect, exit and final message together. Raised errors alone miss returned partial states. |
+| 82, 87 | KT/commands/test_deployment_commands.py timeout, refusal, acknowledged-then-incomplete lifecycle and no-domain transcript controls, plus the extended summary and core finalize-step controls, now assert effect, exit and final message together for gaps 81 and 95 (closed by QST35). Backups test_dr_management_commands.py 95–120,322–404 exercises selected outcomes. | For the remaining gaps, assert effect, exit and final message together. Raised errors alone miss returned partial states. |
 | 83, 88, 96, 97 | MC/_routes_urls.py and KT/test_docs_command_parity.py scan code and current docs respectively. The latter is open-world for arguments and excludes module READMEs. | Include the installed-module guides. Human review must distinguish manual host assumptions and the scope of linked prerequisites. |
 | 84–86, 92–93 | Blog test_views.py 1207–1238 covers the card. Forms test_scalar_field_contract.py checks submissions. Listings test_views.py 74–130 and Theme browser checks cover selected values and swaps. | Discover field types and public options. Compare rendering consumers and direct loads. Successful service calls cannot prove native browser validity. |
 | 90, 94 | The vintage check requires module-scoped evidence. S/contract_step_zones.py 18–44,246–329 is advisory. C/contracts/_adoption_contains.py 86–134 accepts substrings. Staged pre-commit and local stage 6 apply. | Separate embedded-source and project-policy checks. Review whether a named integration actually proves delivery. Keep pre-decision history and versioned supersession. |
 | 91, 98, 100–102 | S/_gate_registry_schema.py 436–454 validates context membership. S/test_ci_github.py maps jobs to local lanes. S/_sync_ci_gate_docs.py generates only the marked table. | Check launch outcomes, count consumers, unmarked guidance, duplicate suite membership and recipe expansion. No branch setting inferred. |
 
-Dated gap closures remain historical. In particular rule 17 preview is implemented, gap 72 concerns direct public loads and is closed, and gaps 60–61 have accepting and rejecting fixtures in S/tests_module_conventions/test_preview_and_path_segments.py. They are not pending as parts of the old narrative suggested.
+Dated gap closures remain historical. In particular rule 17 preview is implemented, gap 72 concerns direct public loads and is closed, gaps 81 and 95 are closed by the deployment timeout and summary controls, and gaps 60–61 have accepting and rejecting fixtures in S/tests_module_conventions/test_preview_and_path_segments.py. They are not pending as parts of the old narrative suggested.
 
 ## 8. Consistent by design
 
@@ -1286,7 +1287,6 @@ Dated gap closures remain historical. In particular rule 17 preview is implement
 | Linked item with source anchors | Technical comparison or lead |
 |---|---|
 | [`manual-testpypi-candidate`](#manual-testpypi-candidate) | manual-testpypi-skipped-bytes |
-| [`railway-submission-outcome`](#railway-submission-outcome) | railway-upload-timeout-success |
 | [`command-failure-exit-contract`](#command-failure-exit-contract) | Partial media command result |
 | [`orgs-manual-route-mount`](#orgs-manual-route-mount) | Manual home collision |
 | [`blog-taxonomy-linkability`](#blog-taxonomy-linkability) | blog-taxonomy-blank-links |
@@ -1297,7 +1297,6 @@ Dated gap closures remain historical. In particular rule 17 preview is implement
 | [`manual-release-test-environment`](#manual-release-test-environment) | manual-release-member-test-env |
 | [`listings-filter-stale-head`](#listings-filter-stale-head) | listings-filter-stale-head |
 | [`listings-filter-domain`](#listings-filter-domain) | listings-sold-filter |
-| [`railway-domain-summary`](#railway-domain-summary) | railway-summary-domain |
 | [`module-migration-guidance`](#module-migration-guidance) | Generated migration troubleshooting |
 
 These are source traces. Existing companion names reference technical v10 on 46c4ce7e. No live provider, browser, shell environment or downstream host was observed. Standalone leads include DR readiness aggregation (K/_dr_report.py 40–60) and delivery before provider correlation (Notifications services.py 185–237,289–352). The expected treatment of a nested unavailable preview and real callback timing remain unverified.
@@ -1498,6 +1497,8 @@ Historical entries only. Dates, test claims, counts and anchors below retain the
 
 | Date and prior ID | Disposition | Current evidence or limit |
 | --- | --- | --- |
+| 2026-12-19 · `railway-submission-outcome` | resolved in original scope | QST35 makes a lost Railway submission acknowledgement an unknown outcome on both submitters: the standalone deploy fails before variable readback or any success summary and the apply step returns the same diagnostic while keeping its recorded submission marker, neither retries automatically, and an acknowledged detached submission still completes; the Railway deployment guide states the dashboard-history reconciliation rule. Controls in `quickscale_cli/tests/commands/test_deployment_commands.py` and `test_deployment_commands_extended.py` and `quickscale_core/tests/test_apply_finalize_steps.py`. Gap 81 is closed. |
+| 2026-12-19 · `railway-domain-summary` | resolved in original scope | QST35 conditions the public-domain summary bullet on the confirmed domain URL, reports an unavailable domain with the manual `railway domain` follow-up instead of a generated claim, and keeps the database-link bullet on its own result across all four domain/database combinations. The four combination controls live in `TestRemainingHelpers` in `quickscale_cli/tests/commands/test_deployment_commands_extended.py`. Gap 95 is closed. |
 | 2026-12-18 · `public-page-seo-head` | resolved in original scope | SA576 classifies the public form page public and supplies its canonical `build_seo` object from the active form's title and description with an absolute request-path canonical (query string ignored): the pageload renders title, description and canonical with no robots noindex, suppressing `build_seo` raises the public-page template error, and missing, inactive and slugless forms return 404 with no canonical; pageload, query-string, missing-metadata and unavailable-state controls live in `quickscale_modules/forms/tests/test_page_metadata.py`, with the forms test shell mirroring the generated shell head. Every inspected public family has now adopted its classification; gap 72 is closed. |
 | 2026-12-18 · `core-module-name-references` | decided; remainder moved to a watch | User decision (`decisions.md § Operating Scale`): the four remaining rule 37 retirements (storage media handle, orgs tombstone lookup, backups DR-policy connection, kit shell fragments) were cut from the schedule; the roadmap's module-names watch carries them with promotion triggers. No re-run; the listed exceptions stay valid. |
 | 2026-12-18 · `blog-taxonomy-navigation-head` | resolved in original scope | SA554 makes blog taxonomy and pagination navigation ordinary full-page loads: card tag links and pagination links are plain anchors with no htmx swap or pushed URL, and the list, category and tag views no longer serve a results fragment, so JS-on, JS-off, history-restore and direct loads of a URL all render that URL's own complete head (title, canonical, description, robots, Open Graph). `TestBlogFullNavigation` in `quickscale_modules/blog/tests/test_views.py`, `TestEveryLoadPathReturnsTheFullPage` in `test_js_off.py` and `TestBlogRenderedHead` in `test_seo.py` pin the plain anchors, the full page on htmx-header and history-restore requests, and the rendered head. Hosted execution was not observed. |
