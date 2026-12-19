@@ -242,7 +242,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 A dash means no open prerequisite. Each wave is a feasible set of concurrent deliveries, with no global barrier.
 Run one delivery per track, skip blocked work only after reordering and syncing, and serialize merges.
 Track 2 starts the baseline repairs while Track 3 tests manual publication against isolated indexes.
-Run shared validation on the merged baseline. Tracks 1 and 4 retain their parked reviews.
+Run shared validation on the merged baseline. Track 1 retains its parked review.
 
 ### Track board
 
@@ -267,7 +267,7 @@ Next ready work: none ready
 | 1 | QST18 | in progress; parked at 300ffd715 | resume after root and state handoff; 2026-12-18 triage kept F-009 only; last cycle | task + vintage + rollback review | clean review of b3b445a38..HEAD in queue | QST36 |
 | 2 | QST46 | in progress in `quickscale-wt-track2` (dirty tree) | yes, baseline reproduced | task + imports, quality and recovery tests | clean review in queue | — |
 | 3 | QST34 | in progress in `quickscale-wt-track3` (dirty tree) | yes, isolated staging fixtures | release + publish script tests | clean review in queue | — |
-| 4 | QST35 | in progress in `quickscale-wt-track4` (dirty tree) | verify existing closeout against third triage and last-cycle limit | task + generated lane | after QST46 and clean review in queue | — |
+| 4 | QST35 | in progress in `quickscale-wt-track4` (dirty tree) | yes: no open dependency | task + Railway transcript tests | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track. Restart its review from the merged prerequisite changes before resuming.
@@ -283,7 +283,7 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 | QST18 | arch `upgrade-path-manual-ledger` | 2-full | 1 | QST36 | C |
 | QST43 | tech `forms-required-field-no-answer`, tech `forms-fractional-step`, coherence `forms-answerable-definitions`, coherence `forms-number-step` · gaps 85, 86 | 2-full | 2 | — | C |
 | QST33 | tech `backup-prune-incomplete-successor` | 2-full | 3 | QST32 | C |
-| QST35 | tech `railway-deploy-after-link-failure`, tech `railway-upload-timeout-success`, tech `railway-summary-domain`, coherence `railway-submission-outcome`, coherence `railway-domain-summary` · gaps 81, 95 | 2-full | 4 | — | C |
+| QST35 | tech `railway-upload-timeout-success`, tech `railway-summary-domain`, coherence `railway-submission-outcome`, coherence `railway-domain-summary` · gaps 81, 95 | 2-full | 4 | — | C |
 | QST37 | arch `project-target-identity-unbound` | 2-full | 1 | QST18, QST35 | D |
 | QST44 | tech `empty-content-slug-breaks-index`, tech `blog-taxonomy-blank-links`, tech `blog-rss-related-queries`, coherence `blog-taxonomy-linkability` · gaps 84 | 2-full | 2 | — | D |
 | QST38 | tech `dr-env-copy-hides-follow-up`, tech `dr-plan-unavailable-ready`, tech `dr-resume-target-mismatch` | 2-full | 3 | QST46 | D |
@@ -747,14 +747,14 @@ policy. The default threat model in Rules applies throughout.
 - [x] **QST30 — Finish the Railway IaC checkpoint review.**
 
 - [ ] **QST35 — Stop false Railway deployment success. Tier 2-full, Track 4.**
-  Before publication. **Scope** Require confirmed database linkage before submission. Treat lost acknowledgement as unknown and direct the operator to provider history. Render each optional summary bullet from its own result.
+  Before publication. **Scope** Treat lost acknowledgement as unknown and direct the operator to provider history. Render each optional summary bullet from its own result.
   **Files** `quickscale_cli/src/quickscale_cli/commands/deployment_commands.py`, `quickscale_cli/src/quickscale_cli/commands/_deploy_service_config.py`, `quickscale_cli/tests/commands/test_deployment_commands.py`, `quickscale_cli/tests/commands/test_deployment_commands_extended.py`.
-  **Acceptance** Failed link sends nothing. Both submitters exit 1 on timeout even with good readback, never auto-retry. Accept acknowledged detached submission. Exercise all domain and optional setup combinations with redacted guidance.
+  **Acceptance** Both submitters exit 1 on timeout even with good readback, never auto-retry. Accept acknowledged detached submission. Exercise all domain and optional setup combinations with redacted guidance.
   **Threat model** Late provider replies and one interrupted submission.
   **Dependencies** Independent.
   **Sizing** Trace both callers after the IaC checkpoint and simulate provider outcomes.
   **Gate** Task + Railway command transcript tests.
-  why → tech `railway-deploy-after-link-failure`, tech `railway-upload-timeout-success`, tech `railway-summary-domain`, coherence `railway-submission-outcome`, coherence `railway-domain-summary` · guard 81, 95
+  why → tech `railway-upload-timeout-success`, tech `railway-summary-domain`, coherence `railway-submission-outcome`, coherence `railway-domain-summary` · guard 81, 95
 
 - [ ] **QST69 — Implement explicit module selection alongside the picker. Tier 2-full, Track 4.**
   Before publication. **Scope** Within an existing project bind a name after --add to module selection. Route named and interactive choices through the same dependency and configuration checks. Keep new-project slug syntax.
