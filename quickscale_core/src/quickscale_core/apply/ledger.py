@@ -553,6 +553,33 @@ def _parse_railway_deploy_marker(raw: dict[str, Any]) -> tuple[str | None, int]:
     return submitted_at, tracking_format
 
 
+def _parse_intent_section(raw: dict[str, Any]) -> ApplyIntentRecord | None:
+    """Parse the optional apply-intent section, refusing unsupported formats."""
+    if "intent" not in raw:
+        return None
+    try:
+        return ApplyIntentRecord.from_dict(raw["intent"])
+    except ApplyIntentError as exc:
+        raise LedgerError(f"Invalid apply intent section: {exc}") from exc
+
+
+def _validate_docker_namespace_agreement(
+    docker_namespace: str | None,
+    evidence: dict[str, Any] | None,
+) -> None:
+    """Refuse a namespace that disagrees with current Docker evidence."""
+    if (
+        docker_namespace is not None
+        and isinstance(evidence, dict)
+        and evidence.get("version") == DOCKER_EVIDENCE_VERSION
+    ):
+        recorded_project = evidence.get("compose", {}).get("project")
+        if recorded_project != docker_namespace:
+            raise LedgerError(
+                "docker_namespace disagrees with the recorded Docker evidence"
+            )
+
+
 def _parse_ledger(raw: Any) -> RecoveryLedger:
     """Parse raw ``yaml.safe_load`` output into a :class:`RecoveryLedger`.
 
@@ -584,12 +611,7 @@ def _parse_ledger(raw: Any) -> RecoveryLedger:
         resume_checkpoint = _parse_resume_checkpoint(raw_rc)
 
     # --- Optional apply-intent identity (absent in older ledgers) ---
-    intent: ApplyIntentRecord | None = None
-    if "intent" in raw:
-        try:
-            intent = ApplyIntentRecord.from_dict(raw["intent"])
-        except ApplyIntentError as exc:
-            raise LedgerError(f"Invalid apply intent section: {exc}") from exc
+    intent = _parse_intent_section(raw)
 
     # --- Required git_index_checkpoint field ----------------------------
     raw_gic = raw.get("git_index_checkpoint")
@@ -624,16 +646,7 @@ def _parse_ledger(raw: Any) -> RecoveryLedger:
         raise LedgerError("Invalid operation_token marker")
 
     railway_deploy_submitted_at, tracking_format = _parse_railway_deploy_marker(raw)
-    if (
-        docker_namespace is not None
-        and isinstance(evidence, dict)
-        and evidence.get("version") == DOCKER_EVIDENCE_VERSION
-    ):
-        recorded_project = evidence.get("compose", {}).get("project")
-        if recorded_project != docker_namespace:
-            raise LedgerError(
-                "docker_namespace disagrees with the recorded Docker evidence"
-            )
+    _validate_docker_namespace_agreement(docker_namespace, evidence)
 
     return RecoveryLedger(
         resume_checkpoint=resume_checkpoint,

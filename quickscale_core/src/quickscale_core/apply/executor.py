@@ -134,6 +134,37 @@ def advance_resume_checkpoint(
     )
 
 
+def _resolve_checkpoint_next_step_id(
+    step: ApplyStep,
+    next_step: ApplyStep | None,
+) -> str | None:
+    """Return the explicit or successor step id after *step*, if any."""
+    if next_step is not None:
+        return next_step.step_id
+    successor = successor_step(step.step_id)
+    if successor is not None:
+        return successor.step_id
+    return None
+
+
+def _resolve_git_index_checkpoint(
+    checkpoint_tree_id: str | None,
+    existing: RecoveryLedger | None,
+) -> str:
+    """Return the explicit, carried-forward, or pending checkpoint id.
+
+    A ledger created before the post-embed checkpoint has no real tree
+    id yet, so the ``"pending"`` sentinel keeps the required field
+    non-empty until it is captured.
+    """
+    git_index_checkpoint = checkpoint_tree_id
+    if not git_index_checkpoint and existing is not None:
+        git_index_checkpoint = existing.git_index_checkpoint
+    if not git_index_checkpoint:
+        git_index_checkpoint = "pending"
+    return git_index_checkpoint
+
+
 # ---------------------------------------------------------------------------
 # ApplyExecutor
 # ---------------------------------------------------------------------------
@@ -262,13 +293,7 @@ class ApplyExecutor:
         )
 
         # Compute the next step for the resume checkpoint.
-        next_step_id: str | None = None
-        if next_step is not None:
-            next_step_id = next_step.step_id
-        else:
-            successor = successor_step(step.step_id)
-            if successor is not None:
-                next_step_id = successor.step_id
+        next_step_id = _resolve_checkpoint_next_step_id(step, next_step)
 
         new_checkpoint = advance_resume_checkpoint(
             existing.resume_checkpoint if existing else None,
@@ -283,15 +308,7 @@ class ApplyExecutor:
             merged_progress.update(existing.step_progress)
         merged_progress[step.step_id] = progress_entry
 
-        # Honour an explicit checkpoint_tree_id when one is provided; otherwise
-        # carry the existing ledger's value forward.  A ledger created before
-        # the post-embed checkpoint has no real tree id yet, so the explicit
-        # sentinel keeps the required field non-empty until it is captured.
-        gic = checkpoint_tree_id
-        if not gic and existing is not None:
-            gic = existing.git_index_checkpoint
-        if not gic:
-            gic = "pending"
+        gic = _resolve_git_index_checkpoint(checkpoint_tree_id, existing)
 
         ledger = RecoveryLedger(
             resume_checkpoint=new_checkpoint,
