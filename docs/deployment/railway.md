@@ -88,6 +88,24 @@ The target lives in the generated `Makefile`, which is user-owned: an existing p
 hand through the project contract's `makefile-prod-local-rehearsal` step. The target never pushes,
 deploys or changes a Railway service.
 
+## Rehearse Railway IaC Adoption Offline
+
+An existing project adopts `.railway/railway.py` by rehearsal before its first
+deploy: prepare the patch on a project branch, run the offline preflight and record
+plan parity against the contract and the last verified live readback in the project's
+migration/handoff record, and keep the rollback route beside the record. The
+rehearsal makes no Railway call and records no adoption step. Before the first
+deploy's variable writes — which precede its IaC apply — the operator captures
+the same-target recovery record (per-variable digests, never values, mounts, and
+source/path states) and stops on any unexpected inventory entry. The first
+deploy's plan, inheritance proof and same-target readback remain the live gates,
+and rollback follows the furthest remote effect, including pre-apply variable
+writes and source detachment: reverting the IaC file alone never reverts settings
+or writes an apply — or an interrupted deploy before it — already changed live.
+The procedure, parity table and
+rollback split are in
+[service settings](railway-config-as-code.md#offline-rehearsal-for-an-existing-service).
+
 ## Quick Start (CLI Automated)
 
 **Recommended**: Use the QuickScale CLI command for the initial Railway setup:
@@ -235,7 +253,9 @@ railway add --service myapp
 #    project, environment and app service IDs and the service name declared
 #    in `.railway/railway.py` (see railway-config-as-code.md, Existing
 #    Services step 3). Stop if the declared name differs from the proved
-#    app service.
+#    app service. Before step 6's variable writes, also capture step 3's
+#    recovery record and inventory stop (settings fields, per-variable
+#    digests never values, mounts, source/path states) on that proved target.
 ```
 
 Load the runtime-role credential from its secured source before step 6, in the same shell

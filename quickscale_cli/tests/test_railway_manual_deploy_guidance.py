@@ -528,3 +528,133 @@ def test_behind_steps_builder_carries_removal_gate_into_status_and_json() -> Non
 
     assert all_ungated_with("GUNICORN_CMD_ARGS")
     assert all_ungated_with("root `railway.json`")
+
+
+def _normalized(path_text: str) -> str:
+    """Collapse whitespace for order assertions over wrapped guidance prose."""
+    return " ".join(path_text.split())
+
+
+def test_pre_write_baseline_precedes_phase5_preparation_and_checklist_writes() -> None:
+    """Phase 5 captures the baseline before its first preparation writes."""
+    procedure = _normalized(PROCEDURE.read_text(encoding="utf-8"))
+    assert procedure.index(
+        "capture the same-target recovery baseline for every service"
+    ) < procedure.index("disable the platform's auto-deploy on every service")
+    checklist = procedure.split("Phase 5 — Deploy (operator)", 1)[1]
+    assert checklist.index(
+        "Same-target recovery baseline captured before the first remote mutation"
+    ) < checklist.index("Auto-deploy disabled on every service")
+    assert checklist.index("Auto-deploy disabled on every service") < checklist.index(
+        "Every service (develop included) has runtime role vars"
+    )
+    assert checklist.index(
+        "Preview gate passed before invoking deploy"
+    ) < checklist.index("First deploy per service via quickscale deploy railway")
+
+
+def test_maintenance_paths_gate_baseline_and_preview_unconditionally() -> None:
+    """Maintenance gates even when no new module variables are set."""
+    procedure = _normalized(PROCEDURE.read_text(encoding="utf-8"))
+    numbered = procedure.split(
+        "5. Prove and retain the baseline before the merge can deploy,", 1
+    )[1].split("## 4. Slicing, review and tickets", 1)[0]
+    assert "capture the immutable baseline record" in numbered
+    assert numbered.index("disable auto-deploy") < numbered.index("then merge;")
+    assert numbered.index("preview gate") < numbered.index("then deploy.")
+    checklist = procedure.split("### Maintenance checklist", 1)[1]
+    env_item = checklist.split("[ ] Env vars set in Railway", 1)[1].split("[ ]", 1)[0]
+    assert env_item.index(
+        "recovery record captured and variable-name/volume inventory"
+    ) < env_item.index("pinned to the proved IDs")
+    deploy_item = checklist.split(
+        "[ ] Intended environment linked and proved active and baseline record",
+        1,
+    )[1]
+    assert (
+        "and inventory captured before the merge can deploy, even"
+        " when no new module variables were set" in deploy_item
+    )
+    assert deploy_item.index(
+        "auto-deploy disabled on affected targets"
+    ) < deploy_item.index("then merged;")
+    assert "preview gate passed before invoking" in deploy_item
+
+
+def test_first_adoption_retries_reconcile_and_preview_before_redeploy() -> None:
+    """Retry instructions reconcile remote writes before any redeploy."""
+    settings = _normalized(SERVICE_SETTINGS.read_text(encoding="utf-8"))
+    step_six = settings.split("6. Record the verified settings", 1)[1]
+    assert step_six.index("reconcile every remote effect") < step_six.index(
+        "re-run the exact command the refusal printed"
+    )
+    assert "fresh same-target preview" in step_six
+    sdk = settings.split("A missing SDK fails the plan", 1)[1].split("## Offline", 1)[0]
+    assert sdk.index("reconcile any remote writes") < sdk.index("re-run the deploy")
+    assert "fresh same-target preview under step 5" in sdk
+    assert sdk.index("fresh same-target preview under step 5") < sdk.index(
+        "re-run the deploy"
+    )
+
+
+def test_readback_diagnostics_reconcile_and_preview_before_rerun() -> None:
+    """Emitted readback refusals route through reconciliation and preview."""
+    source = (
+        ROOT / "quickscale_cli/src/quickscale_cli/commands/_deploy_service_config.py"
+    ).read_text(encoding="utf-8")
+    for marker in (
+        "Unable to verify the applied Railway settings",
+        "do not match the project contract",
+    ):
+        segment = source.split(marker, 1)[1][:1100]
+        assert segment.index("reconcile every remote") < segment.index("then re-run")
+        assert segment.index("against the recovery baseline") < segment.index(
+            "then re-run"
+        )
+        assert segment.index("same-target preview") < segment.index("then re-run")
+
+
+def test_generated_handoff_routes_through_recovery_and_preview_gates() -> None:
+    """Generated handoff actions capture the baseline and preview first."""
+    surfaces = (
+        (HANDOFF_SOURCE, 'action="set-module-env-vars"', 'action="deploy-and-verify"'),
+        (HANDOFF_FIXTURE, "`set-module-env-vars`", "`deploy-and-verify`"),
+    )
+    for surface, set_marker, deploy_marker in surfaces:
+        text = _normalized(surface.read_text(encoding="utf-8"))
+        set_env = text.split(set_marker, 1)[1].split(deploy_marker, 1)[0]
+        assert set_env.index("capture the same-target recovery record") < set_env.index(
+            "pin each write"
+        )
+        deploy = text.split(deploy_marker, 1)[1]
+        assert deploy.index("record the project ID") < deploy.index(
+            "capture the same-target recovery record"
+        )
+        assert deploy.index("capture the same-target recovery record") < deploy.index(
+            "pass a same-target `railway config plan` preview"
+        )
+        assert deploy.index(
+            "pass a same-target `railway config plan` preview"
+        ) < deploy.index("The deploy prints the config plan")
+
+
+def test_rollback_cases_are_exclusive_and_preserve_the_first_baseline() -> None:
+    """Undo-plus-revert requires a sole clear; the baseline never recaptures."""
+    settings = _normalized(SERVICE_SETTINGS.read_text(encoding="utf-8"))
+    rollback = settings.split("Rollback of the adoption patch", 1)[1].split(
+        "## Existing Services: Cutover", 1
+    )[0]
+    assert "that is the sole remote effect" in rollback
+    assert "restore removed mounts and the recorded trigger state" in rollback
+    assert "digest-compare every variable against the recovery record" in rollback
+    assert (
+        "first record per target stays unchanged as the rollback baseline" in settings
+    )
+    procedure = _normalized(PROCEDURE.read_text(encoding="utf-8"))
+    step_nine = procedure.split("9. Before any deployment", 1)[1].split(
+        "10. Before invoking", 1
+    )[0]
+    assert (
+        "That first record per target stays unchanged as the rollback baseline"
+        in step_nine
+    )

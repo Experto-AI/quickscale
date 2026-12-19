@@ -400,8 +400,10 @@ def _render_and_refuse_railway_plan(
     def cannot_prove_safe(detail: str) -> click.ClickException:
         return click.ClickException(
             "Railway config plan returned output the deploy cannot prove safe "
-            f"({detail}); nothing was applied. Upgrade the Railway CLI and "
-            f"re-run '{retry}'."
+            f"({detail}); nothing was applied. Reconcile every remote effect "
+            "that ran against the recovery baseline and pass a fresh same-target "
+            "preview (stop on a failed, destructive, out-of-contract or unproved "
+            f"preview), upgrade the Railway CLI, then re-run '{retry}'."
         )
 
     try:
@@ -469,7 +471,9 @@ def _render_and_refuse_railway_plan(
             + "\n".join(f"   \u2022 {change['summary']}" for change in deletions)
             + "\nDeclare every resource the environment must keep in "
             ".railway/railway.py, or delete it in Railway deliberately, "
-            f"then re-run '{retry}'."
+            "reconcile every remote effect that ran against the recovery "
+            "baseline and pass a fresh same-target preview (stop on a failed, "
+            f"destructive, out-of-contract or unproved preview), then re-run '{retry}'."
         )
 
     out_of_contract: list[dict[str, Any]] = []
@@ -504,8 +508,10 @@ def _render_and_refuse_railway_plan(
             )
         lines.append(
             "The generated file owns only the contract's settings; manage "
-            "the other setting deliberately in Railway, then re-run "
-            f"'{retry}'."
+            "the other setting deliberately in Railway, reconcile every remote "
+            "effect that ran against the recovery baseline and pass a fresh "
+            "same-target preview (stop on a failed, destructive, out-of-contract "
+            f"or unproved preview), then re-run '{retry}'."
         )
         raise click.ClickException("\n".join(lines))
 
@@ -749,7 +755,10 @@ def _apply_service_settings_step(
         raise click.ClickException(
             f"Unable to verify the applied Railway settings: {error}; "
             "nothing was uploaded. Confirm in the Railway dashboard that any "
-            "staged patch has applied (or is discarded), then re-run "
+            "staged patch has applied (or is discarded), reconcile every remote "
+            "effect that ran against the recovery baseline and pass a fresh "
+            "same-target preview (stop on a failed, destructive, out-of-contract "
+            "or unproved preview), then re-run "
             f"'quickscale deploy railway --project-name {app_service}{retry_flags}'; "
             "it re-plans, re-applies and verifies the readback before uploading."
         ) from error
@@ -776,7 +785,10 @@ def _apply_service_settings_step(
             "patch instead of applying it); nothing was uploaded:\n"
             + "\n".join(f"   • {mismatch}" for mismatch in mismatches)
             + "\nConfirm in the Railway dashboard that the staged patch has "
-            f"applied (or is discarded), then re-run 'quickscale deploy "
+            "applied (or is discarded), reconcile every remote effect that ran "
+            "against the recovery baseline and pass a fresh same-target preview "
+            "(stop on a failed, destructive, out-of-contract or unproved "
+            f"preview), then re-run 'quickscale deploy "
             f"railway --project-name {app_service}{retry_flags}'; it re-plans, re-applies "
             "and verifies the readback before uploading."
         )
