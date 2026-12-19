@@ -353,6 +353,13 @@ def _snapshot_release_summary(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_EXPECTED_SIDECAR_MANIFEST_STATUSES: dict[str, str] = {
+    _primitives._MEDIA_SYNC_MANIFEST_FILENAME: "ready",
+    _primitives._ENV_VAR_MANIFEST_FILENAME: "ready",
+    _primitives._RELEASE_METADATA_FILENAME: "ready",
+}
+
+
 def _build_snapshot_full_backup_contract(
     snapshot: Any,
     *,
@@ -375,11 +382,7 @@ def _build_snapshot_full_backup_contract(
 
     required_sidecars: dict[str, dict[str, Any]] = {}
     loaded_sidecar_payloads: dict[str, dict[str, Any]] = {}
-    expected_manifest_statuses = {
-        _primitives._MEDIA_SYNC_MANIFEST_FILENAME: "ready",
-        _primitives._ENV_VAR_MANIFEST_FILENAME: "ready",
-        _primitives._RELEASE_METADATA_FILENAME: "ready",
-    }
+    expected_manifest_statuses = _EXPECTED_SIDECAR_MANIFEST_STATUSES
 
     for filename in _primitives._REQUIRED_SNAPSHOT_SIDECAR_FILENAMES:
         raw_descriptor = sidecars.get(filename)

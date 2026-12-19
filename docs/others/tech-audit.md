@@ -120,7 +120,7 @@ items:
   - {"id": "social-missing-table-savepoint", "status": "open", "severity": "S3", "category": "VI", "title": "Missing Social tables break the documented empty response", "effort": "Small", "confidence": "High", "reality": "generated-social", "anchors": ["quickscale_modules/social/src/quickscale_modules_social/services.py", "quickscale_modules/social/src/quickscale_modules_social/_cache.py"], "fix_files": ["quickscale_modules/social/src/quickscale_modules_social/services.py", "quickscale_modules/social/tests/test_services.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
   - {"id": "listings-filter-stale-head", "status": "open", "severity": "S4", "category": "I", "title": "Enhanced Listings filtering leaves stale page metadata", "effort": "Small", "confidence": "High", "reality": "generated-listings", "anchors": ["quickscale_modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/listing_list.html", "quickscale_modules/listings/src/quickscale_modules_listings/views.py"], "fix_files": ["quickscale_modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/listing_list.html", "quickscale_modules/listings/tests/test_templates.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
   - {"id": "partial-save-publishes-markers", "status": "open", "severity": "S4", "category": "I", "title": "A draft can acquire publication history from an unsaved status", "effort": "Small", "confidence": "High", "reality": "host-model-api", "anchors": ["quickscale_modules/orgs/src/quickscale_modules_orgs/models.py", "quickscale_modules/blog/src/quickscale_modules_blog/models.py", "quickscale_modules/listings/src/quickscale_modules_listings/models.py"], "fix_files": ["quickscale_modules/orgs/src/quickscale_modules_orgs/models.py", "quickscale_modules/listings/tests/test_models.py", "quickscale_modules/blog/tests/test_models.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
-  - {"id": "hosted-e2e-chromium-cache", "status": "open", "severity": "S4", "category": "VII", "title": "Hosted E2E selects two Chromium cache paths", "effort": "Trivial", "confidence": "Medium", "reality": "hosted-ci", "anchors": [".github/workflows/verify.yml", "scripts/test_e2e.sh"], "fix_files": [".github/workflows/verify.yml"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
+  - {"id": "hosted-e2e-chromium-cache", "status": "resolved", "severity": "S4", "category": "VII", "title": "Hosted E2E selects two Chromium cache paths", "effort": "Trivial", "confidence": "Medium", "reality": "hosted-ci", "anchors": [".github/workflows/verify.yml", "scripts/test_e2e.sh"], "fix_files": [".github/workflows/verify.yml"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-19"}
   - {"id": "backup-prune-races-rollback-pin", "status": "accepted", "last_verified": "2026-12-18", "first_seen": "2026-11-20"}
   - {"id": "restore-retry-cannot-clear-after-unresolved-attempt", "status": "accepted", "last_verified": "2026-12-18", "first_seen": "2026-11-19"}
   - {"id": "account-deletion-hook-exception-text", "status": "watchlist", "last_verified": "2026-11-20"}
@@ -171,7 +171,7 @@ items:
 
 ## Summary table
 
-**17 open** · S1 0 · S2 5 · S3 9 · S4 3. All are new this pass. Three quick wins are marked below.
+**16 open** · S1 0 · S2 5 · S3 9 · S4 2. All are new this pass. Three quick wins are marked below.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
@@ -191,7 +191,6 @@ items:
 | `social-missing-table-savepoint` | S3 | VI | Missing Social tables break the documented empty response | Small | High | new |
 | `listings-filter-stale-head` | S4 | I | Enhanced Listings filtering leaves stale page metadata | Small | High | new |
 | `partial-save-publishes-markers` | S4 | I | A draft can acquire publication history from an unsaved status | Small | High | new |
-| `hosted-e2e-chromium-cache` | S4 | VII | Hosted E2E selects two Chromium cache paths | Trivial | Medium | new |
 
 ## Findings
 
@@ -351,7 +350,7 @@ S3 · VI · Small · High confidence · `generated-social`. High × Rare. With a
 
 - `listings-filter-stale-head` · `generated-listings` · `L/templates/quickscale_listings/listing_list.html:24–28,57–59` pushes a filtered URL but [swaps only results](https://htmx.org/attributes/hx-target/), losing `L/views.py:223–255`’s noindex change. Use full navigation as Blog does and compare the head with direct loading.
 - `partial-save-publishes-markers` · `host-model-api` · `O/models.py:710–725,749–797`, called by `B/models.py:512–536` and `L/models.py:167–195`, adds publication markers when a host sets published in memory but saves only price or excerpt. Use the persisted status for omitted fields and prove a never-published draft still yields 404 instead of 410.
-- `hosted-e2e-chromium-cache` · `hosted-ci` · `.github/workflows/verify.yml:1135–1137,1148–1153` and `scripts/test_e2e.sh:1107–1127` install twice. Playwright 1.61.0 resolves a literal tilde in the second step relative to the workspace. Remove the override and compare cold-run download paths. Actual transfers unmeasured. Assumes cold caches and literal environment values. A shared resolved directory would remove this finding.
+- `hosted-e2e-chromium-cache` · `hosted-ci` · `.github/workflows/verify.yml:1135–1137,1148–1153` and `scripts/test_e2e.sh:1107–1127` install twice. Playwright 1.61.0 resolves a literal tilde in the second step relative to the workspace. Remove the override and compare cold-run download paths. Actual transfers unmeasured. Assumes cold caches and literal environment values. A shared resolved directory would remove this finding. **Resolved** (QST55, 2026-12-19): the hosted run step carries no browsers-path override, so both installs resolve Playwright's default location (measured cold with `playwright install --dry-run`: unset resolves under `$HOME/.cache/ms-playwright`, while the removed literal tilde resolved under the workspace at `$PWD/~/.cache/ms-playwright`); pin controls in `scripts/test_ci_github.py` require equal effective paths for the install and run steps.
 
 ## Safeguard matrix
 
@@ -373,7 +372,7 @@ Cells identify the responsible mechanism or the open ID. “Unknown” means the
 | Backup create and scheduled jobs | Migration preflight, external scheduler | Capture lock, staged sidecars. `backup-metadata-discards-readable-dump` | Full/dump-only/failed exit handling. Job retry and monitoring unknown |
 | Retention, pins and restore | Catalog lease, owner check, archive identity and target inventory | `backup-prune-incomplete-successor`, pin exclusion, exact restore claim, purge replay | Checked validation write and named manual escalation. Live restore and key availability unknown |
 | DR plan, execute and report | `dr-plan-unavailable-ready` | `dr-resume-target-mismatch` and `dr-env-copy-hides-follow-up` | Stored receipts, selected failures exit nonzero. Local DB versus service-specific media selection |
-| Package build, E2E and publication | Roster and pinned candidate, `manual-release-member-test-env` | Candidate smoke, `manual-testpypi-skipped-bytes`, hosted digest verification | `hosted-e2e-chromium-cache`. Real registry state unknown |
+| Package build, E2E and publication | Roster and pinned candidate, `manual-release-member-test-env` | Candidate smoke, `manual-testpypi-skipped-bytes`, hosted digest verification | Shared resolved Chromium location with a required launch. Real registry state unknown |
 
 | Outbound operation | Deadline and attempts | Completion boundary |
 |---|---|---|
@@ -389,7 +388,7 @@ Cells identify the responsible mechanism or the open ID. “Unknown” means the
 2. Combine DR planning, mixed environment results and resume identity checks in one CLI change. Share receipt fixtures. Reject incompatible prior work before copying its results.
 3. Preserve the proved Railway boundaries: the link refusal landed with QST30, and lost submission acknowledgements and domain reporting are proved in the shared deployment tests. Keep Apply linkage separate and preserve confirmation and ambiguous-outcome recovery.
 4. In parallel fix form authoring and fractional HTML input. Use a rendered browser submission in addition to the direct POST. Batch Blog and Listings URL handling with legacy-data fixtures. Coordinate the shared feed and list edits with RSS prefetch and filtering.
-5. The partial-embed snapshot, shared publication markers and Social savepoint changes are independent. Release shell changes share `scripts/publish.sh`. The workflow cache fix can ship separately.
+5. The partial-embed snapshot, shared publication markers and Social savepoint changes are independent. Release shell changes share `scripts/publish.sh`.
 
 No strict inter-PR dependencies were established. Changes to embedded modules require the supported downstream update and adoption steps. Avoid changing existing permanent URLs or automatically replaying remote work.
 
@@ -425,7 +424,7 @@ No strict inter-PR dependencies were established. Changes to embedded modules re
 | Count RSS queries, use partial model saves and exercise an actual PostgreSQL statement error | `blog-rss-related-queries`, `partial-save-publishes-markers`, `social-missing-table-savepoint` |
 | Compare a fake staging index with a same-name changed file | `manual-testpypi-skipped-bytes` (closed, QST34) |
 | Require the root Poetry interpreter in member suites, including against an unrelated active virtualenv | `manual-release-member-test-env` (closed, QST34) |
-| Compare resolved browser cache paths | `hosted-e2e-chromium-cache` |
+| Compare resolved browser cache paths | `hosted-e2e-chromium-cache` (closed, QST55) |
 
 ## Watchlist and accepted trade-offs
 
@@ -495,7 +494,6 @@ The [Operating Scale decision](../technical/decisions.md#operating-scale) at lin
 D3 answers the earlier restore question by requiring an empty or proven-compatible target. The workspace volume checks do not assume disposability. D6 preserves exact-file manual promotion. No usage data, historic image distribution, access-log policy, deployed traffic limits or Redis coverage was supplied. The old questions on those subjects provide no new evidence for reclassification. D10 limits the two deployed sites to public assets.
 
 1. Do manual `test` or `full` releases reuse a TestPyPI version after rebuilding files? Routine reuse would increase exposure for `manual-testpypi-skipped-bytes`.
-2. Do cold hosted runs resolve both Chromium installs to the same directory? A shared destination would remove `hosted-e2e-chromium-cache`.
 
 ## Coherence hand-offs
 
@@ -505,6 +503,9 @@ D3 answers the earlier restore question by requiring an empty or proven-compatib
 
 ## Reconciliation log
 
+- 2026-12-19 — `hosted-e2e-chromium-cache` · **Resolved** (QST55), verified in code and focused tests: the hosted E2E run step carries no `PLAYWRIGHT_BROWSERS_PATH` override, so the workflow `--with-deps` install, the runner install and the tests share Playwright's resolved default browsers location; cold-path measurement (`playwright install --dry-run chromium`) resolves the unset location under `$HOME/.cache/ms-playwright` and the removed literal tilde under the workspace at `$PWD/~/.cache/ms-playwright`, and the pin controls in `scripts/test_ci_github.py` require equal effective install/run paths with no tilde literal. Total open **S1 0 · S2 5 · S3 9 · S4 2**; the watchlist stays **43**; accepted **3**.
+
+- 2026-12-19 — `backup-prune-incomplete-successor` · **Progress** (QST32): a read-only completeness classifier now separates proven-complete, proven-incomplete and unknown snapshots from restore prerequisites (dump status and checksum, required sidecar descriptors and payloads, captured-media integrity), and a read-only replay selects the newest proven-complete snapshot while the independent slot retains the artifact chosen by the unchanged tiered live-artifact selector; prune preview and execution do not consume the classifier yet, so the finding stays open pending QST33. A dump whose module migration map holds no file hashes cannot classify complete while an empty project migration map stays valid, and a provenance conflict stays unknown when no reader can inspect a recorded remote copy. Controls in `quickscale_modules/backups/tests/test_services.py` and `quickscale_core/tests/test_dr_engine_snapshot_completeness.py` pass. Total open **S1 0 · S2 5 · S3 9 · S4 3**; the watchlist stays **43**; accepted **3**.
 - 2026-12-19 — `railway-upload-timeout-success`, `railway-summary-domain` · **Resolved** (QST35), verified in code and focused tests: a detached Railway submission that times out, is signalled, or is interrupted before acknowledgement fails both submitters as an unknown outcome with Railway dashboard history guidance and no automatic retry, even when variable readback succeeds, while an acknowledged detached submission still completes and the standalone deploy records its submission before dispatch so an interrupted attempt refuses a blind rerun; the deployment summary lists the public domain only from its confirmed URL and reports it unavailable with manual generation guidance otherwise, keeping the database-link bullet on its own result. Controls `TestDeployAppStep.test_timeout`, `test_railway_handles_timeout`, the four summary combination controls in `TestRemainingHelpers` and `TestStepRailwayDeployFailure.test_timeout_error` pass. Total open **S1 0 · S2 5 · S3 11 · S4 3**; the watchlist stays **43**; accepted **3**.
 
 - 2026-12-19 — `railway-deploy-after-link-failure` · **Resolved** (QST30), verified in code and focused tests: the standalone deploy proves a failed database link against the stored `DATABASE_URL` definition and refuses before the domain step, variable writes, IaC apply and upload unless it exactly matches the selected service reference, naming the guarded manual link command and re-run; a definition already carrying the exact reference proceeds. Controls `test_railway_custom_database_link_failure_shows_exact_guidance` and `test_failed_link_write_with_existing_reference_definition_proceeds` in `quickscale_cli/tests/commands/test_deployment_commands.py` pass. Total open **S1 0 · S2 6 · S3 11 · S4 4**; the watchlist stays **43**; accepted **3**.

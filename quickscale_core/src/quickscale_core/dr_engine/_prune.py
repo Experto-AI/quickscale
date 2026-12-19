@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
 from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
@@ -287,23 +288,14 @@ def _delete_artifact_files_under_lease(
             )
 
 
-def _get_retained_recovery_point_ids() -> tuple[set[int], set[int]]:
-    """Return the recovery points that prune must keep.
-
-    Retention may shrink a catalog, but it must never erase its last complete
-    recovery point or its newest live artifact: the newest ready snapshot and
-    the newest live artifact survive every prune, along with their files and
-    each other's rows.  A newer failed capture therefore cannot displace an
-    older complete snapshot.
-    """
+def _retained_ids_from_newest_points(
+    newest_snapshot: Any,
+    newest_artifact: Any,
+) -> tuple[set[int], set[int]]:
+    """Assemble retained ids from the two newest surviving points."""
     retained_snapshot_ids: set[int] = set()
     retained_artifact_ids: set[int] = set()
 
-    newest_snapshot = _persistence.get_newest_live_snapshot(
-        lambda snapshot: _restore_boundary.artifact_storage_owner_is_foreign(
-            getattr(snapshot, "authoritative_dump", None)
-        )
-    )
     if (
         newest_snapshot is not None
         and str(getattr(newest_snapshot, "status", "")) != "deleted"
@@ -312,9 +304,6 @@ def _get_retained_recovery_point_ids() -> tuple[set[int], set[int]]:
         if newest_snapshot.authoritative_dump_id is not None:
             retained_artifact_ids.add(newest_snapshot.authoritative_dump_id)
 
-    newest_artifact = _persistence.get_newest_live_artifact(
-        _restore_boundary.artifact_storage_owner_is_foreign
-    )
     if newest_artifact is not None:
         linked_snapshot = _state._get_authoritative_snapshot_for_artifact(
             newest_artifact
@@ -333,6 +322,94 @@ def _get_retained_recovery_point_ids() -> tuple[set[int], set[int]]:
                 retained_snapshot_ids.add(linked_snapshot.pk)
 
     return retained_snapshot_ids, retained_artifact_ids
+
+
+def _get_retained_recovery_point_ids() -> tuple[set[int], set[int]]:
+    """Return the recovery points that prune must keep.
+
+    Retention may shrink a catalog, but it must never erase its last complete
+    recovery point or its newest live artifact: the newest ready snapshot and
+    the newest live artifact survive every prune, along with their files and
+    each other's rows.  A newer failed capture therefore cannot displace an
+    older complete snapshot.
+    """
+    newest_snapshot = _persistence.get_newest_live_snapshot(
+        lambda snapshot: _restore_boundary.artifact_storage_owner_is_foreign(
+            getattr(snapshot, "authoritative_dump", None)
+        )
+    )
+    newest_artifact = _persistence.get_newest_live_artifact(
+        _restore_boundary.artifact_storage_owner_is_foreign
+    )
+    return _retained_ids_from_newest_points(newest_snapshot, newest_artifact)
+
+
+@dataclass(frozen=True)
+class _ClassifierRetainedRecoveryPoints:
+    """Read-only retained-id replay using the completeness classifier."""
+
+    snapshot_ids: frozenset[int]
+    artifact_ids: frozenset[int]
+    complete_snapshot_id: int | None
+
+
+def _get_retained_recovery_point_ids_by_classifier(
+    remote_reader: Callable[[str], Any] | None = None,
+) -> _ClassifierRetainedRecoveryPoints:
+    """Replay both retention slots with a classifier-selected complete snapshot.
+
+    Slot one is the newest snapshot the completeness classifier proves
+    complete, selected newest-first independently of the dump tiers the
+    catalog selector applies; slot two is the artifact chosen by the
+    unchanged tiered live-artifact selector, so a newer snapshot proven
+    incomplete cannot displace the older complete point in slot one.
+    This writes nothing and ``prune_expired_backups`` does not consume
+    it yet.
+    """
+    from quickscale_core.dr_engine import _completeness as _completeness_module
+
+    newest_snapshot = None
+    for snapshot in reversed(list(_persistence.iter_retained_snapshots())):
+        if _restore_boundary.artifact_storage_owner_is_foreign(
+            getattr(snapshot, "authoritative_dump", None)
+        ):
+            continue
+        if (
+            _completeness_module.classify_snapshot_completeness(
+                snapshot, remote_reader=remote_reader
+            ).status
+            == "complete"
+        ):
+            newest_snapshot = snapshot
+            break
+    try:
+        newest_artifact = _persistence.get_newest_live_artifact(
+            _restore_boundary.artifact_storage_owner_is_foreign
+        )
+    except OSError as exc:
+        # The unchanged live-artifact selector propagates storage inspection
+        # failures instead of treating unreadable storage as absent.  The
+        # replay refuses explicitly rather than returning a partial result
+        # that looks like an empty retention set.
+        raise BackupRestoreBlocked(
+            "Retention replay refused because live-artifact selection "
+            f"could not inspect backing storage ({type(exc).__name__}); "
+            "restore storage access and retry the replay."
+        ) from exc
+    snapshot_ids, artifact_ids = _retained_ids_from_newest_points(
+        newest_snapshot, newest_artifact
+    )
+    complete_snapshot_id = (
+        newest_snapshot.pk
+        if newest_snapshot is not None
+        and str(getattr(newest_snapshot, "status", "")) != "deleted"
+        else None
+    )
+    return _ClassifierRetainedRecoveryPoints(
+        snapshot_ids=frozenset(snapshot_ids),
+        artifact_ids=frozenset(artifact_ids),
+        complete_snapshot_id=complete_snapshot_id,
+    )
 
 
 def _is_retained_snapshot(snapshot: Any, retained_snapshot_ids: set[int]) -> bool:

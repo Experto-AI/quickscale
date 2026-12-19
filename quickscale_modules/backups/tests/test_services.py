@@ -27,6 +27,8 @@ from django.test import override_settings
 from django.utils import timezone as django_timezone
 
 import quickscale_core.dr_engine._connection as _connection
+import quickscale_core.dr_engine._completeness as dr_completeness
+import quickscale_core.dr_engine._prune as dr_prune
 import quickscale_modules_backups.services as backup_services
 from quickscale_core.runtime import BackupStageError
 from quickscale_modules_backups._settings import build_policy_snapshot_from_settings
@@ -302,6 +304,34 @@ def _create_current_recovery_point(
         child_descriptors_json={},
     )
     return artifact, snapshot
+
+
+def _create_complete_snapshot_pair(
+    initiated_by: AbstractBaseUser,
+    *,
+    base: datetime,
+) -> tuple[
+    tuple[BackupArtifact, BackupSnapshot], tuple[BackupArtifact, BackupSnapshot]
+]:
+    """Create complete A (older) then B (newer) snapshots for retention replay tests."""
+    pair: list[tuple[BackupArtifact, BackupSnapshot]] = []
+    for days in (40, 35):
+        artifact = create_backup(
+            initiated_by=initiated_by,
+            trigger="manual",
+            now=base - timedelta(days=days),
+        )
+        snapshot = _get_authoritative_snapshot(artifact)
+        BackupArtifact.objects.filter(pk=artifact.pk).update(
+            created_at=base - timedelta(days=days)
+        )
+        BackupSnapshot.objects.filter(pk=snapshot.pk).update(
+            created_at=base - timedelta(days=days)
+        )
+        artifact.refresh_from_db()
+        snapshot.refresh_from_db()
+        pair.append((artifact, snapshot))
+    return pair[0], pair[1]
 
 
 @pytest.mark.django_db
@@ -1845,6 +1875,324 @@ class TestBackupLifecycle:
         assert Path(failed_snapshot.local_root_path).exists()
         assert Path(complete.local_path).exists()
         assert Path(failed.local_path).exists()
+
+    @pytest.mark.django_db(transaction=True)
+    @pytest.mark.parametrize("sabotage", ["unlink", "failed_descriptor"])
+    def test_classifier_selects_complete_a_when_b_verification_sidecar_missing(
+        self,
+        superuser: AbstractBaseUser,
+        backup_policy: BackupPolicy,
+        local_backup_settings: Path,
+        sabotage: str,
+    ) -> None:
+        """B missing its verification sidecar is proven incomplete; A stays selected."""
+        backup_policy.local_directory = str(local_backup_settings)
+        backup_policy.save(update_fields=["local_directory", "updated_at"])
+        (a_artifact, a_snapshot), (b_artifact, b_snapshot) = (
+            _create_complete_snapshot_pair(superuser, base=datetime.now(timezone.utc))
+        )
+        verification_path = (
+            Path(b_snapshot.local_root_path) / "promotion-verification.json"
+        )
+        if sabotage == "unlink":
+            verification_path.unlink()
+        else:
+            descriptors = {
+                **b_snapshot.child_descriptors_json,
+                "sidecars": {
+                    **b_snapshot.child_descriptors_json["sidecars"],
+                    "promotion-verification.json": {
+                        **b_snapshot.child_descriptors_json["sidecars"][
+                            "promotion-verification.json"
+                        ],
+                        "status": BackupSnapshot.Status.FAILED,
+                    },
+                },
+            }
+            BackupSnapshot.objects.filter(pk=b_snapshot.pk).update(
+                child_descriptors_json=descriptors
+            )
+            b_snapshot.refresh_from_db()
+
+        a_classification = dr_completeness.classify_snapshot_completeness(a_snapshot)
+        b_classification = dr_completeness.classify_snapshot_completeness(b_snapshot)
+        replay = dr_prune._get_retained_recovery_point_ids_by_classifier()
+
+        assert a_classification.status == "complete"
+        assert a_classification.issues == ()
+        assert a_classification.unknowns == ()
+        assert b_classification.status == "incomplete"
+        assert any(
+            "promotion-verification.json" in issue for issue in b_classification.issues
+        )
+        assert replay.complete_snapshot_id == a_snapshot.pk
+        assert a_snapshot.pk in replay.snapshot_ids
+        assert a_artifact.pk in replay.artifact_ids
+        # The independent slot retains the tiered selector's chosen artifact.
+        assert b_artifact.pk in replay.artifact_ids
+        # Classification and replay are read-only: rows and bytes are unchanged.
+        a_snapshot.refresh_from_db()
+        b_snapshot.refresh_from_db()
+        a_artifact.refresh_from_db()
+        b_artifact.refresh_from_db()
+        assert a_snapshot.status == BackupSnapshot.Status.READY
+        assert b_snapshot.status == BackupSnapshot.Status.READY
+        assert a_artifact.status == BackupArtifact.Status.READY
+        assert b_artifact.status == BackupArtifact.Status.READY
+        assert Path(a_artifact.local_path).exists()
+        assert Path(b_artifact.local_path).exists()
+
+    @pytest.mark.django_db(transaction=True)
+    def test_classifier_remote_only_verification_sidecar_is_unknown_until_reader_proves_it(
+        self,
+        superuser: AbstractBaseUser,
+        backup_policy: BackupPolicy,
+        local_backup_settings: Path,
+    ) -> None:
+        """A recorded remote key alone never proves a sidecar; reader outcomes decide."""
+        backup_policy.local_directory = str(local_backup_settings)
+        backup_policy.save(update_fields=["local_directory", "updated_at"])
+        (a_artifact, a_snapshot), (b_artifact, b_snapshot) = (
+            _create_complete_snapshot_pair(superuser, base=datetime.now(timezone.utc))
+        )
+        verification_path = (
+            Path(b_snapshot.local_root_path) / "promotion-verification.json"
+        )
+        original_payload = json.loads(verification_path.read_text(encoding="utf-8"))
+        verification_path.unlink()
+        remote_key = "ops/backups/promotion-verification.json"
+        descriptors = {
+            **b_snapshot.child_descriptors_json,
+            "sidecars": {
+                **b_snapshot.child_descriptors_json["sidecars"],
+                "promotion-verification.json": {
+                    **b_snapshot.child_descriptors_json["sidecars"][
+                        "promotion-verification.json"
+                    ],
+                    "remote_key": remote_key,
+                },
+            },
+        }
+        BackupSnapshot.objects.filter(pk=b_snapshot.pk).update(
+            child_descriptors_json=descriptors
+        )
+        b_snapshot.refresh_from_db()
+
+        without_reader = dr_completeness.classify_snapshot_completeness(b_snapshot)
+        assert without_reader.status == "unknown"
+        assert any(
+            "promotion-verification.json" in unknown
+            for unknown in without_reader.unknowns
+        )
+
+        reader_calls: list[str] = []
+
+        def failing_reader(key: str) -> None:
+            reader_calls.append(key)
+            raise RuntimeError("object storage offline")
+
+        with_failing_reader = dr_completeness.classify_snapshot_completeness(
+            b_snapshot, remote_reader=failing_reader
+        )
+        assert with_failing_reader.status == "unknown"
+        assert reader_calls == [remote_key]
+
+        replay = dr_prune._get_retained_recovery_point_ids_by_classifier(
+            remote_reader=failing_reader
+        )
+        assert replay.complete_snapshot_id == a_snapshot.pk
+        assert b_artifact.pk in replay.artifact_ids
+
+        absent = dr_completeness.classify_snapshot_completeness(
+            b_snapshot, remote_reader=lambda key: None
+        )
+        assert absent.status == "incomplete"
+
+        def payload_reader(key: str) -> dict[str, Any]:
+            assert key == remote_key
+            return original_payload
+
+        proven = dr_completeness.classify_snapshot_completeness(
+            b_snapshot, remote_reader=payload_reader
+        )
+        assert proven.status == "complete"
+        del a_artifact
+
+    @pytest.mark.django_db(transaction=True)
+    def test_classifier_marks_missing_captured_media_incomplete(
+        self,
+        superuser: AbstractBaseUser,
+        backup_policy: BackupPolicy,
+        local_backup_settings: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A captured media file deleted from the snapshot is proven incomplete."""
+        backup_policy.local_directory = str(local_backup_settings)
+        backup_policy.save(update_fields=["local_directory", "updated_at"])
+        base = datetime.now(timezone.utc)
+        a_artifact = create_backup(
+            initiated_by=superuser, trigger="manual", now=base - timedelta(days=40)
+        )
+        a_snapshot = _get_authoritative_snapshot(a_artifact)
+        media_root = tmp_path / "media-root"
+        media_root.mkdir(parents=True)
+        (media_root / "hello.txt").write_text("media-bytes", encoding="utf-8")
+        monkeypatch.setattr(settings, "MEDIA_ROOT", str(media_root))
+        b_artifact = create_backup(
+            initiated_by=superuser, trigger="manual", now=base - timedelta(days=35)
+        )
+        b_snapshot = _get_authoritative_snapshot(b_artifact)
+        for artifact, snapshot, days in (
+            (a_artifact, a_snapshot, 40),
+            (b_artifact, b_snapshot, 35),
+        ):
+            BackupArtifact.objects.filter(pk=artifact.pk).update(
+                created_at=base - timedelta(days=days)
+            )
+            BackupSnapshot.objects.filter(pk=snapshot.pk).update(
+                created_at=base - timedelta(days=days)
+            )
+            artifact.refresh_from_db()
+            snapshot.refresh_from_db()
+        captured_media = Path(b_snapshot.local_root_path) / "media" / "hello.txt"
+        assert captured_media.exists()
+        captured_media.unlink()
+
+        b_classification = dr_completeness.classify_snapshot_completeness(b_snapshot)
+
+        assert b_classification.status == "incomplete"
+        assert any(
+            "captured media file is missing" in issue
+            for issue in b_classification.issues
+        )
+        replay = dr_prune._get_retained_recovery_point_ids_by_classifier()
+        assert replay.complete_snapshot_id == a_snapshot.pk
+
+    @pytest.mark.django_db(transaction=True)
+    def test_classifier_without_any_complete_set_selects_no_complete_snapshot(
+        self,
+        superuser: AbstractBaseUser,
+        backup_policy: BackupPolicy,
+        local_backup_settings: Path,
+    ) -> None:
+        """With no proven-complete snapshot, replay selects none but keeps the dump slot."""
+        backup_policy.local_directory = str(local_backup_settings)
+        backup_policy.save(update_fields=["local_directory", "updated_at"])
+        (a_artifact, a_snapshot), (b_artifact, b_snapshot) = (
+            _create_complete_snapshot_pair(superuser, base=datetime.now(timezone.utc))
+        )
+        del a_artifact
+        for snapshot in (a_snapshot, b_snapshot):
+            (Path(snapshot.local_root_path) / "promotion-verification.json").unlink()
+
+        assert (
+            dr_completeness.classify_snapshot_completeness(a_snapshot).status
+            == "incomplete"
+        )
+        assert (
+            dr_completeness.classify_snapshot_completeness(b_snapshot).status
+            == "incomplete"
+        )
+
+        replay = dr_prune._get_retained_recovery_point_ids_by_classifier()
+
+        assert replay.complete_snapshot_id is None
+        assert a_snapshot.pk not in replay.snapshot_ids
+        # The independent slot retains the tiered selector's chosen artifact.
+        assert b_artifact.pk in replay.artifact_ids
+        assert b_snapshot.pk in replay.snapshot_ids
+
+    @pytest.mark.django_db(transaction=True)
+    def test_classifier_selects_b_once_its_verification_sidecar_is_repaired(
+        self,
+        superuser: AbstractBaseUser,
+        backup_policy: BackupPolicy,
+        local_backup_settings: Path,
+    ) -> None:
+        """Repairing B's missing verification sidecar makes B the selected complete point."""
+        backup_policy.local_directory = str(local_backup_settings)
+        backup_policy.save(update_fields=["local_directory", "updated_at"])
+        (a_artifact, a_snapshot), (b_artifact, b_snapshot) = (
+            _create_complete_snapshot_pair(superuser, base=datetime.now(timezone.utc))
+        )
+        del a_artifact
+        verification_path = (
+            Path(b_snapshot.local_root_path) / "promotion-verification.json"
+        )
+        original_bytes = verification_path.read_bytes()
+        verification_path.unlink()
+        assert (
+            dr_completeness.classify_snapshot_completeness(b_snapshot).status
+            == "incomplete"
+        )
+
+        verification_path.write_bytes(original_bytes)
+
+        assert (
+            dr_completeness.classify_snapshot_completeness(b_snapshot).status
+            == "complete"
+        )
+        replay = dr_prune._get_retained_recovery_point_ids_by_classifier()
+        assert replay.complete_snapshot_id == b_snapshot.pk
+        assert b_artifact.pk in replay.artifact_ids
+        assert a_snapshot.pk not in replay.snapshot_ids
+
+    @pytest.mark.django_db(transaction=True)
+    def test_classifier_failed_dump_checksum_mismatch_is_incomplete_until_remote_copy(
+        self,
+        superuser: AbstractBaseUser,
+        backup_policy: BackupPolicy,
+        local_backup_settings: Path,
+    ) -> None:
+        """A condemned failed dump is proven incomplete; a remote copy makes it unknown."""
+        backup_policy.local_directory = str(local_backup_settings)
+        backup_policy.save(update_fields=["local_directory", "updated_at"])
+        (_a_artifact, _a_snapshot), (b_artifact, b_snapshot) = (
+            _create_complete_snapshot_pair(superuser, base=datetime.now(timezone.utc))
+        )
+        b_path = Path(b_artifact.local_path)
+        b_path.write_bytes(b_path.read_bytes() + b"corrupt")
+        issues = validate_backup_artifact(b_artifact)
+        assert "checksum mismatch detected" in issues
+        b_artifact.refresh_from_db()
+        assert b_artifact.status == BackupArtifact.Status.FAILED
+
+        condemned = dr_completeness.classify_snapshot_completeness(b_snapshot)
+        assert condemned.status == "incomplete"
+        assert any("checksum" in issue for issue in condemned.issues)
+
+        b_artifact.remote_key = "ops/backups/b-backup.dump"
+        b_artifact.save(update_fields=["remote_key", "updated_at"])
+        b_snapshot.refresh_from_db()
+        with_remote = dr_completeness.classify_snapshot_completeness(b_snapshot)
+        assert with_remote.status == "unknown"
+
+    @pytest.mark.django_db(transaction=True)
+    def test_classifier_ready_dump_truncated_is_incomplete_and_replay_selects_a(
+        self,
+        superuser: AbstractBaseUser,
+        backup_policy: BackupPolicy,
+        local_backup_settings: Path,
+    ) -> None:
+        """A truncated ready dump fails restore integrity checks despite its status."""
+        backup_policy.local_directory = str(local_backup_settings)
+        backup_policy.save(update_fields=["local_directory", "updated_at"])
+        (a_artifact, a_snapshot), (b_artifact, b_snapshot) = (
+            _create_complete_snapshot_pair(superuser, base=datetime.now(timezone.utc))
+        )
+        Path(b_artifact.local_path).write_bytes(b"")
+        b_artifact.refresh_from_db()
+        assert b_artifact.status == BackupArtifact.Status.READY
+
+        b_classification = dr_completeness.classify_snapshot_completeness(b_snapshot)
+        replay = dr_prune._get_retained_recovery_point_ids_by_classifier()
+
+        assert b_classification.status == "incomplete"
+        assert any("checksum" in issue for issue in b_classification.issues)
+        assert replay.complete_snapshot_id == a_snapshot.pk
+        assert b_artifact.pk in replay.artifact_ids
+        del a_artifact
 
     @pytest.mark.django_db(transaction=True)
     def test_prune_keeps_the_last_complete_snapshot_when_a_newer_dump_fails_validation(
