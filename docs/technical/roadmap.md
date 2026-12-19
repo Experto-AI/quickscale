@@ -261,8 +261,8 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST18 | in progress; parked at 300ffd715 | resume after root and state handoff; 2026-12-18 triage kept F-009 only; last cycle | task + vintage + rollback review | clean review of b3b445a38..HEAD in queue | QST36 |
-| 2 | QST36 | in progress in `quickscale-wt-track2` (1 commits ahead) | — | task + plan/status/apply migration fixtures | clean review in queue | — |
-| 3 | QST32 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: QST46 landed on v91 | task + Backups retention and fake remote tests | clean review in queue | — |
+| 2 | QST36 | in progress in `quickscale-wt-track2` (dirty tree) | — | task + plan/status/apply migration fixtures | clean review in queue | — |
+| 3 | QST32 | in progress in `quickscale-wt-track3` (dirty tree) | no: user triage of the open findings | task + Backups retention and fake remote tests | after a clean review of 01df86b22..HEAD, serialized queue | — |
 | 4 | QST70 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + generated-project lane and offline site configuration comparisons | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
@@ -511,8 +511,22 @@ policy. The default threat model in Rules applies throughout.
   **Files** `quickscale_cli/src/quickscale_cli/commands/_generation_target.py`, `quickscale_cli/src/quickscale_cli/commands/apply_support.py`, `quickscale_cli/src/quickscale_cli/commands/_context.py`, `quickscale_cli/src/quickscale_cli/commands/_plan_validation.py`, `quickscale_cli/src/quickscale_cli/commands/_status_context.py`.
   **Acceptance** Before and after the migration swap the version-suffixed parent owns the lock and journal. Test missing and occupied children, parent recovery, symlinks and explicit standalone creation. Never create an unintended child.
   **Dependencies** Independent.
-  **Sizing** Trace path selection and refusal through CLI fixtures. No move or rename.
+  **Sizing** Remaining criteria are five bounded fixes over the checkpointed delta (review-base..HEAD re-review included); one Tier 2-full dispatch with the resume note, no re-discovery.
   **Gate** Task + plan/status/apply migration fixtures.
+  **Progress** Checkpoint `4416d9aab` on `wt-track2`, not merged, green (48 focused tests).
+  Two cycles ended without a clean round. **Triage 2026-12-19 (user):** keep (1), (4), (5);
+  defer (2); drop (3). One more cycle for the kept criteria; verify each finding against the
+  current tree before fixing.
+  **Closure criteria** (1) Interrupted force-swap retry refuses before publication naming the exact
+  stranded backup and manual step on every target (beside-config and fallback alike), distinguishes
+  completed from partial installs durably, and regresses both interruption points; if the partial-install
+  proof becomes another hole hunt, close the fallback-root case and defer partial installs.
+  (4) Status reports a pending stranded backup by reusing (1)'s check instead of advising plain apply.
+  (5) Status Docker probes run in the resolved project root (one-line fix and a unit test; no
+  launcher-to-child test).
+  **Deferred by triage** (2) status/apply child-target disagreement for slug-named-parent and
+  symlinked-YAML cases; (3) status banner ordering under combined slug+version drift (dropped).
+  **Resume** Read `git log -1 4416d9aab` first; next delivery reviews `91cc30315..HEAD` as one delta.
   why → arch `project-target-identity-unbound`
 
 - [ ] **QST43 — Make stock Forms answerable in a browser. Tier 2-full, Track 2.**
@@ -621,11 +635,15 @@ policy. The default threat model in Rules applies throughout.
 
 - [ ] **QST32 — Prove which recovery points must survive prune. Tier 2-full, Track 3.**
   Before publication. **Scope** Add a read-only completeness classifier using restore prerequisites. Replay the two retention slots without touching deletion paths.
-  **Files** `quickscale_core/src/quickscale_core/dr_engine/_prune.py`, `quickscale_core/src/quickscale_core/dr_engine/_report.py`, `quickscale_modules/backups/src/quickscale_modules_backups/_persistence_snapshots.py`, `quickscale_modules/backups/tests/test_services.py`.
+  **Files** `quickscale_core/src/quickscale_core/dr_engine/_prune.py`, `quickscale_core/src/quickscale_core/dr_engine/_report.py`, `quickscale_core/src/quickscale_core/dr_engine/_completeness.py`, `quickscale_core/src/quickscale_core/dr_engine/_completeness_media.py`, `quickscale_modules/backups/src/quickscale_modules_backups/_persistence_snapshots.py`, `quickscale_modules/backups/tests/test_services.py`, `quickscale_core/tests/test_dr_engine_snapshot_completeness.py`.
   **Acceptance** With complete A then newer B missing a verification sidecar, select A and protect B’s readable dump. Exercise remote read errors, missing media, no complete set and repaired B. Distinguish unknown from proven incomplete.
   **Dependencies** Independent.
-  **Sizing** Storage adapters and later append failures need investigation in fixtures.
+  **Sizing** Three bounded proof fixes over the checkpointed delta (review-base..HEAD re-review included); one Tier 2-full dispatch after triage, no re-discovery.
   **Gate** Task + Backups retention and fake remote tests.
+  **Progress** Checkpoint `b8db0b4d01b8d0b5d012dc0dee56a6a19f2f7f97` on `wt-track3`, not merged, green (core 55 + backups classifier 8 focused tests). Two cycles ended without a clean round. **Triage 2026-12-19 (user):** keep (1); keep (2) after verifying it against the current tree (the no-reader case already returns unknown); defer (3) and the joint multi-sidecar remote combinations. One more cycle for the kept criteria; verify each finding before fixing.
+  **Closure criteria** (1) Dump manifest identity: a dump whose recorded module migration map holds no file hashes at all cannot classify complete (an empty project migration map stays valid). (2) Provenance fallback stays unknown when no reader can inspect recorded copies (close only if the current tree does not already do so).
+  **Deferred by triage** (3) One coherent selection of sidecar copies satisfying both provenance agreement and captured-media integrity, and jointly consistent multi-sidecar remote combinations; QST33's rule that unknown blocks deletion is the backstop.
+  **Resume** Read `git log -1 b8db0b4d01b8d0b5d012dc0dee56a6a19f2f7f97` first. The next delivery reviews `01df86b22..HEAD` as one delta, checkpoint included.
   why → tech `backup-prune-incomplete-successor`
 
 - [ ] **QST33 — Veto unsafe prune candidates. Tier 2-full, Track 3.**
@@ -937,6 +955,8 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - `quickscale status` reports a project with a pending apply recovery as clean applied state; `quickscale apply` and `quickscale deploy railway` are the detecting boundaries. (found in SA579)
 - The backups adapter reads its retained-report catalog before the engine's empty-target preflight, so a genuinely schema-empty replacement target fails closed; successful schema-empty support is a Track 3 follow-up deferred to the v91 owner. (found in SA448)
 - The hashed media owner is not bound to the exact backend image reference through Apply's census handoff and dispatch; the child recomputes the owner and can differ after `QS_RESOURCE_PREFIX` injection. A CLI package fix, so D1 places it after release; deferred to v91 by the 2026-11-30 triage. (found in SA448)
+- `quickscale status` and `quickscale apply` can choose different project targets for a slug-named parent folder and a symlinked YAML; status is read-only. Promote on a report of a wrong status target. (found in QST36)
+- The retention classifier can accept a jointly inconsistent combination of local and remote sidecar copies (provenance and captured-media proofs are checked separately); needs a local/remote copy disagreement. Promote if a false complete is shown without a chained failure. (found in QST32)
 - The media-volume adoption guidance does not prove the recreation selects the inspected physical volume before removal; the step tells the operator to use the inspected volume and forbids `down -v`. Once released, a prose-only edit to that step carries the reviewed marker (Contract step identity); deferred to v91 by the 2026-11-30 triage. (found in SA448)
 - On a host without an IPv6 default route, Docker Hub pulls of `docker/dockerfile:1` can pick an IPv6 address and fail `network is unreachable`, reddening the CLI E2E lane (`ci-e2e-6.log`). (found in SA597)
 - A first `quickscale apply` whose Docker startup fails (here while the frontend container was still installing npm packages) leaves a stale `.quickscale/state.lock` and Compose `.pending` marker, and the retry then refuses re-attachment for lack of saved target evidence; the startup failure reason was also not kept in the captured log. (found in SA448)
