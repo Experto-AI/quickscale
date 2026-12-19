@@ -516,14 +516,18 @@ policy. The default threat model in Rules applies throughout.
   **Sizing** Remaining criteria are five bounded fixes over the checkpointed delta (review-base..HEAD re-review included); one Tier 2-full dispatch with the resume note, no re-discovery.
   **Gate** Task + plan/status/apply migration fixtures.
   **Progress** Checkpoint `4416d9aab` on `wt-track2`, not merged, green (48 focused tests).
-  Two cycles ended without a clean round, so the ticket stops for user triage below.
+  Two cycles ended without a clean round. **Triage 2026-12-19 (user):** keep (1), (4), (5);
+  defer (2); drop (3). One more cycle for the kept criteria; verify each finding against the
+  current tree before fixing.
   **Closure criteria** (1) Interrupted force-swap retry refuses before publication naming the exact
   stranded backup and manual step on every target (beside-config and fallback alike), distinguishes
-  completed from partial installs durably, and regresses both interruption points. (2) Status shares
-  apply's child target decision for slug-named-parent and symlinked-YAML cases, retaining the YAML.
-  (3) Public status regression combines slug+version drift: prerequisite precedes qualified footer.
-  (4) Status reports a pending stranded backup instead of advising plain apply. (5) Status Docker
-  probes run against the resolved project root, covered launcher-to-child.
+  completed from partial installs durably, and regresses both interruption points; if the partial-install
+  proof becomes another hole hunt, close the fallback-root case and defer partial installs.
+  (4) Status reports a pending stranded backup by reusing (1)'s check instead of advising plain apply.
+  (5) Status Docker probes run in the resolved project root (one-line fix and a unit test; no
+  launcher-to-child test).
+  **Deferred by triage** (2) status/apply child-target disagreement for slug-named-parent and
+  symlinked-YAML cases; (3) status banner ordering under combined slug+version drift (dropped).
   **Resume** Read `git log -1 4416d9aab` first; next delivery reviews `91cc30315..HEAD` as one delta.
   why → arch `project-target-identity-unbound`
 
@@ -638,8 +642,9 @@ policy. The default threat model in Rules applies throughout.
   **Dependencies** Independent.
   **Sizing** Three bounded proof fixes over the checkpointed delta (review-base..HEAD re-review included); one Tier 2-full dispatch after triage, no re-discovery.
   **Gate** Task + Backups retention and fake remote tests.
-  **Progress** Checkpoint `b8db0b4d01b8d0b5d012dc0dee56a6a19f2f7f97` on `wt-track3`, not merged, green (core 55 + backups classifier 8 focused tests). Two cycles ended without a clean round, so the ticket stops for user triage below.
-  **Closure criteria** (1) Dump manifest identity: a dump whose recorded module migration map holds no file hashes at all cannot classify complete (an empty project migration map stays valid). (2) Provenance fallback covers the no-reader case (stay unknown when no reader can inspect recorded copies) and jointly consistent multi-sidecar remote combinations. (3) One coherent selection of sidecar copies must satisfy both provenance agreement and captured-media integrity.
+  **Progress** Checkpoint `b8db0b4d01b8d0b5d012dc0dee56a6a19f2f7f97` on `wt-track3`, not merged, green (core 55 + backups classifier 8 focused tests). Two cycles ended without a clean round. **Triage 2026-12-19 (user):** keep (1); keep (2) after verifying it against the current tree (the no-reader case already returns unknown); defer (3) and the joint multi-sidecar remote combinations. One more cycle for the kept criteria; verify each finding before fixing.
+  **Closure criteria** (1) Dump manifest identity: a dump whose recorded module migration map holds no file hashes at all cannot classify complete (an empty project migration map stays valid). (2) Provenance fallback stays unknown when no reader can inspect recorded copies (close only if the current tree does not already do so).
+  **Deferred by triage** (3) One coherent selection of sidecar copies satisfying both provenance agreement and captured-media integrity, and jointly consistent multi-sidecar remote combinations; QST33's rule that unknown blocks deletion is the backstop.
   **Resume** Read `git log -1 b8db0b4d01b8d0b5d012dc0dee56a6a19f2f7f97` first. The next delivery reviews `01df86b22..HEAD` as one delta, checkpoint included.
   why → tech `backup-prune-incomplete-successor`
 
@@ -959,6 +964,8 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - `quickscale status` reports a project with a pending apply recovery as clean applied state; `quickscale apply` and `quickscale deploy railway` are the detecting boundaries. (found in SA579)
 - The backups adapter reads its retained-report catalog before the engine's empty-target preflight, so a genuinely schema-empty replacement target fails closed; successful schema-empty support is a Track 3 follow-up deferred to the v91 owner. (found in SA448)
 - The hashed media owner is not bound to the exact backend image reference through Apply's census handoff and dispatch; the child recomputes the owner and can differ after `QS_RESOURCE_PREFIX` injection. A CLI package fix, so D1 places it after release; deferred to v91 by the 2026-11-30 triage. (found in SA448)
+- `quickscale status` and `quickscale apply` can choose different project targets for a slug-named parent folder and a symlinked YAML; status is read-only. Promote on a report of a wrong status target. (found in QST36)
+- The retention classifier can accept a jointly inconsistent combination of local and remote sidecar copies (provenance and captured-media proofs are checked separately); needs a local/remote copy disagreement. Promote if a false complete is shown without a chained failure. (found in QST32)
 - The media-volume adoption guidance does not prove the recreation selects the inspected physical volume before removal; the step tells the operator to use the inspected volume and forbids `down -v`. Once released, a prose-only edit to that step carries the reviewed marker (Contract step identity); deferred to v91 by the 2026-11-30 triage. (found in SA448)
 - On a host without an IPv6 default route, Docker Hub pulls of `docker/dockerfile:1` can pick an IPv6 address and fail `network is unreachable`, reddening the CLI E2E lane (`ci-e2e-6.log`). (found in SA597)
 - A first `quickscale apply` whose Docker startup fails (here while the frontend container was still installing npm packages) leaves a stale `.quickscale/state.lock` and Compose `.pending` marker, and the retry then refuses re-attachment for lack of saved target evidence; the startup failure reason was also not kept in the captured log. (found in SA448)
