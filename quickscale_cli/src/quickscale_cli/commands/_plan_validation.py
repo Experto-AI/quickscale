@@ -133,8 +133,17 @@ def _detect_existing_project(
         )
         # The emitted bare apply resolves the full target decision,
         # including the standalone fallback child; validate that target
-        # here so a save path never rewrites YAML apply would refuse.
-        _generation_target._determine_output_path(config_path, config.project.slug)
+        # here so a save path never rewrites YAML apply would refuse, and
+        # select an already-applied child as the project root so plan
+        # state reads agree with status and apply.  Callers keep the
+        # selected launcher YAML as their write target.
+        determined = _generation_target._determine_output_path(
+            config_path, config.project.slug
+        )
+        if root is None and _generation_target._has_existing_project_identity(
+            determined
+        ):
+            root = determined
         return root or cwd, config
     elif state_path.exists():
         # State exists but no config - project exists but config is missing.

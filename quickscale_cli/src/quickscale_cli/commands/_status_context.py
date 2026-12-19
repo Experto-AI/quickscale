@@ -37,8 +37,11 @@ import quickscale_core.manifest.loader as _loader
 import subprocess
 
 
-def _get_docker_status() -> dict[str, str] | None:
+def _get_docker_status(project_path: Path | None = None) -> dict[str, str] | None:
     """Get Docker container status if running
+
+    The probe runs in the resolved project root, whose Compose file owns
+    the containers, not in the directory status was invoked from.
 
     Returns:
         Dictionary with container names and status, or None if Docker not available
@@ -50,6 +53,7 @@ def _get_docker_status() -> dict[str, str] | None:
             capture_output=True,
             text=True,
             check=False,
+            cwd=str(project_path) if project_path is not None else None,
         )
         if result.returncode == 0 and result.stdout.strip():
             status = {}
@@ -97,11 +101,11 @@ def _detect_project_context() -> tuple[Path | None, Path | None, Path | None]:
         root = _generation_target._resolve_existing_project_root(config_path)
         if root is None:
             # No existing project beside the selected YAML: apply would
-            # target the standalone child, so status reads that child's
-            # state (retaining the selected YAML) instead of reporting no
-            # state for a project apply can already see.
+            # target the standalone child unless this directory is itself
+            # slug-named (its precedence), so status reads that child's
+            # state (retaining the selected YAML) instead of reporting no state.
             slug = _raw_config_slug(config_path)
-            if slug:
+            if slug and cwd.name != slug:
                 child = cwd / slug
                 if _generation_target._has_existing_project_identity(child):
                     root = child
@@ -152,6 +156,279 @@ def _effective_recorded_slug(
         return None
     recorded = _generation_target._recorded_project_slug(project_path)
     return recorded[0] if recorded is not None else None
+
+
+def _pending_stranded_swap_backup(project_path: Path | None) -> Path | None:
+    """Return the stranded swap backup apply would refuse on, if any."""
+    if project_path is None:
+        return None
+    return _generation_target._stranded_swap_backup(project_path)
+
+
+def _add_stranded_swap_backup(output: dict, project_path: Path) -> None:
+    """Add the stranded swap backup to JSON output when one is pending."""
+    stranded = _pending_stranded_swap_backup(project_path)
+    if stranded is not None:
+        output["stranded_swap_backup"] = str(stranded)
+
+
+def _display_stranded_swap_guidance(project_path: Path) -> bool:
+    """Display stranded-backup guidance if one is pending; return shown.
+
+    Status cannot know the interrupted invocation's selected config, so
+    it directs the operator to re-run that original command rather than
+    substituting the YAML status happened to select.
+    """
+    stranded = _pending_stranded_swap_backup(project_path)
+    if stranded is None:
+        return False
+    click.secho(
+        f"   Interrupted apply backup at {stranded} is not proven restored beside {project_path}. "
+        f"Restore its backed-up contents into {project_path} (its .quickscale records belong in "
+        f"{project_path}/.quickscale), verify the restored files, then remove the backup from beside {project_path} and re-run the original 'quickscale apply' command with its selected config, working directory, and options (a restored stateless target needs --force); 'quickscale apply' refuses this stranded root until then.",
+        fg="yellow",
+    )
+    return True
+
+
+def _display_missing_state_guidance(
+    project_path: Path,
+    slug_conflict: bool = False,
+    ambiguous_roots: tuple[Path, Path] | None = None,
+) -> None:
+    """Display the missing-state heading and its one correct next step."""
+    click.secho("\n⚠️  No state file found (.quickscale/state.yml)", fg="yellow")
+    if _display_stranded_swap_guidance(project_path):
+        return
+    if ambiguous_roots is not None:
+        return
+    if not slug_conflict:
+        click.echo("   Run 'quickscale apply' to initialize the project state.")
+
+
+def _contract_vintage_no_state_message(
+    project_path: Path | None,
+    *,
+    has_state: bool,
+    slug_conflict: bool,
+    ambiguous_roots: tuple[Path, Path] | None = None,
+) -> str:
+    """Return the Contract Vintage message when no contract is recorded.
+
+    A stranded swap backup takes the plain-apply advice away here too:
+    apply refuses that root until its backed-up contents are restored
+    or the backup is reconciled and removed.
+    """
+    if has_state:
+        return "   Project contract: unknown (legacy project — pre-v0.87.0)"
+    if _pending_stranded_swap_backup(project_path) is not None:
+        return (
+            "   Project contract: unknown (no state yet — restore, verify, and "
+            "remove the stranded backup above before apply)"
+        )
+    if ambiguous_roots is not None:
+        return (
+            "   Project contract: unknown (no state yet — reconcile the "
+            "ambiguous project roots above before apply)"
+        )
+    if slug_conflict:
+        return (
+            "   Project contract: unknown (no state yet — reconcile the "
+            "recorded project slug before apply)"
+        )
+    return "   Project contract: unknown (no state yet — run 'quickscale apply')"
+
+
+def _apply_refusal_prefix(
+    stranded_backup: bool,
+    slug_conflict: bool,
+    ambiguous_roots: tuple[Path, Path] | None = None,
+) -> str:
+    """Return the prerequisite clause before any apply advice, if any."""
+    if stranded_backup:
+        return (
+            "First restore, verify, and remove the stranded backup above "
+            "(apply refuses it); then "
+        )
+    if ambiguous_roots is not None:
+        return "First reconcile the ambiguous project roots above (apply refuses it); then "
+    if slug_conflict:
+        return "First reconcile the recorded project slug (apply refuses it); then "
+    return ""
+
+
+def _package_proof_footer(stranded_backup: bool, slug_conflict: bool) -> str:
+    """Return package-proof guidance naming every apply prerequisite."""
+    clauses = []
+    if stranded_backup:
+        clauses.append(
+            "restore, verify, and remove the stranded backup above (apply refuses it)"
+        )
+    if slug_conflict:
+        clauses.append("reconcile the recorded project slug (apply refuses it)")
+    restore = (
+        "restore the declared lockstep bounds, lock resolution, and "
+        "installed quickscale-core/quickscale-ui versions so they agree, "
+        "then run 'quickscale apply' (or 'quickscale update') to re-prove "
+        "the step. The recorded step id is kept either way."
+    )
+    if not clauses:
+        return "     " + restore[0].upper() + restore[1:]
+    prefix = "First " + "; then ".join(clauses) + "; then "
+    return f"     {prefix}{restore}"
+
+
+def _managed_file_drift_advice(
+    stranded_backup: bool,
+    slug_conflict: bool,
+    ambiguous_roots: tuple[Path, Path] | None = None,
+) -> str:
+    """Return managed-file drift guidance naming every apply prerequisite."""
+    base = "   These managed files were modified after the last 'quickscale apply'. "
+    if stranded_backup:
+        return (
+            base
+            + "Restore, verify, and remove the stranded backup above first — apply "
+            "refuses it — or commit your edits if they are intentional."
+        )
+    if ambiguous_roots is not None:
+        return (
+            base + "Reconcile the ambiguous project roots above first — apply "
+            "refuses it — or commit your edits if they are intentional."
+        )
+    if slug_conflict:
+        return (
+            base + "Reconcile the recorded project slug first — apply refuses it — "
+            "or commit your edits if they are intentional."
+        )
+    return (
+        base
+        + "Re-run apply to restore them, or commit your edits if they are intentional."
+    )
+
+
+def _version_drift_advice(
+    stranded_backup: bool,
+    slug_conflict: bool,
+    ambiguous_roots: tuple[Path, Path] | None = None,
+) -> str:
+    """Return version-drift guidance naming every apply prerequisite."""
+    if stranded_backup:
+        return (
+            "   First restore, verify, and remove the stranded backup above — apply "
+            "refuses it; a later apply reconciles .quickscale/config.yml to "
+            "the canonical state version."
+        )
+    if ambiguous_roots is not None:
+        return (
+            "   First reconcile the ambiguous project roots above — apply "
+            "refuses it; a later apply reconciles .quickscale/config.yml to "
+            "the canonical state version."
+        )
+    if slug_conflict:
+        return (
+            "   Reconcile the recorded project slug first — apply refuses "
+            "it; a later apply reconciles .quickscale/config.yml to the "
+            "canonical state version."
+        )
+    return (
+        "   Apply will reconcile .quickscale/config.yml to the canonical state version."
+    )
+
+
+def _ambiguous_project_roots(
+    root: Path | None, slug: str | None
+) -> tuple[Path, Path] | None:
+    """Return (selected root, standalone child) when both are projects.
+
+    This is the ambiguity plan/apply refuse, computed read-only with
+    status's selected root and slug so status can report it instead of
+    an unqualified match.
+    """
+    if root is None or not slug:
+        return None
+    child = Path.cwd() / slug
+    if _generation_target._same_path(child, root):
+        return None
+    if _generation_target._has_existing_project_identity(
+        root
+    ) and _generation_target._has_existing_project_identity(child):
+        return root, child
+    return None
+
+
+def _display_ambiguous_roots_guidance(
+    ambiguous_roots: tuple[Path, Path] | None,
+) -> bool:
+    """Display ambiguous-roots guidance if ambiguous; return shown."""
+    if ambiguous_roots is None:
+        return False
+    click.secho(
+        f"   Ambiguous project roots: existing project state is beside the "
+        f"selected configuration at {ambiguous_roots[0]} and at the "
+        f"standalone child path {ambiguous_roots[1]}. Reconcile the roots "
+        "before apply — apply refuses this ambiguity.",
+        fg="yellow",
+    )
+    return True
+
+
+def _pending_changes_guidance(
+    project_path: Path | None,
+    config: QuickScaleConfig,
+    state: QuickScaleState | None,
+    has_changes: bool,
+) -> tuple[bool, str]:
+    """Return whether pending changes show, and the apply advice for them."""
+    recorded_slug = _effective_recorded_slug(project_path, state)
+    slug_conflict = recorded_slug is not None and config.project.slug != recorded_slug
+    ambiguous_roots = _ambiguous_project_roots(project_path, config.project.slug)
+    advice = _pending_apply_advice(
+        _pending_stranded_swap_backup(project_path) is not None,
+        ambiguous_roots,
+        slug_conflict,
+        config.project.slug,
+        recorded_slug,
+    )
+    return bool(has_changes or slug_conflict or ambiguous_roots), advice
+
+
+def _pending_apply_advice(
+    stranded_backup: bool,
+    ambiguous_roots: tuple[Path, Path] | None,
+    slug_conflict: bool,
+    config_slug: str,
+    recorded_slug: str | None,
+) -> str:
+    """Return pending-changes guidance naming every apply prerequisite."""
+    if slug_conflict:
+        return (
+            f"   • Project slug differs: configuration names '{config_slug}' "
+            f"but applied state records '{recorded_slug}'\n"
+            "💡 Reconcile quickscale.yml or the recorded state before apply"
+        )
+    if ambiguous_roots is not None:
+        return "\n💡 Reconcile the ambiguous project roots above before apply"
+    if stranded_backup:
+        return "\n💡 Restore, verify, and remove the stranded backup above before apply"
+    return "\n💡 Run 'quickscale apply' to apply these changes"
+
+
+def _adoption_prerequisite(
+    stranded_backup: bool, ambiguous_roots: tuple[Path, Path] | None
+) -> str:
+    """Return the Contract Vintage adoption prerequisite line, if any."""
+    if stranded_backup:
+        return (
+            "   First restore, verify, and remove the stranded backup above "
+            "(apply refuses it); complete the adoption guidance below only after that."
+        )
+    if ambiguous_roots is not None:
+        return (
+            "   First reconcile the ambiguous project roots above "
+            "(apply refuses it); complete the adoption guidance below only after that."
+        )
+    return ""
 
 
 def _load_config(config_path: Path) -> QuickScaleConfig | None:

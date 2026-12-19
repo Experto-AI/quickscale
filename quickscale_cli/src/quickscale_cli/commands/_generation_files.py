@@ -1,15 +1,5 @@
 """Filesystem helpers for staged apply publication and rollback.
-
-Apply stages a generated project beside its destination, then publishes it
-under the shared project lock.  These helpers keep the held lock file at its
-path through every backup, publication, cleanup and restore, verify the
-caller's ownership before each filesystem mutation, install fresh targets with
-atomic no-overwrite operations, and refuse to restore into a destination the
-run no longer owns.  A restore copies each backup entry and publishes it with
-an exclusive operation, so the retained backup keeps every original's bytes;
-a refusal reports the backup it retained.  An interrupted private copy stage
-is reported, and the ordinary retry removes its owner-marked stage so a
-cancelled rollback never blocks the next apply.
+Apply stages a generated project beside its destination, then publishes it under the shared project lock.  Helpers keep the held lock file at its path through backup, publication, cleanup and restore, verify ownership before each mutation, install fresh targets atomically without overwrite, and refuse to restore into a destination the run no longer owns.  A restore copies each backup entry exclusively, so the retained backup keeps every original's bytes and a refusal reports it.
 """
 
 from __future__ import annotations
@@ -19,6 +9,7 @@ import secrets
 import shutil
 import stat
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -61,6 +52,40 @@ from quickscale_cli.commands._generation_private import (
     _rename_supported as _rename_supported,
     _unlink_owned as _unlink_owned,
 )
+
+
+(
+    _SWAP_COMPLETE_SUFFIX,
+    _SWAP_ROLLED_BACK_SUFFIX,
+    _SWAP_INSTALLING_SUFFIX,
+    _SWAP_RETIRED_SUFFIX,
+) = (
+    ".complete",
+    ".rolled-back",
+    ".installing",
+    ".retired",
+)
+
+
+def _swap_marker_path(backup_dir: Path, suffix: str) -> Path:
+    return backup_dir.with_name(backup_dir.name + suffix)
+
+
+def _swap_is_settled(backup_dir: Path) -> bool:
+    suffixes = (_SWAP_COMPLETE_SUFFIX, _SWAP_ROLLED_BACK_SUFFIX, _SWAP_RETIRED_SUFFIX)
+    return any(os.path.lexists(_swap_marker_path(backup_dir, s)) for s in suffixes)
+
+
+def _mark_swap_marker(backup_dir: Path, suffix: str) -> bool:
+    marker = _swap_marker_path(backup_dir, suffix)
+    try:
+        marker.unlink(missing_ok=True)
+        marker.write_text("settled\n", encoding="utf-8")
+    except OSError:
+        with suppress(OSError):
+            marker.unlink(missing_ok=True)
+        return False
+    return True
 
 
 def _verify_publication_lock(lock: Any, output_path: Path) -> None:
@@ -536,11 +561,9 @@ def _restore_backup_items(
 ) -> list[tuple[Path, tuple[int, int], bool]]:
     """Restore backup contents, merging a .quickscale directory around its lock.
 
-    With *no_overwrite*, every original is copied to a private name and
-    published with an exclusive operation, so the backup keeps its own bytes
-    until the whole restore is verified.  An entry another writer added after
-    the backup is a collision: the restore stops, preserves that entry, and
-    retains the backup for the caller to report.
+    With *no_overwrite*, each original is copied privately and published
+    exclusively, so the backup keeps its bytes until verified; a collision
+    stops the restore and the backup is retained for the caller to report.
     """
     installed: list[tuple[Path, tuple[int, int], bool]] = []
     for item in backup_dir.iterdir():
@@ -732,9 +755,7 @@ def _restore_backup_after_failure(
             no_overwrite=no_overwrite,
         )
         if no_overwrite:
-            # Re-verify after the first scan: an entry replaced while the
-            # scan checked a later one must still refuse and retain the
-            # backup.
+            # Re-verify after the first scan so a replaced entry still refuses.
             _verify_restored_entries(installed)
     except click.ClickException as error:
         raise click.ClickException(
@@ -746,6 +767,16 @@ def _restore_backup_after_failure(
             "Failed to restore the project after an interrupted apply. "
             f"The original files remain in {backup_dir}."
         ) from error
+    try:
+        rolled_back = _mark_swap_marker(backup_dir, _SWAP_ROLLED_BACK_SUFFIX)
+    except OSError:
+        rolled_back = False
+    if not rolled_back:
+        click.echo(
+            "⚠️ Swap rollback marker could not be recorded; the retained "
+            f"recovery copy at {backup_dir} may refuse as stranded on retry.",
+            err=True,
+        )
     click.echo(
         f"ℹ️ Original files were restored; a recovery copy remains at {backup_dir}.",
         err=True,

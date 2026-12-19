@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import click
 import pytest
@@ -19,6 +20,7 @@ import yaml
 from click.testing import CliRunner
 
 import quickscale_cli.commands._context as _context
+import quickscale_cli.commands._generation_files as _generation_files
 import quickscale_cli.commands._generation_target as _generation_target
 import quickscale_cli.commands._plan_validation as _plan_validation
 import quickscale_cli.commands._status_context as _status_context
@@ -85,6 +87,37 @@ def _write_marker(root: Path, name: str) -> Path:
 def _identity(path: Path) -> tuple[int, int]:
     info = path.stat()
     return info.st_dev, info.st_ino
+
+
+def _write_bound_backup(parent: Path, root: Path, suffix: str = "-scratch") -> Path:
+    dev, ino = _identity(root)
+    backup = parent / f".qs-swap-{dev:x}-{ino:x}{suffix}"
+    backup_state = backup / ".quickscale"
+    backup_state.mkdir(parents=True)
+    (backup_state / "apply-recovery.yml").write_text("resume_step_id: null\n")
+    return backup
+
+
+def _write_completion_marker(backup: Path) -> Path:
+    marker = backup.with_name(backup.name + ".complete")
+    marker.write_text("complete\n")
+    return marker
+
+
+def _write_installing_marker(backup: Path) -> Path:
+    marker = backup.with_name(backup.name + ".installing")
+    marker.write_text("stage\nmyapp\nmanage.py\n")
+    return marker
+
+
+def _write_bound_backup_payload(
+    parent: Path, root: Path, filename: str, text: str
+) -> Path:
+    dev, ino = _identity(root)
+    backup = parent / f".qs-swap-{dev:x}-{ino:x}-payload"
+    backup.mkdir(parents=True)
+    (backup / filename).write_text(text)
+    return backup
 
 
 @pytest.mark.parametrize(
@@ -740,6 +773,7 @@ def test_force_apply_on_a_recovery_only_recipient_publishes_in_the_parent(
     """The swap backup moving the sole ledger is not mistaken for a root change."""
     project = tmp_path / "myapp-v0.91"
     _write_config(project / "quickscale.yml")
+    (project / ".qs-swap-complete").write_text("user data\n")
     LedgerManager(project).save(RecoveryLedger(git_index_checkpoint="a" * 40))
 
     def _staged(_config, staged: Path) -> bool:
@@ -769,6 +803,16 @@ def test_force_apply_on_a_recovery_only_recipient_publishes_in_the_parent(
     assert "root changed" not in result.output
     assert (project / "manage.py").exists()
     assert not (project / "myapp").exists()
+    backups = [path for path in tmp_path.glob(".qs-swap-*") if path.is_dir()]
+    assert any(
+        (backup / ".qs-swap-complete").read_text() == "user data\n"
+        for backup in backups
+    )
+    assert list(tmp_path.glob(".qs-swap-*.complete"))
+    assert (
+        _generation_target._determine_output_path(project / "quickscale.yml", "myapp")
+        == project.resolve()
+    )
 
 
 def test_plan_new_default_output_validates_from_the_advertised_directory(
@@ -870,7 +914,7 @@ def test_retry_after_stranded_swap_backup_refuses_with_recovery_location(
     assert result.exit_code != 0
     assert "interrupted apply backup" in result.output
     assert f".qs-swap-{dev:x}-{ino:x}-scratch" in result.output
-    assert "Restore its .quickscale records" in result.output
+    assert "Restore its backed-up contents" in result.output
     assert not (project / "manage.py").exists()
     assert not (project / "myapp").exists()
 
@@ -1117,3 +1161,1101 @@ def test_plan_new_default_output_with_symlinked_yaml_validates_beside_the_link(
     assert result.exit_code != 0, result.output
     assert "Ambiguous project roots" in result.output
     assert external.read_text() == _CONFIG_TEXT
+
+
+def test_fallback_target_with_stranded_swap_backup_refuses(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A stranded backup bound to the standalone child refuses that target."""
+    work = tmp_path / "work"
+    config = _write_config(work / "intent.yml")
+    child = work / "myapp"
+    child.mkdir(parents=True)
+    backup = _write_bound_backup(work, child)
+    monkeypatch.chdir(work)
+
+    with pytest.raises(click.ClickException, match="interrupted apply backup") as exc:
+        _generation_target._determine_output_path(config, "myapp")
+
+    assert str(backup) in str(exc.value)
+    assert "Restore its backed-up contents" in str(exc.value)
+    assert not (child / "manage.py").exists()
+
+
+def test_partial_swap_install_with_stranded_backup_refuses(
+    tmp_path: Path,
+) -> None:
+    """A published scaffold alone does not prove a swap completed."""
+    project = tmp_path / "myapp-v0.91"
+    config = _write_config(project / "quickscale.yml")
+    (project / "manage.py").write_text("# generated\n")
+    backup = _write_bound_backup(tmp_path, project)
+
+    with pytest.raises(click.ClickException, match="interrupted apply backup") as exc:
+        _generation_target._determine_output_path(config, "myapp")
+
+    assert str(backup) in str(exc.value)
+
+
+def test_completed_swap_install_with_stranded_backup_is_not_stranded(
+    tmp_path: Path,
+) -> None:
+    """The swap completion marker, not manage.py, proves the install finished."""
+    project = tmp_path / "myapp-v0.91"
+    config = _write_config(project / "quickscale.yml")
+    (project / "manage.py").write_text("# generated\n")
+    backup = _write_bound_backup(tmp_path, project)
+    _write_completion_marker(backup)
+
+    assert _generation_target._determine_output_path(config, "myapp") == (
+        project.resolve()
+    )
+
+
+def test_an_unmarked_newer_backup_is_stranded_beside_a_completed_one(
+    tmp_path: Path,
+) -> None:
+    """A completed older backup does not mask a newer partial swap."""
+    project = tmp_path / "myapp-v0.91"
+    config = _write_config(project / "quickscale.yml")
+    (project / "manage.py").write_text("# generated\n")
+    completed = _write_bound_backup(tmp_path, project, suffix="-old")
+    _write_completion_marker(completed)
+    stranded = _write_bound_backup(tmp_path, project, suffix="-new")
+
+    with pytest.raises(click.ClickException, match="interrupted apply backup") as exc:
+        _generation_target._determine_output_path(config, "myapp")
+
+    assert str(stranded) in str(exc.value)
+    assert str(completed) not in str(exc.value)
+
+
+def test_status_reports_stranded_swap_backup_instead_of_advising_apply(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Status names the stranded backup in text and JSON, never plain apply."""
+    import json
+
+    project = tmp_path / "myapp-v0.91"
+    _write_config(project / "quickscale.yml")
+    backup = _write_bound_backup(tmp_path, project)
+    monkeypatch.chdir(project)
+
+    text_result = CliRunner().invoke(status)
+    assert text_result.exit_code == 0, text_result.output
+    assert str(backup) in text_result.output
+    assert "Restore its backed-up contents" in text_result.output
+    assert "Run 'quickscale apply' to initialize" not in text_result.output
+    assert "Run 'quickscale apply' to apply these changes" not in text_result.output
+    assert "no state yet — run 'quickscale apply'" not in text_result.output
+
+    json_result = CliRunner().invoke(status, ["--json"])
+    assert json_result.exit_code == 0, json_result.output
+    payload = json.loads(json_result.output)
+    assert payload["has_state"] is False
+    assert payload["stranded_swap_backup"] == str(backup)
+
+
+def test_status_docker_probe_runs_in_the_resolved_project_root(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The Docker probe's working directory is the resolved project root."""
+    captured: dict[str, object] = {}
+
+    def _run(command, capture_output, text, check, cwd=None):
+        captured["command"] = command
+        captured["cwd"] = cwd
+        return SimpleNamespace(returncode=0, stdout="app: Up\n")
+
+    monkeypatch.setattr(_status_context.subprocess, "run", _run)
+
+    assert _status_context._get_docker_status(tmp_path) == {"app": "Up"}
+    assert captured["cwd"] == str(tmp_path)
+
+
+def test_stateless_fallback_target_with_stranded_payload_refuses(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A backup holding only user files still strands the fallback child."""
+    work = tmp_path / "work"
+    config = _write_config(work / "intent.yml")
+    child = work / "myapp"
+    state_dir = child / ".quickscale"
+    state_dir.mkdir(parents=True)
+    (state_dir / "state.lock").write_text("")
+    backup = _write_bound_backup_payload(work, child, "notes.txt", "only copy\n")
+    monkeypatch.chdir(work)
+
+    with pytest.raises(click.ClickException, match="interrupted apply backup") as exc:
+        _generation_target._determine_output_path(config, "myapp")
+
+    assert str(backup) in str(exc.value)
+    assert (backup / "notes.txt").read_text() == "only copy\n"
+    assert not (child / "manage.py").exists()
+
+
+def test_public_apply_refuses_a_stateless_fallback_target_with_stranded_payload(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Public apply names the stranded backup before publishing anything."""
+    work = tmp_path / "work"
+    _write_config(work / "intent.yml")
+    child = work / "myapp"
+    state_dir = child / ".quickscale"
+    state_dir.mkdir(parents=True)
+    (state_dir / "state.lock").write_text("")
+    backup = _write_bound_backup_payload(work, child, "notes.txt", "only copy\n")
+    monkeypatch.chdir(work)
+
+    result = CliRunner().invoke(
+        apply,
+        [
+            "intent.yml",
+            "--force",
+            "--no-docker",
+            "--acknowledge-contract-vintage",
+            "--yes",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert "interrupted apply backup" in result.output
+    assert str(backup) in result.output
+    assert not (child / "manage.py").exists()
+    assert (backup / "notes.txt").read_text() == "only copy\n"
+
+
+def test_stateless_beside_config_target_with_stranded_payload_refuses(
+    tmp_path: Path,
+) -> None:
+    """A backup holding only user files strands the beside-config root."""
+    project = tmp_path / "myapp-v0.91"
+    config = _write_config(project / "quickscale.yml")
+    state_dir = project / ".quickscale"
+    state_dir.mkdir(parents=True)
+    (state_dir / "state.lock").write_text("")
+    backup = _write_bound_backup_payload(tmp_path, project, "notes.txt", "only copy\n")
+
+    with pytest.raises(click.ClickException, match="interrupted apply backup") as exc:
+        _generation_target._determine_output_path(config, "myapp")
+
+    assert str(backup) in str(exc.value)
+
+
+def test_completed_stateless_swap_with_payload_is_not_stranded(
+    tmp_path: Path,
+) -> None:
+    """A marked completed swap of a stateless target is ordinary history."""
+    project = tmp_path / "myapp-v0.91"
+    config = _write_config(project / "quickscale.yml")
+    (project / "manage.py").write_text("# generated\n")
+    backup = _write_bound_backup_payload(tmp_path, project, "notes.txt", "only copy\n")
+    _write_completion_marker(backup)
+
+    assert _generation_target._determine_output_path(config, "myapp") == (
+        project.resolve()
+    )
+    assert (backup / "notes.txt").read_text() == "only copy\n"
+
+
+def test_user_completion_named_payload_is_not_completion(
+    tmp_path: Path,
+) -> None:
+    """A moved user file named like the marker never proves completion."""
+    project = tmp_path / "myapp-v0.91"
+    config = _write_config(project / "quickscale.yml")
+    (project / "manage.py").write_text("# generated\n")
+    backup = _write_bound_backup_payload(
+        tmp_path, project, ".qs-swap-complete", "user data\n"
+    )
+
+    with pytest.raises(click.ClickException, match="interrupted apply backup") as exc:
+        _generation_target._determine_output_path(config, "myapp")
+
+    assert str(backup) in str(exc.value)
+    assert (backup / ".qs-swap-complete").read_text() == "user data\n"
+
+
+def test_empty_bound_backup_does_not_strand_the_fallback_child(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A backup from a swap that moved nothing strands nothing."""
+    work = tmp_path / "work"
+    config = _write_config(work / "intent.yml")
+    child = work / "myapp"
+    child.mkdir(parents=True)
+    (child / "notes.txt").write_text("still here\n")
+    dev, ino = _identity(child)
+    (work / f".qs-swap-{dev:x}-{ino:x}-empty").mkdir()
+    monkeypatch.chdir(work)
+
+    assert _generation_target._determine_output_path(config, "myapp") == child
+
+
+def test_partially_backed_up_file_missing_from_root_refuses(
+    tmp_path: Path,
+) -> None:
+    """A file moved before records still strands a root holding records."""
+    project = tmp_path / "myapp-v0.91"
+    config = _write_config(project / "quickscale.yml")
+    _write_state(project)
+    backup = _write_bound_backup_payload(
+        tmp_path, project, "moved-notes.txt", "only copy\n"
+    )
+
+    with pytest.raises(click.ClickException, match="interrupted apply backup") as exc:
+        _generation_target._determine_output_path(config, "myapp")
+
+    assert str(backup) in str(exc.value)
+
+
+def test_restored_backup_copy_present_in_root_is_not_stranded(
+    tmp_path: Path,
+) -> None:
+    """A rolled-back backup whose entries all returned strands nothing."""
+    project = tmp_path / "myapp-v0.91"
+    config = _write_config(project / "quickscale.yml")
+    _write_state(project)
+    (project / "notes.txt").write_text("restored copy\n")
+    _write_bound_backup_payload(tmp_path, project, "notes.txt", "restored copy\n")
+
+    assert _generation_target._determine_output_path(config, "myapp") == (
+        project.resolve()
+    )
+
+
+def test_swap_completion_marker_failure_leaves_a_recoverable_backup(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A failed marker write warns and leaves the backup stranded, not lost."""
+    project = tmp_path / "myapp-v0.91"
+    _write_config(project / "quickscale.yml")
+    LedgerManager(project).save(RecoveryLedger(git_index_checkpoint="a" * 40))
+
+    def _staged(_config, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    def _stop(*args, **kwargs):
+        raise click.ClickException("post-publication stop")
+
+    def _fail_mark(_backup_dir, suffix):
+        if suffix == ".complete":
+            raise OSError(28, "No space left on device")
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", _staged)
+    monkeypatch.setattr(_generation._git_ops, "_init_git_with_config", _stop)
+    monkeypatch.setattr(_generation_files, "_mark_swap_marker", _fail_mark)
+    monkeypatch.chdir(project)
+
+    result = CliRunner().invoke(
+        apply,
+        [
+            "--discard-recovery",
+            "--force",
+            "--no-docker",
+            "--acknowledge-contract-vintage",
+            "--yes",
+        ],
+    )
+
+    assert "post-publication stop" in result.output
+    assert "completion marker" in result.output
+    assert (project / "manage.py").exists()
+    assert not list(tmp_path.glob(".qs-swap-*.complete"))
+    backups = [path for path in tmp_path.glob(".qs-swap-*") if path.is_dir()]
+    assert backups
+    with pytest.raises(click.ClickException, match="interrupted apply backup"):
+        _generation_target._determine_output_path(project / "quickscale.yml", "myapp")
+
+
+def test_swap_completion_cancellation_after_install_does_not_roll_back(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Ctrl-C at the marker boundary leaves the completed install, no rollback."""
+    project = tmp_path / "myapp-v0.91"
+    _write_config(project / "quickscale.yml")
+    LedgerManager(project).save(RecoveryLedger(git_index_checkpoint="a" * 40))
+
+    def _staged(_config, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    def _cancel_mark(_backup_dir, suffix):
+        if suffix == ".complete":
+            raise KeyboardInterrupt
+        return True
+
+    monkeypatch.setattr(_generation, "_generate_project", _staged)
+    monkeypatch.setattr(_generation_files, "_mark_swap_marker", _cancel_mark)
+    monkeypatch.chdir(project)
+
+    result = CliRunner().invoke(
+        apply,
+        [
+            "--discard-recovery",
+            "--force",
+            "--no-docker",
+            "--acknowledge-contract-vintage",
+            "--yes",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert "changed while restoring" not in result.output
+    assert (project / "manage.py").read_text() == "# generated\n"
+
+
+def test_stateless_rollback_retry_proceeds_after_verified_restore(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A cancelled stateless swap that restored its originals retries cleanly."""
+    from quickscale_core.schema.config_schema import validate_config
+
+    work = tmp_path / "work"
+    _write_config(work / "intent.yml")
+    child = work / "myapp"
+    child.mkdir(parents=True)
+    (child / "quickscale.yml").write_text(_CONFIG_TEXT)
+    (child / "manage.py").write_text("# original\n")
+    (child / "notes.txt").write_text("keep me\n")
+
+    def _staged(_config, staged: Path) -> bool:
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "manage.py").write_text("# generated\n")
+        return True
+
+    def _cancel(*_args, **_kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(_generation, "_generate_project", _staged)
+    monkeypatch.chdir(work)
+
+    with pytest.raises(KeyboardInterrupt):
+        _generation._swap_generated_project(
+            validate_config(_CONFIG_TEXT),
+            child,
+            preserve_config=child / "quickscale.yml",
+            pre_publish_check=_cancel,
+        )
+
+    assert (child / "manage.py").read_text() == "# original\n"
+    assert (child / "notes.txt").read_text() == "keep me\n"
+
+    def _stop(*args, **kwargs):
+        raise click.ClickException("post-publication stop")
+
+    monkeypatch.setattr(_generation._git_ops, "_init_git_with_config", _stop)
+    result = CliRunner().invoke(
+        apply,
+        [
+            "intent.yml",
+            "--force",
+            "--no-docker",
+            "--acknowledge-contract-vintage",
+            "--yes",
+        ],
+    )
+
+    assert "interrupted apply backup" not in result.output
+    assert "post-publication stop" in result.output
+
+
+def test_status_reports_stranded_backup_when_state_is_present(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Text status names the stranded backup even when state.yml exists."""
+    project = tmp_path / "myapp-v0.91"
+    _write_config(project / "quickscale.yml")
+    _write_state(project)
+    backup = _write_bound_backup_payload(tmp_path, project, "notes.txt", "only copy\n")
+    monkeypatch.chdir(project)
+
+    result = CliRunner().invoke(status)
+
+    assert result.exit_code == 0, result.output
+    assert str(backup) in result.output
+    assert "Restore its backed-up contents" in result.output
+
+
+def test_installing_marker_strands_an_empty_backup_partial_install(
+    tmp_path: Path,
+) -> None:
+    """Installation-begun evidence strands even an empty-backup partial tree."""
+    project = tmp_path / "myapp"
+    config = _write_config(project / "quickscale.yml")
+    (project / "manage.py").write_text("# generated\n")
+    dev, ino = _identity(project)
+    backup = tmp_path / f".qs-swap-{dev:x}-{ino:x}-scratch"
+    (backup / ".quickscale").mkdir(parents=True)
+    _write_installing_marker(backup)
+
+    with pytest.raises(click.ClickException, match="interrupted apply backup") as exc:
+        _generation_target._determine_output_path(config, "myapp")
+
+    assert str(backup) in str(exc.value)
+
+
+def test_empty_backup_without_installing_marker_does_not_strand(
+    tmp_path: Path,
+) -> None:
+    """A swap that never installed anything is not stranded by its backup."""
+    project = tmp_path / "myapp"
+    config = _write_config(project / "quickscale.yml")
+    dev, ino = _identity(project)
+    backup = tmp_path / f".qs-swap-{dev:x}-{ino:x}-scratch"
+    (backup / ".quickscale").mkdir(parents=True)
+
+    assert _generation_target._determine_output_path(config, "myapp") == (
+        project.resolve()
+    )
+
+
+def test_installing_marker_is_recorded_before_the_move(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The install phase records installation begun before publishing."""
+    project = tmp_path / "myapp"
+    _write_config(project / "quickscale.yml")
+    dev, ino = _identity(project)
+    backup = tmp_path / f".qs-swap-{dev:x}-{ino:x}-scratch"
+    backup.mkdir()
+    temp_dir = tmp_path / "stage"
+    temp_project = temp_dir / "myapp"
+    temp_project.mkdir(parents=True)
+    (temp_project / "manage.py").write_text("# generated\n")
+
+    def _die(*_args, **_kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(
+        _generation_files, "_move_staged_project_items_with_post_check", _die
+    )
+    monkeypatch.setattr(_generation_files, "_rollback_interrupted_swap", _die)
+    # A killed process runs no exception-handler cleanup: staging stays.
+    import quickscale_cli.commands._generation_swap as _generation_swap
+
+    monkeypatch.setattr(
+        _generation_swap.shutil, "rmtree", lambda *_args, **_kwargs: None
+    )
+
+    with pytest.raises(KeyboardInterrupt):
+        _generation._install_swap_items(
+            project,
+            temp_project,
+            temp_dir,
+            backup,
+            _generation_files._target_entry_snapshot(project),
+            frozenset({"quickscale.yml"}),
+            verify=lambda: None,
+            pre_publish_check=None,
+        )
+
+    assert (tmp_path / (backup.name + ".installing")).exists()
+    assert (
+        _generation_target._determine_output_path(project / "quickscale.yml", "myapp")
+        == project.resolve()
+    )
+
+
+def test_manual_restore_keeping_the_backup_still_refuses_with_working_procedure(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Restoring files alone is not recovery; the backup must then be removed."""
+    project = tmp_path / "myapp-v0.91"
+    config = _write_config(project / "quickscale.yml")
+    (project / "notes.txt").write_text("restored copy\n")
+    _write_bound_backup_payload(tmp_path, project, "notes.txt", "restored copy\n")
+    monkeypatch.chdir(project)
+
+    with pytest.raises(click.ClickException, match="interrupted apply backup") as exc:
+        _generation_target._determine_output_path(config, "myapp")
+
+    message = str(exc.value)
+    assert "verify the restored files, then remove the backup" in message
+    assert "original 'quickscale apply' command" in message
+    assert f"'quickscale apply' {project / 'quickscale.yml'}" not in message
+    assert "--force" in message
+    assert "only remaining copy" not in message
+
+    result = CliRunner().invoke(status)
+    assert result.exit_code == 0, result.output
+    assert "verify the restored files, then remove the backup" in result.output
+    assert "original 'quickscale apply' command" in result.output
+    assert f"'quickscale apply' {project}" not in result.output
+    assert (
+        "Restore, verify, and remove the stranded backup above before apply"
+        in result.output
+    )
+    assert "only remaining copy" not in result.output
+
+
+def test_region_drift_guidance_reconciles_stranded_backup_before_apply(
+    capsys,
+) -> None:
+    """Region guidance names stranded reconciliation before any apply step."""
+    import quickscale_cli.commands._status_display as _status_display
+
+    _status_display._display_region_drift(
+        {
+            "region_drift": [
+                {"path": "Makefile", "region": "core", "state": "markers_missing"}
+            ]
+        },
+        stranded_backup=True,
+    )
+
+    output = capsys.readouterr().out
+    assert output.index("stranded backup") < output.index("run 'quickscale apply'")
+
+
+def test_contract_vintage_package_footer_reconciles_stranded_backup_first(
+    capsys,
+) -> None:
+    """Package-proof footer names stranded reconciliation before apply."""
+    import quickscale_cli.commands._status_display as _status_display
+
+    _status_display._display_contract_vintage(
+        {
+            "contract_vintage": {
+                "project_contract": "0.91.0",
+                "project_step_count": 0,
+                "package_proof_failures": [{"id": "pkg", "targets": []}],
+            }
+        },
+        stranded_backup=True,
+    )
+
+    output = capsys.readouterr().out
+    assert output.index("stranded backup") < output.index("run 'quickscale apply'")
+
+
+def test_managed_and_version_drift_guidance_reconcile_stranded_backup_first(
+    capsys, monkeypatch
+) -> None:
+    """Managed/version drift guidance names stranded backup before apply."""
+    import quickscale_cli.commands._status_display as _status_display
+
+    manager = SimpleNamespace(
+        detect_managed_file_drift=lambda: [
+            SimpleNamespace(path="Makefile", hash="0" * 40)
+        ]
+    )
+    _status_display._display_managed_file_drift_warnings(manager, stranded_backup=True)
+    managed_output = capsys.readouterr().out
+    assert "stranded backup" in managed_output
+    assert "Re-run apply to restore them" not in managed_output
+
+    monkeypatch.setattr(
+        _status_display._project_state_drift,
+        "check_version_drift",
+        lambda state, config: [SimpleNamespace(message="auth version drift")],
+    )
+    version_manager = SimpleNamespace(
+        load_state=lambda: object(), load_config=lambda: object()
+    )
+    _status_display._display_version_drift_warnings(
+        version_manager, stranded_backup=True
+    )
+    version_output = capsys.readouterr().out
+    assert "stranded backup" in version_output
+    assert "Apply will reconcile" not in version_output
+
+
+def test_plan_reconfigure_reads_applied_child_state_and_writes_launcher_yaml(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Plan reads the applied child state but saves the selected launcher YAML."""
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "quickscale.yml").write_text(
+        _CONFIG_TEXT + "modules:\n  blog:\n    enabled: true\n"
+    )
+    child = work / "myapp"
+    state_dir = child / ".quickscale"
+    state_dir.mkdir(parents=True)
+    (state_dir / "state.yml").write_text(
+        yaml.dump(
+            {
+                "version": "1",
+                "project": {
+                    "slug": "myapp",
+                    "package": "myapp",
+                    "theme": "showcase_react",
+                    "created_at": "2025-12-01T10:00:00",
+                    "last_applied": "2025-12-01T12:00:00",
+                },
+                "modules": {
+                    "blog": {
+                        "version": None,
+                        "commit_sha": None,
+                        "embedded_at": "2025-12-01T11:00:00",
+                        "options": {},
+                    }
+                },
+            }
+        )
+    )
+    monkeypatch.chdir(work)
+
+    detected_path, _config = _plan_validation._detect_existing_project()
+    assert detected_path is not None
+    assert detected_path.resolve() == child.resolve()
+
+    result = CliRunner().invoke(plan, ["--reconfigure", "--yes"])
+
+    assert result.exit_code == 0, result.output
+    assert "blog (applied)" in result.output
+    assert "blog (pending)" not in result.output
+    assert "slug: myapp" in (work / "quickscale.yml").read_text()
+    assert not (child / "quickscale.yml").exists()
+
+
+def test_installing_marker_strands_when_only_a_state_child_was_published(
+    tmp_path: Path,
+) -> None:
+    """A staged .quickscale child in the root is publication evidence."""
+    project = tmp_path / "myapp"
+    config = _write_config(project / "quickscale.yml")
+    state_dir = project / ".quickscale"
+    state_dir.mkdir(parents=True)
+    (state_dir / "config.yml").write_text("staged mirror\n")
+    dev, ino = _identity(project)
+    backup = tmp_path / f".qs-swap-{dev:x}-{ino:x}-scratch"
+    (backup / ".quickscale").mkdir(parents=True)
+    _write_installing_marker(backup)
+
+    with pytest.raises(click.ClickException, match="interrupted apply backup"):
+        _generation_target._determine_output_path(config, "myapp")
+
+
+def test_contract_vintage_adoption_steps_name_stranded_prerequisite(
+    capsys,
+) -> None:
+    """Shipped adoption instructions are gated on stranded reconciliation."""
+    import quickscale_cli.commands._status_display as _status_display
+
+    _status_display._display_contract_vintage(
+        {
+            "contract_vintage": {
+                "project_contract": "0.88.0",
+                "project_step_count": 1,
+                "project_steps_behind": [
+                    {
+                        "id": "managed-seam-types",
+                        "minimum": "0.89.0",
+                        "manual_adoption_steps": [
+                            "From a clean tree, run `quickscale apply`"
+                        ],
+                    }
+                ],
+            }
+        },
+        stranded_backup=True,
+    )
+
+    output = capsys.readouterr().out
+    assert output.index("stranded backup") < output.index(
+        "From a clean tree, run `quickscale apply`"
+    )
+
+
+def test_public_status_gates_adoption_guidance_on_stranded_reconciliation(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Public status gates region and adoption apply advice on the backup."""
+    project = tmp_path / "myapp-v0.91"
+    _write_config(project / "quickscale.yml")
+    state_dir = project / ".quickscale"
+    state_dir.mkdir(parents=True)
+    (state_dir / "state.yml").write_text(
+        yaml.dump(
+            {
+                "version": "1",
+                "project": {
+                    "slug": "myapp",
+                    "package": "myapp",
+                    "theme": "showcase_react",
+                    "created_at": "2025-12-01T10:00:00",
+                    "last_applied": "2025-12-01T12:00:00",
+                    "project_contract": "0.88.0",
+                },
+                "modules": {},
+                "managed_regions": [
+                    {"path": "Makefile", "region": "core", "hash": "0" * 64}
+                ],
+            }
+        )
+    )
+    (project / "Makefile").write_text("all:\n\techo hi\n")
+    _write_bound_backup_payload(tmp_path, project, "notes.txt", "only copy\n")
+    monkeypatch.chdir(project)
+
+    result = CliRunner().invoke(status)
+
+    assert result.exit_code == 0, result.output
+    region_prefix = result.output.index(
+        "First restore, verify, and remove the stranded backup above"
+    )
+    assert region_prefix < result.output.index("Add each missing marker pair")
+    prerequisite = result.output.index(
+        "complete the adoption guidance below only after that"
+    )
+    assert prerequisite < result.output.index(
+        "From a clean tree, run `quickscale apply`"
+    )
+
+
+def test_installing_marker_with_missing_originals_still_strands(
+    tmp_path: Path,
+) -> None:
+    """Backed-up originals absent from the root strand a marked attempt."""
+    project = tmp_path / "myapp-v0.91"
+    config = _write_config(project / "quickscale.yml")
+    backup = _write_bound_backup_payload(tmp_path, project, "notes.txt", "only copy\n")
+    _write_installing_marker(backup)
+
+    with pytest.raises(click.ClickException, match="interrupted apply backup") as exc:
+        _generation_target._determine_output_path(config, "myapp")
+
+    assert str(backup) in str(exc.value)
+
+
+def test_writer_first_published_entry_strands_through_the_reader(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Real mover consumption after the first entry proves publication."""
+    project = tmp_path / "myapp"
+    _write_config(project / "quickscale.yml")
+    dev, ino = _identity(project)
+    backup = tmp_path / f".qs-swap-{dev:x}-{ino:x}-scratch"
+    backup.mkdir()
+    temp_dir = tmp_path / "stage"
+    temp_project = temp_dir / "myapp"
+    temp_project.mkdir(parents=True)
+    (temp_project / "aaa-first.txt").write_text("first\n")
+    (temp_project / "zzz-second.txt").write_text("second\n")
+    real_install = _generation_files._install_no_overwrite
+    calls: list[Path] = []
+
+    def _install_then_die(source, dest, installed, verify=None, **kwargs):
+        calls.append(source)
+        if len(calls) > 1:
+            raise KeyboardInterrupt
+        return real_install(source, dest, installed, verify=verify, **kwargs)
+
+    def _die(*_args, **_kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(_generation_files, "_install_no_overwrite", _install_then_die)
+    monkeypatch.setattr(_generation_files, "_rollback_interrupted_swap", _die)
+
+    with pytest.raises(KeyboardInterrupt):
+        _generation._install_swap_items(
+            project,
+            temp_project,
+            temp_dir,
+            backup,
+            _generation_files._target_entry_snapshot(project),
+            frozenset({"quickscale.yml"}),
+            verify=lambda: None,
+            pre_publish_check=None,
+        )
+
+    with pytest.raises(click.ClickException, match="interrupted apply backup") as exc:
+        _generation_target._determine_output_path(project / "quickscale.yml", "myapp")
+    assert str(backup) in str(exc.value)
+
+
+def test_installation_evidence_failure_refuses_before_publishing(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Without installation evidence recorded, nothing is published."""
+    import quickscale_cli.commands._generation_swap as _generation_swap
+
+    project = tmp_path / "myapp"
+    _write_config(project / "quickscale.yml")
+    dev, ino = _identity(project)
+    backup = tmp_path / f".qs-swap-{dev:x}-{ino:x}-scratch"
+    backup.mkdir()
+    (backup / "notes.txt").write_text("only copy\n")
+    temp_dir = tmp_path / "stage"
+    temp_project = temp_dir / "myapp"
+    temp_project.mkdir(parents=True)
+    (temp_project / "manage.py").write_text("# generated\n")
+    moved: list[Path] = []
+
+    def _record(*_args, **_kwargs):
+        return False
+
+    def _move(*_args, **_kwargs):
+        moved.append(project)
+        raise AssertionError("move must not run")
+
+    monkeypatch.setattr(_generation_swap, "_record_swap_installing", _record)
+    monkeypatch.setattr(
+        _generation_files, "_move_staged_project_items_with_post_check", _move
+    )
+
+    with pytest.raises(click.ClickException, match="installation evidence"):
+        _generation._install_swap_items(
+            project,
+            temp_project,
+            temp_dir,
+            backup,
+            _generation_files._target_entry_snapshot(project),
+            frozenset({"quickscale.yml"}),
+            verify=lambda: None,
+            pre_publish_check=None,
+        )
+
+    assert not moved
+    assert (project / "notes.txt").read_text() == "only copy\n"
+    assert not (project / "manage.py").exists()
+
+
+def test_status_selects_the_slug_named_parent_over_an_applied_child(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Status shares apply's slug-parent precedence on a regular YAML."""
+    import json
+
+    project = tmp_path / "myapp"
+    _write_config(project / "quickscale.yml")
+    _write_state(project / "myapp")
+    monkeypatch.chdir(project)
+
+    result = CliRunner().invoke(status, ["--json"])
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["project_path"] == str(project.resolve())
+
+
+def test_kill_after_first_link_before_staging_unlink_strands(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A live first entry whose staging source remains still proves publication."""
+    import quickscale_cli.commands._generation_swap as _generation_swap
+
+    project = tmp_path / "myapp"
+    _write_config(project / "quickscale.yml")
+    dev, ino = _identity(project)
+    backup = tmp_path / f".qs-swap-{dev:x}-{ino:x}-scratch"
+    backup.mkdir()
+    temp_dir = tmp_path / "stage"
+    temp_project = temp_dir / "myapp"
+    temp_project.mkdir(parents=True)
+    (temp_project / "manage.py").write_text("# generated\n")
+    real_link = _generation_files.os.link
+
+    def _link_then_die(source, dest, **kwargs):
+        real_link(source, dest, **kwargs)
+        raise KeyboardInterrupt
+
+    def _die(*_args, **_kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(_generation_files.os, "link", _link_then_die)
+    monkeypatch.setattr(_generation_files, "_rollback_interrupted_swap", _die)
+    monkeypatch.setattr(
+        _generation_files, "_remove_installed_entries", lambda *_a, **_k: None
+    )
+    monkeypatch.setattr(
+        _generation_swap.shutil, "rmtree", lambda *_args, **_kwargs: None
+    )
+
+    with pytest.raises(KeyboardInterrupt):
+        _generation._install_swap_items(
+            project,
+            temp_project,
+            temp_dir,
+            backup,
+            _generation_files._target_entry_snapshot(project),
+            frozenset({"quickscale.yml"}),
+            verify=lambda: None,
+            pre_publish_check=None,
+        )
+
+    assert (project / "manage.py").exists()
+    assert (temp_project / "manage.py").exists()
+    with pytest.raises(click.ClickException, match="interrupted apply backup") as exc:
+        _generation_target._determine_output_path(project / "quickscale.yml", "myapp")
+    assert str(backup) in str(exc.value)
+
+
+def test_later_completed_retry_supersedes_an_unpublished_marked_backup(
+    tmp_path: Path,
+) -> None:
+    """A completed later attempt settles the root for an older marked backup."""
+    project = tmp_path / "myapp"
+    config = _write_config(project / "quickscale.yml")
+    (project / "manage.py").write_text("# generated by retry\n")
+    dev, ino = _identity(project)
+    old_backup = tmp_path / f".qs-swap-{dev:x}-{ino:x}-old"
+    old_backup.mkdir()
+    staged = tmp_path / "stage" / "myapp"
+    staged.mkdir(parents=True)
+    (staged / "manage.py").write_text("# staged\n")
+    old_marker = _write_installing_marker(old_backup)
+    os.utime(old_marker, ns=(1_000_000, 1_000_000))
+    (old_backup.with_name(old_backup.name + ".retired")).write_text("retired\n")
+    new_backup = _write_bound_backup_payload(
+        tmp_path, project, "notes.txt", "recovery copy\n"
+    )
+    _write_completion_marker(new_backup)
+
+    assert _generation_target._determine_output_path(config, "myapp") == (
+        project.resolve()
+    )
+
+
+def test_plain_retry_output_does_not_strand_the_unpublished_marked_backup(
+    tmp_path: Path,
+) -> None:
+    """Later plain-apply output is not the marked attempt's publication."""
+    project = tmp_path / "myapp"
+    config = _write_config(project / "quickscale.yml")
+    (project / "manage.py").write_text("# plain retry output\n")
+    dev, ino = _identity(project)
+    backup = tmp_path / f".qs-swap-{dev:x}-{ino:x}-scratch"
+    backup.mkdir()
+    staged = tmp_path / "stage" / "myapp"
+    staged.mkdir(parents=True)
+    (staged / "manage.py").write_text("# staged\n")
+    (backup.with_name(backup.name + ".installing")).write_text(
+        "stage\nmyapp\nmanage.py\n--root--\nquickscale.yml\n--state--\n"
+    )
+    (backup.with_name(backup.name + ".retired")).write_text("retired\n")
+
+    assert _generation_target._determine_output_path(config, "myapp") == (
+        project.resolve()
+    )
+
+
+def test_public_status_reports_ambiguous_project_roots(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Status names both ambiguous roots instead of an unqualified match."""
+    import json
+
+    project = tmp_path / "myapp-v0.91"
+    _write_config(project / "quickscale.yml")
+    _write_state(project)
+    _write_state(project / "myapp")
+    monkeypatch.chdir(project)
+
+    text_result = CliRunner().invoke(status)
+    assert text_result.exit_code == 0, text_result.output
+    assert "Ambiguous project roots" in text_result.output
+    assert str(project.resolve()) in text_result.output
+    assert str((project / "myapp").resolve()) in text_result.output
+    assert "Configuration matches applied state" not in text_result.output
+
+    json_result = CliRunner().invoke(status, ["--json"])
+    assert json_result.exit_code == 0, json_result.output
+    payload = json.loads(json_result.output)
+    assert payload["ambiguous_project_roots"] == [
+        str(project.resolve()),
+        str((project / "myapp").resolve()),
+    ]
+    assert payload["pending_changes"]["has_changes"] is True
+    assert payload["pending_changes"]["ambiguous_project_roots"] == [
+        str(project.resolve()),
+        str((project / "myapp").resolve()),
+    ]
+
+
+def test_kill_after_directory_rename_before_source_discard_strands(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A renamed live directory is this attempt's publication evidence."""
+    import quickscale_cli.commands._generation_swap as _generation_swap
+
+    project = tmp_path / "myapp"
+    _write_config(project / "quickscale.yml")
+    dev, ino = _identity(project)
+    backup = tmp_path / f".qs-swap-{dev:x}-{ino:x}-scratch"
+    backup.mkdir()
+    temp_dir = tmp_path / "stage"
+    temp_project = temp_dir / "myapp"
+    staged_db = temp_project / "db"
+    staged_db.mkdir(parents=True)
+    (staged_db / "data.txt").write_text("data\n")
+    real_rename = _generation_files._rename_no_replace
+
+    def _rename_then_die(source, dest, **kwargs):
+        real_rename(source, dest, **kwargs)
+        raise KeyboardInterrupt
+
+    def _die(*_args, **_kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(_generation_files, "_rename_no_replace", _rename_then_die)
+    monkeypatch.setattr(_generation_files, "_rollback_interrupted_swap", _die)
+    monkeypatch.setattr(
+        _generation_files, "_remove_installed_entries", lambda *_a, **_k: None
+    )
+    monkeypatch.setattr(
+        _generation_swap.shutil, "rmtree", lambda *_args, **_kwargs: None
+    )
+
+    with pytest.raises(KeyboardInterrupt):
+        _generation._install_swap_items(
+            project,
+            temp_project,
+            temp_dir,
+            backup,
+            _generation_files._target_entry_snapshot(project),
+            frozenset({"quickscale.yml"}),
+            verify=lambda: None,
+            pre_publish_check=None,
+        )
+
+    assert (project / "db" / "data.txt").exists()
+    with pytest.raises(click.ClickException, match="interrupted apply backup") as exc:
+        _generation_target._determine_output_path(project / "quickscale.yml", "myapp")
+    assert str(backup) in str(exc.value)
+
+
+def test_retire_unpublished_marked_backup_settles_it(tmp_path: Path) -> None:
+    """An admitted writer retires a verified-unpublished marked backup."""
+    project = tmp_path / "myapp"
+    config = _write_config(project / "quickscale.yml")
+    dev, ino = _identity(project)
+    backup = tmp_path / f".qs-swap-{dev:x}-{ino:x}-scratch"
+    backup.mkdir()
+    staged = tmp_path / "stage" / "myapp"
+    staged.mkdir(parents=True)
+    (staged / "manage.py").write_text("# staged\n")
+    (backup.with_name(backup.name + ".installing")).write_text(
+        "stage\nmyapp\nmanage.py\n--root--\nquickscale.yml\n--state--\n"
+    )
+
+    _generation_target._retire_unpublished_swap_backups(project)
+
+    assert (tmp_path / (backup.name + ".retired")).exists()
+    assert _generation_target._determine_output_path(config, "myapp") == (
+        project.resolve()
+    )
+
+
+def test_public_status_ambiguous_ledger_only_root_withholds_apply_advice(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Ledger-only ambiguous roots get no unconditional apply hints."""
+    project = tmp_path / "myapp-v0.91"
+    _write_config(project / "quickscale.yml")
+    _write_legacy_ledger(project, slug="myapp")
+    _write_state(project / "myapp")
+    monkeypatch.chdir(project)
+
+    result = CliRunner().invoke(status)
+
+    assert result.exit_code == 0, result.output
+    assert "Ambiguous project roots" in result.output
+    assert "Run 'quickscale apply' to initialize" not in result.output
+    assert "no state yet — run 'quickscale apply'" not in result.output
