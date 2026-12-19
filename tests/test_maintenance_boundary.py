@@ -33,6 +33,7 @@ from quickscale_modules_backups.models import (
 )
 from quickscale_modules_backups.services import (
     BackupError,
+    create_backup,
     dispatch_background_create,
     dispatch_background_prune,
     delete_artifact_files,
@@ -58,6 +59,32 @@ def _serving_process(monkeypatch: pytest.MonkeyPatch) -> None:
 def _scoped_job(monkeypatch: pytest.MonkeyPatch, job: str = "operator") -> None:
     monkeypatch.setenv(SERVING_PROCESS_ENV_VAR, "1")
     monkeypatch.setenv(MAINTENANCE_JOB_ENV_VAR, job)
+
+
+def _create_complete_newer_point(
+    superuser: Any,
+    backup_policy: BackupPolicy,
+    local_backup_settings: Path,
+    *,
+    aged_at: datetime | None = None,
+) -> tuple[BackupArtifact, BackupSnapshot]:
+    """Create a real complete capture prune can prove as its survivor.
+
+    Call before creating aged mock points: the capture's post-capture
+    prune must not expire them first.  A mock point with a checksum-valid
+    dump but no sidecar contract is not proven complete, so it cannot
+    be the safe fallback that lets an older point expire.
+    """
+    backup_policy.local_directory = str(local_backup_settings)
+    backup_policy.save(update_fields=["local_directory", "updated_at"])
+    artifact = create_backup(initiated_by=superuser, trigger="manual")
+    snapshot = BackupSnapshot.objects.get(authoritative_dump=artifact)
+    if aged_at is not None:
+        BackupArtifact.objects.filter(pk=artifact.pk).update(created_at=aged_at)
+        BackupSnapshot.objects.filter(pk=snapshot.pk).update(created_at=aged_at)
+        artifact.refresh_from_db()
+        snapshot.refresh_from_db()
+    return artifact, snapshot
 
 
 @pytest.mark.django_db
@@ -423,11 +450,16 @@ class TestOperatorCommandScoping:
 def test_prune_retry_reconciles_snapshot_tombstone_split_from_its_artifact(
     postgresql_backup_artifact: BackupArtifact,
     superuser: Any,
+    backup_policy: BackupPolicy,
+    local_backup_settings: Path,
     tmp_path: Path,
 ) -> None:
     """An interruption between the two tombstones converges on retry."""
     from quickscale_core.dr_engine import persistence as engine_persistence
 
+    newer_artifact, _newer_snapshot = _create_complete_newer_point(
+        superuser, backup_policy, local_backup_settings
+    )
     artifact = postgresql_backup_artifact
     aged_at = datetime.now(timezone.utc) - timedelta(days=30)
     snapshot_root = tmp_path / "split-snapshot"
@@ -454,28 +486,7 @@ def test_prune_retry_reconciles_snapshot_tombstone_split_from_its_artifact(
     BackupArtifact.objects.filter(pk=artifact.pk).update(created_at=aged_at)
     BackupSnapshot.objects.filter(pk=snapshot.pk).update(created_at=aged_at)
 
-    newer_path = tmp_path / "newer-recovery.dump"
-    newer_path.write_bytes(b"newer recovery point")
-    newer_artifact = BackupArtifact.objects.create(
-        filename=newer_path.name,
-        local_path=str(newer_path),
-        checksum_sha256=hashlib.sha256(newer_path.read_bytes()).hexdigest(),
-        size_bytes=newer_path.stat().st_size,
-        backup_format="pg_dump_custom",
-        database_engine="django.db.backends.postgresql",
-        database_name="quickscale_test",
-        metadata_json={},
-        initiated_by=superuser,
-    )
-    BackupSnapshot.objects.create(
-        snapshot_id="snap-split-newer",
-        authoritative_dump=newer_artifact,
-        status=BackupSnapshot.Status.READY,
-        source_environment="local",
-        local_root_path=str(tmp_path / "snap-split-newer"),
-        child_descriptors_json={},
-    )
-    newer_bytes = newer_path.read_bytes()
+    newer_bytes = Path(newer_artifact.local_path).read_bytes()
     policy = build_policy_snapshot_from_settings()
     now = datetime.now(timezone.utc)
     original_save_artifact = engine_persistence.save_artifact
@@ -512,7 +523,7 @@ def test_prune_retry_reconciles_snapshot_tombstone_split_from_its_artifact(
     assert artifact.deleted_at is not None
     newer_artifact.refresh_from_db()
     assert newer_artifact.status == BackupArtifact.Status.READY
-    assert newer_path.read_bytes() == newer_bytes
+    assert Path(newer_artifact.local_path).read_bytes() == newer_bytes
 
 
 @pytest.mark.django_db(transaction=True)
@@ -920,12 +931,20 @@ def test_prune_failed_newer_unlinked_dump_cannot_displace_last_usable_dump(
 def test_prune_retry_after_newer_removal_tombstones_split_and_keeps_surviving_dump(
     postgresql_backup_artifact: BackupArtifact,
     superuser: Any,
+    backup_policy: BackupPolicy,
+    local_backup_settings: Path,
     tmp_path: Path,
 ) -> None:
     """A split pair left newest by admin deletion cannot shield itself."""
     from quickscale_core.dr_engine import persistence as engine_persistence
 
     base_now = datetime.now(timezone.utc)
+    newer_artifact, newer_snapshot = _create_complete_newer_point(
+        superuser,
+        backup_policy,
+        local_backup_settings,
+        aged_at=base_now - timedelta(days=30),
+    )
     older_path = tmp_path / "older-surviving.dump"
     older_path.write_bytes(b"older surviving dump")
     older_artifact = BackupArtifact.objects.create(
@@ -972,33 +991,6 @@ def test_prune_retry_after_newer_removal_tombstones_split_and_keeps_surviving_du
         created_at=base_now - timedelta(days=35)
     )
 
-    newer_path = tmp_path / "newer-removed.dump"
-    newer_path.write_bytes(b"newer removed point")
-    newer_artifact = BackupArtifact.objects.create(
-        filename=newer_path.name,
-        local_path=str(newer_path),
-        checksum_sha256=hashlib.sha256(newer_path.read_bytes()).hexdigest(),
-        size_bytes=newer_path.stat().st_size,
-        backup_format="pg_dump_custom",
-        database_engine="django.db.backends.postgresql",
-        database_name="quickscale_test",
-        metadata_json={},
-        initiated_by=superuser,
-    )
-    newer_snapshot = BackupSnapshot.objects.create(
-        snapshot_id="snap-split-newer-removed",
-        authoritative_dump=newer_artifact,
-        status=BackupSnapshot.Status.READY,
-        source_environment="local",
-        local_root_path=str(tmp_path / "snap-split-newer-removed"),
-        child_descriptors_json={},
-    )
-    BackupArtifact.objects.filter(pk=newer_artifact.pk).update(
-        created_at=base_now - timedelta(days=30)
-    )
-    BackupSnapshot.objects.filter(pk=newer_snapshot.pk).update(
-        created_at=base_now - timedelta(days=30)
-    )
     older_bytes = older_path.read_bytes()
     policy = build_policy_snapshot_from_settings()
     original_save_artifact = engine_persistence.save_artifact
@@ -1028,7 +1020,7 @@ def test_prune_retry_after_newer_removal_tombstones_split_and_keeps_surviving_du
     delete_artifact_files(newer_artifact)
     newer_snapshot.delete()
     newer_artifact.delete()
-    assert not newer_path.exists()
+    assert not Path(newer_artifact.local_path).exists()
 
     deleted_count = prune_expired_backups(policy=policy, now=base_now)
 
@@ -1538,12 +1530,20 @@ def test_pin_and_unpin_refuse_inside_enclosing_transaction(
 def test_prune_retry_after_tombstone_before_storage_keeps_surviving_dump(
     postgresql_backup_artifact: BackupArtifact,
     superuser: Any,
+    backup_policy: BackupPolicy,
+    local_backup_settings: Path,
     tmp_path: Path,
 ) -> None:
     """A tombstoned point awaiting storage deletion cannot win retention."""
     from quickscale_core.dr_engine import _prune as engine_prune
 
     base_now = datetime.now(timezone.utc)
+    newer_artifact, newer_snapshot = _create_complete_newer_point(
+        superuser,
+        backup_policy,
+        local_backup_settings,
+        aged_at=base_now - timedelta(days=30),
+    )
     older_path = tmp_path / "older-before-tombstone.dump"
     older_path.write_bytes(b"older surviving dump")
     older_artifact = BackupArtifact.objects.create(
@@ -1590,33 +1590,6 @@ def test_prune_retry_after_tombstone_before_storage_keeps_surviving_dump(
         created_at=base_now - timedelta(days=35)
     )
 
-    newer_path = tmp_path / "newer-before-tombstone.dump"
-    newer_path.write_bytes(b"newer removed point")
-    newer_artifact = BackupArtifact.objects.create(
-        filename=newer_path.name,
-        local_path=str(newer_path),
-        checksum_sha256=hashlib.sha256(newer_path.read_bytes()).hexdigest(),
-        size_bytes=newer_path.stat().st_size,
-        backup_format="pg_dump_custom",
-        database_engine="django.db.backends.postgresql",
-        database_name="quickscale_test",
-        metadata_json={},
-        initiated_by=superuser,
-    )
-    newer_snapshot = BackupSnapshot.objects.create(
-        snapshot_id="snap-before-tombstone-newer",
-        authoritative_dump=newer_artifact,
-        status=BackupSnapshot.Status.READY,
-        source_environment="local",
-        local_root_path=str(tmp_path / "snap-before-tombstone-newer"),
-        child_descriptors_json={},
-    )
-    BackupArtifact.objects.filter(pk=newer_artifact.pk).update(
-        created_at=base_now - timedelta(days=30)
-    )
-    BackupSnapshot.objects.filter(pk=newer_snapshot.pk).update(
-        created_at=base_now - timedelta(days=30)
-    )
     older_bytes = older_path.read_bytes()
     middle_path = Path(middle_artifact.local_path)
     policy = build_policy_snapshot_from_settings()
@@ -1642,7 +1615,7 @@ def test_prune_retry_after_tombstone_before_storage_keeps_surviving_dump(
     delete_artifact_files(newer_artifact)
     newer_snapshot.delete()
     newer_artifact.delete()
-    assert not newer_path.exists()
+    assert not Path(newer_artifact.local_path).exists()
 
     deleted_count = prune_expired_backups(policy=policy, now=base_now)
 

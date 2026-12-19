@@ -2303,7 +2303,27 @@ class TestBackupLifecycle:
         BackupSnapshot.objects.filter(pk=snapshot.pk).update(
             created_at=datetime.now(timezone.utc) - timedelta(days=30)
         )
-        _create_current_recovery_point(superuser, local_backup_settings)
+        # A real newer capture, not the mock point: only a capture with a
+        # full sidecar contract is proven complete, so only it can let
+        # the expired remote snapshot be deleted below.
+        create_backup(
+            initiated_by=superuser,
+            trigger="manual",
+            policy=BackupPolicySnapshot(
+                retention_days=14,
+                naming_prefix="db",
+                target_mode=BackupPolicy.TargetMode.LOCAL,
+                local_directory=str(local_backup_settings),
+                remote_bucket_name="",
+                remote_prefix="backups/private",
+                remote_endpoint_url="",
+                remote_region_name="",
+                remote_access_key_id_env_var="",
+                remote_secret_access_key_env_var="",
+                automation_enabled=False,
+                schedule="0 2 * * *",
+            ),
+        )
 
         monkeypatch.setenv("CURRENT_BACKUPS_ACCESS_KEY", "current-key")
         monkeypatch.setenv("CURRENT_BACKUPS_SECRET_KEY", "current-secret")
@@ -2402,7 +2422,10 @@ class TestBackupLifecycle:
             rollback_pin_expires_at=datetime.now(timezone.utc) + timedelta(hours=2),
             rollback_pin_reason="production rollback window",
         )
-        _create_current_recovery_point(superuser, local_backup_settings)
+        # A real newer capture, not the mock point: only a capture with a
+        # full sidecar contract is proven complete, so only it can let
+        # the expired pinned snapshot expire once its pin lapses.
+        create_backup(initiated_by=superuser, trigger="manual")
 
         deleted_count = prune_expired_backups(
             policy=build_policy_snapshot_from_settings(),
@@ -2430,6 +2453,669 @@ class TestBackupLifecycle:
         assert snapshot.status == BackupSnapshot.Status.DELETED
         assert artifact.status == BackupArtifact.Status.DELETED
         assert not Path(snapshot.local_root_path).exists()
+
+    @pytest.mark.django_db(transaction=True)
+    def test_prune_veto_keeps_complete_a_and_b_dump_when_b_sidecar_missing(
+        self,
+        superuser: AbstractBaseUser,
+        backup_policy: BackupPolicy,
+        local_backup_settings: Path,
+    ) -> None:
+        """Preview and execution keep A and B dumps when B is proven incomplete."""
+        backup_policy.local_directory = str(local_backup_settings)
+        backup_policy.save(update_fields=["local_directory", "updated_at"])
+        base = datetime.now(timezone.utc)
+        (a_artifact, a_snapshot), (b_artifact, b_snapshot) = (
+            _create_complete_snapshot_pair(superuser, base=base)
+        )
+        (Path(b_snapshot.local_root_path) / "promotion-verification.json").unlink()
+        a_dump_hash = hashlib.sha256(
+            Path(a_artifact.local_path).read_bytes()
+        ).hexdigest()
+        b_dump_hash = hashlib.sha256(
+            Path(b_artifact.local_path).read_bytes()
+        ).hexdigest()
+        assert dr_completeness.classify_snapshot_completeness(a_snapshot).status == (
+            "complete"
+        )
+        assert dr_completeness.classify_snapshot_completeness(b_snapshot).status == (
+            "incomplete"
+        )
+        # The pre-classifier retained set protects only the newer points,
+        # so without the veto the expired complete A would be deleted.
+        old_snapshot_ids, _old_artifact_ids = (
+            dr_prune._get_retained_recovery_point_ids()
+        )
+        assert a_snapshot.pk not in old_snapshot_ids
+        assert b_snapshot.pk in old_snapshot_ids
+
+        dry_run_count = prune_expired_backups(
+            policy=build_policy_snapshot_from_settings(),
+            now=base,
+            dry_run=True,
+        )
+        deleted_count = prune_expired_backups(
+            policy=build_policy_snapshot_from_settings(),
+            now=base,
+        )
+        retry_deleted_count = prune_expired_backups(
+            policy=build_policy_snapshot_from_settings(),
+            now=base,
+        )
+
+        assert dry_run_count == 0
+        assert deleted_count == 0
+        assert retry_deleted_count == 0
+        a_snapshot.refresh_from_db()
+        b_snapshot.refresh_from_db()
+        a_artifact.refresh_from_db()
+        b_artifact.refresh_from_db()
+        assert a_snapshot.status == BackupSnapshot.Status.READY
+        assert b_snapshot.status == BackupSnapshot.Status.READY
+        assert a_artifact.status == BackupArtifact.Status.READY
+        assert b_artifact.status == BackupArtifact.Status.READY
+        assert Path(a_snapshot.local_root_path).exists()
+        assert Path(b_snapshot.local_root_path).exists()
+        assert (
+            hashlib.sha256(Path(a_artifact.local_path).read_bytes()).hexdigest()
+            == a_dump_hash
+        )
+        assert (
+            hashlib.sha256(Path(b_artifact.local_path).read_bytes()).hexdigest()
+            == b_dump_hash
+        )
+
+    @pytest.mark.django_db(transaction=True)
+    def test_prune_veto_then_repair_resumes_expiry_of_a(
+        self,
+        superuser: AbstractBaseUser,
+        backup_policy: BackupPolicy,
+        local_backup_settings: Path,
+    ) -> None:
+        """After B's verification is repaired, normal expiry deletes A."""
+        backup_policy.local_directory = str(local_backup_settings)
+        backup_policy.save(update_fields=["local_directory", "updated_at"])
+        base = datetime.now(timezone.utc)
+        (a_artifact, a_snapshot), (b_artifact, b_snapshot) = (
+            _create_complete_snapshot_pair(superuser, base=base)
+        )
+        verification_path = (
+            Path(b_snapshot.local_root_path) / "promotion-verification.json"
+        )
+        original_bytes = verification_path.read_bytes()
+        verification_path.unlink()
+
+        assert (
+            prune_expired_backups(
+                policy=build_policy_snapshot_from_settings(),
+                now=base,
+            )
+            == 0
+        )
+
+        verification_path.write_bytes(original_bytes)
+        assert dr_completeness.classify_snapshot_completeness(b_snapshot).status == (
+            "complete"
+        )
+
+        deleted_count = prune_expired_backups(
+            policy=build_policy_snapshot_from_settings(),
+            now=base,
+        )
+
+        a_snapshot.refresh_from_db()
+        b_snapshot.refresh_from_db()
+        a_artifact.refresh_from_db()
+        b_artifact.refresh_from_db()
+        assert deleted_count == 1
+        assert a_snapshot.status == BackupSnapshot.Status.DELETED
+        assert a_artifact.status == BackupArtifact.Status.DELETED
+        assert not Path(a_snapshot.local_root_path).exists()
+        assert not Path(a_artifact.local_path).exists()
+        assert b_snapshot.status == BackupSnapshot.Status.READY
+        assert b_artifact.status == BackupArtifact.Status.READY
+        assert Path(b_snapshot.local_root_path).exists()
+        assert Path(b_artifact.local_path).exists()
+
+    @pytest.mark.django_db(transaction=True)
+    def test_prune_veto_keeps_a_when_b_verification_generation_unreconciled(
+        self,
+        superuser: AbstractBaseUser,
+        backup_policy: BackupPolicy,
+        local_backup_settings: Path,
+    ) -> None:
+        """Bytes published before their descriptor save cannot displace A."""
+        backup_policy.local_directory = str(local_backup_settings)
+        backup_policy.save(update_fields=["local_directory", "updated_at"])
+        base = datetime.now(timezone.utc)
+        (a_artifact, a_snapshot), (b_artifact, b_snapshot) = (
+            _create_complete_snapshot_pair(superuser, base=base)
+        )
+        verification_path = (
+            Path(b_snapshot.local_root_path) / "promotion-verification.json"
+        )
+        payload = json.loads(verification_path.read_text(encoding="utf-8"))
+        payload["notes"] = "appended in an interrupted verification write"
+        verification_path.write_text(
+            json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        # The classifier reads the parseable new generation as complete;
+        # prune selection additionally requires the recorded generation.
+        assert dr_completeness.classify_snapshot_completeness(b_snapshot).status == (
+            "complete"
+        )
+        replay = dr_prune._get_retained_recovery_point_ids_by_classifier()
+        assert replay.complete_snapshot_id == a_snapshot.pk
+
+        dry_run_count = prune_expired_backups(
+            policy=build_policy_snapshot_from_settings(),
+            now=base,
+            dry_run=True,
+        )
+        deleted_count = prune_expired_backups(
+            policy=build_policy_snapshot_from_settings(),
+            now=base,
+        )
+
+        assert dry_run_count == 0
+        assert deleted_count == 0
+        a_snapshot.refresh_from_db()
+        b_snapshot.refresh_from_db()
+        a_artifact.refresh_from_db()
+        b_artifact.refresh_from_db()
+        assert a_snapshot.status == BackupSnapshot.Status.READY
+        assert b_snapshot.status == BackupSnapshot.Status.READY
+        assert Path(a_artifact.local_path).exists()
+        assert Path(b_artifact.local_path).exists()
+
+        # Reconciliation: the descriptor save the interruption skipped.
+        descriptors = {
+            **b_snapshot.child_descriptors_json,
+            "sidecars": {
+                **b_snapshot.child_descriptors_json["sidecars"],
+                "promotion-verification.json": {
+                    **b_snapshot.child_descriptors_json["sidecars"][
+                        "promotion-verification.json"
+                    ],
+                    "checksum_sha256": hashlib.sha256(
+                        verification_path.read_bytes()
+                    ).hexdigest(),
+                    "size_bytes": verification_path.stat().st_size,
+                },
+            },
+        }
+        BackupSnapshot.objects.filter(pk=b_snapshot.pk).update(
+            child_descriptors_json=descriptors
+        )
+
+        resumed_deleted_count = prune_expired_backups(
+            policy=build_policy_snapshot_from_settings(),
+            now=base,
+        )
+
+        a_snapshot.refresh_from_db()
+        b_snapshot.refresh_from_db()
+        a_artifact.refresh_from_db()
+        assert resumed_deleted_count == 1
+        assert a_snapshot.status == BackupSnapshot.Status.DELETED
+        assert a_artifact.status == BackupArtifact.Status.DELETED
+        assert b_snapshot.status == BackupSnapshot.Status.READY
+        assert Path(b_artifact.local_path).exists()
+
+    @pytest.mark.django_db(transaction=True)
+    def test_prune_veto_keeps_unreconciled_older_candidate_until_reconciled(
+        self,
+        superuser: AbstractBaseUser,
+        backup_policy: BackupPolicy,
+        local_backup_settings: Path,
+    ) -> None:
+        """An unreconciled older candidate is kept until its descriptor catches up."""
+        backup_policy.local_directory = str(local_backup_settings)
+        backup_policy.save(update_fields=["local_directory", "updated_at"])
+        base = datetime.now(timezone.utc)
+        (a_artifact, a_snapshot), (_b_artifact, b_snapshot) = (
+            _create_complete_snapshot_pair(superuser, base=base)
+        )
+        verification_path = (
+            Path(a_snapshot.local_root_path) / "promotion-verification.json"
+        )
+        payload = json.loads(verification_path.read_text(encoding="utf-8"))
+        payload["notes"] = "appended in an interrupted verification write"
+        verification_path.write_text(
+            json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        remote_key = "ops/backups/a-promotion-verification.json"
+        descriptors = {
+            **a_snapshot.child_descriptors_json,
+            "sidecars": {
+                **a_snapshot.child_descriptors_json["sidecars"],
+                "promotion-verification.json": {
+                    **a_snapshot.child_descriptors_json["sidecars"][
+                        "promotion-verification.json"
+                    ],
+                    "remote_key": remote_key,
+                },
+            },
+        }
+        BackupSnapshot.objects.filter(pk=a_snapshot.pk).update(
+            child_descriptors_json=descriptors
+        )
+        a_snapshot.refresh_from_db()
+        assert dr_completeness.classify_snapshot_completeness(a_snapshot).status == (
+            "complete"
+        )
+        a_dump_hash = hashlib.sha256(
+            Path(a_artifact.local_path).read_bytes()
+        ).hexdigest()
+
+        dry_run_count = prune_expired_backups(
+            policy=build_policy_snapshot_from_settings(),
+            now=base,
+            dry_run=True,
+        )
+        deleted_count = prune_expired_backups(
+            policy=build_policy_snapshot_from_settings(),
+            now=base,
+        )
+
+        assert dry_run_count == 0
+        assert deleted_count == 0
+        a_snapshot.refresh_from_db()
+        b_snapshot.refresh_from_db()
+        a_artifact.refresh_from_db()
+        assert a_snapshot.status == BackupSnapshot.Status.READY
+        assert b_snapshot.status == BackupSnapshot.Status.READY
+        assert a_artifact.status == BackupArtifact.Status.READY
+        assert (
+            hashlib.sha256(Path(a_artifact.local_path).read_bytes()).hexdigest()
+            == a_dump_hash
+        )
+        assert (
+            a_snapshot.child_descriptors_json["sidecars"][
+                "promotion-verification.json"
+            ]["remote_key"]
+            == remote_key
+        )
+
+        descriptors = {
+            **a_snapshot.child_descriptors_json,
+            "sidecars": {
+                **a_snapshot.child_descriptors_json["sidecars"],
+                "promotion-verification.json": {
+                    **a_snapshot.child_descriptors_json["sidecars"][
+                        "promotion-verification.json"
+                    ],
+                    "checksum_sha256": hashlib.sha256(
+                        verification_path.read_bytes()
+                    ).hexdigest(),
+                    "size_bytes": verification_path.stat().st_size,
+                },
+            },
+        }
+        BackupSnapshot.objects.filter(pk=a_snapshot.pk).update(
+            child_descriptors_json=descriptors
+        )
+
+        resumed_deleted_count = prune_expired_backups(
+            policy=build_policy_snapshot_from_settings(),
+            now=base,
+            remote_deleter=cast(RemoteDeleter, lambda *_args: None),
+        )
+
+        a_snapshot.refresh_from_db()
+        b_snapshot.refresh_from_db()
+        a_artifact.refresh_from_db()
+        assert resumed_deleted_count == 1
+        assert a_snapshot.status == BackupSnapshot.Status.DELETED
+        assert a_artifact.status == BackupArtifact.Status.DELETED
+        assert b_snapshot.status == BackupSnapshot.Status.READY
+
+    @pytest.mark.django_db(transaction=True)
+    def test_prune_veto_unknown_newer_capture_cannot_displace_complete_a(
+        self,
+        superuser: AbstractBaseUser,
+        backup_policy: BackupPolicy,
+        local_backup_settings: Path,
+    ) -> None:
+        """A newer unknown-eligibility capture cannot displace complete A."""
+        backup_policy.local_directory = str(local_backup_settings)
+        backup_policy.save(update_fields=["local_directory", "updated_at"])
+        base = datetime.now(timezone.utc)
+        (a_artifact, a_snapshot), (b_artifact, b_snapshot) = (
+            _create_complete_snapshot_pair(superuser, base=base)
+        )
+        verification_path = (
+            Path(b_snapshot.local_root_path) / "promotion-verification.json"
+        )
+        original_payload = json.loads(verification_path.read_text(encoding="utf-8"))
+        verification_path.unlink()
+        remote_key = "ops/backups/b-promotion-verification.json"
+        descriptors = {
+            **b_snapshot.child_descriptors_json,
+            "sidecars": {
+                **b_snapshot.child_descriptors_json["sidecars"],
+                "promotion-verification.json": {
+                    **b_snapshot.child_descriptors_json["sidecars"][
+                        "promotion-verification.json"
+                    ],
+                    "remote_key": remote_key,
+                },
+            },
+        }
+        BackupSnapshot.objects.filter(pk=b_snapshot.pk).update(
+            child_descriptors_json=descriptors
+        )
+        b_snapshot.refresh_from_db()
+        assert dr_completeness.classify_snapshot_completeness(b_snapshot).status == (
+            "unknown"
+        )
+        assert dr_completeness.classify_snapshot_completeness(a_snapshot).status == (
+            "complete"
+        )
+        old_snapshot_ids, _old_artifact_ids = (
+            dr_prune._get_retained_recovery_point_ids()
+        )
+        assert a_snapshot.pk not in old_snapshot_ids
+
+        dry_run_count = prune_expired_backups(
+            policy=build_policy_snapshot_from_settings(),
+            now=base,
+            dry_run=True,
+        )
+        deleted_count = prune_expired_backups(
+            policy=build_policy_snapshot_from_settings(),
+            now=base,
+        )
+
+        assert dry_run_count == 0
+        assert deleted_count == 0
+        a_snapshot.refresh_from_db()
+        b_snapshot.refresh_from_db()
+        assert a_snapshot.status == BackupSnapshot.Status.READY
+        assert b_snapshot.status == BackupSnapshot.Status.READY
+        assert Path(a_artifact.local_path).exists()
+        assert Path(b_artifact.local_path).exists()
+
+        def payload_reader(key: str) -> dict[str, Any]:
+            assert key == remote_key
+            return original_payload
+
+        proven_deleted_count = prune_expired_backups(
+            policy=build_policy_snapshot_from_settings(),
+            now=base,
+            remote_reader=payload_reader,
+            remote_deleter=cast(RemoteDeleter, lambda *_args: None),
+        )
+
+        a_snapshot.refresh_from_db()
+        b_snapshot.refresh_from_db()
+        a_artifact.refresh_from_db()
+        assert proven_deleted_count == 1
+        assert a_snapshot.status == BackupSnapshot.Status.DELETED
+        assert a_artifact.status == BackupArtifact.Status.DELETED
+        assert b_snapshot.status == BackupSnapshot.Status.READY
+
+    @pytest.mark.django_db(transaction=True)
+    def test_prune_veto_blocks_unknown_older_candidate_until_reader_proves_it(
+        self,
+        superuser: AbstractBaseUser,
+        backup_policy: BackupPolicy,
+        local_backup_settings: Path,
+    ) -> None:
+        """An older unknown candidate survives until a reader proves it."""
+        backup_policy.local_directory = str(local_backup_settings)
+        backup_policy.save(update_fields=["local_directory", "updated_at"])
+        base = datetime.now(timezone.utc)
+        (a_artifact, a_snapshot), (_b_artifact, b_snapshot) = (
+            _create_complete_snapshot_pair(superuser, base=base)
+        )
+        verification_path = (
+            Path(a_snapshot.local_root_path) / "promotion-verification.json"
+        )
+        original_payload = json.loads(verification_path.read_text(encoding="utf-8"))
+        verification_path.unlink()
+        remote_key = "ops/backups/a-promotion-verification.json"
+        descriptors = {
+            **a_snapshot.child_descriptors_json,
+            "sidecars": {
+                **a_snapshot.child_descriptors_json["sidecars"],
+                "promotion-verification.json": {
+                    **a_snapshot.child_descriptors_json["sidecars"][
+                        "promotion-verification.json"
+                    ],
+                    "remote_key": remote_key,
+                },
+            },
+        }
+        BackupSnapshot.objects.filter(pk=a_snapshot.pk).update(
+            child_descriptors_json=descriptors
+        )
+        a_snapshot.refresh_from_db()
+        assert dr_completeness.classify_snapshot_completeness(a_snapshot).status == (
+            "unknown"
+        )
+        assert dr_completeness.classify_snapshot_completeness(b_snapshot).status == (
+            "complete"
+        )
+
+        dry_run_count = prune_expired_backups(
+            policy=build_policy_snapshot_from_settings(),
+            now=base,
+            dry_run=True,
+        )
+        deleted_count = prune_expired_backups(
+            policy=build_policy_snapshot_from_settings(),
+            now=base,
+        )
+
+        assert dry_run_count == 0
+        assert deleted_count == 0
+        a_snapshot.refresh_from_db()
+        assert a_snapshot.status == BackupSnapshot.Status.READY
+        assert Path(a_artifact.local_path).exists()
+
+        def payload_reader(key: str) -> dict[str, Any]:
+            assert key == remote_key
+            return original_payload
+
+        proven_deleted_count = prune_expired_backups(
+            policy=build_policy_snapshot_from_settings(),
+            now=base,
+            remote_reader=payload_reader,
+            remote_deleter=cast(RemoteDeleter, lambda *_args: None),
+        )
+
+        a_snapshot.refresh_from_db()
+        b_snapshot.refresh_from_db()
+        a_artifact.refresh_from_db()
+        assert proven_deleted_count == 1
+        assert a_snapshot.status == BackupSnapshot.Status.DELETED
+        assert a_artifact.status == BackupArtifact.Status.DELETED
+        assert b_snapshot.status == BackupSnapshot.Status.READY
+
+    @pytest.mark.django_db(transaction=True)
+    def test_prune_veto_blocks_all_snapshots_when_no_complete_fallback_exists(
+        self,
+        superuser: AbstractBaseUser,
+        backup_policy: BackupPolicy,
+        local_backup_settings: Path,
+    ) -> None:
+        """With retained snapshots but none proven complete, no snapshot is deleted."""
+        backup_policy.local_directory = str(local_backup_settings)
+        backup_policy.save(update_fields=["local_directory", "updated_at"])
+        base = datetime.now(timezone.utc)
+        (a_artifact, a_snapshot), (b_artifact, b_snapshot) = (
+            _create_complete_snapshot_pair(superuser, base=base)
+        )
+        b_verification_path = (
+            Path(b_snapshot.local_root_path) / "promotion-verification.json"
+        )
+        b_original_bytes = b_verification_path.read_bytes()
+        for snapshot in (a_snapshot, b_snapshot):
+            (Path(snapshot.local_root_path) / "promotion-verification.json").unlink()
+        assert (
+            dr_prune._get_retained_recovery_point_ids_by_classifier().complete_snapshot_id
+            is None
+        )
+
+        dry_run_count = prune_expired_backups(
+            policy=build_policy_snapshot_from_settings(),
+            now=base,
+            dry_run=True,
+        )
+        deleted_count = prune_expired_backups(
+            policy=build_policy_snapshot_from_settings(),
+            now=base,
+        )
+        retry_deleted_count = prune_expired_backups(
+            policy=build_policy_snapshot_from_settings(),
+            now=base,
+        )
+
+        assert dry_run_count == 0
+        assert deleted_count == 0
+        assert retry_deleted_count == 0
+        a_snapshot.refresh_from_db()
+        b_snapshot.refresh_from_db()
+        a_artifact.refresh_from_db()
+        b_artifact.refresh_from_db()
+        assert a_snapshot.status == BackupSnapshot.Status.READY
+        assert b_snapshot.status == BackupSnapshot.Status.READY
+        assert a_artifact.status == BackupArtifact.Status.READY
+        assert b_artifact.status == BackupArtifact.Status.READY
+        assert Path(a_artifact.local_path).exists()
+        assert Path(b_artifact.local_path).exists()
+
+        b_verification_path.write_bytes(b_original_bytes)
+
+        resumed_deleted_count = prune_expired_backups(
+            policy=build_policy_snapshot_from_settings(),
+            now=base,
+        )
+
+        a_snapshot.refresh_from_db()
+        b_snapshot.refresh_from_db()
+        assert resumed_deleted_count == 1
+        assert a_snapshot.status == BackupSnapshot.Status.DELETED
+        assert b_snapshot.status == BackupSnapshot.Status.READY
+
+    @pytest.mark.django_db(transaction=True)
+    def test_prune_final_recheck_keeps_candidate_after_newest_sabotaged_mid_pass(
+        self,
+        superuser: AbstractBaseUser,
+        backup_policy: BackupPolicy,
+        local_backup_settings: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A candidate becoming the complete fallback mid-pass is kept."""
+        backup_policy.local_directory = str(local_backup_settings)
+        backup_policy.save(update_fields=["local_directory", "updated_at"])
+        base = datetime.now(timezone.utc)
+        artifacts = [
+            create_backup(
+                initiated_by=superuser,
+                trigger="manual",
+                now=base - timedelta(days=days),
+            )
+            for days in (45, 40, 35)
+        ]
+        snapshots = [_get_authoritative_snapshot(artifact) for artifact in artifacts]
+        for artifact, snapshot, days in zip(artifacts, snapshots, (45, 40, 35)):
+            BackupArtifact.objects.filter(pk=artifact.pk).update(
+                created_at=base - timedelta(days=days)
+            )
+            BackupSnapshot.objects.filter(pk=snapshot.pk).update(
+                created_at=base - timedelta(days=days)
+            )
+        deletable_snapshots = snapshots[:2]
+        newest_snapshot = snapshots[2]
+        original_delete = dr_prune._delete_expired_snapshot
+        deleted_snapshot_ids: list[int] = []
+        sabotaged = False
+
+        def sabotaging_delete(snapshot: Any, **kwargs: Any) -> None:
+            nonlocal sabotaged
+            if not sabotaged:
+                sabotaged = True
+                verification_path = (
+                    Path(newest_snapshot.local_root_path)
+                    / "promotion-verification.json"
+                )
+                verification_path.unlink()
+            deleted_snapshot_ids.append(snapshot.pk)
+            original_delete(snapshot, **kwargs)
+
+        monkeypatch.setattr(dr_prune, "_delete_expired_snapshot", sabotaging_delete)
+        deletable_dump_hashes = {
+            snapshot.pk: hashlib.sha256(
+                Path(snapshot.authoritative_dump.local_path).read_bytes()
+            ).hexdigest()
+            for snapshot in deletable_snapshots
+        }
+
+        output = StringIO()
+        call_command(
+            "quickscale_backups_prune",
+            "--trigger",
+            "scheduled",
+            stdout=output,
+        )
+
+        assert "Pruned 1 expired backup artifact(s)" in output.getvalue()
+        assert len(deleted_snapshot_ids) == 1
+        for snapshot in snapshots:
+            snapshot.refresh_from_db()
+        deleted_snapshot = next(
+            snapshot
+            for snapshot in deletable_snapshots
+            if snapshot.pk == deleted_snapshot_ids[0]
+        )
+        surviving_snapshot = next(
+            snapshot
+            for snapshot in deletable_snapshots
+            if snapshot.pk != deleted_snapshot_ids[0]
+        )
+        assert deleted_snapshot.status == BackupSnapshot.Status.DELETED
+        assert surviving_snapshot.status == BackupSnapshot.Status.READY
+        surviving_dump_path = Path(surviving_snapshot.authoritative_dump.local_path)
+        assert surviving_dump_path.exists()
+        assert (
+            hashlib.sha256(surviving_dump_path.read_bytes()).hexdigest()
+            == deletable_dump_hashes[surviving_snapshot.pk]
+        )
+        newest_snapshot = snapshots[2]
+        assert newest_snapshot.status == BackupSnapshot.Status.READY
+
+    @pytest.mark.django_db(transaction=True)
+    def test_scheduled_prune_dry_run_reports_no_vetoed_deletion(
+        self,
+        superuser: AbstractBaseUser,
+        backup_policy: BackupPolicy,
+        local_backup_settings: Path,
+    ) -> None:
+        """The scheduled command preview sees the same veto as execution."""
+        backup_policy.local_directory = str(local_backup_settings)
+        backup_policy.save(update_fields=["local_directory", "updated_at"])
+        (_a_artifact, a_snapshot), (_b_artifact, b_snapshot) = (
+            _create_complete_snapshot_pair(superuser, base=datetime.now(timezone.utc))
+        )
+        (Path(b_snapshot.local_root_path) / "promotion-verification.json").unlink()
+
+        output = StringIO()
+        call_command(
+            "quickscale_backups_prune",
+            "--trigger",
+            "scheduled",
+            "--dry-run",
+            stdout=output,
+        )
+
+        assert "Would prune 0 expired backup artifact(s)" in output.getvalue()
+        a_snapshot.refresh_from_db()
+        b_snapshot.refresh_from_db()
+        assert a_snapshot.status == BackupSnapshot.Status.READY
+        assert b_snapshot.status == BackupSnapshot.Status.READY
+        assert Path(b_snapshot.authoritative_dump.local_path).exists()
 
     def test_report_backup_snapshot_returns_structured_snapshot_view(
         self,
