@@ -7,7 +7,8 @@ import subprocess
 import sys
 from typing import TYPE_CHECKING, Any
 
-from quickscale_core.dr_engine.primitives import BackupError, BackupStageError
+from quickscale_core.dr_engine._errors import BackupError
+from quickscale_core.dr_engine._safe_failures import BackupStageError
 from quickscale_core.runtime.privilege import privileged_command_environment
 
 if TYPE_CHECKING:

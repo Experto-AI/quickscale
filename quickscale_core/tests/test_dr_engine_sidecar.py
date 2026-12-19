@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import shutil
@@ -915,6 +916,82 @@ class TestCaptureSnapshotSidecars:
         assert descriptor["status"] == "failed"
         assert descriptor["remote_key"] == "snapshots/snap/remote.json"
         assert report_path.read_bytes() == corrupt_bytes
+
+    def test_capture_classification_raise_retains_baseline_key_and_checksum(
+        self, tmp_path: Path
+    ) -> None:
+        """A classification raise commits a failed descriptor with its baseline."""
+        snapshot_root = tmp_path / "snap_root"
+        snapshot_root.mkdir(parents=True)
+        report_path = snapshot_root / "promotion-verification.json"
+        original_bytes = b'{"reports": [{"route": "kept"}]}\n'
+        report_path.write_bytes(original_bytes)
+        recorded_descriptor = {
+            "status": "ready",
+            "remote_key": "snapshots/snap/remote.json",
+            "checksum_sha256": "recorded-checksum",
+        }
+        snapshot = _make_snapshot(
+            local_root_path=str(snapshot_root),
+            child_descriptors_json={
+                "sidecars": {"promotion-verification.json": dict(recorded_descriptor)}
+            },
+        )
+        saved_documents: list[dict] = []
+
+        def recording_save(
+            snapshot_arg: SimpleNamespace,
+            update_fields: list[str] | None = None,
+        ) -> None:
+            saved_documents.append(copy.deepcopy(snapshot_arg.child_descriptors_json))
+
+        # The loader raises instead of returning a classified error, as the
+        # JSON decoder does for an integer over the digit limit. Injecting
+        # the raise keeps the control independent of that ambient limit.
+        classification_raise = ValueError(
+            "Exceeds the limit (4300 digits) for integer string conversion"
+        )
+
+        def failing_verification_load(
+            snapshot_arg: SimpleNamespace, filename: str
+        ) -> dict:
+            if filename == "promotion-verification.json":
+                raise classification_raise
+            return _load_snapshot_sidecar_payload(snapshot_arg, filename)
+
+        with patch(
+            f"{_SIDE}._load_snapshot_sidecar_payload",
+            side_effect=failing_verification_load,
+        ):
+            descriptors, failures = self._run_capture(snapshot)
+
+        assert snapshot._capture_verification_baseline == recorded_descriptor
+        with (
+            patch(
+                "quickscale_core.dr_engine.persistence.save_snapshot",
+                side_effect=recording_save,
+            ),
+            patch(
+                "quickscale_core.dr_engine._state._persist_snapshot_metadata_on_artifact"
+            ),
+        ):
+            _publication._commit_capture_outcome(
+                _make_artifact(),
+                snapshot,
+                descriptors,
+                snapshot._capture_verification_baseline,
+                failures,
+                "",
+            )
+
+        assert any("promotion-verification.json" in failure for failure in failures)
+        assert snapshot.status == "failed"
+        assert len(saved_documents) == 1
+        saved_descriptor = saved_documents[0]["sidecars"]["promotion-verification.json"]
+        assert saved_descriptor["status"] == "failed"
+        assert saved_descriptor["remote_key"] == "snapshots/snap/remote.json"
+        assert saved_descriptor["checksum_sha256"] == "recorded-checksum"
+        assert report_path.read_bytes() == original_bytes
 
     def test_capture_refuses_malformed_reports_evidence(self, tmp_path: Path) -> None:
         """A non-list reports field refuses recapture and keeps its bytes."""
