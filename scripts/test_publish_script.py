@@ -45,7 +45,12 @@ def _fake_poetry(bin_dir: Path) -> None:
                 print("https://test.pypi.org/legacy/")
             sys.exit(0)
         if args[:2] == ["env", "info"]:
-            print(os.environ.get("VIRTUAL_ENV") or os.environ["FAKE_VENV"])
+            selected = (
+                os.environ.get("VIRTUAL_ENV")
+                or os.environ.get("CONDA_PREFIX")
+                or os.environ["FAKE_VENV"]
+            )
+            print(selected)
             sys.exit(0)
         if args[:2] == ["run", "python"]:
             os.execv(sys.executable, [sys.executable, *args[2:]])
@@ -259,6 +264,8 @@ def _publish_repo(tmp_path: Path) -> tuple[Path, dict[str, str]]:
         }
     )
     env.pop("VIRTUAL_ENV", None)
+    env.pop("CONDA_PREFIX", None)
+    env.pop("CONDA_DEFAULT_ENV", None)
     return repo, env
 
 
@@ -1542,6 +1549,8 @@ def test_run_tests_ignores_an_unrelated_active_virtualenv(tmp_path: Path) -> Non
     )
     foreign_python.chmod(0o755)
     env["VIRTUAL_ENV"] = str(tmp_path / "foreign-venv")
+    env["CONDA_PREFIX"] = str(tmp_path / "foreign-venv")
+    env["CONDA_DEFAULT_ENV"] = "foreign"
 
     result = _run_member_tests(repo, env)
 
