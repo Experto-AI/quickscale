@@ -260,7 +260,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST18 | in progress; parked at 300ffd715 | resume after root and state handoff; 2026-12-18 triage kept F-009 only; last cycle | task + vintage + rollback review | clean review of b3b445a38..HEAD in queue | QST36 |
-| 2 | QST36 | in progress in `quickscale-wt-track2` (3 commits ahead) | no: user triage of the open findings | task + plan/status/apply migration fixtures | after a clean review of 91cc30315..HEAD, serialized queue | — |
+| 2 | QST36 | in progress in `quickscale-wt-track2` (3 commits ahead) | yes: triaged 2026-12-19; one narrow cycle | task + plan/status/apply migration fixtures | after a clean review of 91cc30315..HEAD, serialized queue | — |
 | 3 | QST33 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + isolated retention integration | clean review in queue | — |
 | 4 | QST70 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + generated-project lane and offline site configuration comparisons | clean review in queue | — |
 
@@ -511,10 +511,11 @@ policy. The default threat model in Rules applies throughout.
   **Dependencies** Independent.
   **Sizing** Remaining work is independent re-review of the checkpointed delta below plus the task gate; one Tier 2-full dispatch with the resume note, no re-discovery.
   **Gate** Task + plan/status/apply migration fixtures.
-  **Progress** Checkpoint `e6a192e11` on `wt-track2`, not merged, green (707 focused/recheck tests). Two further Adaptive cycles (2026-12-19 resume dispatch, auto-continuation spent) delivered the beside-config resolver, stranded-swap protection, status stranded/ambiguous reporting, and planner child reads; neither cycle reached a clean review round.
-  **Closure criteria** (1) Independent review grades the attempt-bound publication evidence applied after the last review round (directory rename and link-before-unlink windows, plain-retry supersession via retire-before-publish) through public apply/status. (2) Status ambiguity cases (two-state and ledger-only roots) keep unqualified match/apply advice withheld in text and JSON. (3) `make check-task` and the roadmap controls pass with touched-module complexity under the quality limit.
-  **Deferred by triage** (2) status/apply child-target disagreement for symlinked-YAML cases; (3) status banner ordering under combined slug+version drift (dropped). The regular slug-named-parent case is handled by the delivered precedence.
-  **Resume** Read `git log -1 e6a192e11` first. The next delivery reviews `91cc30315..HEAD` as one delta, checkpoint included.
+  **Progress** Checkpoint `e6a192e11` on `wt-track2`, not merged, green (707 focused/recheck tests). Two Adaptive cycles ended without a clean round: the beside-config resolver, stranded-swap protection, status stranded/ambiguous reporting and planner child reads are delivered, but the publication-attribution proofs kept exposing narrower kill windows.
+  **Triage** (user, 2026-12-19) Attribution proofs dropped; recovery follows the git model. Ambiguity advice kept. Last cycle is narrow.
+  **Closure criteria** (1) A leftover swap marker always makes apply and status refuse, with no completed-versus-partial proof. The refusal names the backup folder and the manual step: in a git repo `git status` then `git restore` for tracked files, never a blanket `git clean`; ignored files and non-git projects move back from the backup folder; then remove the marker. Remove the inode, snapshot and retire-before-publish logic in `_generation_swap.py` and `_generation_target.py`, with its tests and doc claims. Keep the stranded-backup refusal on beside-config and fallback targets, and the swap's restore-on-failure phases. (2) Status ambiguity cases (two-state and ledger-only roots) keep unqualified match/apply advice withheld in text and JSON. (3) `make check-task` and the roadmap controls pass with touched-module complexity under the quality limit.
+  **Deferred by triage** Status/apply child-target disagreement for symlinked-YAML cases; status banner ordering under combined slug+version drift (dropped). The regular slug-named-parent case is handled by the delivered precedence. The directory-rename, link-before-unlink and plain-retry windows are closed by removing the proofs, not hardened.
+  **Resume** Read `git log -1 e6a192e11` first. One narrow cycle: implement criterion (1), then review only that change plus the unreviewed cycle-2 round-4 fixes (ledger-only guidance, complexity split), then `make check-task`. Stop for triage again if that cycle ends unclean.
   why → arch `project-target-identity-unbound`
 
 - [ ] **QST43 — Make stock Forms answerable in a browser. Tier 2-full, Track 2.**
