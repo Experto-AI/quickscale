@@ -253,14 +253,14 @@ Track 1: — ► QST18 → QST37 … QST71 ► QST72
 Track 2: — ► QST36 → QST43 … QST61 ► QST74
 Track 3: — ► QST38 → QST40 … QST52 ► QST73
 Track 4: — ► QST70 → QST69 … QST19 ► QST29
-Next ready work: none ready
+Next ready work: QST38 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST18 | in progress; parked at 300ffd715 | resume after root and state handoff; 2026-12-18 triage kept F-009 only; last cycle | task + vintage + rollback review | clean review of b3b445a38..HEAD in queue | QST36 |
 | 2 | QST36 | in progress in `quickscale-wt-track2` (dirty tree) | yes: triaged 2026-12-19; one narrow cycle | task + plan/status/apply migration fixtures | after a clean review of 91cc30315..HEAD, serialized queue | — |
-| 3 | QST38 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + DR CLI text, JSON and saved-report tests | clean review in queue | — |
+| 3 | QST38 | yes: no open dependency | — | task + DR CLI text, JSON and saved-report tests | clean review in queue | — |
 | 4 | QST70 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + generated-project lane and offline site configuration comparisons | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
