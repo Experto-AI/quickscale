@@ -153,15 +153,15 @@ companion, runs the same candidate-mode installed smoke, and publishes only the 
 wheel and sdist for each distribution. It never reuses leftover per-package `dist/` contents as
 publication evidence. The smoke runs from an invocation-private snapshot of the candidate, so a
 concurrent rebuild cannot change what either index receives, and the candidate is verified again
-immediately before upload. Candidate creation and verification run their metadata checks through `poetry run`, so the Poetry project environment needs `markdown-it-py`, `mdit-py-plugins` and `readme-renderer[md]` independently of the smoke interpreter. The smoke interpreter is the caller's `PYTHON` when set, otherwise the
+immediately before upload. Its member suites run under the root Poetry interpreter captured at the repository root, so a fresh shell resolves the project environment, not a member-local one. Candidate creation and verification run their metadata checks through `poetry run`, so the Poetry project environment needs `markdown-it-py`, `mdit-py-plugins` and `readme-renderer[md]` independently of the smoke interpreter. The smoke interpreter is the caller's `PYTHON` when set, otherwise the
 project environment, Poetry's own interpreter, or `python3`; if none imports `packaging`, `poetry-core`, `markdown-it-py`, `mdit-py-plugins` and
 `readme-renderer[md]` (render-probed) within the project's Python range, the path provisions a temporary smoke venv with
 those packages and fails closed only when no compatible provisioning route is available. A retry
 reuses the same retained candidate with `--manifest`/`--dist-dir`; Poetry skips files already
-present, and `prod`/`full` reconcile every already-present file's indexed PyPI SHA-256 against the
-candidate, so a retry that skipped a file built with different bytes fails the run instead of
-reporting success. A `test`-only run publishes to TestPyPI and does not establish PyPI byte
-equality. A locally built candidate can be checked with
+present, and `test`/`full` reconcile every candidate file's indexed TestPyPI SHA-256 after
+staging, so different skipped bytes fail instead of reporting success or offering promotion;
+`prod`/`full` reconcile the same files on PyPI. A `test`-only run publishes to TestPyPI and does
+not establish PyPI byte equality. A locally built candidate can be checked with
 `poetry run python scripts/release_candidate.py verify --repo-root . --dist-dir <dir> --manifest
 <manifest>`: it rejects a missing, extra or mutated artifact, verifies every wheel's and sdist's
 coordinated dependency ranges against the source declaration, refuses a coordinated sibling

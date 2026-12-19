@@ -269,6 +269,27 @@ check_version_consistency() {
     fi
 }
 
+ROOT_TEST_PYTHON=""
+
+root_test_python() {
+    # Capture the root Poetry interpreter before run_tests enters any member
+    # directory. Poetry resolves its project from the working directory, so a
+    # member-local `poetry run pytest` would use that member's environment
+    # (or no environment) instead of the root test environment. Resolving at
+    # $ROOT here and keeping the absolute path makes the later member runs
+    # use the root interpreter from any working directory.
+    local captured=""
+    captured="$(cd "$ROOT" && repo_python_executable)"
+    if [[ -n "$captured" && "$captured" != */* ]]; then
+        captured="$(command -v "$captured" 2>/dev/null || true)"
+    fi
+    if [[ -z "$captured" || "$captured" != /* || ! -x "$captured" ]]; then
+        printf '[ERROR] Cannot resolve the root Poetry interpreter for member tests. Run publish.sh from the repository root Poetry environment, or set PYTHON to its absolute interpreter path.\n' >&2
+        return 1
+    fi
+    ROOT_TEST_PYTHON="$captured"
+}
+
 run_tests() {
     ensure_release_roster
     log_info "Running tests for all release packages..."
@@ -285,25 +306,29 @@ run_tests() {
         exit 1
     fi
 
+    if [[ -n "$tests_list" ]] && ! root_test_python; then
+        exit 1
+    fi
+
     for tests_root in $tests_list; do
         package="${tests_root%%/*}"
         log_info "Testing $package..."
         if [[ "$package" == "quickscale_core" ]]; then
-            if (cd "$ROOT/$package" && PYTHONPATH="$repo_pythonpath${PYTHONPATH:+:$PYTHONPATH}" poetry run pytest); then
+            if (cd "$ROOT/$package" && PYTHONPATH="$repo_pythonpath${PYTHONPATH:+:$PYTHONPATH}" "$ROOT_TEST_PYTHON" -m pytest); then
                 log_success "$package tests passed"
             else
                 log_error "$package tests failed"
                 failed=1
             fi
         elif [[ "$package" == "quickscale_ui" ]]; then
-            if (cd "$ROOT" && poetry run pytest "$tests_root" -q); then
+            if (cd "$ROOT" && "$ROOT_TEST_PYTHON" -m pytest "$tests_root" -q); then
                 log_success "$package tests passed"
             else
                 log_error "$package tests failed"
                 failed=1
             fi
         else
-            if (cd "$ROOT/$package" && poetry run pytest); then
+            if (cd "$ROOT/$package" && "$ROOT_TEST_PYTHON" -m pytest); then
                 log_success "$package tests passed"
             else
                 log_error "$package tests failed"
@@ -1002,7 +1027,22 @@ publish_to_testpypi() {
 
     publish_candidate "testpypi"
 
-    log_success "Candidate files are present on TestPyPI (already-present files were skipped)"
+    # Staging success must prove the indexed bytes are this candidate:
+    # Poetry skips already-present files, so a same-name file from an
+    # earlier attempt could differ from the smoked candidate. Reuse the
+    # hosted manifest verification against TestPyPI before reporting
+    # success or, in `full`, prompting for production. Identical retries
+    # pass because the verifier reconciles SHA-256 digests every attempt.
+    if [[ -z "$CANDIDATE_MANIFEST" ]]; then
+        log_error "TestPyPI verification needs the pinned candidate manifest; refusing to claim staging success."
+        exit 1
+    fi
+    log_info "Verifying candidate files on TestPyPI..."
+    if ! verify_published_release "https://test.pypi.org/pypi" "TestPyPI"; then
+        exit 1
+    fi
+
+    log_success "Candidate files are present on TestPyPI with matching SHA-256 digests"
 
     local version
     version=$(read_version)
@@ -1054,18 +1094,25 @@ publish_to_pypi() {
 verify_published_release() {
     # Post-publish gate: a generated project pins quickscale-core from the
     # module manifests, so shipping the CLI while that distribution is missing
-    # from PyPI breaks every `apply` run at `poetry lock`.  When this run
+    # from the index breaks every `apply` run at `poetry lock`.  When this run
     # selected a candidate, the same check reconciles every candidate filename
-    # and SHA-256 against PyPI, including a file an earlier attempt uploaded.
-    log_info "Verifying published releases on PyPI..."
+    # and SHA-256 against the index, including a file an earlier attempt
+    # uploaded.  The hosted publish workflow runs this verifier for both
+    # indexes; $1 is its --index-url (empty keeps the PyPI default) and $2
+    # names the index in diagnostics.
+    local index_url="${1:-}"
+    local index_name="${2:-PyPI}"
+    log_info "Verifying published releases on $index_name..."
     local -a verify_args=(
         --repo-root "$ROOT"
-        --retries 5
-        --retry-delay 30
     )
+    if [[ -n "$index_url" ]]; then
+        verify_args+=(--index-url "$index_url")
+    fi
     if [[ -n "$CANDIDATE_MANIFEST" ]]; then
         verify_args+=(--manifest "$CANDIDATE_MANIFEST")
     fi
+    verify_args+=(--retries 5 --retry-delay 30)
     if (cd "$ROOT" && poetry run python "$ROOT/scripts/check_release_published.py" \
             "${verify_args[@]}"); then
         if [[ -n "$CANDIDATE_MANIFEST" ]]; then
@@ -1075,7 +1122,7 @@ verify_published_release() {
         fi
         return 0
     fi
-    log_error "Published-release verification failed (see above)"
+    log_error "Published-release verification failed against $index_name (see above)"
     return 1
 }
 
@@ -1188,7 +1235,10 @@ Workflow:
   3. Automatically handles path dependencies (backs up, replaces, restores)
   4. Verifies the candidate manifest and its checksum companion
   5. Smokes the exact candidate artifacts
-  6. Publishes those same files to TestPyPI and/or PyPI
+  6. Publishes those same files to TestPyPI and/or PyPI; for test/full it
+     then verifies TestPyPI has every pinned distribution and each
+     candidate file's SHA-256 before reporting staging success or
+     prompting for PyPI
   7. For prod/full, verifies PyPI has every pinned distribution and each
      candidate file's SHA-256
 
