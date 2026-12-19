@@ -16,6 +16,36 @@ from quickscale_core.apply.steps.types import StepContext, StepOutcome
 # ---------------------------------------------------------------------------
 
 
+#: Output fragments with which the Railway child itself reports that it
+#: timed out before the submission was acknowledged.  The parent-side
+#: subprocess timeout arrives as ``TimeoutError`` instead; these are the
+#: child-reported spellings this classification covers, and no others.
+_CHILD_TIMEOUT_MARKERS = ("timed out", "timeout", "deadline exceeded")
+
+
+def _child_reported_timeout(result: Any) -> bool:
+    """Return whether a failed child's output reports its own timeout."""
+    output = (
+        f"{getattr(result, 'stderr', '') or ''}\n"
+        f"{getattr(result, 'stdout', '') or ''}".casefold()
+    )
+    return any(marker in output for marker in _CHILD_TIMEOUT_MARKERS)
+
+
+def _unknown_railway_deployment_outcome(service_name: str, cause: str) -> str:
+    """Return the lost-acknowledgement diagnostic for one submission."""
+    return (
+        f"Railway deployment submission for service {service_name!r} has an "
+        f"unknown outcome: the Railway CLI {cause}, so Railway may or may "
+        "not have accepted the submission. Check the service's deployment "
+        "history in the Railway dashboard before resubmitting. Resubmit "
+        "only if that history proves no deployment was created by this "
+        "submission; an empty or unchanged listing does not prove that. "
+        "If a deployment from this submission exists, do not resubmit. "
+        "Nothing was retried automatically."
+    )
+
+
 def step_railway_deploy(
     ctx: StepContext,
     *,
@@ -62,13 +92,45 @@ def step_railway_deploy(
             project_path=ctx.output_path,
             service_name=service_name,
         )
-    except (FileNotFoundError, TimeoutError) as error:
+    except TimeoutError:
+        return StepOutcome(
+            success=False,
+            message=_unknown_railway_deployment_outcome(
+                service_name, "timed out before acknowledging it"
+            ),
+            failed_step_label="railway deploy",
+        )
+    except KeyboardInterrupt:
+        return StepOutcome(
+            success=False,
+            message=_unknown_railway_deployment_outcome(
+                service_name, "was interrupted before acknowledging it"
+            ),
+            failed_step_label="railway deploy",
+        )
+    except FileNotFoundError as error:
         return StepOutcome(
             success=False,
             message=f"Railway CLI error: {error}",
             failed_step_label="railway deploy",
         )
 
+    if getattr(result, "returncode", 0) < 0:
+        return StepOutcome(
+            success=False,
+            message=_unknown_railway_deployment_outcome(
+                service_name, "ended by a signal before acknowledging it"
+            ),
+            failed_step_label="railway deploy",
+        )
+    if getattr(result, "returncode", 0) != 0 and _child_reported_timeout(result):
+        return StepOutcome(
+            success=False,
+            message=_unknown_railway_deployment_outcome(
+                service_name, "reported a timeout before acknowledging it"
+            ),
+            failed_step_label="railway deploy",
+        )
     if hasattr(result, "returncode") and result.returncode != 0:
         error_detail = (
             (result.stderr or result.stdout or "").strip()
