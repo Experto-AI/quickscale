@@ -261,7 +261,7 @@ Next ready work: QST38 (Track 3)
 | 1 | QST18 | in progress; parked at 300ffd715 | resume after root and state handoff; 2026-12-18 triage kept F-009 only; last cycle | task + vintage + rollback review | clean review of b3b445a38..HEAD in queue | QST36 |
 | 2 | QST36 | in progress in `quickscale-wt-track2` (dirty tree) | yes: triaged 2026-12-19; one narrow cycle | task + plan/status/apply migration fixtures | after a clean review of 91cc30315..HEAD, serialized queue | — |
 | 3 | QST38 | yes: no open dependency | — | task + DR CLI text, JSON and saved-report tests | clean review in queue | — |
-| 4 | QST70 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + generated-project lane and offline site configuration comparisons | clean review in queue | — |
+| 4 | QST70 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: user triage of the open findings | task + generated-project lane and offline site configuration comparisons | after a clean review of 7836b40d1..HEAD, serialized queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track. Restart its review from the merged prerequisite changes before resuming.
@@ -801,8 +801,11 @@ policy. The default threat model in Rules applies throughout.
   **Files** `docs/deployment/railway-config-as-code.md`, `docs/deployment/railway.md`, `docs/technical/project_migration_procedure.md`.
   **Acceptance** Record plan parity per site and adoption evidence on the site branches. Block on unexpected variables, volumes or inherited Config File scope. Remote clearing and same-target verification remain operator steps at first deploy.
   **Dependencies** Independent.
-  **Sizing** Two site configurations need inspection. No live cutover or resource removal.
+  **Sizing** Remaining work is three localized closure fixes over the checkpointed delta (re-review included); one Tier 2-full dispatch after maintainer triage, no re-discovery.
   **Gate** Task + generated-project lane and offline site configuration comparisons.
+  **Progress** Checkpoint `830c7d562` on `wt-track4`, not merged, green (28 focused tests; offline parity probe OK both sites; site branches `qst70-railway-iac-adoption` experto `af7da9d` / bap `ddd31fa`, unmerged and unpushed; no live Railway call; `railway_sdk` absent from every probed interpreter; bap-web main checkout has an unrelated dirty `templates/contact.html`, untouched). Two delivery cycles ended without a clean round; stopped for maintainer triage (2026-12-19) — the next dispatch is that triage before any further review cycle.
+  **Closure criteria** (1) Phase 5 checklist requires every affected inheritor's immutable baseline captured or verified before a Config File clear is confirmed, and verified again after undo. (2) Phase 5 step 1 and its checklist reuse a standing baseline on restart and capture only when no mutation has happened on that target; otherwise stop for the named recovery instead of recapturing. (3) The unprovable-plan diagnostic requires upgrading or fixing the CLI before the fresh same-target preview it enables, on the CLI version the retry will run. Confirm each with a failing-then-passing control.
+  **Resume** Read `git log -1 830c7d562` first. The next delivery reviews `7836b40d1..HEAD` as one delta, checkpoint included.
   why → QST30 downstream prerequisite for bap-web and experto-ai-web
 
 - [ ] **QST29 — Evaluate three-way merging of site-owned files. Tier 2-full, Track 4.**
