@@ -206,11 +206,10 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST49 | Finish update adoption and reject stale finalization | 1 | QST48 | Required |
 | QST47 | Guard ordinary settings reads in Blog and Billing | 2 | QST44 | Required |
 | QST39 | Expose partial media sync to automation | 3 | QST38 | Required |
-| QST55 | Require a working browser in release workflows | 4 | — | Required |
 | QST50 | Finish deploy admission and confirmation | 1 | QST49 | Required |
 | QST58 | Normalize Analytics, Auth and Backups flags | 2 | QST47 | Required |
 | QST42 | Retain readable dumps on metadata failure | 3 | QST33, QST40 | Required |
-| QST56 | Remove duplicate harness runs and derive provisioning counts | 4 | QST55 | Required |
+| QST56 | Remove duplicate harness runs and derive provisioning counts | 4 | — | Required |
 | QST31 | Record outstanding installed module vintages | 1 | QST50 | Required |
 | QST75 | Normalize CRM, Forms, Listings and Notifications flags | 2 | QST58, QST43, QST45 | Required |
 | QST41 | Reconcile routed restore before issuing a receipt | 3 | QST40, QST38, QST42 | Required |
@@ -230,7 +229,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST70 | Rehearse site adoption of the Railway configuration | 4 | — | Required |
 | QST67 | Check build integrations at owned boundaries | 1 | QST66 | Required |
 | QST61 | Check nested collection response shape | 2 | — | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST36, QST18, QST32, QST37, QST33, QST38, QST48, QST39, QST49, QST43, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST69, QST47, QST63, QST55, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67, QST70 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST36, QST18, QST32, QST37, QST33, QST38, QST48, QST39, QST49, QST43, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST69, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67, QST70 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -248,23 +247,23 @@ Run shared validation on the merged baseline. Track 1 retains its parked review.
 | 1 | — | QST18 → QST37 → QST48 → QST49 → QST50 → QST31 → QST63 → QST65 → QST66 → QST67 → QST71 | QST72 |
 | 2 | — | QST36 → QST43 → QST44 → QST45 → QST47 → QST58 → QST75 → QST59 → QST53 → QST60 → QST61 | QST74 |
 | 3 | — | QST32 → QST33 → QST38 → QST40 → QST39 → QST42 → QST41 → QST54 → QST51 → QST52 | QST73 |
-| 4 | — | QST55 → QST70 → QST69 → QST57 → QST56 → QST68 → QST62 → QST64 → QST19 | QST29 |
+| 4 | — | QST70 → QST69 → QST57 → QST56 → QST68 → QST62 → QST64 → QST19 | QST29 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST18 → QST37 … QST71 ► QST72
 Track 2: — ► QST36 → QST43 … QST61 ► QST74
 Track 3: — ► QST32 → QST33 … QST52 ► QST73
-Track 4: — ► QST55 → QST70 … QST19 ► QST29
-Next ready work: QST55 (Track 4)
+Track 4: — ► QST70 → QST69 … QST19 ► QST29
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST18 | in progress; parked at 300ffd715 | resume after root and state handoff; 2026-12-18 triage kept F-009 only; last cycle | task + vintage + rollback review | clean review of b3b445a38..HEAD in queue | QST36 |
-| 2 | QST36 | in progress in `quickscale-wt-track2` (dirty tree) | — | task + plan/status/apply migration fixtures | clean review in queue | — |
-| 3 | QST32 | in progress in `quickscale-wt-track3` (dirty tree) | yes: QST46 landed on v91 | task + Backups retention and fake remote tests | clean review in queue | — |
-| 4 | QST55 | yes: no open dependency | — | release + workflow parity and launch controls | clean review in queue | — |
+| 2 | QST36 | in progress in `quickscale-wt-track2` (1 commits ahead) | — | task + plan/status/apply migration fixtures | clean review in queue | — |
+| 3 | QST32 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: QST46 landed on v91 | task + Backups retention and fake remote tests | clean review in queue | — |
+| 4 | QST70 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + generated-project lane and offline site configuration comparisons | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track. Restart its review from the merged prerequisite changes before resuming.
@@ -289,11 +288,10 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 | QST49 | arch `upgrade-path-manual-ledger` | 2-full | 1 | QST48 | F |
 | QST47 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST44 | F |
 | QST39 | coherence `command-failure-exit-contract` · gaps 82 | 2-fast | 3 | QST38 | F |
-| QST55 | tech `hosted-e2e-chromium-cache`, coherence `release-browser-required` · gaps 91 | 2-full | 4 | — | F |
 | QST50 | arch `upgrade-path-manual-ledger` | 2-full | 1 | QST49 | G |
 | QST58 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-fast | 2 | QST47 | G |
 | QST42 | tech `backup-metadata-discards-readable-dump` | 2-full | 3 | QST33, QST40 | G |
-| QST56 | coherence `module-discovery-count-consumers`, coherence `hosted-harness-repeat` · gaps 98, 101 | 2-full | 4 | QST55 | G |
+| QST56 | coherence `module-discovery-count-consumers`, coherence `hosted-harness-repeat` · gaps 98, 101 | 2-full | 4 | — | G |
 | QST31 | arch `upgrade-path-manual-ledger` | 2-full | 1 | QST50 | H |
 | QST75 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-fast | 2 | QST58, QST43, QST45 | H |
 | QST41 | arch `dr-execute-receipts-after-effects` | 2-full | 3 | QST40, QST38, QST42 | H |
@@ -313,7 +311,7 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 | QST70 | QST30 downstream prerequisite for bap-web and experto-ai-web | 2-full | 4 | — | L |
 | QST67 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 1 | QST66 | M |
 | QST61 | coherence `http-api-shape` · gaps 77 | 2-full | 2 | — | M |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST36, QST18, QST32, QST37, QST33, QST38, QST48, QST39, QST49, QST43, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST69, QST47, QST63, QST55, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67, QST70 | N |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST36, QST18, QST32, QST37, QST33, QST38, QST48, QST39, QST49, QST43, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST69, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67, QST70 | N |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | O |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | O |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | O |
@@ -746,20 +744,13 @@ policy. The default threat model in Rules applies throughout.
   **Gate** Task + CLI docs parity and URL resolution tests.
   why → coherence `orgs-manual-route-mount`, coherence `module-plan-add-examples`, coherence `module-migration-guidance`, coherence `manual-orgs-prerequisites` · guard 83, 88, 96, 97
 
-- [ ] **QST55 — Require a working browser in release workflows. Tier 2-full, Track 4.**
-  Before publication. **Scope** Share one resolved Chromium location and required-launch setting across both hosted callers and local release. Remove the literal tilde override after measuring paths.
-  **Files** `.github/workflows/verify.yml`, `scripts/test_e2e.sh`, `scripts/ci_github.sh`, `scripts/test_ci_github.py`.
-  **Acceptance** Capture cold paths and install decisions. A simulated launch failure after successful install fails all three release invocations. Working launches and optional local skips still pass.
-  **Dependencies** Independent.
-  **Sizing** Cold cache and runner environment determine the result.
-  **Gate** Release + workflow parity and launch controls.
-  why → tech `hosted-e2e-chromium-cache`, coherence `release-browser-required` · guard 91
+- [x] **QST55 — Require a working browser in release workflows. Tier 2-full, Track 4.**
 
 - [ ] **QST56 — Remove duplicate harness runs and derive provisioning counts. Tier 2-full, Track 4.**
   Before publication. **Scope** Expand suite membership through job dependencies. Remove redundant standalone runs and mappings while preserving focused targets. Consume the approved module roster in provisioning.
   **Files** `.github/workflows/verify.yml`, `scripts/provision_ci_postgres.sh`, `scripts/test_ci_github.py`, `Makefile`, `scripts/gate_registry.json`.
   **Acceptance** Each of the three harnesses runs once per equivalent context. Distinct configurations remain explicit. Both shell consumers accept an approved extra member and reject missing, duplicate or unsorted entries. Preserve standalone shim validation.
-  **Dependencies** QST55.
+  **Dependencies** Independent.
   **Sizing** Trace CI projections, aggregate targets and fixture installation.
   **Gate** Release + gate parity and provisioning harnesses.
   why → coherence `module-discovery-count-consumers`, coherence `hosted-harness-repeat` · guard 98, 101

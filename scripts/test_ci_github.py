@@ -120,6 +120,15 @@ def _normalize(command: str) -> str:
     return " ".join(re.sub(r"\\\n", " ", command).split())
 
 
+def _effective_env(document: dict, job: dict, step: dict) -> dict[str, str]:
+    """Environment a step runs with: workflow, job and step env merged."""
+    env: dict[str, str] = {}
+    for layer in (document.get("env"), job.get("env"), step.get("env")):
+        for key, value in (layer or {}).items():
+            env[str(key)] = str(value)
+    return env
+
+
 def _driver_lanes() -> list[str]:
     result = subprocess.run(
         [str(DRIVER), "--list"], capture_output=True, text=True, check=True, cwd=ROOT
@@ -240,6 +249,44 @@ def test_hosted_steps_share_the_extracted_scripts() -> None:
     ):
         assert script in workflow, script
         assert script in driver, script
+
+
+def test_both_hosted_callers_use_the_shared_verify_workflow() -> None:
+    """ci.yml and publish.yml both delegate to the one verify.yml E2E job."""
+    for name in ("ci.yml", "publish.yml"):
+        caller = yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8"))
+        uses = [job.get("uses") for job in caller["jobs"].values()]
+        assert "./.github/workflows/verify.yml" in uses, name
+
+
+def test_hosted_e2e_requires_a_working_browser_at_the_shared_chromium_location() -> None:
+    """
+    The hosted E2E step requires a launchable Chromium at the install location.
+
+    The workflow install step and the E2E run step resolve the same browsers
+    path (workflow/job/step env merged; equal values, and no literal tilde
+    that Playwright would resolve relative to the workspace), and the run
+    step sets the required-browser flag the local release wrapper sets, so a
+    launch failure after a successful install fails both hosted callers and
+    the local release run instead of skipping the browser tests.
+    """
+    document = _workflow()
+    job = document["jobs"]["e2e-tests"]
+    steps = job["steps"]
+    install = next(
+        step for step in steps if "playwright install --with-deps chromium" in step.get("run", "")
+    )
+    run_step = next(
+        step for step in steps if step.get("run", "").strip() == "./scripts/test_e2e.sh"
+    )
+    install_env = _effective_env(document, job, install)
+    run_env = _effective_env(document, job, run_step)
+
+    browsers_path = run_env.get("PLAYWRIGHT_BROWSERS_PATH")
+    assert install_env.get("PLAYWRIGHT_BROWSERS_PATH") == browsers_path
+    assert browsers_path is None or not browsers_path.startswith("~")
+    assert run_env.get("_QS_REQUIRE_BROWSER") == "1"
+    assert "_QS_REQUIRE_BROWSER=1 make test-e2e" in DRIVER.read_text(encoding="utf-8")
 
 
 FAKE_MAKE = """#!/usr/bin/env bash

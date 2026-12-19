@@ -1147,8 +1147,12 @@ jobs:
 
     - name: Run E2E tests (Core + CLI via maintained runner)
       env:
-        # Playwright configuration
-        PLAYWRIGHT_BROWSERS_PATH: ~/.cache/ms-playwright
+        # Same required-browser setting the local release wrapper sets: a
+        # Chromium that cannot launch fails the job instead of skipping.
+        # No PLAYWRIGHT_BROWSERS_PATH override: the install step above, this
+        # step's own install, and the tests share Playwright's resolved
+        # default browsers location.
+        _QS_REQUIRE_BROWSER: "1"
       run: |
         ./scripts/test_e2e.sh
 
