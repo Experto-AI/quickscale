@@ -117,6 +117,12 @@ def _detect_project_context() -> tuple[Path | None, Path | None, Path | None]:
             resolved_state if resolved_state.exists() else None,
         )
 
+    # Neither canonical input survived in this directory.  An interrupted
+    # force swap can move both into its backup, so a stranded backup bound
+    # to this directory still makes it the project root status reports on.
+    if _pending_stranded_swap_backup(cwd) is not None:
+        return cwd, None, None
+
     # Not in a QuickScale project
     return None, None, None
 
@@ -183,9 +189,25 @@ def _display_stranded_swap_guidance(project_path: Path) -> bool:
     if stranded is None:
         return False
     click.secho(
-        f"   Interrupted apply backup at {stranded} is not proven restored beside {project_path}. "
-        f"Restore its backed-up contents into {project_path} (its .quickscale records belong in "
-        f"{project_path}/.quickscale), verify the restored files, then remove the backup from beside {project_path} and re-run the original 'quickscale apply' command with its selected config, working directory, and options (a restored stateless target needs --force); 'quickscale apply' refuses this stranded root until then.",
+        f"   Interrupted apply backup at {stranded} is not settled beside {project_path}. "
+        f"Recover manually before re-running apply: move the backup's `.git` directory "
+        f"back into {project_path} when one is there, run `git status` in {project_path}, "
+        f"then restore tracked files from the backup (moving the backed-up copies back "
+        f"preserves uncommitted changes); leave tracked files still in place in "
+        f"{project_path} untouched — preserved files there are live originals, including "
+        f"uncommitted edits; when a backed-up path collides with live published output "
+        f"at the same path, rename the live entry to a quarantine sibling name first "
+        f"(preserve it — do not delete it) and move the backed-up original to its exact "
+        f"path; use `git restore -- <path>` in {project_path} only for a "
+        f"tracked path that `git status` shows deleted and that has no copy in the root "
+        f"or the backup — never a blanket `git clean`; move "
+        f"untracked and ignored files back too, and in a non-git project move every "
+        f"backed-up file back from {stranded} into {project_path} (its .quickscale "
+        f"records belong in {project_path}/.quickscale), verify the restored files, then "
+        f"remove the marker and the backup from beside {project_path} and re-run the "
+        f"original 'quickscale apply' command with its selected config, working directory, "
+        f"and options (a restored stateless target needs --force); 'quickscale apply' "
+        f"refuses this stranded root until then.",
         fg="yellow",
     )
     return True
@@ -195,12 +217,20 @@ def _display_missing_state_guidance(
     project_path: Path,
     slug_conflict: bool = False,
     ambiguous_roots: tuple[Path, Path] | None = None,
+    symlinked_target: bool = False,
 ) -> None:
     """Display the missing-state heading and its one correct next step."""
     click.secho("\n⚠️  No state file found (.quickscale/state.yml)", fg="yellow")
     if _display_stranded_swap_guidance(project_path):
         return
     if ambiguous_roots is not None:
+        return
+    if symlinked_target:
+        click.secho(
+            "   Project target is a symbolic link; reconcile the link before "
+            "apply — apply refuses a symbolic-link target",
+            fg="yellow",
+        )
         return
     if not slug_conflict:
         click.echo("   Run 'quickscale apply' to initialize the project state.")
@@ -212,6 +242,7 @@ def _contract_vintage_no_state_message(
     has_state: bool,
     slug_conflict: bool,
     ambiguous_roots: tuple[Path, Path] | None = None,
+    symlinked_target: bool = False,
 ) -> str:
     """Return the Contract Vintage message when no contract is recorded.
 
@@ -231,6 +262,11 @@ def _contract_vintage_no_state_message(
             "   Project contract: unknown (no state yet — reconcile the "
             "ambiguous project roots above before apply)"
         )
+    if symlinked_target:
+        return (
+            "   Project contract: unknown (no state yet — reconcile the "
+            "symbolic-link project target above before apply)"
+        )
     if slug_conflict:
         return (
             "   Project contract: unknown (no state yet — reconcile the "
@@ -243,6 +279,7 @@ def _apply_refusal_prefix(
     stranded_backup: bool,
     slug_conflict: bool,
     ambiguous_roots: tuple[Path, Path] | None = None,
+    symlinked_target: bool = False,
 ) -> str:
     """Return the prerequisite clause before any apply advice, if any."""
     if stranded_backup:
@@ -252,17 +289,28 @@ def _apply_refusal_prefix(
         )
     if ambiguous_roots is not None:
         return "First reconcile the ambiguous project roots above (apply refuses it); then "
+    if symlinked_target:
+        return (
+            "First reconcile the symbolic-link project target above "
+            "(apply refuses it); then "
+        )
     if slug_conflict:
         return "First reconcile the recorded project slug (apply refuses it); then "
     return ""
 
 
-def _package_proof_footer(stranded_backup: bool, slug_conflict: bool) -> str:
+def _package_proof_footer(
+    stranded_backup: bool, slug_conflict: bool, symlinked_target: bool = False
+) -> str:
     """Return package-proof guidance naming every apply prerequisite."""
     clauses = []
     if stranded_backup:
         clauses.append(
             "restore, verify, and remove the stranded backup above (apply refuses it)"
+        )
+    if symlinked_target:
+        clauses.append(
+            "reconcile the symbolic-link project target above (apply refuses it)"
         )
     if slug_conflict:
         clauses.append("reconcile the recorded project slug (apply refuses it)")
@@ -282,6 +330,7 @@ def _managed_file_drift_advice(
     stranded_backup: bool,
     slug_conflict: bool,
     ambiguous_roots: tuple[Path, Path] | None = None,
+    symlinked_target: bool = False,
 ) -> str:
     """Return managed-file drift guidance naming every apply prerequisite."""
     base = "   These managed files were modified after the last 'quickscale apply'. "
@@ -294,6 +343,11 @@ def _managed_file_drift_advice(
     if ambiguous_roots is not None:
         return (
             base + "Reconcile the ambiguous project roots above first — apply "
+            "refuses it — or commit your edits if they are intentional."
+        )
+    if symlinked_target:
+        return (
+            base + "Reconcile the symbolic-link project target above first — apply "
             "refuses it — or commit your edits if they are intentional."
         )
     if slug_conflict:
@@ -311,6 +365,7 @@ def _version_drift_advice(
     stranded_backup: bool,
     slug_conflict: bool,
     ambiguous_roots: tuple[Path, Path] | None = None,
+    symlinked_target: bool = False,
 ) -> str:
     """Return version-drift guidance naming every apply prerequisite."""
     if stranded_backup:
@@ -322,6 +377,12 @@ def _version_drift_advice(
     if ambiguous_roots is not None:
         return (
             "   First reconcile the ambiguous project roots above — apply "
+            "refuses it; a later apply reconciles .quickscale/config.yml to "
+            "the canonical state version."
+        )
+    if symlinked_target:
+        return (
+            "   First reconcile the symbolic-link project target above — apply "
             "refuses it; a later apply reconciles .quickscale/config.yml to "
             "the canonical state version."
         )
@@ -373,6 +434,38 @@ def _display_ambiguous_roots_guidance(
     return True
 
 
+def _symlinked_project_target(
+    project_path: Path | None, slug: str | None
+) -> Path | None:
+    """Return the symlinked apply target status must refuse to advise.
+
+    The selected root itself, or the standalone child of the selected
+    configuration's directory when that child is a link — regardless of
+    whether the link's referent carries project identity, because apply
+    refuses a symbolic-link target before identity matters.
+    """
+    if project_path is None:
+        return None
+    if project_path.is_symlink():
+        return project_path
+    if slug:
+        standalone = Path.cwd() / slug
+        if not standalone.is_symlink():
+            return None
+        # Apply selects an existing beside-config or slug-candidate root
+        # before the standalone fallback, so a child link is the target
+        # only when that shared selection found no existing root.
+        try:
+            selected = _generation_target._resolve_existing_project_root(
+                Path.cwd() / "quickscale.yml", slug
+            )
+        except click.ClickException:
+            return None
+        if selected is None:
+            return standalone
+    return None
+
+
 def _pending_changes_guidance(
     project_path: Path | None,
     config: QuickScaleConfig,
@@ -383,14 +476,21 @@ def _pending_changes_guidance(
     recorded_slug = _effective_recorded_slug(project_path, state)
     slug_conflict = recorded_slug is not None and config.project.slug != recorded_slug
     ambiguous_roots = _ambiguous_project_roots(project_path, config.project.slug)
+    symlinked_target = (
+        _symlinked_project_target(project_path, config.project.slug) is not None
+    )
     advice = _pending_apply_advice(
         _pending_stranded_swap_backup(project_path) is not None,
         ambiguous_roots,
         slug_conflict,
         config.project.slug,
         recorded_slug,
+        symlinked_target=symlinked_target,
     )
-    return bool(has_changes or slug_conflict or ambiguous_roots), advice
+    return (
+        bool(has_changes or slug_conflict or ambiguous_roots or symlinked_target),
+        advice,
+    )
 
 
 def _pending_apply_advice(
@@ -399,6 +499,7 @@ def _pending_apply_advice(
     slug_conflict: bool,
     config_slug: str,
     recorded_slug: str | None,
+    symlinked_target: bool = False,
 ) -> str:
     """Return pending-changes guidance naming every apply prerequisite."""
     if slug_conflict:
@@ -411,11 +512,15 @@ def _pending_apply_advice(
         return "\n💡 Reconcile the ambiguous project roots above before apply"
     if stranded_backup:
         return "\n💡 Restore, verify, and remove the stranded backup above before apply"
+    if symlinked_target:
+        return "\n💡 Reconcile the symbolic-link project target above before apply"
     return "\n💡 Run 'quickscale apply' to apply these changes"
 
 
 def _adoption_prerequisite(
-    stranded_backup: bool, ambiguous_roots: tuple[Path, Path] | None
+    stranded_backup: bool,
+    ambiguous_roots: tuple[Path, Path] | None,
+    symlinked_target: bool = False,
 ) -> str:
     """Return the Contract Vintage adoption prerequisite line, if any."""
     if stranded_backup:
@@ -426,6 +531,11 @@ def _adoption_prerequisite(
     if ambiguous_roots is not None:
         return (
             "   First reconcile the ambiguous project roots above "
+            "(apply refuses it); complete the adoption guidance below only after that."
+        )
+    if symlinked_target:
+        return (
+            "   First reconcile the symbolic-link project target above "
             "(apply refuses it); complete the adoption guidance below only after that."
         )
     return ""

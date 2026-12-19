@@ -6,7 +6,6 @@ so a failed or cancelled publication never leaves the target half-swapped.
 
 from __future__ import annotations
 
-import os
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -113,44 +112,17 @@ def _verify_swap_backup(
         raise
 
 
-def _record_swap_installing(
-    backup_dir: Path, temp_project: Path, output_path: Path
-) -> bool:
-    """Record staging-tree and root entry names beside the backup.
+def _record_swap_installing(backup_dir: Path) -> bool:
+    """Record installation begun beside the backup before publishing.
 
-    The installing marker names this attempt's staging tree, its staged
-    entries, and the root/state entries present at move start; a reader
-    later proves this attempt published from staging consumption or new
-    live root entries.  A failed record removes partials, returns False.
+    The installing marker carries no snapshot: a leftover marker without
+    a completion or verified-rollback marker strands the backup, and
+    recovery is manual.  A failed record removes partials, returns False.
     """
     marker = _files._swap_marker_path(backup_dir, _files._SWAP_INSTALLING_SUFFIX)
     try:
-        names = sorted(entry.name for entry in temp_project.iterdir())
-        root_names = sorted(entry.name for entry in output_path.iterdir())
-        try:
-            state_names = sorted(
-                entry.name for entry in (output_path / ".quickscale").iterdir()
-            )
-        except OSError:
-            state_names = []
-        try:
-            staged_state_names = sorted(
-                entry.name for entry in (temp_project / ".quickscale").iterdir()
-            )
-        except OSError:
-            staged_state_names = []
         marker.unlink(missing_ok=True)
-        marker.write_text(
-            f"{temp_project.parent.name}\n{temp_project.name}\n"
-            + "".join(f"{name}\n" for name in names)
-            + "--root--\n"
-            + "".join(f"{name}\n" for name in root_names)
-            + "--state--\n"
-            + "".join(f"{name}\n" for name in state_names)
-            + "--staged-state--\n"
-            + "".join(f"{name}\n" for name in staged_state_names),
-            encoding="utf-8",
-        )
+        marker.write_text("installing\n", encoding="utf-8")
     except OSError:
         try:
             marker.unlink(missing_ok=True)
@@ -158,125 +130,6 @@ def _record_swap_installing(
             pass
         return False
     return True
-
-
-def _installing_marker_lines(backup_dir: Path) -> list[str] | None:
-    """Return installing-marker lines, or None when it cannot be read."""
-    try:
-        marker = _files._swap_marker_path(backup_dir, _files._SWAP_INSTALLING_SUFFIX)
-        return marker.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return None
-
-
-def _staged_consumption(
-    staged: Path, staged_names: list[str], staged_state_names: list[str]
-) -> bool:
-    """Return whether staged entries were consumed from the staging tree."""
-    try:
-        present = {entry.name for entry in staged.iterdir()}
-    except OSError:
-        return bool(staged_names)
-    if any(name not in present for name in staged_names):
-        return True
-    try:
-        state_present = {entry.name for entry in (staged / ".quickscale").iterdir()}
-    except OSError:
-        state_present = set()
-    return any(name not in state_present for name in staged_state_names)
-
-
-def _same_inode(left: Path, right: Path) -> bool:
-    """Return whether two paths share a device/inode identity."""
-    try:
-        left_stat = os.lstat(left)
-        right_stat = os.lstat(right)
-    except OSError:
-        return False
-    return (left_stat.st_dev, left_stat.st_ino) == (
-        right_stat.st_dev,
-        right_stat.st_ino,
-    )
-
-
-def _live_inode_match(
-    root: Path,
-    staged: Path,
-    staged_names: list[str],
-    staged_state_names: list[str],
-) -> bool:
-    """Return whether a live entry shares its staged source's inode."""
-    if any(_same_inode(root / name, staged / name) for name in staged_names):
-        return True
-    return any(
-        _same_inode(root / ".quickscale" / name, staged / ".quickscale" / name)
-        for name in staged_state_names
-    )
-
-
-def _root_diff_published(
-    root: Path, snapshot_root: set[str], snapshot_state: set[str]
-) -> bool:
-    """Return whether live entries absent at move start now exist."""
-    try:
-        current_root = list(root.iterdir())
-    except OSError:
-        return True
-    for entry in current_root:
-        if entry.name in snapshot_root:
-            continue
-        try:
-            recognised = _files._stale_apply_entry(entry)
-        except click.ClickException:
-            return True
-        if recognised is None:
-            return True
-    try:
-        current_state = {entry.name for entry in (root / ".quickscale").iterdir()}
-    except OSError:
-        current_state = set()
-    return any(name not in snapshot_state for name in current_state)
-
-
-def _installing_marker_published(backup_dir: Path, root: Path) -> bool:
-    """Return whether this attempt published from its staging snapshot.
-
-    Consumption, a live entry sharing its staged source's inode (incl.
-    link-before-unlink), or a live entry absent at move start proves
-    it; fewer than two marker lines precedes any move and proves none.
-    Later output is excluded by retire-before-publish at admission.
-    """
-    lines = _installing_marker_lines(backup_dir)
-    if lines is None:
-        return True
-    if len(lines) < 2 or any(
-        Path(part).name != part or part in {".", ".."} for part in lines[:2]
-    ):
-        return False
-    staged = root.parent / lines[0] / lines[1]
-    sections = lines[2:]
-    root_at = sections.index("--root--") if "--root--" in sections else len(sections)
-    staged_names = sections[:root_at]
-    rest = sections[root_at + 1 :] if root_at < len(sections) else []
-    state_at = rest.index("--state--") if "--state--" in rest else len(rest)
-    snapshot_root = set(rest[:state_at])
-    after_state = rest[state_at + 1 :] if state_at < len(rest) else []
-    staged_state_at = (
-        after_state.index("--staged-state--")
-        if "--staged-state--" in after_state
-        else len(after_state)
-    )
-    snapshot_state = set(after_state[:staged_state_at])
-    staged_state_names = (
-        after_state[staged_state_at + 1 :] if staged_state_at < len(after_state) else []
-    )
-    if _staged_consumption(staged, staged_names, staged_state_names):
-        return True
-    if _live_inode_match(root, staged, staged_names, staged_state_names):
-        return True
-    return "--root--" in sections and _root_diff_published(
-        root, snapshot_root, snapshot_state
-    )
 
 
 def _install_swap_items(
@@ -301,11 +154,11 @@ def _install_swap_items(
             pre_publish_check()
         # Record installation begun before publishing anything, so a
         # process stopped mid-install strands even a payload-empty backup.
-        # Without that evidence recorded, refuse before publishing: the
+        # Without that marker recorded, refuse before publishing: the
         # rollback above restores the originals from the retained backup.
-        if not _record_swap_installing(backup_dir, temp_project, output_path):
+        if not _record_swap_installing(backup_dir):
             raise click.ClickException(
-                "Could not record swap installation evidence beside "
+                "Could not record the swap installation marker beside "
                 f"{backup_dir}; refusing to publish. The original files "
                 "remain in the backup. Fix the error and re-run 'quickscale apply'."
             )

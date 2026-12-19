@@ -4,6 +4,7 @@ Implementation detail of :mod:`quickscale_cli.commands.status_command`; that mod
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 
 import click
@@ -121,6 +122,7 @@ def _display_managed_file_drift_warnings(
     slug_conflict: bool = False,
     stranded_backup: bool = False,
     ambiguous_roots: tuple[Path, Path] | None = None,
+    symlinked_target: bool = False,
 ) -> None:
     """Display warnings about managed wiring files that drifted since apply."""
     drifted = project_state_manager.detect_managed_file_drift()
@@ -135,7 +137,10 @@ def _display_managed_file_drift_warnings(
         )
     click.echo(
         _status_context._managed_file_drift_advice(
-            stranded_backup, slug_conflict, ambiguous_roots
+            stranded_backup,
+            slug_conflict,
+            ambiguous_roots,
+            symlinked_target=symlinked_target,
         )
     )
 
@@ -145,6 +150,7 @@ def _display_version_drift_warnings(
     slug_conflict: bool = False,
     stranded_backup: bool = False,
     ambiguous_roots: tuple[Path, Path] | None = None,
+    symlinked_target: bool = False,
 ) -> None:
     """Display warnings about module version drift between state and config."""
     try:
@@ -173,7 +179,10 @@ def _display_version_drift_warnings(
         click.secho(f"   • {warning.message}", fg="yellow")
     click.echo(
         _status_context._version_drift_advice(
-            stranded_backup, slug_conflict, ambiguous_roots
+            stranded_backup,
+            slug_conflict,
+            ambiguous_roots,
+            symlinked_target=symlinked_target,
         )
     )
 
@@ -292,6 +301,7 @@ def _display_region_drift(
     slug_conflict: bool = False,
     stranded_backup: bool = False,
     ambiguous_roots: tuple[Path, Path] | None = None,
+    symlinked_target: bool = False,
 ) -> None:
     """Display managed-region marker and content drift."""
     entries = diagnostics.get("region_drift", [])
@@ -300,7 +310,10 @@ def _display_region_drift(
         return
 
     reconcile_first = _status_context._apply_refusal_prefix(
-        stranded_backup, slug_conflict, ambiguous_roots
+        stranded_backup,
+        slug_conflict,
+        ambiguous_roots,
+        symlinked_target=symlinked_target,
     )
     labels = {
         "markers_missing": "missing marker pair",
@@ -479,6 +492,7 @@ def _display_contract_vintage(
     project_path: Path | None = None,
     stranded_backup: bool = False,
     ambiguous_roots: tuple[Path, Path] | None = None,
+    symlinked_target: bool = False,
 ) -> None:
     """Display contract-vintage diagnostics."""
     cv = diagnostics.get("contract_vintage", {})
@@ -492,8 +506,11 @@ def _display_contract_vintage(
 
     click.echo("")
     click.secho("🏛️  Contract Vintage:", bold=True)
+    symlinked_target = symlinked_target or (
+        project_path is not None and project_path.is_symlink()
+    )
     prerequisite = _status_context._adoption_prerequisite(
-        stranded_backup, ambiguous_roots
+        stranded_backup, ambiguous_roots, symlinked_target=symlinked_target
     )
     if prerequisite:
         click.secho(prerequisite, fg="yellow")
@@ -504,6 +521,7 @@ def _display_contract_vintage(
             has_state=cv.get("has_state", True),
             slug_conflict=slug_conflict,
             ambiguous_roots=ambiguous_roots,
+            symlinked_target=symlinked_target,
         )
         click.secho(msg, fg="yellow")
     else:
@@ -559,7 +577,9 @@ def _display_contract_vintage(
     _display_recorded_failures(
         package_failures,
         "Recorded package steps failing their effective pin proof",
-        footer=_status_context._package_proof_footer(stranded_backup, slug_conflict),
+        footer=_status_context._package_proof_footer(
+            stranded_backup, slug_conflict, symlinked_target=symlinked_target
+        ),
     )
 
     if module_count == 0:
@@ -594,6 +614,7 @@ def _display_drift_diagnostics(
     project_path: Path | None = None,
     stranded_backup: bool = False,
     ambiguous_roots: tuple[Path, Path] | None = None,
+    symlinked_target: bool = False,
 ) -> None:
     """Display M2 drift and compatibility diagnostics in text format."""
     click.echo("\n🔍 M2 Drift & Compatibility:")
@@ -602,12 +623,40 @@ def _display_drift_diagnostics(
     _display_managed_files(diagnostics)
     _display_filesystem_drift(diagnostics)
     _display_managed_file_drift(diagnostics)
-    _display_region_drift(diagnostics, slug_conflict, stranded_backup, ambiguous_roots)
+    _display_region_drift(
+        diagnostics,
+        slug_conflict,
+        stranded_backup,
+        ambiguous_roots,
+        symlinked_target=symlinked_target,
+    )
     _display_module_content_drift(diagnostics)
     _display_version_drift(diagnostics)
     _display_contract_vintage(
-        diagnostics, slug_conflict, project_path, stranded_backup, ambiguous_roots
+        diagnostics,
+        slug_conflict,
+        project_path,
+        stranded_backup,
+        ambiguous_roots,
+        symlinked_target=symlinked_target,
     )
+
+
+def _gate_json_adoption_steps(drift_diagnostics: dict) -> dict:
+    """Return JSON drift with shipped apply instructions withheld.
+
+    Apply refuses ambiguous and stranded roots, so JSON consumers must
+    not receive the contract-vintage adoption steps as instructions;
+    the diagnostic step facts stay.
+    """
+    gated = copy.deepcopy(drift_diagnostics)
+    vintage = gated.get("contract_vintage")
+    if isinstance(vintage, dict):
+        for key in ("project_steps_behind", "modules_behind"):
+            for step in vintage.get(key) or []:
+                if isinstance(step, dict):
+                    step["manual_adoption_steps"] = []
+    return gated
 
 
 def _build_json_output(
@@ -633,6 +682,17 @@ def _build_json_output(
     )
     ambiguous_paths = (
         [str(path) for path in ambiguous_roots] if ambiguous_roots else None
+    )
+    symlinked_target = (
+        _status_context._symlinked_project_target(
+            project_path,
+            config.project.slug
+            if config is not None
+            else (
+                _status_context._raw_config_slug(config_path) if config_path else None
+            ),
+        )
+        is not None
     )
 
     if state:
@@ -678,7 +738,8 @@ def _build_json_output(
         output["pending_changes"] = {
             "has_changes": delta.has_changes
             or slug_conflict
-            or ambiguous_roots is not None,
+            or ambiguous_roots is not None
+            or symlinked_target,
             "slug_conflict": slug_conflict,
             "configuration_slug": config.project.slug,
             "recorded_slug": recorded_slug,
@@ -689,6 +750,8 @@ def _build_json_output(
         }
         if ambiguous_paths:
             output["pending_changes"]["ambiguous_project_roots"] = ambiguous_paths
+        if symlinked_target:
+            output["pending_changes"]["symlinked_target"] = True
 
     docker_status = _status_context._get_docker_status(project_path)
     if docker_status:
@@ -698,7 +761,13 @@ def _build_json_output(
         output["ambiguous_project_roots"] = ambiguous_paths
 
     if drift_diagnostics is not None:
-        output["drift"] = drift_diagnostics
+        stranded = (
+            _status_context._pending_stranded_swap_backup(project_path) is not None
+        )
+        if ambiguous_paths or stranded or symlinked_target:
+            output["drift"] = _gate_json_adoption_steps(drift_diagnostics)
+        else:
+            output["drift"] = drift_diagnostics
 
     return output
 
@@ -725,6 +794,7 @@ def _display_text_status(
             click.echo(f"\n   Expected config: {config_path}")
         if state_path:
             click.echo(f"   Expected state: {state_path}")
+        _status_context._display_stranded_swap_guidance(project_path)
         raise click.Abort()
 
     recorded_slug = _status_context._effective_recorded_slug(project_path, state)
@@ -743,11 +813,25 @@ def _display_text_status(
             fg="yellow",
         )
 
-    ambiguous_roots = _status_context._ambiguous_project_roots(
-        project_path,
+    target_slug = (
         config.project.slug
         if config is not None
-        else (_status_context._raw_config_slug(config_path) if config_path else None),
+        else (_status_context._raw_config_slug(config_path) if config_path else None)
+    )
+    symlinked_path = _status_context._symlinked_project_target(
+        project_path, target_slug
+    )
+    symlinked_target = symlinked_path is not None
+    if symlinked_path is not None:
+        click.secho(
+            f"\n⚠️  Project target is a symbolic link: {symlinked_path}; "
+            "reconcile the link before apply — apply refuses a symbolic-link target",
+            fg="yellow",
+        )
+
+    ambiguous_roots = _status_context._ambiguous_project_roots(
+        project_path,
+        target_slug,
     )
     _status_context._display_ambiguous_roots_guidance(ambiguous_roots)
     stranded_backup = (
@@ -760,14 +844,25 @@ def _display_text_status(
         _display_modules(state)
         _display_drift_warnings(state_manager)
         _display_managed_file_drift_warnings(
-            project_state_manager, slug_conflict, stranded_backup, ambiguous_roots
+            project_state_manager,
+            slug_conflict,
+            stranded_backup,
+            ambiguous_roots,
+            symlinked_target=symlinked_target,
         )
         _display_version_drift_warnings(
-            project_state_manager, slug_conflict, stranded_backup, ambiguous_roots
+            project_state_manager,
+            slug_conflict,
+            stranded_backup,
+            ambiguous_roots,
+            symlinked_target=symlinked_target,
         )
     else:
         _status_context._display_missing_state_guidance(
-            project_path, slug_conflict, ambiguous_roots
+            project_path,
+            slug_conflict,
+            ambiguous_roots,
+            symlinked_target=symlinked_target,
         )
 
     if drift_diagnostics is not None:
@@ -777,6 +872,7 @@ def _display_text_status(
             project_path,
             stranded_backup,
             ambiguous_roots,
+            symlinked_target=symlinked_target,
         )
         _display_template_overrides(drift_diagnostics)
 

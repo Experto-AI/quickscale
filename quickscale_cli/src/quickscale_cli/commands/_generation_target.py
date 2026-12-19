@@ -15,7 +15,6 @@ from quickscale_core.utils.regular_file import ProjectInputError, read_regular_b
 
 import quickscale_cli.commands._apply_lock as _apply_lock
 import quickscale_cli.commands._generation_files as _files
-import quickscale_cli.commands._generation_swap as _swap
 import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._remove_recovery as _remove_recovery
 import quickscale_cli.commands._state as _state
@@ -360,47 +359,32 @@ def _backup_payload_state(backup: Path, root: Path) -> tuple[bool, bool]:
     return holds_payload, entry_missing
 
 
-def _bound_payload_backups(root: Path) -> list[tuple[Path, bool, bool, bool]]:
-    """Return (backup, missing, installing, published) evidence tuples."""
+def _bound_payload_backups(root: Path) -> list[tuple[Path, bool, bool]]:
+    """Return (backup, missing, installing) evidence tuples."""
     payload = []
     for backup in _bound_swap_backups(root):
         holds_payload, entry_missing = _backup_payload_state(backup, root)
         marker = _files._swap_marker_path(backup, _files._SWAP_INSTALLING_SUFFIX)
         installing = os.path.lexists(marker)
-        published = installing and _swap._installing_marker_published(backup, root)
         if holds_payload or installing:
-            payload.append((backup, entry_missing, installing, published))
+            payload.append((backup, entry_missing, installing))
     return payload
 
 
-def _retire_unpublished_swap_backups(root: Path) -> None:
-    """Settle verified-unpublished marked backups before a writer publishes.
-
-    Called at writer admission: an attempt that published nothing and
-    lost no original is durably retired so later output is never
-    attributed to it.  Status never calls admission, so it stays read-only.
-    """
-    for backup, entry_missing, installing, published in _bound_payload_backups(root):
-        if (
-            installing
-            and not published
-            and not entry_missing
-            and not _files._swap_is_settled(backup)
-        ):
-            _files._mark_swap_marker(backup, _files._SWAP_RETIRED_SUFFIX)
-
-
 def _stranded_swap_backup(root: Path) -> Path | None:
-    """Return the bound backup stranding this root's only files, if any (unsettled: published, no own records, or missing entry)."""
+    """Return the unsettled bound backup stranding this root, if any.
+
+    A leftover installing marker always strands its backup: no reader
+    proves whether the attempt published.  An unmarked backup strands
+    only when the root holds no records of its own again or a backed-up
+    entry is missing from the root.  Completed and verified-rolled-back
+    swaps are settled and strand nothing.
+    """
     has_own_records = _has_own_identity_records(root)
-    for backup, entry_missing, installing, published in _bound_payload_backups(root):
+    for backup, entry_missing, installing in _bound_payload_backups(root):
         if _files._swap_is_settled(backup):
             continue
-        if installing:
-            if published or entry_missing:
-                return backup
-            continue
-        if not has_own_records or entry_missing:
+        if installing or entry_missing or not has_own_records:
             return backup
     return None
 
@@ -411,9 +395,25 @@ def _refuse_stranded_swap_backup(root: Path) -> None:
     if stranded is None:
         return
     raise click.ClickException(
-        f"An interrupted apply backup at {stranded} is not proven restored beside {root}. "
-        f"Restore its backed-up contents into {root} (its .quickscale records belong in "
-        f"{root}/.quickscale), verify the restored files, then remove the backup from beside {root} and re-run the original 'quickscale apply' command with its selected config, working directory, and options (a restored stateless target needs --force); refusing to publish over the stranded root. No project files were changed."
+        f"An interrupted apply backup at {stranded} is not settled beside {root}. "
+        f"Recover manually before re-running apply: move the backup's `.git` directory "
+        f"back into {root} when one is there, run `git status` in {root}, then restore "
+        f"tracked files from the backup (moving the backed-up copies back preserves "
+        f"uncommitted changes); leave tracked files still in place in {root} untouched — "
+        f"preserved files there are live originals, including uncommitted edits; when a "
+        f"backed-up path collides with live published output at the same path, rename the "
+        f"live entry to a quarantine sibling name first (preserve it — do not delete it) "
+        f"and move the backed-up original to its exact path; use "
+        f"`git restore -- <path>` in {root} only for a tracked path that `git status` "
+        f"shows deleted and that has no copy in the root or the backup — never a blanket "
+        f"`git clean`; move untracked and "
+        f"ignored files back too, and in a non-git project move every backed-up file back "
+        f"from {stranded} into {root} (its .quickscale records belong in "
+        f"{root}/.quickscale), verify the restored files, then remove the marker and "
+        f"the backup from beside {root} and re-run the original 'quickscale apply' command "
+        f"with its selected config, working directory, and options (a restored stateless "
+        f"target needs --force); refusing to publish over the stranded root. "
+        f"No project files were changed."
     )
 
 
@@ -663,7 +663,6 @@ def _determine_output_path(
         )
         if existing is not None:
             _refuse_stranded_swap_backup(existing)
-            _retire_unpublished_swap_backups(existing)
             return existing
     return _standalone_fallback(project_slug, cwd)
 
@@ -672,10 +671,11 @@ def _standalone_fallback(project_slug: str, cwd: Path | None = None) -> Path:
     """Return the explicit standalone child path, validating its identity
     (vacant stays creation, matching slug stays retry, other slug refuses)."""
     standalone = (cwd or Path.cwd()) / project_slug
+    if standalone.is_symlink():
+        raise click.ClickException(f"The apply target is a symbolic link: {standalone}")
     if _has_existing_project_identity(standalone):
         _refuse_conflicting_project_identity(standalone, project_slug)
     _refuse_stranded_swap_backup(standalone)
-    _retire_unpublished_swap_backups(standalone)
     return standalone
 
 

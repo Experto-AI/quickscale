@@ -58,12 +58,10 @@ from quickscale_cli.commands._generation_private import (
     _SWAP_COMPLETE_SUFFIX,
     _SWAP_ROLLED_BACK_SUFFIX,
     _SWAP_INSTALLING_SUFFIX,
-    _SWAP_RETIRED_SUFFIX,
 ) = (
     ".complete",
     ".rolled-back",
     ".installing",
-    ".retired",
 )
 
 
@@ -72,7 +70,7 @@ def _swap_marker_path(backup_dir: Path, suffix: str) -> Path:
 
 
 def _swap_is_settled(backup_dir: Path) -> bool:
-    suffixes = (_SWAP_COMPLETE_SUFFIX, _SWAP_ROLLED_BACK_SUFFIX, _SWAP_RETIRED_SUFFIX)
+    suffixes = (_SWAP_COMPLETE_SUFFIX, _SWAP_ROLLED_BACK_SUFFIX)
     return any(os.path.lexists(_swap_marker_path(backup_dir, s)) for s in suffixes)
 
 
