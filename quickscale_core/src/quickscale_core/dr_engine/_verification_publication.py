@@ -196,6 +196,27 @@ def _current_snapshot_descriptor(
     return _snapshot_sidecar_descriptor(snapshot, filename)
 
 
+def _read_verification_baseline_under_lock(
+    snapshot: Any,
+    filename: str,
+    append_stack: ExitStack,
+) -> tuple[dict[str, Any] | None, str]:
+    """Enter the append lock and read the catalog generation under it.
+
+    The caller keeps the returned baseline before classifying existing
+    evidence, so a classification failure still builds its failure
+    descriptor from this generation.
+    """
+    append_stack.enter_context(_snapshot_sidecar_append_lock(snapshot, filename))
+    verification_baseline = _current_snapshot_descriptor(snapshot, filename)
+    baseline_remote_key = (
+        str(verification_baseline.get("remote_key", "")).strip()
+        if verification_baseline
+        else ""
+    )
+    return verification_baseline, baseline_remote_key
+
+
 def _verify_committed_descriptor_matches_live_report(
     snapshot: Any,
     child_descriptors_json: dict[str, Any],
