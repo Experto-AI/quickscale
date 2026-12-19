@@ -260,7 +260,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST18 | in progress; parked at 300ffd715 | resume after root and state handoff; 2026-12-18 triage kept F-009 only; last cycle | task + vintage + rollback review | clean review of b3b445a38..HEAD in queue | QST36 |
-| 2 | QST36 | in progress in `quickscale-wt-track2` (dirty tree) | — | task + plan/status/apply migration fixtures | clean review in queue | — |
+| 2 | QST36 | in progress in `quickscale-wt-track2` (3 commits ahead) | no: user triage of the open findings | task + plan/status/apply migration fixtures | after a clean review of 91cc30315..HEAD, serialized queue | — |
 | 3 | QST33 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + isolated retention integration | clean review in queue | — |
 | 4 | QST70 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + generated-project lane and offline site configuration comparisons | clean review in queue | — |
 
@@ -506,25 +506,15 @@ policy. The default threat model in Rules applies throughout.
 
 - [ ] **QST36 — Resolve one existing project before preflight. Tier 2-full, Track 2.**
   Before publication. **Scope** Share resolution beside the selected configuration across plan, status and raw/parsed apply. Recheck under the selected lock and refuse ambiguous roots or changed identity before any write.
-  **Files** `quickscale_cli/src/quickscale_cli/commands/_generation_target.py`, `quickscale_cli/src/quickscale_cli/commands/apply_support.py`, `quickscale_cli/src/quickscale_cli/commands/_context.py`, `quickscale_cli/src/quickscale_cli/commands/_plan_validation.py`, `quickscale_cli/src/quickscale_cli/commands/_status_context.py`.
+  **Files** `quickscale_cli/src/quickscale_cli/commands/_generation_target.py`, `quickscale_cli/src/quickscale_cli/commands/_generation_files.py`, `quickscale_cli/src/quickscale_cli/commands/_generation_swap.py`, `quickscale_cli/src/quickscale_cli/commands/apply_support.py`, `quickscale_cli/src/quickscale_cli/commands/_context.py`, `quickscale_cli/src/quickscale_cli/commands/_plan_validation.py`, `quickscale_cli/src/quickscale_cli/commands/_plan_add.py`, `quickscale_cli/src/quickscale_cli/commands/_plan_reconfigure.py`, `quickscale_cli/src/quickscale_cli/commands/_status_context.py`, `quickscale_cli/src/quickscale_cli/commands/_status_display.py`.
   **Acceptance** Before and after the migration swap the version-suffixed parent owns the lock and journal. Test missing and occupied children, parent recovery, symlinks and explicit standalone creation. Never create an unintended child.
   **Dependencies** Independent.
-  **Sizing** Remaining criteria are five bounded fixes over the checkpointed delta (review-base..HEAD re-review included); one Tier 2-full dispatch with the resume note, no re-discovery.
+  **Sizing** Remaining work is independent re-review of the checkpointed delta below plus the task gate; one Tier 2-full dispatch with the resume note, no re-discovery.
   **Gate** Task + plan/status/apply migration fixtures.
-  **Progress** Checkpoint `4416d9aab` on `wt-track2`, not merged, green (48 focused tests).
-  Two cycles ended without a clean round. **Triage 2026-12-19 (user):** keep (1), (4), (5);
-  defer (2); drop (3). One more cycle for the kept criteria; verify each finding against the
-  current tree before fixing.
-  **Closure criteria** (1) Interrupted force-swap retry refuses before publication naming the exact
-  stranded backup and manual step on every target (beside-config and fallback alike), distinguishes
-  completed from partial installs durably, and regresses both interruption points; if the partial-install
-  proof becomes another hole hunt, close the fallback-root case and defer partial installs.
-  (4) Status reports a pending stranded backup by reusing (1)'s check instead of advising plain apply.
-  (5) Status Docker probes run in the resolved project root (one-line fix and a unit test; no
-  launcher-to-child test).
-  **Deferred by triage** (2) status/apply child-target disagreement for slug-named-parent and
-  symlinked-YAML cases; (3) status banner ordering under combined slug+version drift (dropped).
-  **Resume** Read `git log -1 4416d9aab` first; next delivery reviews `91cc30315..HEAD` as one delta.
+  **Progress** Checkpoint `e6a192e11` on `wt-track2`, not merged, green (707 focused/recheck tests). Two further Adaptive cycles (2026-12-19 resume dispatch, auto-continuation spent) delivered the beside-config resolver, stranded-swap protection, status stranded/ambiguous reporting, and planner child reads; neither cycle reached a clean review round.
+  **Closure criteria** (1) Independent review grades the attempt-bound publication evidence applied after the last review round (directory rename and link-before-unlink windows, plain-retry supersession via retire-before-publish) through public apply/status. (2) Status ambiguity cases (two-state and ledger-only roots) keep unqualified match/apply advice withheld in text and JSON. (3) `make check-task` and the roadmap controls pass with touched-module complexity under the quality limit.
+  **Deferred by triage** (2) status/apply child-target disagreement for symlinked-YAML cases; (3) status banner ordering under combined slug+version drift (dropped). The regular slug-named-parent case is handled by the delivered precedence.
+  **Resume** Read `git log -1 e6a192e11` first. The next delivery reviews `91cc30315..HEAD` as one delta, checkpoint included.
   why → arch `project-target-identity-unbound`
 
 - [ ] **QST43 — Make stock Forms answerable in a browser. Tier 2-full, Track 2.**
@@ -942,7 +932,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - `quickscale status` reports a project with a pending apply recovery as clean applied state; `quickscale apply` and `quickscale deploy railway` are the detecting boundaries. (found in SA579)
 - The backups adapter reads its retained-report catalog before the engine's empty-target preflight, so a genuinely schema-empty replacement target fails closed; successful schema-empty support is a Track 3 follow-up deferred to the v91 owner. (found in SA448)
 - The hashed media owner is not bound to the exact backend image reference through Apply's census handoff and dispatch; the child recomputes the owner and can differ after `QS_RESOURCE_PREFIX` injection. A CLI package fix, so D1 places it after release; deferred to v91 by the 2026-11-30 triage. (found in SA448)
-- `quickscale status` and `quickscale apply` can choose different project targets for a slug-named parent folder and a symlinked YAML; status is read-only. Promote on a report of a wrong status target. (found in QST36)
+- `quickscale status` and `quickscale apply` can choose different project targets for a symlinked YAML; status is read-only. Promote on a report of a wrong status target. (found in QST36)
 - The retention classifier can accept a jointly inconsistent combination of local and remote sidecar copies (provenance and captured-media proofs are checked separately); needs a local/remote copy disagreement. Promote if a false complete is shown without a chained failure. (found in QST32)
 - Media capture validation accepts captured entries with no recorded snapshot checksum and duplicate inventory paths on size and existence alone; the completeness classifier refuses both. (found in QST32)
 - The media-volume adoption guidance does not prove the recreation selects the inspected physical volume before removal; the step tells the operator to use the inspected volume and forbids `down -v`. Once released, a prose-only edit to that step carries the reviewed marker (Contract step identity); deferred to v91 by the 2026-11-30 triage. (found in SA448)
