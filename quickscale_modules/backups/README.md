@@ -340,7 +340,11 @@ Guardrails:
 - Scheduled execution is command-driven only. Run `quickscale_backups_create --trigger
   scheduled` and `quickscale_backups_prune --trigger scheduled` on the declared `schedule` (default
   `0 2 * * *`) so artifacts past `retention_days` do not accumulate; the module ships no
-  scheduler, so the operator's cron or platform scheduler runs both. While the module is switched
+  scheduler, so the operator's cron or platform scheduler runs both. A remote-only point whose
+  completeness cannot be proven from local copies is retained until it is repaired or proven, so
+  those points can accumulate despite correct scheduling; see the retention rules in
+  [Railway operations](../../docs/deployment/railway-operations.md#backup-catalog-maintenance-boundary).
+  While the module is switched
   off, those scheduled runs refuse with `QS_BACKUPS_ENABLED` named; the admin action and
   `--trigger manual` runs stay available.
 - A capture whose full snapshot fails after its dump keeps the readable dump and reports

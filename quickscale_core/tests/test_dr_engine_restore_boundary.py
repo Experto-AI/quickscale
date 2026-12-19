@@ -661,6 +661,7 @@ def test_prune_metadata_only_failed_capture_does_not_block_cleanup(
         pk=9,
         status="ready",
         deleted_at=None,
+        filename="database.dump",
         local_path="",
         remote_key="snapshots/snap-2/database.dump",
     )
@@ -688,6 +689,7 @@ def test_prune_metadata_only_failed_capture_does_not_block_cleanup(
         patch.object(
             _prune._persistence, "get_newest_live_artifact", return_value=None
         ),
+        patch.object(_prune._persistence, "iter_retained_snapshots", return_value=[]),
         patch.object(
             _prune._persistence,
             "iter_expired_snapshots",
@@ -744,6 +746,7 @@ def test_prune_unlinked_snapshot_with_actual_storage_still_refuses(
         patch.object(
             _prune._persistence, "get_newest_live_artifact", return_value=None
         ),
+        patch.object(_prune._persistence, "iter_retained_snapshots", return_value=[]),
         patch.object(
             _prune._persistence,
             "iter_expired_snapshots",
@@ -792,6 +795,7 @@ def test_prune_inaccessible_storage_refuses_before_tombstone(
         patch.object(
             _prune._persistence, "get_newest_live_artifact", return_value=None
         ),
+        patch.object(_prune._persistence, "iter_retained_snapshots", return_value=[]),
         patch.object(
             _prune._persistence,
             "iter_expired_snapshots",
@@ -917,6 +921,7 @@ def test_prune_unusable_root_is_metadata_only_in_both_modes(
         patch.object(
             _prune._persistence, "get_newest_live_artifact", return_value=None
         ),
+        patch.object(_prune._persistence, "iter_retained_snapshots", return_value=[]),
         patch.object(
             _prune._persistence,
             "iter_expired_snapshots",
@@ -1003,6 +1008,7 @@ def test_prune_preparation_failed_reserved_prefix_is_metadata_only(
         patch.object(
             _prune._persistence, "get_newest_live_artifact", return_value=None
         ),
+        patch.object(_prune._persistence, "iter_retained_snapshots", return_value=[]),
         patch.object(
             _prune._persistence,
             "iter_expired_snapshots",
