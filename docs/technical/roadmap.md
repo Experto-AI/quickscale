@@ -190,7 +190,6 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| QST34 | Bind manual staging and member tests to one build | 3 | — | Required |
 | QST36 | Resolve one existing project before preflight | 2 | — | Required |
 | QST32 | Prove which recovery points must survive prune | 3 | — | Required |
 | QST18 | Resume the version-key writer checkpoint (C2) | 1 | QST36 | Required |
@@ -231,7 +230,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST70 | Rehearse site adoption of the Railway configuration | 4 | — | Required |
 | QST67 | Check build integrations at owned boundaries | 1 | QST66 | Required |
 | QST61 | Check nested collection response shape | 2 | — | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST36, QST18, QST32, QST37, QST33, QST38, QST48, QST34, QST39, QST49, QST43, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST69, QST47, QST63, QST55, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67, QST70 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST36, QST18, QST32, QST37, QST33, QST38, QST48, QST39, QST49, QST43, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST69, QST47, QST63, QST55, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67, QST70 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -239,7 +238,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 A dash means no open prerequisite. Each wave is a feasible set of concurrent deliveries, with no global barrier.
 Run one delivery per track, skip blocked work only after reordering and syncing, and serialize merges.
-Track 2 proceeds to the project resolver while Track 3 tests manual publication against isolated indexes.
+Track 2 proceeds to the project resolver while Track 3 proves which recovery points must survive prune.
 Run shared validation on the merged baseline. Track 1 retains its parked review.
 
 ### Track board
@@ -248,14 +247,14 @@ Run shared validation on the merged baseline. Track 1 retains its parked review.
 |---|---|---|---|
 | 1 | — | QST18 → QST37 → QST48 → QST49 → QST50 → QST31 → QST63 → QST65 → QST66 → QST67 → QST71 | QST72 |
 | 2 | — | QST36 → QST43 → QST44 → QST45 → QST47 → QST58 → QST75 → QST59 → QST53 → QST60 → QST61 | QST74 |
-| 3 | — | QST34 → QST32 → QST33 → QST38 → QST40 → QST39 → QST42 → QST41 → QST54 → QST51 → QST52 | QST73 |
+| 3 | — | QST32 → QST33 → QST38 → QST40 → QST39 → QST42 → QST41 → QST54 → QST51 → QST52 | QST73 |
 | 4 | — | QST69 → QST57 → QST55 → QST56 → QST68 → QST62 → QST64 → QST19 → QST70 | QST29 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST18 → QST37 … QST71 ► QST72
 Track 2: — ► QST36 → QST43 … QST61 ► QST74
-Track 3: — ► QST34 → QST32 … QST52 ► QST73
+Track 3: — ► QST32 → QST33 … QST52 ► QST73
 Track 4: — ► QST69 → QST57 … QST70 ► QST29
 Next ready work: none ready
 ```
@@ -264,7 +263,7 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 1 | QST18 | in progress; parked at 300ffd715 | resume after root and state handoff; 2026-12-18 triage kept F-009 only; last cycle | task + vintage + rollback review | clean review of b3b445a38..HEAD in queue | QST36 |
 | 2 | QST36 | in progress in `quickscale-wt-track2` (dirty tree) | — | task + plan/status/apply migration fixtures | clean review in queue | — |
-| 3 | QST34 | in progress in `quickscale-wt-track3` (2 commits ahead) | yes, isolated staging fixtures | release + publish script tests | clean review in queue | — |
+| 3 | QST32 | in progress in `quickscale-wt-track3` (dirty tree) | yes: QST46 landed on v91 | task + Backups retention and fake remote tests | clean review in queue | — |
 | 4 | QST69 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + plan and selection tests | clean review in queue | QST36 |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
@@ -274,7 +273,6 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| QST34 | tech `manual-testpypi-skipped-bytes`, coherence `manual-testpypi-candidate`, tech `manual-release-member-test-env`, coherence `manual-release-test-environment` · gaps 80, 89 | 2-full | 3 | — | A |
 | QST36 | arch `project-target-identity-unbound` | 2-full | 2 | — | B |
 | QST32 | tech `backup-prune-incomplete-successor` | 2-full | 3 | — | B |
 | QST18 | arch `upgrade-path-manual-ledger` | 2-full | 1 | QST36 | C |
@@ -315,7 +313,7 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 | QST70 | QST30 downstream prerequisite for bap-web and experto-ai-web | 2-full | 4 | — | L |
 | QST67 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 1 | QST66 | M |
 | QST61 | coherence `http-api-shape` · gaps 77 | 2-full | 2 | — | M |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST36, QST18, QST32, QST37, QST33, QST38, QST48, QST34, QST39, QST49, QST43, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST69, QST47, QST63, QST55, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67, QST70 | N |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST36, QST18, QST32, QST37, QST33, QST38, QST48, QST39, QST49, QST43, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST69, QST47, QST63, QST55, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67, QST70 | N |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | O |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | O |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | O |
@@ -621,14 +619,7 @@ policy. The default threat model in Rules applies throughout.
 
 ### Track 3 — Publishing, recovery and apply retries
 
-- [ ] **QST34 — Bind manual staging and member tests to one build. Tier 2-full, Track 3.**
-  Before publication. **Scope** Capture the root Poetry interpreter before entering members. Reuse hosted manifest verification after manual test/full staging, including skipped uploads, before success or a production prompt.
-  **Files** `scripts/publish.sh`, `scripts/test_publish_script.py`.
-  **Acceptance** Trace interpreter, working directory and suite for Core, CLI and UI in a fresh shell. Fake indexes reject absent or changed same-name bytes, accept identical retries. Preserve D6 production-only checks and approval. No real uploads.
-  **Dependencies** Independent.
-  **Sizing** Trace shell branches and environment selection. Changes only narrow admission.
-  **Gate** Release + isolated publish script tests.
-  why → tech `manual-testpypi-skipped-bytes`, coherence `manual-testpypi-candidate`, tech `manual-release-member-test-env`, coherence `manual-release-test-environment` · guard 80, 89
+- [x] **QST34 — Bind manual staging and member tests to one build. Tier 2-full, Track 3.**
 
 - [ ] **QST32 — Prove which recovery points must survive prune. Tier 2-full, Track 3.**
   Before publication. **Scope** Add a read-only completeness classifier using restore prerequisites. Replay the two retention slots without touching deletion paths.

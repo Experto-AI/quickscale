@@ -2,7 +2,7 @@
 
 Audited: `7e89c9ce834b9793c0c585ed185c174fb369e0d9` (v91) · 2026-12-18 · working tree dirty · visibility unknown · prompt: deep-coherence-audit v5 · passes: 4 · stopping reason: source census, comparative probes, independent counterchecks and reconciliation reached the evidence and review budget · run: partial
 
-**22 confirmed items need work.** The highest priority is manual staging. A same-name retry can reach the production prompt without establishing that TestPyPI received the reviewed bytes. [Ranked summary](#summary) · [Evidence](#evidence) · [Remaining work](#remaining) · [Reconciliation](#log)
+**20 confirmed items need work.** Manual staging byte verification and the manual-release test environment are resolved (QST34, 2026-12-19), as are both Railway outcome items (QST35); the remaining items are ranked below. [Ranked summary](#summary) · [Evidence](#evidence) · [Remaining work](#remaining) · [Reconciliation](#log)
 
 ## 1. Orientation and coverage
 
@@ -153,7 +153,7 @@ JSON subset of YAML. Item checks describe the recommended guard for active items
     {"population": "release", "aspect": "Q", "activation": "inert", "reason": "Build stations have no localized presentation contract.", "last_basis": "7e89c9ce834b9793c0c585ed185c174fb369e0d9", "runs_sampled": 0}
   ],
   "items": [
-    {"id": "manual-testpypi-candidate", "kind": "rule-violation", "status": "decided", "verification": "confirmed", "aspect": "U", "population": "release", "cost": ["defect", "ambiguity"], "members_affected": ["manual test/full"], "rule_ref": "Roadmap D6, publish_procedure.md 132–163,905–911", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 80},
+    {"id": "manual-testpypi-candidate", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "U", "population": "release", "cost": ["defect", "ambiguity"], "members_affected": ["manual test/full"], "rule_ref": "Roadmap D6, publish_procedure.md 132–163,905–911", "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-19", "confidence": "high", "gap": 80},
     {"id": "railway-submission-outcome", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "J", "population": "cli", "cost": ["defect", "ambiguity"], "members_affected": [], "rule_ref": "Roadmap D13, implementation_contract.md 159–164", "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-19", "verification_basis": "QST35 makes a lost submission acknowledgement an unknown outcome on both Railway submitters: the standalone deploy fails before variable readback or any success summary, the apply step returns the same diagnostic while keeping its recorded submission marker, neither retries automatically, and an acknowledged detached submission still completes; controls in the CLI deployment tests and the core finalize-step tests", "confidence": "high", "gap": 81},
     {"id": "command-failure-exit-contract", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "J", "population": "django-commands", "cost": ["defect", "ambiguity"], "members_affected": ["quickscale_backups_sync_media"], "rule_ref": "Module Conventions 17, user_manual.md 719", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-04", "last_verified": "2026-12-18", "confidence": "high", "gap": 82, "regressed": true},
     {"id": "orgs-manual-route-mount", "kind": "rule-violation", "status": "decided", "verification": "confirmed", "aspect": "O", "population": "modules", "cost": ["collision", "defect"], "members_affected": ["auth README"], "rule_ref": "Module Conventions 7, lines 192–200", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 83},
@@ -162,7 +162,7 @@ JSON subset of YAML. Item checks describe the recommended guard for active items
     {"id": "forms-number-step", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "P", "population": "ui", "cost": ["defect", "ambiguity"], "members_affected": ["forms number"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 86},
     {"id": "railway-link-discovery", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "D", "population": "cli", "cost": ["defect", "ambiguity"], "members_affected": ["apply"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 87},
     {"id": "module-plan-add-examples", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "O", "population": "modules", "cost": ["defect", "ambiguity"], "members_affected": ["auth", "blog", "listings", "crm"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 88},
-    {"id": "manual-release-test-environment", "kind": "rule-violation", "status": "decided", "verification": "confirmed", "aspect": "U", "population": "release", "cost": ["defect", "ambiguity"], "members_affected": ["quickscale_core", "quickscale_cli"], "rule_ref": "Root environment policy and workspace_packages.py 231–246", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "medium", "gap": 89},
+    {"id": "manual-release-test-environment", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "U", "population": "release", "cost": ["defect", "ambiguity"], "members_affected": ["quickscale_core", "quickscale_cli"], "rule_ref": "Root environment policy and workspace_packages.py 231–246", "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-19", "confidence": "medium", "gap": 89},
     {"id": "adoption-embedded-source-checks", "kind": "rule-violation", "status": "decided", "verification": "confirmed", "aspect": "R", "population": "adoption", "cost": ["tax", "ambiguity"], "members_affected": ["social-public-page-metadata", "notifications-off-retains-provider-settings", "analytics-settings-snapshot-direct-reads", "backups-policy-snapshot-direct-reads", "billing-settings-snapshot-direct-reads", "notifications-settings-snapshot-direct-reads", "notifications-zero-send-is-delivery-failure", "analytics-dashboard-staff-only-access", "orgs-site-wide-paths-skip-tenant-resolution", "backups-catalog-maintenance-boundary", "backups-restore-claim-ownership-v2", "posthog-csp-from-configured-host", "backups-catalog-maintenance-retention", "blog-native-taxonomy-navigation", "forms-public-page-metadata", "forms-signed-time-token-screening"], "rule_ref": "decisions-upgrades.md 68–82", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["architectural"], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 90},
     {"id": "release-browser-required", "kind": "rule-violation", "status": "decided", "verification": "confirmed", "aspect": "M", "population": "validation", "cost": ["ambiguity"], "members_affected": ["hosted branch", "tag publish"], "rule_ref": "validation_policy.md 33,399–418,433–444", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 91},
     {"id": "listings-filter-stale-head", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "P", "population": "ui", "cost": ["defect", "ambiguity"], "members_affected": ["listings"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 92},
@@ -324,7 +324,7 @@ JSON subset of YAML. Item checks describe the recommended guard for active items
     {"id": 77, "state": "open", "evidence": "observed-in-source", "title": "Nested collection envelopes", "linked_item": "http-api-shape"},
     {"id": 78, "state": "closed", "evidence": "observed-in-source", "title": "Root-only environments", "linked_item": "root-poetry-venv-scope"},
     {"id": 79, "state": "closed", "evidence": "observed-in-source", "title": "Readiness and bootstrap parity", "linked_item": "production-readiness-predeploy-cache"},
-    {"id": 80, "state": "open", "linked_item": "manual-testpypi-candidate", "title": "Verify the staged bytes before promotion", "evidence": "observed-in-source", "remedy": "proposed"},
+    {"id": 80, "state": "closed", "linked_item": "manual-testpypi-candidate", "title": "Verify the staged bytes before promotion", "evidence": "observed-in-source"},
     {"id": 81, "state": "closed", "linked_item": "railway-submission-outcome", "title": "Treat lost submission acknowledgement as unresolved", "evidence": "observed-in-source", "remedy": "implemented", "note": "QST35 fails both Railway submitters on a lost acknowledgement as an unknown outcome with dashboard-history guidance and no automatic retry, even when readback succeeds; the apply marker refusal is unchanged"},
     {"id": 82, "state": "open", "linked_item": "command-failure-exit-contract", "title": "Propagate a partial media copy to the command exit", "evidence": "observed-in-source", "remedy": "proposed"},
     {"id": 83, "state": "open", "linked_item": "orgs-manual-route-mount", "title": "Keep the project home reachable in the Auth example", "evidence": "observed-in-source", "remedy": "proposed"},
@@ -333,7 +333,7 @@ JSON subset of YAML. Item checks describe the recommended guard for active items
     {"id": 86, "state": "open", "linked_item": "forms-number-step", "title": "Allow valid fractional answers through the browser", "evidence": "observed-in-source", "remedy": "proposed"},
     {"id": 87, "state": "open", "linked_item": "railway-link-discovery", "title": "Use the same project link evidence for apply and deploy", "evidence": "observed-in-source", "remedy": "proposed"},
     {"id": 88, "state": "open", "linked_item": "module-plan-add-examples", "title": "Make the add command select the intended module", "evidence": "observed-in-source", "remedy": "proposed"},
-    {"id": 89, "state": "open", "linked_item": "manual-release-test-environment", "title": "Use the workspace test environment in fresh manual builds", "evidence": "observed-in-source", "remedy": "proposed"},
+    {"id": 89, "state": "closed", "linked_item": "manual-release-test-environment", "title": "Use the workspace test environment in fresh manual builds", "evidence": "observed-in-source"},
     {"id": 90, "state": "open", "linked_item": "adoption-embedded-source-checks", "title": "Prove embedded delivery without matching implementation text", "evidence": "observed-in-source", "remedy": "proposed"},
     {"id": 91, "state": "open", "linked_item": "release-browser-required", "title": "Fail a required lifecycle test when Chromium cannot start", "evidence": "observed-in-source", "remedy": "proposed"},
     {"id": 92, "state": "open", "linked_item": "listings-filter-stale-head", "title": "Keep document metadata aligned with the visible URL", "evidence": "observed-in-source", "remedy": "proposed"},
@@ -348,7 +348,7 @@ JSON subset of YAML. Item checks describe the recommended guard for active items
     {"id": 101, "state": "open", "linked_item": "hosted-harness-repeat", "title": "Avoid repeating the same three script suites", "evidence": "observed-in-source", "remedy": "proposed"},
     {"id": 102, "state": "open", "linked_item": "gate-suite-reproduction", "title": "Publish the actual suite invocation", "evidence": "observed-in-source", "remedy": "proposed"}
   ],
-  "counts": {"unique_confirmed_needing_work": 22, "cost_classes": {"defect": 12, "ambiguity": 15, "collision": 1, "tax": 9}, "prior_ids": 114, "prior_unverified": 48, "open_enforcement_gaps": 23, "coverage": {"complete": 6, "partial": 40, "blocked": 1, "inert": 3}}
+  "counts": {"unique_confirmed_needing_work": 20, "cost_classes": {"defect": 10, "ambiguity": 13, "collision": 1, "tax": 9}, "prior_ids": 114, "prior_unverified": 48, "open_enforcement_gaps": 21, "coverage": {"complete": 6, "partial": 40, "blocked": 1, "inert": 3}}
 }
 ```
 
@@ -356,11 +356,10 @@ JSON subset of YAML. Item checks describe the recommended guard for active items
 
 ## 3. Summary table
 
-**22 unique confirmed items** · 12 defect · 15 ambiguity · 1 collision · 9 tax. Costs overlap. 48 prior IDs retain unverified status. No unjudged item is included. 23 distinct open guard gaps include one without a current violation.
+**20 unique confirmed items** · 10 defect · 13 ambiguity · 1 collision · 9 tax. Costs overlap. 48 prior IDs retain unverified status. No unjudged item is included. 21 distinct open guard gaps include one without a current violation.
 
 | Rank and ID | Kind | Aspect / population | Cost | Affected / applicable | Status | Verification |
 |---|---|---|---|---|---|---|
-| 1 · [`manual-testpypi-candidate`](#manual-testpypi-candidate) | rule-violation | [release / U](#release-u) | defect, ambiguity | 1/2 staging routes | decided | confirmed / high |
 | 3 · [`command-failure-exit-contract`](#command-failure-exit-contract) | rule-violation | [django-commands / J](#django-commands-j) | defect, ambiguity | 1/2 operator entry points | open | confirmed / high |
 | 4 · [`orgs-manual-route-mount`](#orgs-manual-route-mount) | rule-violation | [modules / O](#modules-o) | collision, defect | 1/2 manual includes | decided | confirmed / high |
 | 5 · [`blog-taxonomy-linkability`](#blog-taxonomy-linkability) | drift | [ui / P](#ui-p) | defect | 2/3 taxonomy consumers | open | confirmed / high |
@@ -368,7 +367,6 @@ JSON subset of YAML. Item checks describe the recommended guard for active items
 | 7 · [`forms-number-step`](#forms-number-step) | drift | [ui / P](#ui-p) | defect, ambiguity | 1/3 numeric kit sites | open | confirmed / high |
 | 8 · [`railway-link-discovery`](#railway-link-discovery) | drift | [cli / D](#cli-d) | defect, ambiguity | 1/2 Railway submitters | open | confirmed / high |
 | 9 · [`module-plan-add-examples`](#module-plan-add-examples) | drift | [modules / O](#modules-o) | defect, ambiguity | 4/7 README recipes | open | confirmed / high |
-| 10 · [`manual-release-test-environment`](#manual-release-test-environment) | rule-violation | [release / U](#release-u) | defect, ambiguity | 2/3 test roots | decided | confirmed / medium |
 | 11 · [`adoption-embedded-source-checks`](#adoption-embedded-source-checks) | rule-violation | [adoption / R](#adoption-r) | tax, ambiguity | 16/18 new manual steps | decided | confirmed / high |
 | 12 · [`release-browser-required`](#release-browser-required) | rule-violation | [validation / M](#validation-m) | ambiguity | 2/3 release invocations | decided | confirmed / high |
 | 13 · [`listings-filter-stale-head`](#listings-filter-stale-head) | drift | [ui / P](#ui-p) | defect, ambiguity | 1/2 content lists | open | confirmed / high |
@@ -383,7 +381,7 @@ JSON subset of YAML. Item checks describe the recommended guard for active items
 | 23 · [`hosted-harness-repeat`](#hosted-harness-repeat) | drift | [validation / N](#validation-n) | tax | 2/4 contexts | open | confirmed / high |
 | 24 · [`gate-suite-reproduction`](#gate-suite-reproduction) | drift | [validation / N](#validation-n) | tax, ambiguity | 2/2 exact-command claims | open | confirmed / high |
 
-Ranking gives priority to irreversible publication and misleading operational success, then reachable page, setup and validation failures, followed by recurring author work. The first item can invalidate the last staging comparison before public promotion. Confidence describes the cited cases, independent of pair coverage.
+Ranking gives priority to irreversible publication and misleading operational success, then reachable page, setup and validation failures, followed by recurring author work. Confidence describes the cited cases, independent of pair coverage.
 
 <a id="evidence"></a>
 
@@ -923,7 +921,7 @@ The table linked from each item defines its population and coverage. The narrowe
 
 ### Item 1 — Verify the staged bytes before promotion
 
-`manual-testpypi-candidate` · rule-violation · decided · [release / U](#release-u) · 1/2 staging routes · defect, ambiguity · high confidence · technical hand-off
+`manual-testpypi-candidate` · rule-violation · resolved · [release / U](#release-u) · 1/2 staging routes · defect, ambiguity · high confidence · technical hand-off
 
 Hosted verifies the staged manifest before PyPI (W/publish.yml 96–144). Manual test/full accepts already-present files, declares presence and offers promotion after a human prompt (S/publish.sh 573–614,1000–1017,1130–1144). A rebuilt file can have the same name but different bytes. Local smoke and the later production check cannot establish which bytes were staged.
 
@@ -931,7 +929,7 @@ Hosted verifies the staged manifest before PyPI (W/publish.yml 96–144). Manual
 
 **Compliance** Every staged path must match every candidate filename and digest on TestPyPI before declaring success or offering promotion. Keep the approved production-only exception.
 
-**Guard 80 and migration.** Use the existing manifest verifier in the manual staging function. Refuse missing or different bytes even after a skip, accept identical retries. Stop before the irreversible upload and document retry with the same candidate.
+**Guard 80 and migration.** Use the existing manifest verifier in the manual staging function. Refuse missing or different bytes even after a skip, accept identical retries. Stop before the irreversible upload and document retry with the same candidate. **Resolved** (QST34, 2026-12-19): manual `test`/`full` staging reconciles the pinned candidate against TestPyPI through the hosted verifier before success or the production prompt; fake-index controls reject absent and changed bytes and accept identical retries.
 
 <a id="railway-submission-outcome"></a>
 
@@ -1041,7 +1039,7 @@ Auth 177, Blog 141 and Listings 127 pass two positional arguments. CRM 147 passe
 
 ### Item 10 — Use the workspace test environment in fresh manual builds
 
-`manual-release-test-environment` · rule-violation · decided · [release / U](#release-u) · 2/3 test roots · defect, ambiguity · medium confidence · technical hand-off
+`manual-release-test-environment` · rule-violation · resolved · [release / U](#release-u) · 2/3 test roots · defect, ambiguity · medium confidence · technical hand-off
 
 S/publish.sh 276–322,781–789,1091–1144 runs UI at root and Core and CLI from package directories. Their poetry.toml 5–6 disables local creation but does not choose the root interpreter. In a fresh shell with pytest only in the root environment (pyproject.toml 37), these invocations can fail or use different tools. Supplied candidates skip fresh tests. Actual Poetry selection is environment-dependent.
 
@@ -1049,7 +1047,7 @@ S/publish.sh 276–322,781–789,1091–1144 runs UI at root and Core and CLI fr
 
 **Compliance** Every fresh release test dispatch must resolve the root test environment, preserving each suite's import paths and test configuration. Honor the roster exclusions.
 
-**Guard 89 and migration.** Use a roster-driven control recording interpreter, directory and test target rather than merely stubbing pytest. Reject ambient resolution with no activated environment and accept an explicit root interpreter from a member directory. Keep supplied candidate checks separate. Update the maintainer procedure.
+**Guard 89 and migration.** Use a roster-driven control recording interpreter, directory and test target rather than merely stubbing pytest. Reject ambient resolution with no activated environment and accept an explicit root interpreter from a member directory. Keep supplied candidate checks separate. Update the maintainer procedure. **Resolved** (QST34, 2026-12-19): `run_tests` captures the root Poetry interpreter before entering members, a recording-interpreter control traces interpreter, directory and suite for Core, UI and CLI and refuses an unresolvable interpreter without ambient `poetry run pytest`, and the maintainer procedure states the root-environment rule.
 
 <a id="adoption-embedded-source-checks"></a>
 
@@ -1253,13 +1251,12 @@ These are the unsettled decisions only. Items with an existing authority call fo
 
 ## 7. Enforcement gaps
 
-**23 distinct gaps.** Each ranked item has one separately numbered proposed contract check with accepting and rejecting cases in §5. Gap 52 reopens for ordinary readers. Gap 77 is the one additional guard gap. Numbers reference the index, independent of rank. Existing mechanisms below are observed-in-source. None was run by this audit.
+**21 distinct gaps.** Each ranked item has one separately numbered proposed contract check with accepting and rejecting cases in §5. Gap 52 reopens for ordinary readers. Gap 77 is the one additional guard gap. Gaps 80 and 89 closed with QST34 (2026-12-19); gaps 81 and 95 closed with QST35. Numbers reference the index, independent of rank. Existing mechanisms below are observed-in-source. None was run by this audit.
 
 | Gap IDs | Observed check and reach | What remains |
 |---|---|---|
 | 52, 99 | MC/_settings_reads.py 318–368, _settings_snapshots.py 175–200 and _package_commands.py 559–594 discover shipped sources. Open-world patterns cover specific casts, flags and raises. | Ordinary scalar wrappers and inline transaction placement require separate invariants. The promotion rollback test remains useful. |
 | 77 | MC/_routes_http_api_rules.py 624–722 checks class-based get/list handlers. CT/test_collection_ordering_contract.py also reaches two nested actions. | Ordering does not prove response shape. Discover router GET actions, reject an unpaged one-list envelope, accept both current CRM actions and a composite Orgs document. |
-| 80, 89 | W/publish.yml 96–144 and S/test_check_release_published.py 807–836 cover hosted manifest identity. S/test_publish_script.py 52–54 uses a stand-in. | Manual staging and actual interpreter selection need cross-route evidence. Production-only remains exempt from staging. |
 | 82, 87 | KT/commands/test_deployment_commands.py timeout, refusal, acknowledged-then-incomplete lifecycle and no-domain transcript controls, plus the extended summary and core finalize-step controls, now assert effect, exit and final message together for gaps 81 and 95 (closed by QST35). Backups test_dr_management_commands.py 95–120,322–404 exercises selected outcomes. | For the remaining gaps, assert effect, exit and final message together. Raised errors alone miss returned partial states. |
 | 83, 88, 96, 97 | MC/_routes_urls.py and KT/test_docs_command_parity.py scan code and current docs respectively. The latter is open-world for arguments and excludes module READMEs. | Include the installed-module guides. Human review must distinguish manual host assumptions and the scope of linked prerequisites. |
 | 84–86, 92–93 | Blog test_views.py 1207–1238 covers the card. Forms test_scalar_field_contract.py checks submissions. Listings test_views.py 74–130 and Theme browser checks cover selected values and swaps. | Discover field types and public options. Compare rendering consumers and direct loads. Successful service calls cannot prove native browser validity. |
@@ -1370,7 +1367,7 @@ No new aspect. Four passes covered inventory and delta, sibling and failure comp
 
 ## 12. Reconciliation log
 
-The incoming summary reported 76 IDs. Its actual index contains 114. All 114 are reconciled below. Three return to open under the regression rule, including two earlier overbroad closures where recurrence does not establish a newly introduced code change. The old 49 unknowns fall to 48 after recovery of the original transaction rule. The current index has 135 IDs including 21 new ones. Of 106 resolved lifecycles, 58 retain confirmed source and prior acceptance, 48 have unknown verification. Two accepted and three superseded dispositions are separate. No closure relies on an unrun proposed test.
+The incoming summary reported 76 IDs. Its actual index contains 114. All 114 are reconciled below. Three return to open under the regression rule, including two earlier overbroad closures where recurrence does not establish a newly introduced code change. The old 49 unknowns fall to 48 after recovery of the original transaction rule. The current index has 135 IDs including 21 new ones. Of 106 resolved lifecycles at the December 18 baseline, 58 retain confirmed source and prior acceptance and 48 have unknown verification; the QST34 closures on 2026-12-19 bring the current index to 108 resolved, 60 confirmed and 48 unknown. Two accepted and three superseded dispositions are separate. No closure relies on an unrun proposed test.
 
 For retained closures the dated prior line or indexed evidence is the original acceptance record. This pass rechecks source only. The previous report at `7e89c9ce:docs/others/coherence-audit.md` preserves the full supporting narrative and historical indices. Older undated or unbound proof stays unknown. The archived log below preserves earlier dispositions.
 
@@ -1430,6 +1427,8 @@ For retained closures the dated prior line or indexed evidence is the original a
 | 2026-12-18 · `view-as-banner-coverage` | resolved | U/templatetags/_shell.py 173–194, Orgs tests/test_debug.py 1108. |
 | 2026-12-18 · `orgs-ui-kit-dependency` | resolved | Orgs module.yml 68, UI R, MC/_dependencies_manifests.py 112. |
 | 2026-12-18 · `manifest-declared-surface` | unverified · resolved retained | Original acceptance or named review unavailable. Last verified 2026-11-17. |
+| 2026-12-19 · `manual-testpypi-candidate` | resolved (QST34) | Manual `test`/`full` staging reconciles the pinned candidate against TestPyPI before success or the production prompt; fake-index controls reject absent/changed bytes and accept identical retries. |
+| 2026-12-19 · `manual-release-test-environment` | resolved (QST34) | Fresh manual builds capture the root Poetry interpreter before entering members; the recording-interpreter control traces Core, UI and CLI and refuses ambient resolution. |
 | 2026-12-18 · `spa-retirement-residue` | resolved | frontend.md 26–28 and the 0.90.0 retirement declarations. Older host copies excluded. |
 | 2026-12-18 · `notifications-template-extension-answer` | resolved | Notifications README 142–153 and MC rule 52. |
 | 2026-12-18 · `deploy-cancellation-exit-code` | resolved | K/interaction.py 45–103, KT/test_cli_terminal_cancellation.py 404–592. |
