@@ -1524,6 +1524,22 @@ def test_run_tests_ignores_a_separate_python_override_for_member_suites(tmp_path
     assert _ambient_pytest_lines(tmp_path) == []
 
 
+def test_run_tests_resolves_a_relative_poetry_environment_at_the_root(tmp_path: Path) -> None:
+    repo, env, py_log = _member_test_repo(tmp_path)
+    relative_python = repo / ".venv" / "bin" / "python"
+    relative_python.parent.mkdir(parents=True)
+    shutil.copy(Path(env["FAKE_VENV"]) / "bin" / "python", relative_python)
+    env["FAKE_VENV"] = ".venv"
+
+    result = _run_member_tests(repo, env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    expected_env = dict(env)
+    expected_env["FAKE_VENV"] = str(repo / ".venv")
+    assert _lines(py_log) == _expected_trace_lines(repo, expected_env)
+    assert _ambient_pytest_lines(tmp_path) == []
+
+
 def test_run_tests_refuses_an_unresolvable_root_interpreter(tmp_path: Path) -> None:
     repo, env, py_log = _member_test_repo(tmp_path)
     env["FAKE_VENV"] = str(tmp_path / "missing-venv")

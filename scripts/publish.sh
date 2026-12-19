@@ -283,6 +283,12 @@ root_test_python() {
     # ambient interpreter.
     local env_path=""
     env_path="$(cd "$ROOT" && poetry env info --path 2>/dev/null)"
+    # Poetry can report a relative environment path (for example ".venv"
+    # under VIRTUAL_ENV=.venv); anchor it at $ROOT while still here, because
+    # the captured interpreter must keep resolving inside member directories.
+    if [[ -n "$env_path" && "$env_path" != /* ]]; then
+        env_path="$ROOT/${env_path#./}"
+    fi
     if [[ -z "$env_path" || ! -x "$env_path/bin/python" ]]; then
         printf '[ERROR] Cannot resolve the root Poetry interpreter for member tests. Run publish.sh from the repository root Poetry environment (poetry env info --path must name an installed environment), then retry.\n' >&2
         return 1

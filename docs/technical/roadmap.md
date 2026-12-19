@@ -240,7 +240,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 A dash means no open prerequisite. Each wave is a feasible set of concurrent deliveries, with no global barrier.
 Run one delivery per track, skip blocked work only after reordering and syncing, and serialize merges.
-Track 2 proceeds to the project resolver while Track 3 tests manual publication against isolated indexes.
+Track 2 proceeds to the project resolver while Track 3 proves which recovery points must survive prune.
 Run shared validation on the merged baseline. Tracks 1 and 4 retain their parked reviews.
 
 ### Track board
