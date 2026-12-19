@@ -59,13 +59,14 @@ def _media_file_local_state(
     ):
         return "bad", f"captured media file changed size: {relative_path}"
     expected_digest = str(entry.get("snapshot_checksum_sha256", "")).strip().lower()
-    if expected_digest:
-        try:
-            digest = _primitives._compute_sha256(path)
-        except OSError:
-            return "unreadable", None
-        if digest.lower() != expected_digest:
-            return "bad", f"captured media file changed content: {relative_path}"
+    if not expected_digest:
+        return "bad", f"captured media file records no checksum: {relative_path}"
+    try:
+        digest = _primitives._compute_sha256(path)
+    except OSError:
+        return "unreadable", None
+    if digest.lower() != expected_digest:
+        return "bad", f"captured media file changed content: {relative_path}"
     return "proven", None
 
 
@@ -110,12 +111,9 @@ def _bind_remote_media_keys(
 def _remote_media_bytes_match(entry: dict[str, Any], data: bytes) -> bool:
     """Return whether remote bytes satisfy one captured file's recorded proof."""
     expected_digest = str(entry.get("snapshot_checksum_sha256", "")).strip().lower()
-    if expected_digest:
-        return hashlib.sha256(data).hexdigest() == expected_digest
-    recorded_size = entry.get("snapshot_size_bytes", entry.get("size_bytes"))
-    if isinstance(recorded_size, int) and not isinstance(recorded_size, bool):
-        return len(data) == recorded_size
-    return False
+    if not expected_digest:
+        return False
+    return hashlib.sha256(data).hexdigest() == expected_digest
 
 
 def _captured_media_entries(
@@ -130,6 +128,7 @@ def _captured_media_entries(
     from quickscale_core.dr_engine import _media as _media_module
 
     entries: list[tuple[dict[str, Any], str]] = []
+    seen_paths: set[str] = set()
     for entry in inventory:
         if not isinstance(entry, dict):
             issues.append(
@@ -143,6 +142,13 @@ def _captured_media_entries(
         except _primitives.BackupError as exc:
             issues.append(f"captured media set: {exc}")
             return None
+        if relative_path in seen_paths:
+            issues.append(
+                f"captured media set: media capture inventory duplicates "
+                f"'{relative_path}'"
+            )
+            return None
+        seen_paths.add(relative_path)
         entries.append((entry, relative_path))
     return entries
 
@@ -157,6 +163,10 @@ def _media_file_outcome(
     """Return ``proven``/``bad``/``unknown`` for one captured file."""
     if local_state == "proven":
         return "proven"
+    if not str(entry.get("snapshot_checksum_sha256", "")).strip():
+        # The entry itself is proven damaged: no copy can prove a captured
+        # file whose recorded checksum is absent, inspected or not.
+        return "bad"
     if remote_key is None:
         return "unknown" if local_state == "unreadable" else "bad"
     from quickscale_core.dr_engine._completeness import _classify_remote_copy
@@ -186,7 +196,9 @@ def _captured_media_reconciles(
     otherwise unreconciled inventory proves none of the captured bytes,
     however intact the listed files look.
     """
-    capture = payload.get("capture") if isinstance(payload.get("capture"), dict) else {}
+    capture = payload.get("capture")
+    if not isinstance(capture, dict):
+        capture = {}
     recorded_counts = [capture.get("file_count")]
     metadata = _media_descriptor(snapshot).get("metadata")
     if isinstance(metadata, dict):
@@ -205,11 +217,13 @@ def _captured_media_reconciles(
     recorded_totals = [capture.get("total_bytes")]
     if isinstance(metadata, dict):
         recorded_totals.append(metadata.get("total_bytes"))
-    sizes = [
-        entry.get("snapshot_size_bytes", entry.get("size_bytes"))
-        for entry, _relative_path in entries
-    ]
-    if all(isinstance(size, int) and not isinstance(size, bool) for size in sizes):
+    sizes: list[int] = []
+    for entry, _relative_path in entries:
+        size = entry.get("snapshot_size_bytes", entry.get("size_bytes"))
+        if not isinstance(size, int) or isinstance(size, bool):
+            break
+        sizes.append(size)
+    else:
         for total_bytes in recorded_totals:
             if (
                 isinstance(total_bytes, int)
@@ -354,6 +368,12 @@ def _media_manifest_candidate_issues(
     if entries is None:
         return req_issues
     _captured_media_reconciles(snapshot, payload, entries, req_issues)
+    for entry, relative_path in entries:
+        if not str(entry.get("snapshot_checksum_sha256", "")).strip():
+            req_issues.append(
+                f"captured media set: captured media file records no "
+                f"checksum: {relative_path}"
+            )
     return req_issues
 
 

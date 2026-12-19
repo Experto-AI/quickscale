@@ -229,15 +229,17 @@ def _dump_is_export_only(dump: Any) -> bool:
             scope = "export_only"
         elif backup_format == "pg_dump_custom":
             scope = "local_only"
-    return scope == "export_only"
+    return bool(scope == "export_only")
 
 
 def _dump_manifest_identity_issues(dump: Any) -> list[str]:
     """Return target-independent dump manifest identity failures.
 
     Mirrors the intrinsic half of the restore manifest guard: a supported
-    recorded format version and recorded migration identity (module and
-    project) must exist before byte integrity can prove anything.
+    recorded format version, a recorded dump checksum, and recorded migration
+    identity (module and project) must exist before byte integrity can prove
+    anything.  The module identity must hold at least one file hash; an empty
+    project map stays valid.
     """
     identity_issues: list[str] = []
     version = _collect_artifact_manifest_version(dump)
@@ -245,11 +247,15 @@ def _dump_manifest_identity_issues(dump: Any) -> list[str]:
         identity_issues.append("backup manifest records no format version")
     elif version not in _primitives._SUPPORTED_BACKUP_MANIFEST_VERSIONS:
         identity_issues.append(f"backup manifest version '{version}' is not supported")
+    checksum, _recorded_size = _recorded_dump_integrity(dump)
+    if not checksum:
+        identity_issues.append("backup records no dump checksum")
     if _collect_artifact_project_migration_hashes(dump) is None:
         identity_issues.append(
             "backup manifest records no project migration content identity"
         )
-    if _collect_artifact_migration_hashes(dump) is None:
+    module_migration_hashes = _collect_artifact_migration_hashes(dump)
+    if module_migration_hashes is None or not any(module_migration_hashes.values()):
         identity_issues.append("backup records no migration content identity")
     return identity_issues
 
@@ -611,7 +617,7 @@ def _try_provenance_remote_replacements(
     """
     saw_unknown = False
     for filename in _primitives._REQUIRED_SNAPSHOT_SIDECAR_FILENAMES:
-        if filename not in loaded_payloads or remote_reader is None:
+        if filename not in loaded_payloads:
             continue
         descriptor = sidecars.get(filename)
         remote_key = (
@@ -644,6 +650,75 @@ def _try_provenance_remote_replacements(
             loaded_payloads[filename] = candidate
             return "resolved"
     return "unknown" if saw_unknown else "unresolved"
+
+
+def _classify_media_with_alternate(
+    snapshot: Any,
+    loaded_payloads: dict[str, dict[str, Any]],
+    sidecars: dict[str, Any],
+    *,
+    remote_reader: _RemoteReader | None,
+) -> tuple[list[str], list[str]]:
+    """Classify captured media, evaluating the recorded alternate manifest.
+
+    The sidecar resolver accepts the first structurally valid manifest, but
+    structural validity does not prove the captured bytes: a corrupt recorded
+    checksum passes candidate validation and fails only the per-file byte
+    check.  Before the captured set is declared proven incomplete, the
+    recorded alternate manifest is evaluated the same way the resolver
+    evaluates alternate sidecar copies; an alternate that cannot be inspected
+    leaves the set unknown rather than proven incomplete.
+    """
+    issues: list[str] = []
+    unknowns: list[str] = []
+    filename = _primitives._MEDIA_SYNC_MANIFEST_FILENAME
+    _classify_snapshot_media(
+        snapshot,
+        loaded_payloads.get(filename),
+        remote_reader=remote_reader,
+        issues=issues,
+        unknowns=unknowns,
+    )
+    if not issues or filename not in loaded_payloads:
+        return issues, unknowns
+    descriptor = sidecars.get(filename)
+    remote_key = (
+        str(descriptor.get("remote_key", "")).strip()
+        if isinstance(descriptor, dict)
+        else ""
+    )
+    if not remote_key:
+        return issues, unknowns
+    remote_state, remote_payload, _detail = _classify_remote_copy(
+        remote_reader, remote_key
+    )
+    if remote_state == "absent":
+        return issues, unknowns
+    if remote_state == "unknown" or not isinstance(remote_payload, Mapping):
+        return [], [
+            *unknowns,
+            "captured media set alternate manifest could not be proven readable",
+        ]
+    alternate = dict(remote_payload)
+    if _sidecar_requirement_issues(
+        filename,
+        alternate,
+        expected_manifest_status=_EXPECTED_SIDECAR_MANIFEST_STATUSES.get(filename),
+        snapshot=snapshot,
+    ):
+        return issues, unknowns
+    alternate_issues: list[str] = []
+    alternate_unknowns: list[str] = []
+    _classify_snapshot_media(
+        snapshot,
+        alternate,
+        remote_reader=remote_reader,
+        issues=alternate_issues,
+        unknowns=alternate_unknowns,
+    )
+    if alternate_issues:
+        return issues, unknowns
+    return alternate_issues, alternate_unknowns
 
 
 def classify_snapshot_completeness(
@@ -686,13 +761,14 @@ def classify_snapshot_completeness(
             unknowns=unknowns,
             loaded_payloads=loaded_payloads,
         )
-    _classify_snapshot_media(
+    media_issues, media_unknowns = _classify_media_with_alternate(
         snapshot,
-        loaded_payloads.get(_primitives._MEDIA_SYNC_MANIFEST_FILENAME),
+        loaded_payloads,
+        sidecars,
         remote_reader=remote_reader,
-        issues=issues,
-        unknowns=unknowns,
     )
+    issues.extend(media_issues)
+    unknowns.extend(media_unknowns)
     provenance_issues = _provenance_issues_for(snapshot, loaded_payloads)
     if provenance_issues:
         # A provenance failure in the chosen copies is not yet a verdict

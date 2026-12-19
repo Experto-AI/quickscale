@@ -332,7 +332,11 @@ class TestSnapshotCompletenessClassifier:
         payload = json.loads(payload_path.read_text(encoding="utf-8"))
         payload["capture"] = {"status": "captured", "file_count": 1}
         payload["inventory"] = [
-            {"relative_path": "hello.txt", "snapshot_size_bytes": 3}
+            {
+                "relative_path": "hello.txt",
+                "snapshot_size_bytes": 3,
+                "snapshot_checksum_sha256": hashlib.sha256(b"media-bytes").hexdigest(),
+            }
         ]
         payload_path.write_text(json.dumps(payload), encoding="utf-8")
 
@@ -569,6 +573,180 @@ class TestSnapshotCompletenessClassifier:
 
         assert result.status == "incomplete"
         assert any("does not account" in issue for issue in result.issues)
+
+    def test_duplicate_media_inventory_path_is_incomplete(self, tmp_path: Path) -> None:
+        snapshot = _two_file_media_snapshot(tmp_path)
+        payload_path = Path(snapshot.local_root_path) / "media-sync-manifest.json"
+        payload = json.loads(payload_path.read_text(encoding="utf-8"))
+        payload["inventory"][1] = dict(payload["inventory"][0])
+        payload["capture"] = {
+            "status": "captured",
+            "file_count": 2,
+            "total_bytes": 22,
+        }
+        payload_path.write_text(json.dumps(payload), encoding="utf-8")
+        snapshot.child_descriptors_json["media"]["metadata"] = {
+            "capture_status": "captured",
+            "file_count": 2,
+            "total_bytes": 22,
+        }
+        hello_path = Path(snapshot.local_root_path) / "media" / "hello.txt"
+        hello_path.parent.mkdir(parents=True, exist_ok=True)
+        hello_path.write_bytes(b"hello-bytes")
+
+        result = _completeness_module.classify_snapshot_completeness(snapshot)
+
+        assert result.status == "incomplete"
+        assert any("duplicates" in issue for issue in result.issues)
+
+    def test_captured_media_without_checksum_is_incomplete_locally(
+        self, tmp_path: Path
+    ) -> None:
+        snapshot = _captured_media_snapshot(tmp_path)
+        payload_path = Path(snapshot.local_root_path) / "media-sync-manifest.json"
+        payload = json.loads(payload_path.read_text(encoding="utf-8"))
+        payload["inventory"][0].pop("snapshot_checksum_sha256")
+        payload_path.write_text(json.dumps(payload), encoding="utf-8")
+        media_path = Path(snapshot.local_root_path) / "media" / "hello.txt"
+        media_path.parent.mkdir(parents=True, exist_ok=True)
+        media_path.write_bytes(b"media-bytes")
+
+        result = _completeness_module.classify_snapshot_completeness(snapshot)
+
+        assert result.status == "incomplete"
+        assert any("records no checksum" in issue for issue in result.issues)
+
+    def test_captured_media_without_checksum_is_incomplete_via_remote(
+        self, tmp_path: Path
+    ) -> None:
+        snapshot = _captured_media_snapshot(tmp_path)
+        payload_path = Path(snapshot.local_root_path) / "media-sync-manifest.json"
+        payload = json.loads(payload_path.read_text(encoding="utf-8"))
+        payload["inventory"][0].pop("snapshot_checksum_sha256")
+        payload_path.write_text(json.dumps(payload), encoding="utf-8")
+
+        result = _completeness_module.classify_snapshot_completeness(
+            snapshot, remote_reader=lambda key: b"media-bytes"
+        )
+
+        assert result.status == "incomplete"
+        assert result.issues
+
+    def _damaged_media_manifest_snapshot(self, tmp_path: Path) -> SimpleNamespace:
+        snapshot = _captured_media_snapshot(tmp_path)
+        payload_path = Path(snapshot.local_root_path) / "media-sync-manifest.json"
+        damaged = json.loads(payload_path.read_text(encoding="utf-8"))
+        damaged["inventory"][0].pop("snapshot_checksum_sha256")
+        payload_path.write_text(json.dumps(damaged), encoding="utf-8")
+        media_path = Path(snapshot.local_root_path) / "media" / "hello.txt"
+        media_path.parent.mkdir(parents=True, exist_ok=True)
+        media_path.write_bytes(b"media-bytes")
+        snapshot.child_descriptors_json["sidecars"]["media-sync-manifest.json"][
+            "remote_key"
+        ] = "ops/media-sync-manifest.json"
+        return snapshot
+
+    def test_media_manifest_without_checksum_recovers_via_remote_manifest(
+        self, tmp_path: Path
+    ) -> None:
+        snapshot = self._damaged_media_manifest_snapshot(tmp_path)
+        intact = json.loads(
+            (Path(snapshot.local_root_path) / "media-sync-manifest.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        intact["inventory"][0]["snapshot_checksum_sha256"] = hashlib.sha256(
+            b"media-bytes"
+        ).hexdigest()
+        reader_calls: list[str] = []
+
+        def reader(key: str) -> dict[str, Any]:
+            reader_calls.append(key)
+            return intact
+
+        result = _completeness_module.classify_snapshot_completeness(
+            snapshot, remote_reader=reader
+        )
+
+        assert result.status == "complete"
+        assert reader_calls == ["ops/media-sync-manifest.json"]
+
+    def test_media_manifest_without_checksum_is_unknown_without_reader(
+        self, tmp_path: Path
+    ) -> None:
+        snapshot = self._damaged_media_manifest_snapshot(tmp_path)
+
+        result = _completeness_module.classify_snapshot_completeness(snapshot)
+
+        assert result.status == "unknown"
+        assert any("media-sync-manifest.json" in unknown for unknown in result.unknowns)
+
+    def _corrupt_media_manifest_snapshot(
+        self, tmp_path: Path
+    ) -> tuple[SimpleNamespace, dict[str, Any]]:
+        snapshot = _captured_media_snapshot(tmp_path)
+        payload_path = Path(snapshot.local_root_path) / "media-sync-manifest.json"
+        intact = json.loads(payload_path.read_text(encoding="utf-8"))
+        digest = str(intact["inventory"][0]["snapshot_checksum_sha256"])
+        intact["inventory"][0]["snapshot_checksum_sha256"] = (
+            "0" if digest[0] != "0" else "1"
+        ) + digest[1:]
+        payload_path.write_text(json.dumps(intact), encoding="utf-8")
+        intact["inventory"][0]["snapshot_checksum_sha256"] = digest
+        media_path = Path(snapshot.local_root_path) / "media" / "hello.txt"
+        media_path.parent.mkdir(parents=True, exist_ok=True)
+        media_path.write_bytes(b"media-bytes")
+        snapshot.child_descriptors_json["sidecars"]["media-sync-manifest.json"][
+            "remote_key"
+        ] = "ops/media-sync-manifest.json"
+        return snapshot, intact
+
+    def test_corrupt_media_checksum_recovers_via_remote_manifest(
+        self, tmp_path: Path
+    ) -> None:
+        snapshot, intact = self._corrupt_media_manifest_snapshot(tmp_path)
+        reader_calls: list[str] = []
+
+        def reader(key: str) -> Any:
+            reader_calls.append(key)
+            if key == "ops/media-sync-manifest.json":
+                return intact
+            return b"media-bytes"
+
+        result = _completeness_module.classify_snapshot_completeness(
+            snapshot, remote_reader=reader
+        )
+
+        assert result.status == "complete"
+        assert "ops/media-sync-manifest.json" in reader_calls
+
+    def test_corrupt_media_checksum_is_unknown_without_reader(
+        self, tmp_path: Path
+    ) -> None:
+        snapshot, _intact = self._corrupt_media_manifest_snapshot(tmp_path)
+
+        result = _completeness_module.classify_snapshot_completeness(snapshot)
+
+        assert result.status == "unknown"
+        assert result.issues == ()
+        assert any("captured media set" in unknown for unknown in result.unknowns)
+
+    def test_corrupt_media_checksum_with_failed_remote_status_is_incomplete(
+        self, tmp_path: Path
+    ) -> None:
+        snapshot, intact = self._corrupt_media_manifest_snapshot(tmp_path)
+        intact["status"] = "failed"
+
+        def reader(key: str) -> Any:
+            if key == "ops/media-sync-manifest.json":
+                return intact
+            return b"media-bytes"
+
+        result = _completeness_module.classify_snapshot_completeness(
+            snapshot, remote_reader=reader
+        )
+
+        assert result.status == "incomplete"
 
     def test_unsupported_media_manifest_version_is_incomplete(
         self, tmp_path: Path
@@ -916,6 +1094,32 @@ class TestSnapshotCompletenessClassifier:
         assert any("records no format version" in issue for issue in result.issues)
         assert any("no migration content identity" in issue for issue in result.issues)
 
+    def test_dump_module_map_without_file_hashes_is_incomplete(
+        self, tmp_path: Path
+    ) -> None:
+        snapshot = _complete_snapshot(tmp_path)
+        snapshot.authoritative_dump.metadata_json = {
+            **snapshot.authoritative_dump.metadata_json,
+            "migration_hashes": {"app": {}, "blog": {}},
+        }
+
+        result = _completeness_module.classify_snapshot_completeness(snapshot)
+
+        assert result.status == "incomplete"
+        assert "backup records no migration content identity" in result.issues
+        assert not any(
+            "project migration content identity" in issue for issue in result.issues
+        )
+
+    def test_dump_without_recorded_checksum_is_incomplete(self, tmp_path: Path) -> None:
+        snapshot = _complete_snapshot(tmp_path)
+        snapshot.authoritative_dump.checksum_sha256 = ""
+
+        result = _completeness_module.classify_snapshot_completeness(snapshot)
+
+        assert result.status == "incomplete"
+        assert "backup records no dump checksum" in result.issues
+
     def _provenance_conflict_snapshot(self, tmp_path: Path) -> SimpleNamespace:
         snapshot = _complete_snapshot(tmp_path)
         payload_path = Path(snapshot.local_root_path) / "env-var-manifest.json"
@@ -959,6 +1163,29 @@ class TestSnapshotCompletenessClassifier:
         )
 
         assert result.status == "unknown"
+
+    def test_provenance_conflict_without_reader_is_unknown(
+        self, tmp_path: Path
+    ) -> None:
+        snapshot = self._provenance_conflict_snapshot(tmp_path)
+
+        result = _completeness_module.classify_snapshot_completeness(snapshot)
+
+        assert result.status == "unknown"
+        assert any("provenance" in unknown for unknown in result.unknowns)
+
+    def test_provenance_conflict_without_recorded_remote_is_incomplete(
+        self, tmp_path: Path
+    ) -> None:
+        snapshot = self._provenance_conflict_snapshot(tmp_path)
+        snapshot.child_descriptors_json["sidecars"]["env-var-manifest.json"].pop(
+            "remote_key"
+        )
+
+        result = _completeness_module.classify_snapshot_completeness(snapshot)
+
+        assert result.status == "incomplete"
+        assert any("inconsistent" in issue for issue in result.issues)
 
     def test_provenance_conflict_with_absent_remote_is_incomplete(
         self, tmp_path: Path
@@ -1097,6 +1324,74 @@ class TestClassifierRetentionReplay:
         replay = _prune_module._get_retained_recovery_point_ids_by_classifier()
 
         assert replay.complete_snapshot_id == a_snapshot.pk
+
+    def test_replay_missing_media_checksum_cannot_win(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        b_snapshot = _captured_media_snapshot(tmp_path)
+        a_snapshot = _complete_snapshot(tmp_path, snapshot_id="snap-other", pk=1)
+        b_snapshot.pk = 2
+        b_snapshot.snapshot_id = "snap-b"
+        b_snapshot.authoritative_dump.pk = 102
+        b_snapshot.authoritative_dump_id = 102
+        payload_path = Path(b_snapshot.local_root_path) / "media-sync-manifest.json"
+        payload = json.loads(payload_path.read_text(encoding="utf-8"))
+        payload["inventory"][0].pop("snapshot_checksum_sha256")
+        payload_path.write_text(json.dumps(payload), encoding="utf-8")
+        media_path = Path(b_snapshot.local_root_path) / "media" / "hello.txt"
+        media_path.parent.mkdir(parents=True, exist_ok=True)
+        media_path.write_bytes(b"media-bytes")
+        b_snapshot.child_descriptors_json["media"]["remote_keys"] = []
+        self._install_fakes(
+            monkeypatch,
+            [b_snapshot, a_snapshot],
+            [b_snapshot.authoritative_dump, a_snapshot.authoritative_dump],
+        )
+
+        replay = _prune_module._get_retained_recovery_point_ids_by_classifier()
+
+        assert replay.complete_snapshot_id == a_snapshot.pk
+        assert b_snapshot.authoritative_dump.pk in replay.artifact_ids
+
+    def test_replay_corrupt_media_checksum_recovers_via_remote_manifest(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        b_snapshot = _captured_media_snapshot(tmp_path)
+        a_snapshot = _complete_snapshot(tmp_path, snapshot_id="snap-other", pk=1)
+        b_snapshot.pk = 2
+        b_snapshot.snapshot_id = "snap-b"
+        b_snapshot.authoritative_dump.pk = 102
+        b_snapshot.authoritative_dump_id = 102
+        payload_path = Path(b_snapshot.local_root_path) / "media-sync-manifest.json"
+        intact = json.loads(payload_path.read_text(encoding="utf-8"))
+        digest = str(intact["inventory"][0]["snapshot_checksum_sha256"])
+        intact["inventory"][0]["snapshot_checksum_sha256"] = (
+            "0" if digest[0] != "0" else "1"
+        ) + digest[1:]
+        payload_path.write_text(json.dumps(intact), encoding="utf-8")
+        intact["inventory"][0]["snapshot_checksum_sha256"] = digest
+        media_path = Path(b_snapshot.local_root_path) / "media" / "hello.txt"
+        media_path.parent.mkdir(parents=True, exist_ok=True)
+        media_path.write_bytes(b"media-bytes")
+        b_snapshot.child_descriptors_json["sidecars"]["media-sync-manifest.json"][
+            "remote_key"
+        ] = "ops/media-sync-manifest.json"
+        self._install_fakes(
+            monkeypatch,
+            [b_snapshot, a_snapshot],
+            [b_snapshot.authoritative_dump, a_snapshot.authoritative_dump],
+        )
+
+        def reader(key: str) -> Any:
+            if key == "ops/media-sync-manifest.json":
+                return intact
+            return b"media-bytes"
+
+        replay = _prune_module._get_retained_recovery_point_ids_by_classifier(
+            remote_reader=reader
+        )
+
+        assert replay.complete_snapshot_id == b_snapshot.pk
 
     def test_replay_empty_manifest_swap_cannot_win(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
