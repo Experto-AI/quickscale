@@ -355,7 +355,10 @@ def railway(
       table before the deployment
     - ./start.sh strips the superuser database URLs and starts Gunicorn under
       the restricted role
-    - Public domain is auto-generated and ALLOWED_HOSTS is auto-configured
+    - Public domain is generated when Railway returns one; when none is
+      confirmed the deploy reports it unconfirmed with check-first
+      guidance and leaves ALLOWED_HOSTS unchanged, and ALLOWED_HOSTS is
+      set from the confirmed domain when one was obtained
     """
     project_path = Path.cwd()
     if _module_update_journal._update_journal_path(project_path).exists():
@@ -375,6 +378,10 @@ def railway(
             click.secho(f"❌ {error}", fg="red", err=True)
             raise click.Abort() from error
         _operation_admission.enforce_project_admission(project_path, operation="deploy")
+        # An earlier submission whose command did not complete stays
+        # unreconciled across invocations: refuse before any remote setup
+        # until the operator reconciles it in the Railway dashboard.
+        _deploy_service_config._refuse_unreconciled_deploy_submission(project_path)
         state, snapshot = _admit_project_snapshot(project_path)
 
         def _verify_admission() -> None:
@@ -597,7 +604,13 @@ def railway(
         # Step 8: Generate public domain first
         click.echo("\n🌐 Generating public domain...")
         domain_name = _deploy_steps._generate_domain_step(
-            app_service, verify=_verify_admission
+            app_service,
+            verify=_verify_admission,
+            target_selector=(
+                f"--project {railway_link.project_id} "
+                f"--environment {railway_link.environment_id} "
+                f"--service {railway_link.service_id}"
+            ),
         )
         domain_url = f"https://{domain_name}" if domain_name else None
 
@@ -651,7 +664,7 @@ def railway(
         # Step 10: Deploy to app service
         click.echo("\n🚢 Deploying application...")
         _deploy_service_config._deploy_app_step(
-            app_service, railway_link, verify=_verify_admission
+            app_service, railway_link, verify=_verify_admission, retry_flags=retry_flags
         )
 
         # Step 11: Verify environment variables
@@ -666,5 +679,11 @@ def railway(
             postgres_service,
             link=railway_link,
         )
+
+        # The acknowledgement has been reported and every later step has
+        # completed, so the submission evidence clears here: an
+        # interruption anywhere before this point leaves it in place and
+        # the next invocation refuses until dashboard reconciliation.
+        _deploy_service_config._clear_deploy_submission(project_path)
     finally:
         lock.release()

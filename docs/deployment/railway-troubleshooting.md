@@ -117,7 +117,8 @@ Problem processing request
 - Prefer re-running `quickscale deploy railway`; it reuses a directory already linked with `railway link` (see **Project Initialization**)
 
 **Deployment Timeout**:
-- Large projects may take longer than expected (first deploy: 5-10 minutes)
+- A detached submission that times out without acknowledgement has an unknown outcome, not a slow build: Railway may have accepted it. Check the service's deployment history in the Railway dashboard and resubmit only if that history proves no deployment was created by that submission; an empty or unchanged listing does not prove that.
+- Once Railway acknowledges a deployment, large projects may take longer than expected (first deploy: 5-10 minutes)
 - Check deployment status: `railway status`
 - View build logs: `railway logs --service <app-name>`
 - Migrations run automatically through the IaC-declared pre-deploy command (`./predeploy.sh`)
@@ -249,31 +250,31 @@ You may need to add 'myapp-production-abc123.up.railway.app' to ALLOWED_HOSTS.
 
 **Problem**: Railway auto-generates a public URL, but Django blocks requests from unknown hosts.
 
-`quickscale deploy railway` generates the domain and sets ALLOWED_HOSTS; this error occurs only with manual deployment.
+`quickscale deploy railway` generates the domain and sets ALLOWED_HOSTS only when it obtains one; a CLI deploy whose domain is unconfirmed leaves the variable unchanged, so CLI operators with this error use the same-target check and remedy below too.
 
 **Manual Solution (if needed)**:
 1. Prove and record the project, environment and app service IDs first
    (Existing Services step 3 in [service settings](railway-config-as-code.md#existing-services-cutover)).
 
-2. Get your deployment URL on that same proved target:
+2. Identify the domain on that same proved target:
    ```bash
-   # Check Railway logs for the actual URL
-   railway logs --project <project-id> --environment <environment-id> --service <app-service-id>
+   # List domains first: generation may have succeeded remotely even when its response was lost
+   railway domain list --project <project-id> --environment <environment-id> --service <app-service-id>
 
-   # Or generate a public domain if it doesn't exist
+   # Only if no domain is listed, generate one
    railway domain --project <project-id> --environment <environment-id> --service <app-service-id>
    ```
 
-3. The URL will be in format: `<app-name>-production-<hash>.up.railway.app`
+3. Use the actual hostname from the listing or generation result on the proved target. The generated format `<app-name>-production-<hash>.up.railway.app` applies only when Railway generated the hostname; a custom-domain-only service lists its custom hostname instead.
 
-4. Set ALLOWED_HOSTS with the detected URL on the proved target:
+4. Set ALLOWED_HOSTS with the actual hostname from step 2 on the proved target:
    ```bash
-   printf '%s' 'myapp-production-abc123.up.railway.app' | railway variable set ALLOWED_HOSTS --stdin --project <project-id> --environment <environment-id> --service <app-service-id> --skip-deploys
+   printf '%s' '<verified-hostname>' | railway variable set ALLOWED_HOSTS --stdin --project <project-id> --environment <environment-id> --service <app-service-id> --skip-deploys
    ```
 
-5. For multiple domains (including custom domains):
+5. For multiple domains (including custom domains), set the comma-separated hostnames verified in step 2:
    ```bash
-   printf '%s' 'myapp-production-abc123.up.railway.app,myapp.com,www.myapp.com' | railway variable set ALLOWED_HOSTS --stdin --project <project-id> --environment <environment-id> --service <app-service-id> --skip-deploys
+   printf '%s' '<verified-hostname>,<custom-hostname>' | railway variable set ALLOWED_HOSTS --stdin --project <project-id> --environment <environment-id> --service <app-service-id> --skip-deploys
    ```
 
 **Note**: These steps set variables with `--skip-deploys`, so no deployment starts until the verified next deploy. Wait for that deployment to complete before testing.
@@ -293,31 +294,22 @@ If environment variables aren't taking effect:
 
 **Getting Deployment URL**:
 
-Railway auto-generates a public domain for your service. To find it:
+Railway auto-generates a public domain for your service. Prove and record the project, environment and app service IDs first (Existing Services step 3 in [service settings](railway-config-as-code.md#existing-services-cutover)), then on that same proved target:
 
-**Method 1: Check logs**
+1. List domains first; generate only if none is listed:
 ```bash
-railway logs --service <app-name>
-```
-Look for the URL in log errors (e.g., ALLOWED_HOSTS errors show the URL).
+railway domain list --project <project-id> --environment <environment-id> --service <app-service-id>
 
-**Method 2: Generate public domain**
+# Only if the list is empty:
+railway domain --project <project-id> --environment <environment-id> --service <app-service-id>
+```
+
+2. Inspect the submitted deployment on the same proved target: first verify in the Railway dashboard history that it is still the latest deployment for that target, then:
 ```bash
-railway domain --service <app-name>
+railway logs --latest --project <project-id> --environment <environment-id> --service <app-service-id>
 ```
-This creates a public domain if it doesn't exist and returns the URL.
+If it is no longer the latest, open that deployment in the dashboard to inspect its logs instead.
 
-**Method 3: Check Railway status** (doesn't support --service flag)
-```bash
-railway status
-```
-Note: In Railway CLI v4, `railway status` does not accept the `--service` flag.
-
-**Method 4: Railway Dashboard**
-1. Open https://railway.app
-2. Navigate to your project
-3. Click on your service
-4. Look for "Deployments" tab
-5. The URL will be shown under the deployment
+3. Or open https://railway.app, navigate to your project and service, and check the "Deployments" tab; the URL is shown under the deployment.
 
 The generated URL format is: `<service-name>-<environment>-<hash>.up.railway.app`

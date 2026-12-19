@@ -198,7 +198,39 @@ class TestStepRailwayDeployFailure:
             ),
             get_service_name_fn=lambda slug: "svc",
         )
-        _assert_failure(outcome, "railway deploy", "Railway CLI error: timed out")
+        _assert_failure(outcome, "railway deploy", "unknown outcome")
+        assert "deployment history in the Railway dashboard" in outcome.message
+        assert "proves no deployment was created by this submission" in outcome.message
+        assert "Nothing was retried automatically" in outcome.message
+        assert "Railway CLI error: timed out" not in outcome.message
+
+    def test_signalled_child_is_unknown_outcome(self) -> None:
+        ctx = _make_context(qs_config=_make_qs_config())
+
+        outcome = step_railway_deploy(
+            ctx,
+            is_railway_linked=True,
+            deploy_railway_fn=lambda **kw: MockResult(
+                returncode=-15, stderr="terminated"
+            ),
+            get_service_name_fn=lambda slug: "svc",
+        )
+        _assert_failure(outcome, "railway deploy", "unknown outcome")
+        assert "ended by a signal" in outcome.message
+        assert "deployment history in the Railway dashboard" in outcome.message
+
+    def test_interruption_is_unknown_outcome(self) -> None:
+        ctx = _make_context(qs_config=_make_qs_config())
+
+        outcome = step_railway_deploy(
+            ctx,
+            is_railway_linked=True,
+            deploy_railway_fn=lambda **kw: (_ for _ in ()).throw(KeyboardInterrupt()),
+            get_service_name_fn=lambda slug: "svc",
+        )
+        _assert_failure(outcome, "railway deploy", "unknown outcome")
+        assert "was interrupted" in outcome.message
+        assert "deployment history in the Railway dashboard" in outcome.message
 
     def test_non_zero_returncode(self) -> None:
         ctx = _make_context(qs_config=_make_qs_config())
@@ -211,7 +243,7 @@ class TestStepRailwayDeployFailure:
         )
         _assert_failure(outcome, "railway deploy", "non-zero exit code")
 
-    def test_non_zero_returncode_with_stderr_detail(self) -> None:
+    def test_child_reported_timeout_is_unknown_outcome(self) -> None:
         ctx = _make_context(qs_config=_make_qs_config())
 
         outcome = step_railway_deploy(
@@ -222,7 +254,9 @@ class TestStepRailwayDeployFailure:
             ),
             get_service_name_fn=lambda slug: "svc",
         )
-        _assert_failure(outcome, "railway deploy", "deploy failed: timeout")
+        _assert_failure(outcome, "railway deploy", "unknown outcome")
+        assert "reported a timeout" in outcome.message
+        assert "deployment history in the Railway dashboard" in outcome.message
 
     def test_non_zero_returncode_without_stderr_falls_back_to_message(self) -> None:
         ctx = _make_context(qs_config=_make_qs_config())
