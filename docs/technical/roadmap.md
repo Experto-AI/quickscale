@@ -256,15 +256,15 @@ Track 1: — ► QST18 → QST37 … QST71 ► QST72
 Track 2: — ► QST36 → QST43 … QST61 ► QST74
 Track 3: — ► QST32 → QST33 … QST52 ► QST73
 Track 4: — ► QST55 → QST70 … QST19 ► QST29
-Next ready work: QST55 (Track 4)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST18 | in progress; parked at 300ffd715 | resume after root and state handoff; 2026-12-18 triage kept F-009 only; last cycle | task + vintage + rollback review | clean review of b3b445a38..HEAD in queue | QST36 |
 | 2 | QST36 | in progress in `quickscale-wt-track2` (1 commits ahead) | — | task + plan/status/apply migration fixtures | clean review in queue | — |
-| 3 | QST32 | in progress in `quickscale-wt-track3` (dirty tree) | yes: QST46 landed on v91 | task + Backups retention and fake remote tests | clean review in queue | — |
-| 4 | QST55 | yes: no open dependency | — | release + workflow parity and launch controls | clean review in queue | — |
+| 3 | QST32 | in progress in `quickscale-wt-track3` (1 commits ahead) | no: user triage of the open findings | task + Backups retention and fake remote tests | after a clean review of 01df86b22..HEAD, serialized queue | — |
+| 4 | QST55 | in progress in `quickscale-wt-track4` (dirty tree) | — | release + workflow parity and launch controls | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track. Restart its review from the merged prerequisite changes before resuming.
@@ -633,11 +633,14 @@ policy. The default threat model in Rules applies throughout.
 
 - [ ] **QST32 — Prove which recovery points must survive prune. Tier 2-full, Track 3.**
   Before publication. **Scope** Add a read-only completeness classifier using restore prerequisites. Replay the two retention slots without touching deletion paths.
-  **Files** `quickscale_core/src/quickscale_core/dr_engine/_prune.py`, `quickscale_core/src/quickscale_core/dr_engine/_report.py`, `quickscale_modules/backups/src/quickscale_modules_backups/_persistence_snapshots.py`, `quickscale_modules/backups/tests/test_services.py`.
+  **Files** `quickscale_core/src/quickscale_core/dr_engine/_prune.py`, `quickscale_core/src/quickscale_core/dr_engine/_report.py`, `quickscale_core/src/quickscale_core/dr_engine/_completeness.py`, `quickscale_core/src/quickscale_core/dr_engine/_completeness_media.py`, `quickscale_modules/backups/src/quickscale_modules_backups/_persistence_snapshots.py`, `quickscale_modules/backups/tests/test_services.py`, `quickscale_core/tests/test_dr_engine_snapshot_completeness.py`.
   **Acceptance** With complete A then newer B missing a verification sidecar, select A and protect B’s readable dump. Exercise remote read errors, missing media, no complete set and repaired B. Distinguish unknown from proven incomplete.
   **Dependencies** Independent.
-  **Sizing** Storage adapters and later append failures need investigation in fixtures.
+  **Sizing** Three bounded proof fixes over the checkpointed delta (review-base..HEAD re-review included); one Tier 2-full dispatch after triage, no re-discovery.
   **Gate** Task + Backups retention and fake remote tests.
+  **Progress** Checkpoint `b8db0b4d01b8d0b5d012dc0dee56a6a19f2f7f97` on `wt-track3`, not merged, green (core 55 + backups classifier 8 focused tests). Two cycles ended without a clean round, so the ticket stops for user triage below.
+  **Closure criteria** (1) Dump manifest identity: a dump whose recorded module migration map holds no file hashes at all cannot classify complete (an empty project migration map stays valid). (2) Provenance fallback covers the no-reader case (stay unknown when no reader can inspect recorded copies) and jointly consistent multi-sidecar remote combinations. (3) One coherent selection of sidecar copies must satisfy both provenance agreement and captured-media integrity.
+  **Resume** Read `git log -1 b8db0b4d01b8d0b5d012dc0dee56a6a19f2f7f97` first. The next delivery reviews `01df86b22..HEAD` as one delta, checkpoint included.
   why → tech `backup-prune-incomplete-successor`
 
 - [ ] **QST33 — Veto unsafe prune candidates. Tier 2-full, Track 3.**
