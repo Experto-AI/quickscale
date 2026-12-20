@@ -175,7 +175,8 @@
     "railway-service-settings": "Regenerated 2026-12-02 \u2014 the generated project stops emitting railway.json: the service settings now come from the project contract and `quickscale deploy railway` applies them through the Railway API. Removed railway.json from all three variants; re-hashed README.md, OPERATIONS.md, start.sh, predeploy.sh and Dockerfile for the API-applied settings prose. All unrelated paths, hashes, and modes remain authoritative.",
     "react-lock-advisories-2026-12": "Regenerated 2026-12-09 \u2014 the React starter lockfile resolves DOMPurify 3.5.1 (through posthog-js) and cross-spawn 7.1.2 and minimatch 11.0.11 (through ESLint) to clear the open advisories. 1 fixture hash updated per variant: frontend/pnpm-lock.yaml. All unrelated paths, hashes, and modes remain authoritative.",
     "posthog-frontend-sdk-refresh-2026-12": "Regenerated 2026-12-12 \u2014 the React starter resolves posthog-js 1.458.9 (through the raised frontend floor) instead of 1.438.5. 2 fixture hashes updated per variant: frontend/package.json, frontend/pnpm-lock.yaml. All unrelated paths, hashes, and modes remain authoritative.",
-    "railway-python-iac": "Regenerated 2026-12-18 \u2014 the generated project emits .railway/railway.py declaring the project contract's Railway service settings as Python IaC (named partial, variables unmanaged), and README.md, Dockerfile and predeploy.sh describe the IaC-applied settings. 1 new path and 5 re-hashed paths per variant: .railway/railway.py, Dockerfile, README.md, OPERATIONS.md, predeploy.sh, start.sh. All unrelated paths, hashes, and modes remain authoritative."
+    "railway-python-iac": "Regenerated 2026-12-18 \u2014 the generated project emits .railway/railway.py declaring the project contract's Railway service settings as Python IaC (named partial, variables unmanaged), and README.md, Dockerfile and predeploy.sh describe the IaC-applied settings. 1 new path and 5 re-hashed paths per variant: .railway/railway.py, Dockerfile, README.md, OPERATIONS.md, predeploy.sh, start.sh. All unrelated paths, hashes, and modes remain authoritative.",
+    "listings-filter-head-2026-12": "Regenerated 2026-12-20 \u2014 the generated public-pages spec compares the listings page title, canonical and robots metadata with a direct load through htmx filtering, clearing and history back/forward without reloading. 1 fixture hash updated per variant: frontend/e2e/public-pages.spec.ts. All unrelated paths, hashes, and modes remain authoritative."
   },
   "react_default": {
     ".dockerignore": {
@@ -288,7 +289,7 @@
     },
     "frontend/e2e/public-pages.spec.ts": {
       "mode": "644",
-      "sha256": "767b600e6ff297b00f3a12078bc6b366012d79a82f51b954bdb39771359c74f0"
+      "sha256": "ebff7cae8f8e024d42957a4fe73b86c0c8bd2531df8e224384c9ca048e3883a8"
     },
     "frontend/e2e/public-pages.ts": {
       "mode": "644",
@@ -654,7 +655,7 @@
     },
     "frontend/e2e/public-pages.spec.ts": {
       "mode": "644",
-      "sha256": "767b600e6ff297b00f3a12078bc6b366012d79a82f51b954bdb39771359c74f0"
+      "sha256": "ebff7cae8f8e024d42957a4fe73b86c0c8bd2531df8e224384c9ca048e3883a8"
     },
     "frontend/e2e/public-pages.ts": {
       "mode": "644",
@@ -1020,7 +1021,7 @@
     },
     "frontend/e2e/public-pages.spec.ts": {
       "mode": "644",
-      "sha256": "767b600e6ff297b00f3a12078bc6b366012d79a82f51b954bdb39771359c74f0"
+      "sha256": "ebff7cae8f8e024d42957a4fe73b86c0c8bd2531df8e224384c9ca048e3883a8"
     },
     "frontend/e2e/public-pages.ts": {
       "mode": "644",

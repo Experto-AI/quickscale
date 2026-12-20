@@ -127,6 +127,7 @@ def test_htmx_403_sends_no_swap_and_a_permission_message(client: Client) -> None
     response = htmx_request(client, "get", "/htmx-denied/")
     assert response.status_code == 403
     assert response["HX-Reswap"] == "none"
+    assert response["HX-Push-Url"] == "false"
     html = body(response)
     assert 'hx-swap-oob="innerHTML"' in html
     assert "permission" in html
@@ -148,6 +149,7 @@ def test_non_htmx_403_is_unchanged(client: Client) -> None:
     response = client.get("/htmx-denied/")
     assert response.status_code == 403
     assert "HX-Reswap" not in response
+    assert "HX-Push-Url" not in response
     assert "qs-messages" not in body(response)
 
 
@@ -178,6 +180,22 @@ def test_kit_script_declares_the_response_handling_table() -> None:
         "{ code: '422', swap: true }",
         "{ code: '403', swap: true }",
         "{ code: '[45]..', swap: false, error: true }",
+    ):
+        assert entry in source
+
+
+def test_kit_script_syncs_fragment_head_state() -> None:
+    """Rule 6: the kit script applies a fragment's head state after a swap."""
+    source = HTMX_SCRIPT.read_text(encoding="utf-8")
+    for entry in (
+        "data-qs-head",
+        "htmx:afterSwap",
+        "htmx:historyRestore",
+        'link[rel="canonical"]',
+        'meta[name="robots"]',
+        "syncPageHead",
+        "syncFormFromMarker",
+        "selectedIndex === -1",
     ):
         assert entry in source
 

@@ -144,9 +144,15 @@ export function handleHtmxFailure(event) {
     && typeof xhr.responseText === 'string'
     && xhr.responseText.trim().startsWith('<')
   ) {
-    const html = xhr.responseText;
-    window.setTimeout(() => replaceWithServerError(html), 0);
-    return;
+    const doc = currentDocument();
+    const isPageTarget = !target || !doc || target === doc.body;
+    if (isPageTarget) {
+      const html = xhr.responseText;
+      window.setTimeout(() => replaceWithServerError(html), 0);
+      return;
+    }
+    // A fragment-targeted request (a results region, not the page) reports
+    // the failure in place instead of replacing the whole document.
   }
   showFailure();
 }
