@@ -983,3 +983,11 @@ steps:
     title: "Adopt the denied and detached-failure public-page browser controls"
     adoption_steps:
       - "Compare and optionally copy the current frontend/e2e/public-pages.spec.ts: the listings browser controls now fulfill titled denial pages and require a denied Clear to preserve the full page head, and require a failed empty-results Clear to be reported and announced even after an overlapping Apply detaches its link. Test-only: no project runtime behavior changes; the denied-title handling and detached-failure reporting ship in the lockstep UI kit release."
+
+  - id: public-pages-report-endpoint-controls
+    order: 257
+    class: informational
+    minimum: "0.91.0"
+    title: "Adopt the report-endpoint-aware public-page browser controls"
+    adoption_steps:
+      - "Compare and optionally copy the current frontend/e2e/public-pages.spec.ts: the detached-failure control resolves the failure-report endpoint from the document's configured report URL (or the kit default) and requires the matching htmx-error report payload, so a project with a custom report mount keeps a passing suite. Test-only: no project runtime behavior changes."

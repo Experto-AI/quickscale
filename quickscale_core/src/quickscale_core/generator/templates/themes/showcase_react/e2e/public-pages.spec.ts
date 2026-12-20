@@ -878,10 +878,34 @@ test.describe('listings filters and gallery', () => {
         .locator('#listing-results')
         .innerText()
       const overlapHeadBefore = await readPageHead(direct)
+      const reportEndpoint = await direct.evaluate(
+        () =>
+          document.documentElement?.getAttribute('data-qs-report-url') ??
+          '/csp-report/',
+      )
       const failureReports: string[] = []
       direct.on('request', (request) => {
-        if (request.url().includes('/csp-report/')) {
-          failureReports.push(request.url())
+        if (
+          request.method() !== 'POST' ||
+          !request.url().includes(reportEndpoint)
+        ) {
+          return
+        }
+        try {
+          const payload = request.postDataJSON() as {
+            kind?: string
+            status?: number
+            target?: string
+          }
+          if (
+            payload.kind === 'htmx-error' &&
+            payload.status === 503 &&
+            payload.target === '#listing-results'
+          ) {
+            failureReports.push(request.url())
+          }
+        } catch {
+          // Not a JSON failure report for this endpoint.
         }
       })
       releaseFailedClear?.()
