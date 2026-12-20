@@ -9,6 +9,9 @@ time.  Boolean checkbox and legacy stored-string shapes are unchanged.
 
 from __future__ import annotations
 
+import os
+import re
+
 import pytest
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
@@ -803,3 +806,324 @@ class TestReservedHoneypotName:
             )
 
         assert _latest_value(form, HONEYPOT_FIELD_NAME) == "alice"
+
+
+class TestAnswerableDefinitions:
+    """Active required choices must admit an answer at the model owner."""
+
+    @pytest.mark.parametrize(
+        "field_type",
+        [FormField.FieldType.SELECT, FormField.FieldType.RADIO],
+    )
+    @pytest.mark.parametrize(
+        "options",
+        [
+            [],
+            [{"label": "Low"}],
+            [{"value": "", "label": "Low"}],
+            [{"value": "   ", "label": "Low"}],
+            [{"value": None, "label": "Low"}],
+        ],
+    )
+    def test_active_required_choice_without_usable_option_is_refused(
+        self, form, field_type, options
+    ):
+        with pytest.raises(ValidationError) as caught:
+            _field(form, field_type=field_type, options=options)
+        assert "non-blank value" in str(caught.value)
+
+    def test_checkbox_declaring_only_blank_option_values_is_refused(self, form):
+        """A blank-valued checkbox renders blank radios, not the boolean control."""
+        with pytest.raises(ValidationError) as caught:
+            _field(
+                form,
+                field_type=FormField.FieldType.CHECKBOX,
+                options=[{"value": "", "label": "Low"}],
+            )
+        assert "non-blank value" in str(caught.value)
+
+    def test_full_clean_refuses_unanswerable_required_radio(self, form):
+        field = FormField(
+            form=form,
+            organization=form.organization,
+            field_type=FormField.FieldType.RADIO,
+            label="Topic",
+            name="topic",
+            required=True,
+            order=1,
+            options=[],
+        )
+        with pytest.raises(ValidationError) as caught:
+            field.full_clean()
+        assert "non-blank value" in str(caught.value)
+
+    @pytest.mark.parametrize(
+        "field_type,options,required,is_active",
+        [
+            (FormField.FieldType.SELECT, _CHOICE_OPTIONS, True, True),
+            (FormField.FieldType.RADIO, _CHOICE_OPTIONS, True, True),
+            (FormField.FieldType.SELECT, [], False, True),
+            (FormField.FieldType.RADIO, [], True, False),
+            (FormField.FieldType.CHECKBOX, [], True, True),
+            (FormField.FieldType.CHECKBOX, [{"label": "Incomplete"}], True, True),
+            (FormField.FieldType.CHECKBOX, _CHOICE_OPTIONS, True, True),
+            (FormField.FieldType.HIDDEN, [], True, True),
+            (FormField.FieldType.HIDDEN, [], False, True),
+            (FormField.FieldType.TEXT, [], True, True),
+        ],
+    )
+    def test_answerable_definition_is_accepted(
+        self, form, field_type, options, required, is_active
+    ):
+        """Populated, optional, draft, boolean and host-hidden definitions save."""
+        created = _field(
+            form,
+            field_type=field_type,
+            options=options,
+            required=required,
+            is_active=is_active,
+        )
+        assert created.pk is not None
+
+
+class TestStockPageAnswerableTypes:
+    """Each of the eleven field types admits an answer through the stock page."""
+
+    @pytest.mark.parametrize(
+        "field_type,name,value,extra",
+        [
+            (FormField.FieldType.TEXT, "full_name", "Ada Lovelace", {}),
+            (FormField.FieldType.EMAIL, "email", "ada@example.com", {}),
+            (FormField.FieldType.TEXTAREA, "message", "Hello there", {}),
+            (
+                FormField.FieldType.SELECT,
+                "topic",
+                "low",
+                {"options": _CHOICE_OPTIONS},
+            ),
+            (FormField.FieldType.CHECKBOX, "subscribe", "false", {}),
+            (
+                FormField.FieldType.RADIO,
+                "topic",
+                "high",
+                {"options": _CHOICE_OPTIONS},
+            ),
+            (FormField.FieldType.NUMBER, "amount", "-3.5", {}),
+            (FormField.FieldType.URL, "site", "https://example.com/path", {}),
+            (FormField.FieldType.TEL, "phone", "+1 (555) 010-2030", {}),
+            (FormField.FieldType.DATE, "day", "2026-12-13", {}),
+        ],
+    )
+    def test_field_type_admits_an_answer_on_the_stock_page(
+        self, client, form, field_type, name, value, extra
+    ):
+        _field(form, field_type=field_type, name=name, label=name, **extra)
+        url = reverse("quickscale_forms:form_page", kwargs={"slug": form.slug})
+
+        assert f'name="{name}"' in client.get(url).content.decode()
+        response = client.post(url, {name: value})
+
+        assert response.status_code == 303
+        assert _latest_value(form, name) == value
+
+    def test_required_hidden_answers_only_to_a_host_supplied_value(
+        self, api_client, client, form
+    ):
+        """The stock page renders hidden blank; a host client supplies the value."""
+        _field(
+            form,
+            field_type=FormField.FieldType.HIDDEN,
+            name="source",
+            label="Source",
+        )
+        page_url = reverse("quickscale_forms:form_page", kwargs={"slug": form.slug})
+
+        blank = client.post(page_url, {"source": ""})
+
+        assert blank.status_code == 422
+        assert _submission_count(form) == 0
+
+        submit_url = reverse("quickscale_forms:form_submit", kwargs={"slug": form.slug})
+        response = api_client.post(
+            submit_url, data={"source": "partner"}, format="json"
+        )
+
+        assert response.status_code == 201
+        assert _latest_value(form, "source") == "partner"
+
+
+def _input_tag(content: str, name: str) -> str:
+    match = re.search(rf'<input[^>]*name="{name}"[^>]*>', content)
+    assert match is not None, f"no input rendered for {name}"
+    return match.group(0)
+
+
+class TestNumberStepRendering:
+    """Browser number controls allow the precision the service accepts."""
+
+    def test_number_input_renders_step_any(self, client, form):
+        _field(form, field_type=FormField.FieldType.NUMBER, name="amount")
+        url = reverse("quickscale_forms:form_page", kwargs={"slug": form.slug})
+
+        content = client.get(url).content.decode()
+
+        assert 'step="any"' in _input_tag(content, "amount")
+
+    def test_text_input_renders_no_step(self, client, form):
+        _field(form, name="full_name")
+        url = reverse("quickscale_forms:form_page", kwargs={"slug": form.slug})
+
+        content = client.get(url).content.decode()
+
+        assert "step=" not in _input_tag(content, "full_name")
+
+    def test_integer_number_through_html_is_stored_verbatim(self, client, form):
+        _field(form, field_type=FormField.FieldType.NUMBER, name="amount")
+        url = reverse("quickscale_forms:form_page", kwargs={"slug": form.slug})
+
+        response = client.post(url, {"amount": "2"})
+
+        assert response.status_code == 303
+        assert _latest_value(form, "amount") == "2"
+
+    @pytest.mark.parametrize(
+        "value,message",
+        [("-3.5", "at least 0"), ("10.5", "at most 10")],
+    )
+    def test_out_of_range_number_through_html_is_a_422(
+        self, client, form, value, message
+    ):
+        _field(
+            form,
+            field_type=FormField.FieldType.NUMBER,
+            name="amount",
+            validation_rules={"min": 0, "max": 10},
+        )
+        url = reverse("quickscale_forms:form_page", kwargs={"slug": form.slug})
+
+        response = client.post(url, {"amount": value})
+
+        assert response.status_code == 422
+        assert message in response.content.decode()
+        assert _submission_count(form) == 0
+
+
+def _run_in_chromium(work):
+    """Run *work(browser)* in Chromium and return its result.
+
+    The sync Playwright driver keeps an event loop detectable on the
+    thread that entered it, where Django refuses synchronous database
+    access.  Callers therefore do all database work before and after
+    this helper — never while Chromium is running — and assert on the
+    returned observations instead.
+    """
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as playwright:
+        try:
+            browser = playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+        except Exception as exc:
+            if os.environ.get("_QS_REQUIRE_BROWSER") == "1":
+                pytest.fail(
+                    f"Playwright browser is unavailable (_QS_REQUIRE_BROWSER=1): {exc}"
+                )
+            pytest.skip(f"Playwright browser is unavailable: {exc}")
+        try:
+            return work(browser)
+        finally:
+            browser.close()
+
+
+@pytest.fixture
+def live_forms_url():
+    """Serve the suite URLconf over real HTTP on a thread for Chromium."""
+    import threading
+    from wsgiref.simple_server import make_server
+
+    from django.core.handlers.wsgi import WSGIHandler
+
+    server = make_server("127.0.0.1", 0, WSGIHandler())
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with override_settings(ALLOWED_HOSTS=["testserver", "127.0.0.1", "localhost"]):
+            yield f"http://127.0.0.1:{server.server_port}"
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
+
+
+@pytest.mark.django_db(transaction=True)
+class TestBrowserNumberSubmission:
+    """Real Chromium submits fractional and integer answers from blank."""
+
+    def _page_url(self, form):
+        return reverse("quickscale_forms:form_page", kwargs={"slug": form.slug})
+
+    def test_fraction_and_integer_submit_in_chromium(self, live_forms_url, form):
+        _field(form, field_type=FormField.FieldType.NUMBER, name="amount")
+        page_path = self._page_url(form)
+
+        def drive(browser):
+            page = browser.new_page()
+            observed = []
+            try:
+                for value in ("-3.5", "2"):
+                    page.goto(live_forms_url + page_path)
+                    page.fill('input[name="amount"]', value)
+                    step_mismatch = page.evaluate(
+                        "() => document.querySelector('input[name=\"amount\"]').validity.stepMismatch"
+                    )
+                    page.locator('button[type="submit"]').click()
+                    page.wait_for_load_state()
+                    observed.append((value, step_mismatch, page.url))
+            finally:
+                page.close()
+            return observed
+
+        observed = _run_in_chromium(drive)
+
+        assert [item[0] for item in observed] == ["-3.5", "2"]
+        assert all(item[1] is False for item in observed)
+        assert all("receipt=" in item[2] for item in observed)
+        with org_scope(form.organization):
+            stored = list(
+                FormFieldValue.all_objects.filter(
+                    submission__form=form, field_name="amount"
+                )
+                .order_by("pk")
+                .values_list("value", flat=True)
+            )
+        assert stored == ["-3.5", "2"]
+
+    def test_out_of_range_fraction_reaches_server_in_chromium(
+        self, live_forms_url, form
+    ):
+        _field(
+            form,
+            field_type=FormField.FieldType.NUMBER,
+            name="amount",
+            validation_rules={"min": 0, "max": 10},
+        )
+        page_path = self._page_url(form)
+
+        def drive(browser):
+            page = browser.new_page()
+            try:
+                page.goto(live_forms_url + page_path)
+                page.fill('input[name="amount"]', "-3.5")
+                step_mismatch = page.evaluate(
+                    "() => document.querySelector('input[name=\"amount\"]').validity.stepMismatch"
+                )
+                page.locator('button[type="submit"]').click()
+                page.wait_for_load_state()
+                return step_mismatch, page.content()
+            finally:
+                page.close()
+
+        step_mismatch, content = _run_in_chromium(drive)
+
+        assert step_mismatch is False
+        assert "at least 0" in content
+        assert _submission_count(form) == 0
