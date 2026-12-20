@@ -97,7 +97,8 @@ htmx script applies it to the document head, so the head matches a direct load o
 through filtering, clearing and history back/forward without a page reload. Both Clear filters
 controls swap the bare list URL into the results region in place and reset the filter form fields
 (they keep their plain link as the no-JavaScript fallback); a project overriding
-`listing_list.html` must carry the enhanced Clear controls and the complete head-state marker
+`listing_list.html` must remove the Sold option from its status choices, carry the enhanced
+Clear controls and the complete head-state marker
 (its `data-qs-form` selector matching the override's filter form, plus the price, location and
 status filter-value attributes) into its override or adopt the shipped template, so Back and
 Forward restore the form values with the results.
