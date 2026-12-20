@@ -246,7 +246,7 @@ Next ready work: QST48 (Track 1)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST48 | yes: no open dependency | yes: no open dependency | task + HTTP convention and collection tests | clean review in queue | — |
+| 1 | QST48 | yes: no open dependency | yes: no open dependency | task + vintage + staged apply recovery | clean review in queue | — |
 | 2 | QST45 | in progress in `quickscale-wt-track2` (dirty tree) | — | task + Listings views, sitemap and public-pages browser spec | clean review in queue | — |
 | 3 | QST39 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + Django and CLI media command tests | clean review in queue | — |
 | 4 | QST68 | in progress in `quickscale-wt-track4` (2 commits ahead) | — | task + guide sync and gate parity tests | clean review in queue | — |
