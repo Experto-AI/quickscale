@@ -239,14 +239,14 @@ Track 1: — ► QST48 → QST49 … QST71 ► QST72
 Track 2: — ► QST45 → QST47 … QST60 ► QST74
 Track 3: — ► QST42 → QST41 … QST52 ► QST73
 Track 4: — ► QST62 → QST64 … QST19 ► QST29
-Next ready work: none ready
+Next ready work: QST42 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST48 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task + vintage + staged apply recovery | clean review in queue | — |
 | 2 | QST45 | in progress in `quickscale-wt-track2` (1 commits ahead) | — | task + Listings views, sitemap and public-pages browser spec | clean review in queue | — |
-| 3 | QST42 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + capture fault injection and retention tests | clean review in queue | — |
+| 3 | QST42 | yes: no open dependency | — | task + capture fault injection and retention tests | clean review in queue | — |
 | 4 | QST62 | no: QST50 | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | QST50 |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
