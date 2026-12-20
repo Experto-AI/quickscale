@@ -224,7 +224,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 A dash means no open prerequisite. Each wave is a feasible set of concurrent deliveries, with no global barrier.
 Run one delivery per track, skip blocked work only after reordering and syncing, and serialize merges.
-Track 1 proceeds to check nested collection response shape, Track 2 proceeds to Listings routes and filter metadata, and Track 3 proceeds to expose partial media sync to automation.
+Track 1 proceeds to check nested collection response shape, Track 2 proceeds to Listings routes and filter metadata, Track 3 proceeds to expose partial media sync to automation, and Track 4 proceeds to publish reproducible gate guidance.
 Run shared validation on the merged baseline.
 
 ### Track board
@@ -250,7 +250,7 @@ Next ready work: QST68 (Track 4)
 | 1 | QST61 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task + HTTP convention and collection tests | clean review in queue | — |
 | 2 | QST45 | in progress in `quickscale-wt-track2` (dirty tree) | — | task + Listings views, sitemap and public-pages browser spec | clean review in queue | — |
 | 3 | QST39 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + Django and CLI media command tests | clean review in queue | — |
-| 4 | QST68 | yes: no open dependency | — | release + gate parity and provisioning harnesses | clean review in queue | — |
+| 4 | QST68 | yes: no open dependency | — | task + guide sync and gate parity tests | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track. Restart its review from the merged prerequisite changes before resuming.
@@ -870,6 +870,14 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - Social's guide never names its orgs prerequisite, and the orgs, analytics and notifications
   guides carry no install recipe; add the prerequisite sentence and a named-or-picker recipe
   when those guides are next owned. (found in QST57)
+- The declared manual contract check for the blog routable-slug filter does not match the
+  shipped blog views, so the vintage enforcement control fails identically on the current
+  tree and on its base. (found in QST56)
+- Two DR orchestration identity tests fail inside the full database lane but pass alone on
+  this tree and on the base. (found in QST56)
+- The generated-project ruff format and lint controls and the release smoke plan fail on the
+  current tree at the PostHog host requirement; the same failures reproduce outside this
+  delivery. (found in QST56)
 
 **Additional activation watches.** Automated restore fencing, concurrent retention and
 unattended multi-surface DR retry stay out of scope under Operating Scale (see the operator
