@@ -256,8 +256,8 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST18 | in progress; parked at 300ffd715 | resume after root and state handoff; 2026-12-18 triage kept F-009 only; last cycle | task + vintage + rollback review | clean review of b3b445a38..HEAD in queue | — |
-| 2 | QST43 | in progress in `quickscale-wt-track2` (dirty tree) | yes: triaged 2026-12-19; one narrow cycle | task + plan/status/apply migration fixtures | after a clean review of 91cc30315..HEAD, serialized queue | — |
-| 3 | QST38 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + DR CLI text, JSON and saved-report tests | clean review in queue | — |
+| 2 | QST43 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes: triaged 2026-12-19; one narrow cycle | task + plan/status/apply migration fixtures | after a clean review of 91cc30315..HEAD, serialized queue | — |
+| 3 | QST38 | in progress in `quickscale-wt-track3` (dirty tree) | yes: triaged 2026-12-20; one final cycle, only closure criteria (1)–(3) block | task + DR CLI text, JSON and saved-report tests | after a clean review of 6df6803a0..HEAD, serialized queue | — |
 | 4 | QST57 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + CLI docs parity and URL resolution tests | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
@@ -608,12 +608,16 @@ policy. The default threat model in Rules applies throughout.
 
 - [ ] **QST38 — Make DR plans and resumed receipts truthful. Tier 2-full, Track 3.**
   Before publication. **Scope** Bind carried results to snapshot, route and effective destination before effects. Derive saved and printed readiness from manifest availability and outstanding work.
-  **Files** `quickscale_cli/src/quickscale_cli/commands/_dr_env_sync.py`, `quickscale_cli/src/quickscale_cli/commands/dr_output.py`, `quickscale_cli/src/quickscale_cli/commands/_dr_report.py`, `quickscale_cli/src/quickscale_cli/commands/dr_commands.py`, `quickscale_cli/tests/commands/test_dr_commands.py`.
+  **Files** `quickscale_cli/src/quickscale_cli/commands/_dr_env_sync.py`, `quickscale_cli/src/quickscale_cli/commands/dr_output.py`, `quickscale_cli/src/quickscale_cli/commands/_dr_report.py`, `quickscale_cli/src/quickscale_cli/commands/dr_commands.py`, `quickscale_cli/tests/commands/test_dr_commands.py`, plus checkpoint-touched `quickscale_cli/src/quickscale_cli/commands/_dr_context.py`, `_dr_adapter.py`, `_deploy_service_config.py`, `deployment_commands.py`, `quickscale_cli/src/quickscale_cli/utils/_railway_project.py`, `quickscale_core/src/quickscale_core/dr_engine/_media.py` and their tests.
   **Acceptance** Unavailable never reads ready. Successful writes with conflicts or missing values name unresolved keys only and return manual_required with exit 0. Failed writes stay partial. Reject changed or unprovable targets. Matching retries reuse only completed phases without replay.
   **Dependencies** Independent.
-  **Sizing** Trace phase selection and legacy receipts through planning and execution.
+  **Sizing** Remainder after checkpoint: three bounded fixes (about 30 production lines, three tests, one doc line) plus clean re-review of the checkpoint delta and the task gate in one Tier 2-full dispatch.
   **Gate** Task + DR CLI text, JSON and saved-report tests.
   why → tech `dr-env-copy-hides-follow-up`, tech `dr-plan-unavailable-ready`, tech `dr-resume-target-mismatch`
+  **Progress** Checkpoint `5c5b43861` on `wt-track3`, not merged, green (153 focused tests in CLI DR + core media files; MyPy clean). Two Adaptive cycles ended without a clean round; stopped for user triage (2026-12-20).
+  **Triage** (2026-12-20, user decision) Keep former criteria (1) and (2); fold (3) into (2)'s regression; drop (4): both suppression points already reject the password-only form (core checks `username`/`password is not None`, the CLI rejects a truthy password) and the core test asserts the secret is absent, and a JSON encoder cannot reintroduce a field the dict lacks. One final cycle: fix (1)–(3), review `6df6803a0..HEAD` as one delta, merge if clean. Only (1)–(3) may block that review; any other new finding is a pending lead under Deferred and monitored.
+  **Closure criteria** (1) One owner for the object-key prefix: core reports the destination `location` with the same rule the transfer uses to build keys (one shared helper behind `_storage_object_key`), and the CLI compares the stored and current values verbatim without re-normalizing; execute-to-resume regressions for an equivalent spelling (matches) and a genuinely different prefix, including whitespace beside a slash (refuses). (2) A plan downgraded for missing or unresolvable media destination proof sets the media surface to `partial` and adds a nonsecret warning `media_destination_unprovable` (missing vs unresolvable) to its existing warnings list, so text, JSON and the stored record carry it through existing output; document the code in the CLI contract. (3) One CLI-level `plan` regression for missing and invalid proof asserting text, `--json` and the stored record all show `partial` and the warning. (4) Clean re-review of the checkpoint delta, task gate, then done-form bookkeeping and merge.
+  **Resume** Read `git log -1 5c5b43861` first. The next delivery reviews `6df6803a0..HEAD` as one delta, checkpoint included.
 
 - [ ] **QST40 — Preserve admitted restore source identity. Tier 2-full, Track 3.**
   Before publication. **Scope** Carry the resolved catalog artifact out of admission as a distinct source from an exported report. Prove matching identity before handing off. Keep the replacement engine unchanged.
