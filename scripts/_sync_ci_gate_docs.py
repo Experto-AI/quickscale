@@ -80,7 +80,10 @@ def expected_docs_text(text: str, gates: list[dict[str, Any]]) -> str:
 # ``pytest scripts/`` expansion presented without the worker and
 # loadfile distribution arguments the owning Make target passes.
 # Membership itself is never restated here: the generated roster and
-# the registry own it, and the guides link to them.
+# the registry own it, and the guides link to them.  Known limit: a
+# clause mixing an explicitly local CI claim with an unqualified CI
+# claim for the same gate passes, because the local exemption covers
+# the whole clause.
 _COUNT_WORDS = (
     "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
     "thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|"
@@ -175,7 +178,7 @@ def _prose_total_violations(segments: list[str]) -> list[str]:
 
 
 def _vintage_claims(segment: str, following: str, tokens: list[str]) -> list[str]:
-    """Reject hosted or CI-run claims for a gate with no hosted context."""
+    """Reject hosted or unqualified-CI-run claims for a gate with no hosted context."""
     has_vintage = any(token in segment for token in tokens)
     if not has_vintage or _NEGATED_HOSTED_RE.search(segment):
         return []

@@ -1690,7 +1690,7 @@ class TestGeneratedWiringCurrency:
             assert "`make check-gate-suites`" in text
 
     def test_guide_prose_rejects_hosted_vintage_claims(self) -> None:
-        """A hosted or CI claim for the local-only vintage gate is rejected."""
+        """A hosted or unqualified-CI claim for the local-only vintage gate is rejected."""
         gates = sync_ci_gate_jobs_module._parse_registry(DEFAULT_REGISTRY)
         for prose in (
             "It currently binds twenty-one hosted jobs, including the "
