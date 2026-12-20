@@ -74,7 +74,7 @@
                     {% else %}
                         <div class="space-y-2">
                             {% qs_label for_id=row.id %}{{ row.field.label }}{% endqs_label %}
-                            {% qs_input type=row.input_type name=row.field.name id=row.id value=row.value placeholder=row.field.placeholder required=row.field.required invalid=row.invalid describedby=row.describedby %}
+                            {% qs_input type=row.input_type name=row.field.name id=row.id value=row.value placeholder=row.field.placeholder step=row.step required=row.field.required invalid=row.invalid describedby=row.describedby %}
                             {% if row.help_id %}{% qs_field_help id=row.help_id %}{{ row.field.help_text }}{% endqs_field_help %}{% endif %}
                             {% if row.error_id %}{% qs_field_errors id=row.error_id %}{% for error in row.errors %}{% qs_alert_description %}{{ error }}{% endqs_alert_description %}{% endfor %}{% endqs_field_errors %}{% endif %}
                         </div>

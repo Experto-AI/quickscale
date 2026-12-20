@@ -879,3 +879,34 @@ steps:
     title: "Adopt the manual runtime-role password flow"
     adoption_steps:
       - "Compare and manually adopt the current OPERATIONS.md manual-deploy section: the runtime role is created with no password literal and its password is set with psql's `\\password` from the credential's secured source, the example stops on an absent `QS_RUNTIME_DB_PASSWORD` before the role password is set or any URL is written, `QS_RUNTIME_DB_URL` is written with `railway variable set QS_RUNTIME_DB_URL --stdin` and never a process argument, and `DATABASE_URL`'s stored reference is verified in the Railway dashboard instead of a listing that prints resolved secret values. This replaces the `<password>` substitution wording in the runtime-role provisioning step's OPERATIONS.md instruction; the role attributes and grants are unchanged. This informational step records without verifying those markers; it does not prove a role was created or a variable was written."
+
+  - id: forms-answerable-fields
+    order: 252
+    class: manual
+    content_check:
+      requires_modules: [forms]
+      targets:
+        - path: "modules/forms/src/quickscale_modules_forms/admin.py"
+          python_ast_contains: |
+            if cleaned_data.get("options") is None:
+                cleaned_data["options"] = []
+        - path: "modules/forms/src/quickscale_modules_forms/models.py"
+          python_ast_contains: |
+            if self.field_type in {
+                self.FieldType.SELECT,
+                self.FieldType.RADIO,
+            } and not _usable_option_values(self.options):
+                raise ValidationError(
+                    {
+                        "options": (
+                            "An active required choice field needs at least "
+                            "one option with a non-blank value. Add an option "
+                            "with a value and label, or make the field "
+                            "optional or inactive."
+                        )
+                    }
+                )
+    minimum: "0.91.0"
+    title: "Adopt answerable Forms field definitions and fractional number input"
+    adoption_steps:
+      - "Detect the fields to repair before updating, one pass per organization scope with `org_scope(org)` active (an unscoped query misses other organizations' rows under row-level security): active required select, radio or option-declaring checkbox fields whose `options` carry no non-blank `value`, and active required hidden fields. Note each hit; detection needs no options editor, and the stock inline in the copy being replaced has none. Then update the embedded forms module with `quickscale update` from a clean tree where Forms is already embedded. Where Forms is being installed for the first time, follow the maintenance order in the migration procedure: run that update first from a clean tree to refresh any older embeds already in the project (Forms requires Analytics, and a 0.90 Analytics embed does not yet satisfy its 0.91 adoption witnesses), then add Forms and run one `quickscale apply` to install it — an apply that only adds a module leaves outstanding source checks on older embeds in place and refuses at its post-write gate. Projects overriding `templates/quickscale_forms/form_page.html` carry `step=\"any\"` on their number input into the override in the checkout, or adopt the shipped template. Deploy the updated code. Repair each noted field in the deployed admin inline, whose updated editor edits options against this database: add at least one option with a non-blank value, or make the field optional or inactive; leave an already-active required hidden field a host supplies unchanged in the inline (the editor refuses creating one, newly making one active and required, or renaming one while it stays active and required — rename such a field only together with its host client through the host-owned path), and keep stored submissions unchanged. Verify each repaired form with one submission. The deployed behavior then applies: the admin inline edits choice `options` and refuses to create an active required hidden field, which has no stock value source; model validation refuses the same unanswerable active required choice definitions while drafts, optional fields, the boolean checkbox's `false` answer and host-supplied hidden values stay valid; and the stock page renders number inputs with `step=\"any\"`, so fractional answers submit in a browser while the service still enforces its numeric bounds. The check reads the shipped forms admin and models executable statements, so a stale embedded copy leaves the step outstanding. Projects using the shipped template need no other project-side edit and no data migration runs."
