@@ -240,13 +240,13 @@ Track 1: — ► QST48 → QST49 … QST71 ► QST72
 Track 2: — ► QST45 → QST47 … QST60 ► QST74
 Track 3: — ► QST39 → QST42 … QST52 ► QST73
 Track 4: — ► QST62 → QST64 … QST19 ► QST29
-Next ready work: QST48 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST48 | yes: no open dependency | yes: no open dependency | task + vintage + staged apply recovery | clean review in queue | — |
-| 2 | QST45 | in progress in `quickscale-wt-track2` (dirty tree) | — | task + Listings views, sitemap and public-pages browser spec | clean review in queue | — |
+| 1 | QST48 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task + vintage + staged apply recovery | clean review in queue | — |
+| 2 | QST45 | in progress in `quickscale-wt-track2` (1 commits ahead) | — | task + Listings views, sitemap and public-pages browser spec | clean review in queue | — |
 | 3 | QST39 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + Django and CLI media command tests | clean review in queue | — |
 | 4 | QST62 | no: QST50 | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | QST50 |
 
@@ -453,8 +453,11 @@ policy. The default threat model in Rules applies throughout.
   **Files** `quickscale_modules/listings/src/quickscale_modules_listings/admin.py`, `quickscale_modules/listings/src/quickscale_modules_listings/views.py`, `quickscale_modules/listings/src/quickscale_modules_listings/_sitemap.py`, `quickscale_modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/listing_list.html`, `quickscale_modules/listings/tests/test_views.py`, `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/e2e/public-pages.spec.ts`.
   **Acceptance** Mixed legacy data renders lists and sitemap, valid URLs stay stable. Every offered option has a visible match. Old sold queries expose nothing private. Compare robots and canonical with direct loads after filter, clear, back and forward without reloading. Check Blog as control.
   **Dependencies** Independent.
-  **Sizing** Requires rendered history and visibility checks.
+  **Sizing** Remaining work fits one Tier 2-full dispatch: re-review of the checkpoint delta, the generated browser lane, `make check-task`, and the bookkeeping redo; no split, as the parts share the same discovery and lane.
   **Gate** Task + Listings views, sitemap and public-pages browser spec.
+  **Progress** Checkpoint `4ee359cb5` on `wt-track2`, not merged, green: listings suite (264 passed), manifest parity and legacy acceptance, vintage. The ticket ended two Adaptive cycles without a clean round, so the next dispatch is user triage of each closure criterion below before any new review cycle (see Review convergence).
+  **Closure criteria** (1) A fresh full review of the trailer fixes stops clean: denied-Clear push suppression in the kit middleware (`HX-Push-Url: false` on htmx 403), the fragment-scoped HTML-5xx guard in the kit error script, and the 403/HTML-503/overlapping-Apply browser controls. (2) The generated-project browser lane passes the public-pages head and form controls. (3) `make check-task` passes on the reviewed tree. On clean, redo the held bookkeeping (CHANGELOG bullet, audit reconciliation for the five findings and gaps 92–93, this ticket's close).
+  **Resume** Read `git log -1 4ee359cb5` first. The next delivery reviews `262988c2a..HEAD` as one delta, checkpoint included.
   why → tech `empty-content-slug-breaks-index`, tech `listings-sold-filter`, tech `listings-filter-stale-head`, coherence `listings-filter-stale-head`, coherence `listings-filter-domain` · guard 92, 93
 
 - [ ] **QST47 — Guard ordinary settings reads in Blog and Billing. Tier 2-full, Track 2.**
