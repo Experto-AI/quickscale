@@ -175,7 +175,7 @@ items:
   - {"id": "manifest-dsl-vocabulary-growth", "status": "watchlist", "last_verified": "2026-12-18"}
   - {"id": "session-advisory-lock-pooling", "status": "watchlist", "last_verified": "2026-12-18"}
   - {"id": "modules-english-only", "status": "watchlist", "last_verified": "2026-12-18"}
-  - {"id": "ci-provisioning-hand-pins", "status": "watchlist", "last_verified": "2026-12-18"}
+  - {"id": "ci-provisioning-hand-pins", "status": "watchlist", "last_verified": "2026-12-20"}
   - {"id": "trigger-inputs-legacy-name", "status": "watchlist", "last_verified": "2026-12-18"}
   - {"id": "subscription-status-single-writer", "status": "watchlist", "last_verified": "2026-12-18"}
   - {"id": "release-gate-version-blind", "status": "watchlist", "last_verified": "2026-12-18"}
@@ -386,7 +386,7 @@ Five near-term decisions follow. The inherited trigger register below retains th
 | `module-proof-exposes-undeclared-siblings` | `scripts/test_integration.sh:332–355` exposes 11 siblings. Analytics joins an existing dependency signature. Five signatures remain. No minimal install failure found. Revisit on new signature or failure. |
 | `parity-gates-instead-of-single-source` | Derived consumers increased. 26 gates, 21 local, six local with trigger globs. No new release distribution. Revisit on independent copy growth or observed mandatory omission. |
 | `roster-guard-station-list-open` | `scripts/test_workspace_packages.py:21–50` covers 12 named stations plus six recipes. No fifth distribution or omitted station seen. Revisit on either. |
-| `ci-provisioning-hand-pins` | `scripts/provision_ci_postgres.sh:81–95` and module discovery still count 12. Revisit on thirteenth module. |
+| `ci-provisioning-hand-pins` | `scripts/provision_ci_postgres.sh` consumes the validated discovery roster with no second count; module discovery owns the approved count. Revisit on thirteenth module or a second shell-side roster. |
 | `trigger-inputs-legacy-name` | Fired for fast and task selection (`scripts/check_fast.py:243–305,390–409`). Release validation remains independent, so the load-bearing gate fails. Revisit if a mandatory lane starts skipping. |
 | `release-gate-version-blind` | `3881bb4a9` adds local parity. Five packages and twelve modules agree at 0.91.0. No mismatch. Revisit if a tag diverges. |
 | `node-pin-duplication` | 24.22.1 aligns across verify workflow, Dockerfile, Compose and generated CI. Revisit on partial bump. |

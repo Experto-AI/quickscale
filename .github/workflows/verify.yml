@@ -840,14 +840,6 @@ jobs:
           make lint
 
 
-      - name: Run worker pool harness tests (no PostgreSQL needed)
-        run: |
-          make test-integration-worker-pool
-
-      - name: Run local CI parallelism regression tests (no PostgreSQL needed)
-        run: |
-          make test-ci-local-parallel
-
       - name: Run type checking (mypy)
         run: |
           make typecheck

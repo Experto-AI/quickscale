@@ -924,6 +924,68 @@ class TestUpdateWithTempRepo:
         ):
             assert self.VERSION_AFTER in path.read_text()
 
+    @pytest.mark.parametrize(
+        ("output", "message"),
+        [
+            ("analytics\nauth\nauth\n", "contains duplicate: auth"),
+            ("auth\nanalytics\n", "is not sorted"),
+            ("analytics\nnot-safe\n", "unsafe module name: not-safe"),
+            ("analytics\n\nauth\n", "contains an empty entry"),
+        ],
+    )
+    def test_check_rejects_malformed_discovery_inventory(
+        self, repo: Path, output: str, message: str
+    ) -> None:
+        """A tampered shim inventory fails closed instead of driving parity."""
+        shim = repo / "quickscale_core/src/quickscale_core/contracts/module_discovery.py"
+        shim.write_text(f"print({output!r}, end='')\n")
+
+        result = subprocess.run(
+            ["bash", "scripts/version_tool.sh", "check"],
+            cwd=str(repo),
+            capture_output=True,
+            text=True,
+        )
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert message in result.stdout + result.stderr
+
+    def test_update_refuses_malformed_inventory_without_partial_stamping(self, repo: Path) -> None:
+        """A duplicate roster entry stops update before any file is stamped."""
+        shim = repo / "quickscale_core/src/quickscale_core/contracts/module_discovery.py"
+        shim.write_text("print('analytics\\nauth\\nauth', end='\\n')\n")
+        repo.joinpath("VERSION").write_text(f"{self.VERSION_AFTER}\n")
+
+        result = subprocess.run(
+            ["bash", "scripts/version_tool.sh", "update"],
+            cwd=str(repo),
+            capture_output=True,
+            text=True,
+        )
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "All files updated" not in result.stdout
+        core_pyproject = (repo / "quickscale_core" / "pyproject.toml").read_text()
+        assert f'version = "{self.VERSION_BEFORE}"' in core_pyproject
+
+    def test_update_refuses_an_absent_module_workspace(self, repo: Path) -> None:
+        """Bundled snapshots cannot stand in for a missing source workspace."""
+        shutil.rmtree(repo / "quickscale_modules")
+        repo.joinpath("VERSION").write_text(f"{self.VERSION_AFTER}\n")
+
+        result = subprocess.run(
+            ["bash", "scripts/version_tool.sh", "update"],
+            cwd=str(repo),
+            capture_output=True,
+            text=True,
+        )
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "module workspace is absent" in result.stdout + result.stderr
+        assert "All files updated" not in result.stdout
+        core_pyproject = (repo / "quickscale_core" / "pyproject.toml").read_text()
+        assert f'version = "{self.VERSION_BEFORE}"' in core_pyproject
+
     def test_direct_update(self, repo: Path) -> None:
         """Direct update and standalone shim probes preserve the contract."""
         standalone_root = repo / "standalone"

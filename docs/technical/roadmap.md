@@ -200,11 +200,10 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST50 | Finish deploy admission and confirmation | 1 | QST49 | Required |
 | QST58 | Normalize Analytics, Auth and Backups flags | 2 | QST47 | Required |
 | QST42 | Retain readable dumps on metadata failure | 3 | QST40 | Required |
-| QST56 | Remove duplicate harness runs and derive provisioning counts | 4 | — | Required |
 | QST31 | Record outstanding installed module vintages | 1 | QST50 | Required |
 | QST75 | Normalize CRM, Forms, Listings and Notifications flags | 2 | QST58, QST45 | Required |
 | QST41 | Reconcile routed restore before issuing a receipt | 3 | QST40, QST42 | Required |
-| QST68 | Publish reproducible gate guidance | 4 | QST56 | Required |
+| QST68 | Publish reproducible gate guidance | 4 | — | Required |
 | QST63 | Prove installed module delivery before credit | 1 | QST31 | Required |
 | QST54 | Isolate missing Social relations inside tenant transactions | 3 | — | Required |
 | QST62 | Replace the local vintage history walk | 4 | QST50 | Required |
@@ -219,7 +218,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST60 | Move Storage inventory transaction scope into support | 2 | QST59 | Required |
 | QST67 | Check build integrations at owned boundaries | 1 | QST66 | Required |
 | QST61 | Check nested collection response shape | 1 | — | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST37, QST48, QST39, QST49, QST40, QST50, QST42, QST31, QST45, QST41, QST62, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST37, QST48, QST39, QST49, QST40, QST50, QST42, QST31, QST45, QST41, QST62, QST47, QST63, QST58, QST51, QST54, QST64, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -237,23 +236,23 @@ Run shared validation on the merged baseline.
 | 1 | — | QST37 → QST61 → QST48 → QST49 → QST50 → QST31 → QST63 → QST65 → QST66 → QST67 → QST71 | QST72 |
 | 2 | — | QST45 → QST47 → QST58 → QST75 → QST59 → QST53 → QST60 | QST74 |
 | 3 | — | QST40 → QST39 → QST42 → QST41 → QST54 → QST51 → QST52 | QST73 |
-| 4 | — | QST56 → QST68 → QST62 → QST64 → QST19 | QST29 |
+| 4 | — | QST68 → QST62 → QST64 → QST19 | QST29 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST37 → QST61 … QST71 ► QST72
 Track 2: — ► QST45 → QST47 … QST60 ► QST74
 Track 3: — ► QST40 → QST39 … QST52 ► QST73
-Track 4: — ► QST56 → QST68 … QST19 ► QST29
-Next ready work: QST37 (Track 1), QST45 (Track 2), QST40 (Track 3), QST56 (Track 4)
+Track 4: — ► QST68 → QST62 … QST19 ► QST29
+Next ready work: QST37 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST37 | yes: no open dependency | yes: no open dependency | task + cross-command target matrix | clean review in queue | — |
-| 2 | QST45 | yes: no open dependency | — | task + Listings views, sitemap and public-pages browser spec | clean review in queue | — |
-| 3 | QST40 | yes: no open dependency | — | task + restore admission and bridge tests | clean review in queue | — |
-| 4 | QST56 | yes: no open dependency | — | release + gate parity and provisioning harnesses | clean review in queue | — |
+| 2 | QST45 | in progress in `quickscale-wt-track2` (dirty tree) | — | task + Listings views, sitemap and public-pages browser spec | clean review in queue | — |
+| 3 | QST40 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + restore admission and bridge tests | clean review in queue | — |
+| 4 | QST68 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + guide sync and gate parity tests | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track. Restart its review from the merged prerequisite changes before resuming.
@@ -272,11 +271,10 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 | QST50 | arch `upgrade-path-manual-ledger` | 2-full | 1 | QST49 | G |
 | QST58 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-fast | 2 | QST47 | G |
 | QST42 | tech `backup-metadata-discards-readable-dump` | 2-full | 3 | QST40 | G |
-| QST56 | coherence `module-discovery-count-consumers`, coherence `hosted-harness-repeat` · gaps 98, 101 | 2-full | 4 | — | G |
 | QST31 | arch `upgrade-path-manual-ledger` | 2-full | 1 | QST50 | H |
 | QST75 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-fast | 2 | QST58, QST45 | H |
 | QST41 | arch `dr-execute-receipts-after-effects` | 2-full | 3 | QST40, QST42 | H |
-| QST68 | coherence `vintage-check-discovery`, coherence `gate-suite-reproduction` · gaps 100, 102 | 2-fast | 4 | QST56 | H |
+| QST68 | coherence `vintage-check-discovery`, coherence `gate-suite-reproduction` · gaps 100, 102 | 2-fast | 4 | — | H |
 | QST63 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST31 | I |
 | QST54 | tech `social-missing-table-savepoint` | 2-full | 3 | — | I |
 | QST62 | arch `upgrade-path-manual-ledger` | 2-full | 4 | QST50 | I |
@@ -291,7 +289,7 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 | QST60 | coherence `command-off-refusal-and-atomic` · gaps 99 | 2-full | 2 | QST59 | L |
 | QST67 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 1 | QST66 | M |
 | QST61 | coherence `http-api-shape` · gaps 77 | 2-full | 1 | — | M |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST37, QST48, QST39, QST49, QST40, QST50, QST42, QST31, QST45, QST41, QST62, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67 | N |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST37, QST48, QST39, QST49, QST40, QST50, QST42, QST31, QST45, QST41, QST62, QST47, QST63, QST58, QST51, QST54, QST64, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67 | N |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | O |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | O |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | O |
@@ -639,20 +637,13 @@ policy. The default threat model in Rules applies throughout.
 
 - [x] **QST55 — Require a working browser in release workflows. Tier 2-full, Track 4.**
 
-- [ ] **QST56 — Remove duplicate harness runs and derive provisioning counts. Tier 2-full, Track 4.**
-  Before publication. **Scope** Expand suite membership through job dependencies. Remove redundant standalone runs and mappings while preserving focused targets. Consume the approved module roster in provisioning.
-  **Files** `.github/workflows/verify.yml`, `scripts/provision_ci_postgres.sh`, `scripts/test_ci_github.py`, `Makefile`, `scripts/gate_registry.json`.
-  **Acceptance** Each of the three harnesses runs once per equivalent context. Distinct configurations remain explicit. Both shell consumers accept an approved extra member and reject missing, duplicate or unsorted entries. Preserve standalone shim validation.
-  **Dependencies** Independent.
-  **Sizing** Trace CI projections, aggregate targets and fixture installation.
-  **Gate** Release + gate parity and provisioning harnesses.
-  why → coherence `module-discovery-count-consumers`, coherence `hosted-harness-repeat` · guard 98, 101
+- [x] **QST56 — Remove duplicate harness runs and derive provisioning counts. Tier 2-full, Track 4.**
 
 - [ ] **QST68 — Publish reproducible gate guidance. Tier 2-fast, Track 4.**
   Before publication. **Scope** Derive context membership from the registry and link exact reproduction to owning Make targets. Remove prose job totals and stale expansions.
   **Files** `scripts/README.md`, `docs/technical/validation_policy.md`, `scripts/_sync_ci_gate_docs.py`, `scripts/test_gate_parity.py`.
   **Acceptance** Reject premature hosted vintage claims and serial recipes missing workers or loadfile distribution. Accept current local-only vintage and target links. Regeneration is clean.
-  **Dependencies** QST56.
+  **Dependencies** Independent.
   **Sizing** Known guide projections with explicit positive and negative checks.
   **Gate** Task + guide sync and gate parity tests.
   why → coherence `vintage-check-discovery`, coherence `gate-suite-reproduction` · guard 100, 102
