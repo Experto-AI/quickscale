@@ -82,3 +82,57 @@ class TestBlogSitemap:
         lastmods = root.findall(f".//{{{SITEMAP_NS}}}lastmod")
         assert len(lastmods) == 1
         assert lastmods[0].text
+
+    def test_sitemap_omits_unroutable_labels_and_posts(
+        self, client, author_user, system_org, blog_org_scope
+    ) -> None:
+        """Blank- and malformed-slug labels and posts leave the sitemap intact."""
+        with blog_org_scope(system_org):
+            category = Category.objects.create(name="Tech", organization=system_org)
+            blank_category = Category.objects.create(
+                name="日本語カテゴリ", organization=system_org
+            )
+            tag = Tag.objects.create(name="Python", organization=system_org)
+            blank_tag = Tag.objects.create(name="日本語タグ", organization=system_org)
+            assert blank_category.slug == ""
+            assert blank_tag.slug == ""
+            published = Post.objects.create(
+                title="Routable Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                category=category,
+                organization=system_org,
+            )
+            published.tags.add(tag)
+            blank = Post.objects.create(
+                title="Unroutable Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            Post.objects.filter(pk=blank.pk).update(slug="")
+            malformed_post = Post.objects.create(
+                title="Malformed Slug Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            Post.objects.filter(pk=malformed_post.pk).update(slug="legacy.slug")
+            malformed_category = Category.objects.create(
+                name="Malformed Category", organization=system_org
+            )
+            Category.objects.filter(pk=malformed_category.pk).update(slug="legacy.slug")
+
+        with blog_org_scope(None):
+            response = client.get(reverse("quickscale_blog:sitemap"))
+
+        assert response.status_code == 200
+        locations = _locations(response)
+        assert len(locations) == 4
+        assert "http://testserver/blog/" in locations
+        assert f"http://testserver{category.get_absolute_url()}" in locations
+        assert f"http://testserver{tag.get_absolute_url()}" in locations
+        assert f"http://testserver{published.get_absolute_url()}" in locations

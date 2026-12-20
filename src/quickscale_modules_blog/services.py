@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, NamedTuple, cast
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.core.files.storage import FileSystemStorage
 from django.core.files.uploadedfile import UploadedFile
@@ -41,7 +42,14 @@ from .exceptions import (
     BlogPublishError,
     BlogPublishValidationError,
 )
-from .models import BlogMediaAsset, Category, Post, Tag, _content_image_format
+from .models import (
+    _SLUG_TAKEN_MESSAGE,
+    BlogMediaAsset,
+    Category,
+    Post,
+    Tag,
+    _content_image_format,
+)
 
 
 def is_enabled() -> bool:
@@ -781,6 +789,15 @@ def create_published_post_from_payload(
             category=category,
             organization=organization,
         )
+    except ValidationError as exc:
+        messages = getattr(exc, "message_dict", {}).get("slug", [])
+        if _SLUG_TAKEN_MESSAGE in messages:
+            raise BlogPublishConflictError(
+                "Post already exists for generated slug"
+            ) from exc
+        raise BlogPublishValidationError(
+            {"title": messages[0] if messages else "Invalid slug"}
+        ) from exc
     except DatabaseError as exc:
         # The write ran in its own savepoint, so the conflict lookup below runs
         # on a usable transaction even when the caller is inside atomic().

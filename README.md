@@ -12,7 +12,7 @@ categories, tags, and optional RSS feeds.
 - Featured images with generated thumbnails.
 - A two-step automation API: upload images over HTTP, then publish Markdown posts with a
   featured-image reference.
-- An RSS feed of the latest 20 published posts when enabled.
+- An RSS feed of the latest 20 published posts with a routable slug when enabled.
 - Semantic HTML templates on the shared `qs_ui` kit partials, a content-only prose stylesheet for
   rendered Markdown, and SEO-friendly slugs.
 - Tenant-scoped through orgs' `TenantModel`; `orgs` is required alongside `blog`.
@@ -93,16 +93,24 @@ former bearer-token scheme (`BLOG_API_TOKENS`) is removed.
 ### RSS feed
 
 The default `blog/feed/` route exists only when `QS_BLOG_RSS_ENABLED` is true; it publishes the
-latest 20 published posts with full metadata.
+latest 20 published posts with a routable slug and full metadata.
 
 ### Sitemap and SEO
 
 The `blog/sitemap.xml` route lists the blog index, category and tag pages, and every published
-post. Each public view passes a `seo` context object (title, description, canonical URL, Open
+post with a routable slug. Posts whose slug is blank or otherwise unroutable are omitted from
+the index, category and tag pages, sitemap and feed. Categories and tags whose slug is blank
+or otherwise unroutable have no public URL, so
+they have no sitemap location and render as unlinked text on post cards and detail pages (their
+names still appear as feed categories). Publishing requires a
+usable slug from the slug field or the title, and the admin post list filters posts without a
+routable slug for repair. Each public view passes a `seo` context object (title, description, canonical URL, Open
 Graph fields and optional JSON-LD) to the shared `{% qs_head %}` head tag. Pages after the first
 carry `noindex` and point their canonical at the page-1 URL. A post detail page returns 404 for a
 slug that was never published, 410 Gone for a post that was published and then withdrawn, and 301
-to the current URL for a slug the post previously used.
+to the current URL for a slug the post previously used when the current slug is routable; a
+previously used slug of a post whose current slug is blank or otherwise unroutable returns
+410 until the post is repaired.
 
 ## URLs
 
@@ -272,6 +280,13 @@ Tier 1 settings, documented services, and template overrides survive normal modu
 Tier 2 subclassing survives minor updates while the documented contract holds. Never edit
 `modules/blog/`: `quickscale update` refuses a local edit unless `--allow-local-changes`, and
 managed wiring and island files are regenerated, never hand-edited.
+
+Projects overriding `templates/quickscale_blog/post_detail.html` must carry the taxonomy
+fallback into their copy when they update: reverse the category and tag URLs with
+`{% url ... as category_url %}` and `{% url ... as tag_url %}` and render the label name as
+unlinked text when the variable is empty, or adopt the shipped template. An override that
+still reverses the slug inline fails the whole detail page for a post whose category or tag
+has no routable slug.
 
 ### Development and support
 

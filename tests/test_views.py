@@ -115,6 +115,44 @@ class TestPostListView:
     # (rule 3) before a request runs; the view reads the value directly and
     # never falls back to a code default.
 
+    def test_post_list_omits_legacy_unroutable_posts(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """Legacy published posts without a routable slug leave the index usable."""
+        with blog_org_scope(system_org):
+            Post.objects.create(
+                title="Routable Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            blank = Post.objects.create(
+                title="Unroutable Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            Post.objects.filter(pk=blank.pk).update(slug="")
+            malformed = Post.objects.create(
+                title="Malformed Slug Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            Post.objects.filter(pk=malformed.pk).update(slug="legacy.slug")
+
+        with blog_org_scope(None):
+            response = client.get(reverse("quickscale_blog:post_list"))
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert "Routable Post" in html
+        assert "Unroutable Post" not in html
+        assert "Malformed Slug Post" not in html
+
 
 @pytest.mark.django_db
 class TestPostDetailView:
@@ -137,6 +175,66 @@ class TestPostDetailView:
             )
         assert response.status_code == 200
         assert "Test Post" in str(response.content)
+
+    def test_post_detail_renders_unlinked_labels_for_unroutable_taxonomy(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """Blank-slug category and tag render as text on the detail page."""
+        with blog_org_scope(system_org):
+            category = Category.objects.create(
+                name="日本語カテゴリ", organization=system_org
+            )
+            tag = Tag.objects.create(name="日本語タグ", organization=system_org)
+            assert category.slug == ""
+            assert tag.slug == ""
+            post = Post.objects.create(
+                title="Unroutable Taxonomy Detail Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                category=category,
+                organization=system_org,
+            )
+            post.tags.add(tag)
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=[post.slug])
+            )
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert "日本語カテゴリ" in html
+        assert "日本語タグ" in html
+        assert 'href="/blog/category/"' not in html
+        assert 'href="/blog/tag/"' not in html
+
+    def test_post_detail_links_routable_taxonomy(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """Category and tag links stay linked when their slugs reverse."""
+        with blog_org_scope(system_org):
+            category = Category.objects.create(name="Tech", organization=system_org)
+            tag = Tag.objects.create(name="Python", organization=system_org)
+            post = Post.objects.create(
+                title="Routable Taxonomy Detail Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                category=category,
+                organization=system_org,
+            )
+            post.tags.add(tag)
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=[post.slug])
+            )
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert 'href="/blog/category/tech/"' in html
+        assert 'href="/blog/tag/python/"' in html
 
     def test_post_detail_draft_not_found(
         self, client, author_user, system_org, blog_org_scope
@@ -203,6 +301,54 @@ class TestPostDetailView:
                 )
                 assert response.status_code == 301
                 assert response["Location"] == post.get_absolute_url()
+
+    def test_post_detail_unroutable_alias_410s_until_repaired(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """A historical slug of an unroutable post answers 410, then 301 once repaired."""
+        with blog_org_scope(system_org):
+            post = Post.objects.create(
+                title="東京",
+                slug="old-slug",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            post.slug = ""
+            post.save()
+            post.refresh_from_db()
+            assert post.slug == ""
+            assert post.slug_history == ["old-slug"]
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=["old-slug"])
+            )
+
+        assert response.status_code == 410
+
+        with blog_org_scope(system_org):
+            post.slug = "repaired-slug"
+            post.save()
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=["old-slug"])
+            )
+
+        assert response.status_code == 301
+        assert response["Location"] == "/blog/post/repaired-slug/"
+
+        with blog_org_scope(system_org):
+            Post.objects.filter(pk=post.pk).update(slug="legacy.slug")
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=["old-slug"])
+            )
+
+        assert response.status_code == 410
 
     def test_post_detail_renamed_slug_of_hidden_post_returns_410(
         self, client, author_user, system_org, blog_org_scope
@@ -821,6 +967,40 @@ class TestCategoryListView:
         assert response.context["paginator"].per_page == 2
         assert len(response.context["page_obj"].object_list) == 2
 
+    def test_category_list_omits_legacy_blank_slug_posts(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """A category page leaves legacy blank-slug posts out of its cards."""
+        with blog_org_scope(system_org):
+            category = Category.objects.create(name="Tech", organization=system_org)
+            Post.objects.create(
+                title="Routable Category Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                category=category,
+                organization=system_org,
+            )
+            blank = Post.objects.create(
+                title="Unroutable Category Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                category=category,
+                organization=system_org,
+            )
+            Post.objects.filter(pk=blank.pk).update(slug="")
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:category_list", args=[category.slug])
+            )
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert "Routable Category Post" in html
+        assert "Unroutable Category Post" not in html
+
     def test_category_list_view_nonexistent(self, client):
         """Test category list with nonexistent slug returns 404"""
         response = client.get(
@@ -891,6 +1071,38 @@ class TestTagListView:
         assert response.status_code == 200
         assert response.context["paginator"].per_page == 2
         assert len(response.context["page_obj"].object_list) == 2
+
+    def test_tag_list_omits_legacy_blank_slug_posts(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """A tag page leaves legacy blank-slug posts out of its cards."""
+        with blog_org_scope(system_org):
+            tag = Tag.objects.create(name="Python", organization=system_org)
+            valid = Post.objects.create(
+                title="Routable Tag Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            valid.tags.add(tag)
+            blank = Post.objects.create(
+                title="Unroutable Tag Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            blank.tags.add(tag)
+            Post.objects.filter(pk=blank.pk).update(slug="")
+
+        with blog_org_scope(None):
+            response = client.get(reverse("quickscale_blog:tag_list", args=[tag.slug]))
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert "Routable Tag Post" in html
+        assert "Unroutable Tag Post" not in html
 
     def test_tag_list_view_nonexistent(self, client):
         """Test tag list with nonexistent slug returns 404"""
