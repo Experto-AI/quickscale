@@ -257,8 +257,10 @@ recoverable from version control.
    With `.railway/railway.py` present, `quickscale apply` does not submit a Railway
    upload, even on a checkout retaining a legacy link entry; the guarded deploy in
    step 5 is the upload path.
-5. From a clean tree, run `railway config plan --file .railway/railway.py --environment
-   <environment-id>` and read the whole plan. Stop before invoking the deploy when
+5. From a clean tree, run `railway config plan --json --file .railway/railway.py --environment
+   <environment-id>` and read the whole structured plan — the same `--json` response
+   the deploy validates, so an unsupported structured response stops the preview
+   instead of the deploy after its variable writes. Stop before invoking the deploy when
    the preview failed, is destructive or out of contract, or the target cannot be
    proved: the deploy's internal plan refusal runs after its variable writes, so
    this preview gate comes first. Then run `quickscale deploy railway`. Before that
@@ -319,7 +321,9 @@ clears it with `railway config migrate cutover --service <app-service-name>`
 — the exact declared service name, not its ID, because the cutover flag matches by name in
 the linked environment — only after step 3 proves the inheritance scope and the
 migration/handoff record contains recorded authorization for the selected environment
-and every affected inheriting environment (stop if any is missing), retaining the
+and every affected inheriting environment (stop if any is missing), with every affected
+target's baseline captured or verified before confirming the clear and verified again
+after any undo, retaining the
 `<environment-id>-<app-service-id>.cac-migration.json` archive (`railway config plan`
 refuses while a path is set), and stops if the clear fails. Before any IaC plan or apply, the operator completes the
 runtime-role setup and the `QS_RUNTIME_DB_URL` write from the deploy guide's manual

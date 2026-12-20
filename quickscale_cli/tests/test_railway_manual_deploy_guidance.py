@@ -631,11 +631,16 @@ def test_generated_handoff_routes_through_recovery_and_preview_gates() -> None:
             "capture the same-target recovery record"
         )
         assert deploy.index("capture the same-target recovery record") < deploy.index(
-            "pass a same-target `railway config plan` preview"
+            "pass a same-target structured preview (`railway config plan --json`) under Existing Services step 5"
         )
         assert deploy.index(
-            "pass a same-target `railway config plan` preview"
+            "pass a same-target structured preview (`railway config plan --json`) under Existing Services step 5"
         ) < deploy.index("The deploy prints the config plan")
+        assert deploy.index(
+            "every affected inheritor's immutable baseline captured or verified "
+            "before confirming"
+        ) < deploy.index("retain the `.railway/.cac-migration.json` snapshot")
+        assert "verified again after any undo" in deploy
 
 
 def test_rollback_cases_are_exclusive_and_preserve_the_first_baseline() -> None:
@@ -658,3 +663,99 @@ def test_rollback_cases_are_exclusive_and_preserve_the_first_baseline() -> None:
         "That first record per target stays unchanged as the rollback baseline"
         in step_nine
     )
+
+
+def test_phase5_step_one_and_checklist_reuse_a_standing_baseline() -> None:
+    """Phase 5 step 1 never recaptures a baseline after a target mutation."""
+    procedure = _normalized(PROCEDURE.read_text(encoding="utf-8"))
+    step_one = procedure.split("1. Before disabling auto-deploy", 1)[1].split(
+        "2. From", 1
+    )[0]
+    assert "reuse the standing baseline" in step_one
+    assert (
+        "capture the same-target recovery baseline for every service only when "
+        "a record does not exist yet for it and no mutation has happened on "
+        "that target" in step_one
+    )
+    assert "instead of recapturing" in step_one
+    assert step_one.index("reuse the standing baseline") < step_one.index(
+        "disable the platform's auto-deploy"
+    )
+
+    checklist = procedure.split("Phase 5 — Deploy (operator)", 1)[1]
+    baseline_item = checklist.split(
+        "[ ] Same-target recovery baseline captured before the first remote mutation",
+        1,
+    )[1].split("[ ]", 1)[0]
+    assert "reuse the standing baseline on a restart" in baseline_item
+    assert "only when no mutation has happened on that target" in baseline_item
+    assert "instead of recapturing" in baseline_item
+
+
+def test_phase5_checklist_gates_clear_on_every_inheritor_baseline() -> None:
+    """The checklist requires every inheritor baseline before confirming a clear."""
+    procedure = _normalized(PROCEDURE.read_text(encoding="utf-8"))
+    checklist = procedure.split("Phase 5 — Deploy (operator)", 1)[1]
+    cutover_item = checklist.split(
+        "[ ] Intended environment linked and proved active", 1
+    )[1].split("[ ] Preview gate", 1)[0]
+    baseline_at = cutover_item.index(
+        "every affected inheritor's immutable baseline captured or verified "
+        "before confirming"
+    )
+    assert baseline_at < cutover_item.index("stored Config File path cleared")
+    assert "verified again after any undo" in cutover_item
+
+
+def test_unprovable_plan_diagnostic_upgrades_before_preview() -> None:
+    """The unprovable-plan refusal upgrades the CLI before the preview it enables."""
+    import click
+
+    from quickscale_cli.commands._deploy_service_config import (
+        _render_and_refuse_railway_plan,
+    )
+
+    with pytest.raises(click.ClickException) as excinfo:
+        _render_and_refuse_railway_plan("not structured json", "app-service")
+
+    message = " ".join(str(excinfo.value).split())
+    assert message.index("upgrade or fix the Railway CLI") < message.index(
+        "fresh same-target preview"
+    )
+    assert message.index("fresh same-target preview") < message.index("then re-run")
+    assert "on the CLI version the retry will run" in message
+
+
+def test_adoption_guidance_sites_carry_the_same_baseline_gates() -> None:
+    """Manual, rehearsal and preview surfaces state the owning guide's gates."""
+    settings = _normalized(SERVICE_SETTINGS.read_text(encoding="utf-8"))
+    manual = settings.split("## Manual Deployments", 1)[1].split("## Why", 1)[0]
+    assert manual.index(
+        "every affected target's baseline captured or verified before confirming"
+    ) < manual.index(
+        "retaining the `<environment-id>-<app-service-id>.cac-migration.json`"
+    )
+    assert "verified again after any undo" in manual
+
+    step_five = settings.split("5. From a clean tree, run", 1)[1].split("6. Record", 1)[
+        0
+    ]
+    assert "railway config plan --json --file .railway/railway.py" in step_five
+
+    guide = _normalized(GUIDE.read_text(encoding="utf-8"))
+    rehearsal = guide.split("## Rehearse Railway IaC Adoption Offline", 1)[1].split(
+        "## Quick Start", 1
+    )[0]
+    assert "Before the earliest remote mutation" in rehearsal
+    assert rehearsal.index("auto-deploy disable") < rehearsal.index(
+        "captures the same-target recovery record"
+    )
+
+    procedure = _normalized(PROCEDURE.read_text(encoding="utf-8"))
+    assert "measured declared values == contract" not in procedure
+    preview_item = procedure.split(
+        "[ ] Preview gate passed before invoking deploy:", 1
+    )[1].split("[ ]", 1)[0]
+    assert "structured (`--json`) `railway config plan` preview" in preview_item
+    maintenance = procedure.split("### Maintenance checklist", 1)[1]
+    assert "exact differences recorded" in maintenance

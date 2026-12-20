@@ -401,9 +401,10 @@ def _render_and_refuse_railway_plan(
         return click.ClickException(
             "Railway config plan returned output the deploy cannot prove safe "
             f"({detail}); nothing was applied. Reconcile every remote effect "
-            "that ran against the recovery baseline and pass a fresh same-target "
-            "preview (stop on a failed, destructive, out-of-contract or unproved "
-            f"preview), upgrade the Railway CLI, then re-run '{retry}'."
+            "that ran against the recovery baseline, upgrade or fix the Railway "
+            "CLI, then pass a fresh same-target preview on the CLI version the "
+            "retry will run (stop on a failed, destructive, out-of-contract or "
+            f"unproved preview), then re-run '{retry}'."
         )
 
     try:

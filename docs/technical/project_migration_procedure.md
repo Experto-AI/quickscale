@@ -494,11 +494,17 @@ environment.
 
 Prepare:
 
-1. Before disabling auto-deploy — the first remote preparation mutation — capture the
-   same-target recovery baseline for every service (live settings readback fields,
+1. Before disabling auto-deploy — the first remote preparation mutation — reuse the
+   standing baseline for every service that already has one on a restart; capture
+   the same-target recovery baseline for every service only when a record does not
+   exist yet for it and no mutation has happened on that target (otherwise stop and
+   name the recovery step instead of recapturing — record the current state as a
+   labelled verification snapshot and reconstruct the baseline from the
+   dashboard/records before relying on it for rollback). A captured baseline
+   carries the live settings readback fields,
    a SHA-256 digest per variable never the value, volume mounts, source and stored
    Config File path states, auto-deploy trigger state, and generated-domain
-   state), prove every existing value about to be overwritten or removed exactly
+   state. Prove every existing value about to be overwritten or removed exactly
    restorable from a secured source, and inventory variable names and mounts
    against the expected set; stop on any unexpected or unproved entry or
    unprovable restore. Then disable the platform's auto-deploy on every service
@@ -941,15 +947,15 @@ Swap
 
 Phase 5 — Deploy (operator)
 [ ] Rollback rehearsed on a non-production environment
-[ ] Same-target recovery baseline captured before the first remote mutation (auto-deploy disable included): settings fields, per-variable digests never values, mounts, source/path states, trigger state, domain state; every overwritten value proven restorable from a secured source; variable-name/volume inventory stopping on unexpected or unproved entries
+[ ] Same-target recovery baseline captured before the first remote mutation (auto-deploy disable included): settings fields, per-variable digests never values, mounts, source/path states, trigger state, domain state; every overwritten value proven restorable from a secured source; variable-name/volume inventory stopping on unexpected or unproved entries; reuse the standing baseline on a restart for a target that already has one, capture a new record only when no mutation has happened on that target, and otherwise stop for the named recovery instead of recapturing
 [ ] Auto-deploy disabled on every service before any push; PR reviewed and approved
 [ ] Every service (develop included) has runtime role vars, every enabled module's vendor credential (incl. required modules), storage — every variable write pinned to the proved IDs with --skip-deploys; STOP before any variable removal (retired names included): Railway 5.78 variable delete accepts no --skip-deploys and triggers a deployment, so removal is a separately gated operator action taken only when that deployment is safe
 [ ] Live email delivery configured
 [ ] Every deployed database (develop too) dumped, django_migrations apps listed, predeploy.sh rehearsed on a copy; upgraded schema == fresh install's
 [ ] Serving-preflight launcher step adopted; CLI with pre-upload credential refusal
 [ ] make prod-local green before each attempt
-[ ] Intended environment linked and proved active before any deployment via the `isLinked: true` entry of `railway environment list --json` (with `.railway/railway.py` present and no `.railway/railway.ts` beside it); `railway-sdk` installed; project/environment/service IDs recorded beforehand; stored Config File path cleared with `railway config migrate cutover --service <app-service-name>` (exact declared name, not ID) only when set and after the inheritance-scope check proves every affected environment and the migration/handoff record contains recorded authorization for the selected environment and each affected inheritor, stopping if scope or that recorded authorization is missing from the record (stored path recorded first); each `.railway/.cac-migration.json` snapshot archived as `<environment-id>-<app-service-id>.cac-migration.json` before the next cutover; same-target recovery record and variable-name/volume inventory captured before the first variable write, stopping on unexpected or unproved entries (separate from the inheritance proof in the same item and from the plan refusal)
-[ ] Preview gate passed before invoking deploy: same-target `railway config plan` preview successful, non-destructive and in-contract, target proved — stop otherwise (the CLI's internal plan refusal runs after its variable writes; this item is separate from the post-apply evidence recorded below)
+[ ] Intended environment linked and proved active before any deployment via the `isLinked: true` entry of `railway environment list --json` (with `.railway/railway.py` present and no `.railway/railway.ts` beside it); `railway-sdk` installed; project/environment/service IDs recorded beforehand; every affected inheritor's immutable baseline captured or verified before confirming the clear and verified again after any undo; stored Config File path cleared with `railway config migrate cutover --service <app-service-name>` (exact declared name, not ID) only when set and after the inheritance-scope check proves every affected environment and the migration/handoff record contains recorded authorization for the selected environment and each affected inheritor, stopping if scope or that recorded authorization is missing from the record (stored path recorded first); each `.railway/.cac-migration.json` snapshot archived as `<environment-id>-<app-service-id>.cac-migration.json` before the next cutover; same-target recovery record and variable-name/volume inventory captured before the first variable write, stopping on unexpected or unproved entries (separate from the inheritance proof in the same item and from the plan refusal)
+[ ] Preview gate passed before invoking deploy: same-target structured (`--json`) `railway config plan` preview successful, non-destructive and in-contract, target proved — stop otherwise (the CLI's internal plan refusal runs after its variable writes; this item is separate from the post-apply evidence recorded below)
 [ ] First deploy per service via quickscale deploy railway; printed environment ID checked
 [ ] Same-target live settings readback on verified project/environment/service IDs matched against the contract recorded as the settings proof; config plan (no destroy) and apply output recorded as apply evidence only
 [ ] django_site domain set on a fresh database; service restarted
@@ -965,7 +971,7 @@ Phase 7 — Close
 
 ```
 [ ] Branch created
-[ ] Railway IaC file adopted locally (`.railway/railway.py` present) and `railway-sdk` installed in the deploy environment, before any update/apply; offline parity recorded in `CUTOVER.md` (measured declared values == contract == last recorded readback, declaration-only fields recorded as such; no competing root or `.ts` config; same-target variable-name and volume inventory and independent inheritance proof before any clear or apply, with the plan refusal as a separate gate)
+[ ] Railway IaC file adopted locally (`.railway/railway.py` present) and `railway-sdk` installed in the deploy environment, before any update/apply; offline parity recorded in `CUTOVER.md` (measured declared values match the contract, last recorded readback quoted with exact differences recorded, declaration-only fields recorded as such; no competing root or `.ts` config; same-target variable-name and volume inventory and independent inheritance proof before any clear or apply, with the plan refusal as a separate gate)
 [ ] `posthog-js` SDK refresh adopted (raised floor and updated lockfile)
 [ ] Analytics cutover adopted where Analytics is installed or being added
     (`posthog_host` required when enabled, settings composition, browser reader

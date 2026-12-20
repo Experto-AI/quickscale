@@ -94,9 +94,10 @@ An existing project adopts `.railway/railway.py` by rehearsal before its first
 deploy: prepare the patch on a project branch, run the offline preflight and record
 plan parity against the contract and the last verified live readback in the project's
 migration/handoff record, and keep the rollback route beside the record. The
-rehearsal makes no Railway call and records no adoption step. Before the first
-deploy's variable writes — which precede its IaC apply — the operator captures
-the same-target recovery record (per-variable digests, never values, mounts, and
+rehearsal makes no Railway call and records no adoption step. Before the earliest
+remote mutation — auto-deploy disable, source detachment, Config File clear, or
+variable write, whichever the path runs first — the operator captures the
+same-target recovery record (per-variable digests, never values, mounts, and
 source/path states) and stops on any unexpected inventory entry. The first
 deploy's plan, inheritance proof and same-target readback remain the live gates,
 and rollback follows the furthest remote effect, including pre-apply variable
