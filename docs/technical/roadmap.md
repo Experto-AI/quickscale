@@ -216,8 +216,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST66 | Prove the browser actually consumes analytics configuration | 1 | QST65 | Required |
 | QST60 | Move Storage inventory transaction scope into support | 2 | QST59 | Required |
 | QST67 | Check build integrations at owned boundaries | 1 | QST66 | Required |
-| QST61 | Check nested collection response shape | 1 | — | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST48, QST39, QST49, QST50, QST42, QST31, QST45, QST41, QST62, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST48, QST39, QST49, QST50, QST42, QST31, QST45, QST41, QST62, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST67 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -225,30 +224,30 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 A dash means no open prerequisite. Each wave is a feasible set of concurrent deliveries, with no global barrier.
 Run one delivery per track, skip blocked work only after reordering and syncing, and serialize merges.
-Track 1 proceeds to check nested collection response shape, Track 2 proceeds to Listings routes and filter metadata, and Track 3 proceeds to expose partial media sync to automation.
+Track 1 proceeds to finish apply adoption under the selected lock, Track 2 proceeds to Listings routes and filter metadata, and Track 3 proceeds to expose partial media sync to automation.
 Run shared validation on the merged baseline.
 
 ### Track board
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | QST61 → QST48 → QST49 → QST50 → QST31 → QST63 → QST65 → QST66 → QST67 → QST71 | QST72 |
+| 1 | — | QST48 → QST49 → QST50 → QST31 → QST63 → QST65 → QST66 → QST67 → QST71 | QST72 |
 | 2 | — | QST45 → QST47 → QST58 → QST75 → QST59 → QST53 → QST60 | QST74 |
 | 3 | — | QST39 → QST42 → QST41 → QST54 → QST51 → QST52 | QST73 |
 | 4 | — | QST56 → QST68 → QST62 → QST64 → QST19 | QST29 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► QST61 → QST48 … QST71 ► QST72
+Track 1: — ► QST48 → QST49 … QST71 ► QST72
 Track 2: — ► QST45 → QST47 … QST60 ► QST74
 Track 3: — ► QST39 → QST42 … QST52 ► QST73
 Track 4: — ► QST56 → QST68 … QST19 ► QST29
-Next ready work: QST61 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST61 | yes: no open dependency | yes: no open dependency | task + HTTP convention and collection tests | clean review in queue | — |
+| 1 | QST48 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task + vintage + staged apply recovery | clean review in queue | — |
 | 2 | QST45 | in progress in `quickscale-wt-track2` (dirty tree) | — | task + Listings views, sitemap and public-pages browser spec | clean review in queue | — |
 | 3 | QST39 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + Django and CLI media command tests | clean review in queue | — |
 | 4 | QST56 | in progress in `quickscale-wt-track4` (dirty tree) | — | release + gate parity and provisioning harnesses | clean review in queue | — |
@@ -286,8 +285,7 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 | QST66 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST65 | L |
 | QST60 | coherence `command-off-refusal-and-atomic` · gaps 99 | 2-full | 2 | QST59 | L |
 | QST67 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 1 | QST66 | M |
-| QST61 | coherence `http-api-shape` · gaps 77 | 2-full | 1 | — | M |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST48, QST39, QST49, QST50, QST42, QST31, QST45, QST41, QST62, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67 | N |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST48, QST39, QST49, QST50, QST42, QST31, QST45, QST41, QST62, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST67 | N |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | O |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | O |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | O |
@@ -352,14 +350,7 @@ policy. The default threat model in Rules applies throughout.
 
 - [x] **QST37 — Reject package disagreement across lifecycle commands. Tier 2-full, Track 1.**
 
-- [ ] **QST61 — Check nested collection response shape. Tier 2-full, Track 1.**
-  Before publication. **Scope** Discover router GET actions and enforce pagination for single-collection envelopes independently of ordering.
-  **Files** `scripts/module_conventions/_routes_http_api_rules.py`, `quickscale_core/tests/test_collection_ordering_contract.py`.
-  **Acceptance** Reject an ordered unpaged list envelope. Accept both current CRM actions and the composite Orgs document. No response format changes.
-  **Dependencies** Independent.
-  **Sizing** Discover router action shapes and distinguish composite documents.
-  **Gate** Task + HTTP convention and collection tests.
-  why → coherence `http-api-shape` · guard 77
+- [x] **QST61 — Check nested collection response shape. Tier 2-full, Track 1.**
 
 - [ ] **QST48 — Finish apply adoption under the selected lock. Tier 2-full, Track 1.**
   Before publication. **Scope** Complete the remaining C3a preflight and record paths. Reuse the C2 completion predicate and carry confirmation through staged recovery retry.
@@ -761,7 +752,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 | Production local media (arch `production-local-media-flag`) | 1 | D10 confirms both sites serve public assets only; carau-web processes files in the browser and stores no uploads. Revisit the local-media exception when a site plans uploads that change its deployment assumptions. A private upload triggers the signed-link or separate-storage decision before it ships. |
 | Saved-report restore source (arch `restore-source-evidence-unbound`) | 3 | A replacement restore from a saved report/archive pair that was not exported together from one catalog capture. M5 drills use catalog-backed artifacts or a pair exported together. On promotion: pass the report fingerprint through both adapters to the archive materializer and refuse a mismatch before target effects (option 1, Tier 2-full). |
 | Multi-language support in core and kit | 1 | Decided 2026-12-14: a browser-language suggestion banner, no geolocation or automatic redirect. Trigger: carau-web has one tool working in two languages. On promotion: confirm the proposed ownership and scope, then move `hreflang` alternates, the language switcher, the banner and `<html lang>` here, and settle the `Vary: Accept-Language` and kit-text gaps; adopt in experto-ai-web and bap-web after their 0.90 cutovers. Translating listings and blog posts is a separate, undesigned question. Plan: [shared-design-system.md](../planning/shared-design-system.md#multi-language-plan). |
-| Coherence policy questions and companion leads | 1–4 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Revisit contract `minimum` semantics before any historical pin sweep that would change compatibility (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a site-owned override preventing the Billing and Forms fixes from reaching the site (the site ports; the procedure's [port and configuration](project_migration_procedure.md#port-and-configuration) edge cases name the masking surfaces). The `http-api-shape` coverage watch stays. |
+| Coherence policy questions and companion leads | 1–4 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Revisit contract `minimum` semantics before any historical pin sweep that would change compatibility (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a site-owned override preventing the Billing and Forms fixes from reaching the site (the site ports; the procedure's [port and configuration](project_migration_procedure.md#port-and-configuration) edge cases name the masking surfaces). |
 | Release artifacts (arch `independently-rebuilt-release-candidates`) | 3 | Every planned slice landed (SA544–SA548, SA577, SA580), but the 0.90.0 TestPyPI upload failed because three projects did not exist there (`5faf619aa` added `make release-tag-check` for it), so the full build-once, TestPyPI-confirmed promotion has not yet run end to end. Close the finding when the v0.91 publication's Phase 7 closeout matches every release file on both indexes; promote to a task if it does not. |
 
 - External volume aliases declared only by a disabled Compose profile are outside the effective model used by `down --volumes`; a managed and external alias sharing a physical name is not protected until that profile is active. (found in SA509)

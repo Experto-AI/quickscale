@@ -9,6 +9,11 @@ from __future__ import annotations
 
 import ast
 
+from scripts.module_conventions._routes_http_api_actions import (
+    _action_answers_unpaged_collection,
+    _find_get_actions,
+    _method_returns_a_collection,
+)
 from scripts.module_conventions._routes_view_index import (
     _base_name,
     _base_view_target,
@@ -620,38 +625,6 @@ def _find_handler(
     return None
 
 
-def _method_returns_a_collection(
-    method: ast.FunctionDef | ast.AsyncFunctionDef,
-) -> bool:
-    """
-    Return whether a handler body answers with a collection shape.
-
-    A paginated bare list answers through ``get_paginated_response``; an
-    unpaginated collection answers a bare list or a one-list-key document
-    (the orgs ``{"organizations": [...]}`` envelope).  A multi-key document is
-    a composite, and a one-key scalar document is a detail; neither is claimed.
-    """
-    for node in ast.walk(method):
-        if not isinstance(node, ast.Return) or not isinstance(node.value, ast.Call):
-            continue
-        callee = _call_func_name(node.value)
-        if callee is None:
-            continue
-        callee_name = callee.rsplit(".", 1)[-1]
-        if callee_name == "get_paginated_response":
-            return True
-        if callee_name != "Response" or not node.value.args:
-            continue
-        body = node.value.args[0]
-        if isinstance(body, (ast.List, ast.ListComp)):
-            return True
-        if isinstance(body, ast.Dict) and len(body.keys) == 1:
-            value = body.values[0]
-            if isinstance(value, (ast.List, ast.ListComp)):
-                return True
-    return False
-
-
 def _view_is_a_collection(
     view_name: str,
     serves_list_route: bool,
@@ -701,22 +674,50 @@ def _collection_route_violations(module: Module) -> list[str]:
     action and an upload endpoint are accepted.  A collection must declare a
     ``pagination_class`` somewhere in its ancestry; the separate declaration
     check grades whether the class actually subclasses core's paginator.
+
+    A router GET action on a mounted view is discovered the same way (gap
+    77): when it answers a bare list or a one-list-key document it is a
+    collection the host view's paginator declaration does not page, so the
+    action itself must page independently of any ordering its queryset
+    carries — a bare list built from a ``paginate_queryset`` result, or a
+    ``get_paginated_response`` around such data.  A one-list-key envelope in
+    an action is claimed for detection and fails even when its data is
+    paged, because a paged list answers a bare list.  A multi-key composite
+    document and a POST-only action are not claimed.
     """
     classes, _view_names, bindings, _aliases = _view_class_index(module)
     violations: list[str] = []
     reported: set[str] = set()
+    reported_actions: set[tuple[str, str]] = set()
+    actions_by_view: dict[str, list[tuple[ast.FunctionDef | ast.AsyncFunctionDef, str]]] = {}
     for route, view_name, serves_list_route in _mounted_api_candidates(module):
-        if view_name in reported:
-            continue
-        if not _view_is_a_collection(view_name, serves_list_route, classes, bindings):
-            continue
-        if _view_declares_pagination(view_name, classes, set()):
-            continue
-        reported.add(view_name)
         rel = classes[view_name][1] if view_name in classes else "urls.py"
-        violations.append(
-            f"rule 9: {module.name}: {rel} collection route {route!r} "
-            f"({view_name}) must paginate through core's PlainListPagination "
-            "and declare its <THING>_PER_PAGE setting"
-        )
+        if view_name not in reported and _view_is_a_collection(
+            view_name, serves_list_route, classes, bindings
+        ):
+            if not _view_declares_pagination(view_name, classes, set()):
+                reported.add(view_name)
+                violations.append(
+                    f"rule 9: {module.name}: {rel} collection route {route!r} "
+                    f"({view_name}) must paginate through core's PlainListPagination "
+                    "and declare its <THING>_PER_PAGE setting"
+                )
+        if view_name not in actions_by_view:
+            found: list[tuple[ast.FunctionDef | ast.AsyncFunctionDef, str]] = []
+            _find_get_actions(view_name, classes, set(), found, set())
+            actions_by_view[view_name] = found
+        for method, owner in actions_by_view[view_name]:
+            key = (view_name, method.name)
+            if key in reported_actions:
+                continue
+            reported_actions.add(key)
+            if not _action_answers_unpaged_collection(method):
+                continue
+            owner_rel = classes[owner][1] if owner in classes else rel
+            violations.append(
+                f"rule 9: {module.name}: {owner_rel} collection route {route!r} "
+                f"({view_name}.{method.name}) must paginate through core's "
+                "PlainListPagination as a bare list and declare its "
+                "<THING>_PER_PAGE setting"
+            )
     return violations

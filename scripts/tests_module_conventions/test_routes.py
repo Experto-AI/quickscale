@@ -1964,6 +1964,216 @@ def test_router_list_route_without_pagination_fails() -> None:
     )
 
 
+def test_router_get_action_collection_controls() -> None:
+    """Rule 9 discovers router GET actions and pages them in the action (gap 77)."""
+    module = _golden_module()
+    urls = (
+        "from django.urls import include, path\n"
+        "from rest_framework.routers import DefaultRouter\n\n"
+        "from . import views\n\n"
+        'app_name = "quickscale_demo"\n\n'
+        "router = DefaultRouter()\n"
+        'router.register(r"widgets", views.WidgetViewSet, basename="widget")\n\n'
+        "urlpatterns = [path('api/', include(router.urls))]\n"
+    )
+    unpaginated_envelope = (
+        "from quickscale_core.runtime import PlainListPagination\n"
+        "from rest_framework.decorators import action\n"
+        "from rest_framework.response import Response\n"
+        "from rest_framework.viewsets import ModelViewSet\n\n\n"
+        "class DemoPagination(PlainListPagination):\n"
+        "    page_size_setting = 'QUICKSCALE_DEMO_PER_PAGE'\n\n\n"
+        "class WidgetViewSet(ModelViewSet):\n"
+        "    queryset = []\n"
+        "    pagination_class = DemoPagination\n\n"
+        "    @action(detail=True, methods=['get'])\n"
+        "    def notes(self, request, pk=None):\n"
+        "        notes = Widget.objects.filter(owner=request.user).order_by("
+        "'-created_at', 'pk')\n"
+        "        return Response({'items': [item.name for item in notes]})\n"
+    )
+
+    def _module_with(views: str):
+        return _with_files(module, urls=urls, views=views)
+
+    ordered_unpaged = _module_with(unpaginated_envelope)
+    assert any(
+        "WidgetViewSet.notes" in violation and "must paginate" in violation
+        for violation in _violations(checker.rule_9_http_apis, ordered_unpaged)
+    )
+
+    bare_list = _module_with(
+        unpaginated_envelope.replace(
+            "return Response({'items': [item.name for item in notes]})",
+            "return Response([item.name for item in notes])",
+        )
+    )
+    assert any(
+        "WidgetViewSet.notes" in violation and "must paginate" in violation
+        for violation in _violations(checker.rule_9_http_apis, bare_list)
+    )
+
+    serializer_envelope = _module_with(
+        unpaginated_envelope.replace(
+            "        return Response({'items': [item.name for item in notes]})\n",
+            "        serializer = WidgetSerializer(notes, many=True)\n"
+            "        return Response({'items': serializer.data})\n",
+        )
+    )
+    assert any(
+        "WidgetViewSet.notes" in violation and "must paginate" in violation
+        for violation in _violations(checker.rule_9_http_apis, serializer_envelope)
+    )
+
+    unused_page = _module_with(
+        unpaginated_envelope.replace(
+            "        return Response({'items': [item.name for item in notes]})\n",
+            "        paginator = DemoPagination()\n"
+            "        page = paginator.paginate_queryset(notes, request, view=self)\n"
+            "        return Response({'items': [item.name for item in notes]})\n",
+        )
+    )
+    assert any(
+        "WidgetViewSet.notes" in violation and "must paginate" in violation
+        for violation in _violations(checker.rule_9_http_apis, unused_page)
+    )
+
+    paginated_action = _module_with(
+        unpaginated_envelope.replace(
+            "        return Response({'items': [item.name for item in notes]})\n",
+            "        paginator = DemoPagination()\n"
+            "        page = paginator.paginate_queryset(notes, request, view=self)\n"
+            "        serializer = WidgetSerializer(page, many=True)\n"
+            "        return paginator.get_paginated_response(serializer.data)\n",
+        )
+    )
+    assert _violations(checker.rule_9_http_apis, paginated_action) == []
+
+    paginated_envelope = _module_with(
+        unpaginated_envelope.replace(
+            "        return Response({'items': [item.name for item in notes]})\n",
+            "        paginator = DemoPagination()\n"
+            "        page = paginator.paginate_queryset(notes, request, view=self)\n"
+            "        serializer = WidgetSerializer(page, many=True)\n"
+            "        return Response({'items': serializer.data})\n",
+        )
+    )
+    assert any(
+        "WidgetViewSet.notes" in violation and "must paginate" in violation
+        for violation in _violations(checker.rule_9_http_apis, paginated_envelope)
+    )
+
+    body_variable_envelope = _module_with(
+        unpaginated_envelope.replace(
+            "        return Response({'items': [item.name for item in notes]})\n",
+            "        body = {'items': [item.name for item in notes]}\n"
+            "        return Response(body)\n",
+        )
+    )
+    assert any(
+        "WidgetViewSet.notes" in violation and "must paginate" in violation
+        for violation in _violations(checker.rule_9_http_apis, body_variable_envelope)
+    )
+
+    keyword_body_envelope = _module_with(
+        unpaginated_envelope.replace(
+            "        return Response({'items': [item.name for item in notes]})\n",
+            "        return Response(data={'items': [item.name for item in notes]})\n",
+        )
+    )
+    assert any(
+        "WidgetViewSet.notes" in violation and "must paginate" in violation
+        for violation in _violations(checker.rule_9_http_apis, keyword_body_envelope)
+    )
+
+    paginated_keyword_response = _module_with(
+        unpaginated_envelope.replace(
+            "        return Response({'items': [item.name for item in notes]})\n",
+            "        paginator = DemoPagination()\n"
+            "        page = paginator.paginate_queryset(notes, request, view=self)\n"
+            "        serializer = WidgetSerializer(page, many=True)\n"
+            "        return paginator.get_paginated_response(data=serializer.data)\n",
+        )
+    )
+    assert _violations(checker.rule_9_http_apis, paginated_keyword_response) == []
+
+    for helper_call in (
+        "return paginator.get_paginated_response({'items': serializer.data})\n",
+        "return paginator.get_paginated_response(data={'items': serializer.data})\n",
+    ):
+        envelope_via_helper = _module_with(
+            unpaginated_envelope.replace(
+                "        return Response({'items': [item.name for item in notes]})\n",
+                "        paginator = DemoPagination()\n"
+                "        page = paginator.paginate_queryset(notes, request, view=self)\n"
+                "        serializer = WidgetSerializer(page, many=True)\n"
+                f"        {helper_call}",
+            )
+        )
+        assert any(
+            "WidgetViewSet.notes" in violation and "must paginate" in violation
+            for violation in _violations(checker.rule_9_http_apis, envelope_via_helper)
+        )
+
+    composite_document = _module_with(
+        unpaginated_envelope.replace(
+            "        return Response({'items': [item.name for item in notes]})\n",
+            "        return Response({'items': [], 'total': 0, 'detail': {}})\n",
+        )
+    )
+    assert _violations(checker.rule_9_http_apis, composite_document) == []
+
+    post_only_action = _module_with(
+        unpaginated_envelope.replace("methods=['get']", "methods=['post']")
+    )
+    assert _violations(checker.rule_9_http_apis, post_only_action) == []
+
+    for helper_call in (
+        "return Response({'items': page})\n",
+        "return paginator.get_paginated_response({'items': page})\n",
+        "return paginator.get_paginated_response(data={'items': page})\n",
+    ):
+        direct_page_envelope = _module_with(
+            unpaginated_envelope.replace(
+                "        return Response({'items': [item.name for item in notes]})\n",
+                "        paginator = DemoPagination()\n"
+                "        page = paginator.paginate_queryset(notes, request, view=self)\n"
+                f"        {helper_call}",
+            )
+        )
+        assert any(
+            "WidgetViewSet.notes" in violation and "must paginate" in violation
+            for violation in _violations(checker.rule_9_http_apis, direct_page_envelope)
+        )
+
+    bare_page = _module_with(
+        unpaginated_envelope.replace(
+            "        return Response({'items': [item.name for item in notes]})\n",
+            "        paginator = DemoPagination()\n"
+            "        page = paginator.paginate_queryset(notes, request, view=self)\n"
+            "        return Response(page)\n",
+        )
+    )
+    assert _violations(checker.rule_9_http_apis, bare_page) == []
+
+    positional_post_action = _module_with(
+        unpaginated_envelope.replace(
+            "@action(detail=True, methods=['get'])", "@action(['post'], detail=True)"
+        )
+    )
+    assert _violations(checker.rule_9_http_apis, positional_post_action) == []
+
+    positional_get_action = _module_with(
+        unpaginated_envelope.replace(
+            "@action(detail=True, methods=['get'])", "@action(['get'], detail=True)"
+        )
+    )
+    assert any(
+        "WidgetViewSet.notes" in violation and "must paginate" in violation
+        for violation in _violations(checker.rule_9_http_apis, positional_get_action)
+    )
+
+
 def test_rendered_managed_json_control(monkeypatch) -> None:
     """Rule 9 covers core-rendered managed views (render once, then parse)."""
     module = _golden_module()

@@ -124,7 +124,7 @@ JSON subset of YAML. Item checks describe the recommended guard for active items
     {"population": "django-commands", "aspect": "J", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "7e89c9ce834b9793c0c585ed185c174fb369e0d9", "note": "Preview side effects and exceptional outcomes beyond the inspected paths."},
     {"population": "http", "aspect": "E", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "7e89c9ce834b9793c0c585ed185c174fb369e0d9", "note": "Per-action effective permissions across host overrides."},
     {"population": "http", "aspect": "F", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "7e89c9ce834b9793c0c585ed185c174fb369e0d9", "note": "Other write paths, rollback and lost acknowledgements."},
-    {"population": "http", "aspect": "H", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "7e89c9ce834b9793c0c585ed185c174fb369e0d9", "note": "Gap 77, remaining size, negotiation and error variants."},
+    {"population": "http", "aspect": "H", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "7e89c9ce834b9793c0c585ed185c174fb369e0d9", "note": "Remaining size, negotiation and error variants."},
     {"population": "http", "aspect": "I", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "7e89c9ce834b9793c0c585ed185c174fb369e0d9", "note": "SDK/proxy defaults, total budgets and external behavior."},
     {"population": "http", "aspect": "K", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "7e89c9ce834b9793c0c585ed185c174fb369e0d9", "note": "Other event names, field meanings, production queries and alerting."},
     {"population": "http", "aspect": "S", "activation": "active", "coverage": "partial", "runs_sampled": 0, "last_basis": "7e89c9ce834b9793c0c585ed185c174fb369e0d9", "note": "Real redelivery, late correlation and cross-event ordering."},
@@ -321,7 +321,7 @@ JSON subset of YAML. Item checks describe the recommended guard for active items
     {"id": 74, "state": "closed", "evidence": "observed-in-source", "title": "Staged operational exit status", "linked_item": "cli-dr-execute-failure-exit"},
     {"id": 75, "state": "closed", "evidence": "observed-in-source", "title": "Update journal timing", "linked_item": "cli-update-journal-check-at-operation"},
     {"id": 76, "state": "closed", "evidence": "observed-in-source", "linked_item": "dynamic-island-output-ownership"},
-    {"id": 77, "state": "open", "evidence": "observed-in-source", "title": "Nested collection envelopes", "linked_item": "http-api-shape"},
+    {"id": 77, "state": "closed", "evidence": "observed-in-source", "title": "Nested collection envelopes", "linked_item": "http-api-shape", "remedy": "implemented", "note": "QST61 discovers router GET actions in Rule 9 and rejects an unpaged one-list envelope independently of ordering while accepting the paginated CRM nested actions and the composite Orgs document; shape controls in test_router_get_action_collection_controls, ordering evidence in test_nested_action_paginated_ordering_is_accepted"},
     {"id": 78, "state": "closed", "evidence": "observed-in-source", "title": "Root-only environments", "linked_item": "root-poetry-venv-scope"},
     {"id": 79, "state": "closed", "evidence": "observed-in-source", "title": "Readiness and bootstrap parity", "linked_item": "production-readiness-predeploy-cache"},
     {"id": 80, "state": "closed", "linked_item": "manual-testpypi-candidate", "title": "Verify the staged bytes before promotion", "evidence": "observed-in-source"},
@@ -348,7 +348,7 @@ JSON subset of YAML. Item checks describe the recommended guard for active items
     {"id": 101, "state": "open", "linked_item": "hosted-harness-repeat", "title": "Avoid repeating the same three script suites", "evidence": "observed-in-source", "remedy": "proposed"},
     {"id": 102, "state": "open", "linked_item": "gate-suite-reproduction", "title": "Publish the actual suite invocation", "evidence": "observed-in-source", "remedy": "proposed"}
   ],
-  "counts": {"unique_confirmed_needing_work": 12, "cost_classes": {"defect": 4, "ambiguity": 8, "collision": 0, "tax": 8}, "prior_ids": 114, "prior_unverified": 48, "open_enforcement_gaps": 13, "coverage": {"complete": 6, "partial": 40, "blocked": 1, "inert": 3}}
+  "counts": {"unique_confirmed_needing_work": 12, "cost_classes": {"defect": 4, "ambiguity": 8, "collision": 0, "tax": 8}, "prior_ids": 114, "prior_unverified": 48, "open_enforcement_gaps": 12, "coverage": {"complete": 6, "partial": 40, "blocked": 1, "inert": 3}}
 }
 ```
 
@@ -356,7 +356,7 @@ JSON subset of YAML. Item checks describe the recommended guard for active items
 
 ## 3. Summary table
 
-**12 unique confirmed items** · 4 defect · 8 ambiguity · 0 collision · 8 tax. Costs overlap. 48 prior IDs retain unverified status. No unjudged item is included. 13 distinct open guard gaps include one without a current violation.
+**12 unique confirmed items** · 4 defect · 8 ambiguity · 0 collision · 8 tax. Costs overlap. 48 prior IDs retain unverified status. No unjudged item is included. 12 distinct open guard gaps.
 
 | Rank and ID | Kind | Aspect / population | Cost | Affected / applicable | Status | Verification |
 |---|---|---|---|---|---|---|
@@ -582,7 +582,7 @@ There are no region-class declarations. The 0.90.0 floor retires 79 project step
 
 | Source coverage | Already consistent or scoped comparison | Drift / rule violations | Unknowns and exceptions |
 |---|---|---|---|
-| partial | 46 ordinary JSON, two signed and one CSV. Fourteen collections (12 class-backed, two nested CRM actions) with stable ordering, C/runtime/drf.py 34–136 and CT/test_collection_ordering_contract.py 404–548. CRM views.py 81–91,379–399,457–477 validates notes before merging. Orgs _api_views.py 140–220,332–403 accepts absent body and checks supplied JSON. Multipart Blog media is distinct. | None established in this comparison. | Gap 77, remaining size, negotiation and error variants. |
+| partial | 46 ordinary JSON, two signed and one CSV. Fourteen collections (12 class-backed, two nested CRM actions) with stable ordering, C/runtime/drf.py 34–136 and CT/test_collection_ordering_contract.py 404–548. CRM views.py 81–91,379–399,457–477 validates notes before merging. Orgs _api_views.py 140–220,332–403 accepts absent body and checks supplied JSON. Multipart Blog media is distinct. | None established in this comparison. | Remaining size, negotiation and error variants. |
 
 ### I — Outbound integrations
 
@@ -1256,12 +1256,11 @@ These are the unsettled decisions only. Items with an existing authority call fo
 
 ## 7. Enforcement gaps
 
-**13 distinct gaps.** Each ranked item has one separately numbered proposed contract check with accepting and rejecting cases in §5. Gap 52 reopens for ordinary readers. Gap 77 is the one additional guard gap. Gaps 80 and 89 closed with QST34 (2026-12-19); gaps 81 and 95 closed with QST35; gap 91 closed with QST55; gaps 85 and 86 closed with QST43 (2026-12-20), gap 84 closed with QST44 (2026-12-20); gaps 83, 88, 96 and 97 closed with QST57 (2026-12-20). Numbers reference the index, independent of rank. Existing mechanisms below are observed-in-source. None was run by this audit.
+**12 distinct gaps.** Each ranked item has one separately numbered proposed contract check with accepting and rejecting cases in §5. Gap 52 reopens for ordinary readers. Gaps 80 and 89 closed with QST34 (2026-12-19); gaps 81 and 95 closed with QST35; gap 91 closed with QST55; gaps 85 and 86 closed with QST43 (2026-12-20), gap 84 closed with QST44 (2026-12-20); gaps 83, 88, 96 and 97 closed with QST57 (2026-12-20); gap 77 closed with QST61 (2026-12-20). Numbers reference the index, independent of rank. Existing mechanisms below are observed-in-source. None was run by this audit.
 
 | Gap IDs | Observed check and reach | What remains |
 |---|---|---|
 | 52, 99 | MC/_settings_reads.py 318–368, _settings_snapshots.py 175–200 and _package_commands.py 559–594 discover shipped sources. Open-world patterns cover specific casts, flags and raises. | Ordinary scalar wrappers and inline transaction placement require separate invariants. The promotion rollback test remains useful. |
-| 77 | MC/_routes_http_api_rules.py 624–722 checks class-based get/list handlers. CT/test_collection_ordering_contract.py also reaches two nested actions. | Ordering does not prove response shape. Discover router GET actions, reject an unpaged one-list envelope, accept both current CRM actions and a composite Orgs document. |
 | 82, 87 | KT/commands/test_deployment_commands.py timeout, refusal, acknowledged-then-incomplete lifecycle and no-domain transcript controls, plus the extended summary and core finalize-step controls, now assert effect, exit and final message together for gaps 81 and 95 (closed by QST35). Backups test_dr_management_commands.py 95–120,322–404 exercises selected outcomes. | For the remaining gaps, assert effect, exit and final message together. Raised errors alone miss returned partial states. |
 | 83, 88, 96, 97 | KT/test_docs_command_parity.py now scans tracked module guides — inline and fenced recipes — for plan argument binding, bare migrate spans, root orgs mounts and omitted prerequisite apps, closing gaps 83, 88, 96 and 97 (QST57). MC/_routes_urls.py scans code mounts. | Human review still distinguishes manual host assumptions beyond the guide recipes. |
 | 84, 92–93 | Blog card, detail and sitemap consumers now cover blank-slug labels (gap 84 closed by QST44). Forms test_scalar_field_contract.py checks submissions. Listings test_views.py 74–130 and Theme browser checks cover selected values and swaps. Forms field-type, rendered-submission and Chromium controls now cover gaps 85 and 86 (closed by QST43). | Discover field types and public options. Compare rendering consumers and direct loads. Successful service calls cannot prove native browser validity. |
@@ -1338,7 +1337,7 @@ No new aspect. Four passes covered inventory and delta, sibling and failure comp
 | [django-commands / J](#django-commands-j) | partial | Preview side effects and exceptional outcomes beyond the inspected paths. |
 | [http / E](#http-e) | partial | Per-action effective permissions across host overrides. |
 | [http / F](#http-f) | partial | Other write paths, rollback and lost acknowledgements. |
-| [http / H](#http-h) | partial | Gap 77, remaining size, negotiation and error variants. |
+| [http / H](#http-h) | partial | Remaining size, negotiation and error variants. |
 | [http / I](#http-i) | partial | SDK/proxy defaults, total budgets and external behavior. |
 | [http / K](#http-k) | partial | Other event names, field meanings, production queries and alerting. |
 | [http / S](#http-s) | partial | Real redelivery, late correlation and cross-event ordering. |
@@ -1441,6 +1440,7 @@ For retained closures the dated prior line or indexed evidence is the original a
 | 2026-12-20 · `module-plan-add-examples` | resolved (QST57) | Auth, Blog and Listings recipes bind `plan --add <module>` inside an existing project, each guide documents the bare picker and the fresh wizard slug, decisions.md 73 states the dual form, and the parity guard covers tracked module recipes and inline examples. Gap 88 is closed. |
 | 2026-12-20 · `module-migration-guidance` | resolved (QST57) | Auth and Blog troubleshooting use the scoped schema-role launcher form (cross-linked from Blog troubleshooting) and the five guides' manual migration recipes use the launcher form; the parity guard rejects a bare `manage.py migrate` span in module guides. Gap 96 is closed. |
 | 2026-12-20 · `manual-orgs-prerequisites` | resolved (QST57) | CRM and Forms manual recipes name `quickscale_modules_orgs` (Forms also analytics and notifications) from each manifest's `required_modules`; the parity guard rejects a manual app list omitting a required app. Gap 97 is closed. |
+| 2026-12-20 · `http-api-shape` | resolved (QST61) | Rule 9 discovers router GET actions: an ordered unpaged bare-list or one-list-key envelope fails even when the host view declares a paginator, while the paginated CRM nested notes actions and the multi-key Orgs members document pass unchanged. Shape controls in `test_router_get_action_collection_controls`; ordering evidence in `test_nested_action_paginated_ordering_is_accepted`. Gap 77 is closed. |
 | 2026-12-18 · `spa-retirement-residue` | resolved | frontend.md 26–28 and the 0.90.0 retirement declarations. Older host copies excluded. |
 | 2026-12-18 · `notifications-template-extension-answer` | resolved | Notifications README 142–153 and MC rule 52. |
 | 2026-12-18 · `deploy-cancellation-exit-code` | resolved | K/interaction.py 45–103, KT/test_cli_terminal_cancellation.py 404–592. |
