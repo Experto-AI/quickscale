@@ -30,13 +30,13 @@ scoop install railway
 ```
 
 **Railway CLI Outdated**:
-✅ **This is now automated!** QuickScale upgrades Railway CLI when it is older than 5.77.1, rechecks the version, and refuses an unverifiable or still-older CLI before remote setup.
+✅ **This is now automated!** QuickScale upgrades Railway CLI when it is older than 5.78.0, rechecks the version, and refuses an unverifiable or still-older CLI before remote setup.
 
 You'll see output like:
 ```
-⚠️  Railway CLI version 5.76.0 is unsupported (need 5.77.1+)
+⚠️  Railway CLI version 5.77.0 is unsupported (need 5.78.0+)
 📦 Upgrading Railway CLI via npm...
-✅ Railway CLI upgraded to 5.77.1
+✅ Railway CLI upgraded to 5.78.0
 ```
 
 **Not Authenticated**:
@@ -66,10 +66,15 @@ bash: DATABASE_URL=${{primary-db.DATABASE_URL}}: bad substitution
 ```
 **Cause**: Bash interprets `${{...}}` when double quotes are used.
 
-**Solution**: Use single quotes so Railway receives the literal reference syntax:
+**Solution**: Pipe the literal reference through stdin, in single quotes so Railway
+receives it exactly and no value travels as a process argument, on the
+proved project/environment/service IDs (a command with only `--service` resolves the
+project and environment from inherited shell selectors or the link), with `--skip-deploys`
+so the write cannot start a deployment:
 ```bash
-railway variable set 'DATABASE_URL=${{primary-db.DATABASE_URL}}' --service <app-name>
+printf '%s' '${{primary-db.DATABASE_URL}}' | railway variable set DATABASE_URL --stdin --project <project-id> --environment <environment-id> --service <app-service-id> --skip-deploys
 ```
+Prove and record those IDs first (step 2 in Database Connection Errors below).
 Replace ``primary-db`` with the exact PostgreSQL service name shown by
 ``railway service list``.
 
@@ -77,12 +82,13 @@ Replace ``primary-db`` with the exact PostgreSQL service name shown by
 
 **Legacy railway.json or railway.toml refused**:
 ```
-❌ Error: railway.json is present in the project root, but Railway no longer
-reads Config as Code. Delete the root railway.json and railway.toml, then
-re-run 'quickscale deploy railway' so it applies the project contract's
-service settings through the API.
+❌ Error: railway.json is present in the project root. Railway refuses a
+Config File for new services, and a legacy file on an existing service still
+overrides the stored settings until 2027-01-01. Delete the root
+railway.json and railway.toml, then re-run 'quickscale deploy railway' so it
+applies the settings declared in .railway/railway.py.
 ```
-**Solution**: Delete the root `railway.json` and `railway.toml`. The deploy applies the contract's settings through Railway's public API; it does not need a Config File, and a legacy file would override the stored settings.
+**Solution**: Delete the root `railway.json` and `railway.toml`. The deploy applies the contract's settings through `railway config plan`/`apply` on `.railway/railway.py`; it does not need a Config File, and a legacy file would override the stored settings.
 
 **Missing Dockerfile**:
 ```
@@ -111,10 +117,11 @@ Problem processing request
 - Prefer re-running `quickscale deploy railway`; it reuses a directory already linked with `railway link` (see **Project Initialization**)
 
 **Deployment Timeout**:
-- Large projects may take longer than expected (first deploy: 5-10 minutes)
+- A detached submission that times out without acknowledgement has an unknown outcome, not a slow build: Railway may have accepted it. Check the service's deployment history in the Railway dashboard and resubmit only if that history proves no deployment was created by that submission; an empty or unchanged listing does not prove that.
+- Once Railway acknowledges a deployment, large projects may take longer than expected (first deploy: 5-10 minutes)
 - Check deployment status: `railway status`
 - View build logs: `railway logs --service <app-name>`
-- Migrations run automatically through the API-applied pre-deploy command (`./predeploy.sh`)
+- Migrations run automatically through the IaC-declared pre-deploy command (`./predeploy.sh`)
 
 **Migration Failures**:
 
@@ -134,7 +141,7 @@ railway run --service <app-name> ./predeploy.sh
 ```
 
 **Other migration issues**:
-- Verify DATABASE_URL is set correctly (Railway auto-provides this)
+- Verify DATABASE_URL is set correctly (link it from the PostgreSQL service and verify the stored reference as in Database Connection Errors above)
 - Check migration files for syntax errors
 - Review database logs in Railway dashboard
 - Ensure PostgreSQL service is running: `railway service`
@@ -152,29 +159,29 @@ django.db.utils.OperationalError: connection to server at "localhost" (::1), por
 **Problem**: Django is trying to connect to `localhost:5432` instead of Railway's PostgreSQL service. This typically means `DATABASE_URL` environment variable is not set or not linked properly.
 
 **Solution**:
-1. Verify DATABASE_URL is linked to your app service:
-   ```bash
-   railway variables --service <app-name>
-   ```
-   You should see `DATABASE_URL` in the list. If not, it means the PostgreSQL service is not linked.
+1. Verify DATABASE_URL is linked to your app service on the proved project, environment
+   and service target: in the Railway dashboard, open the app service's Variables and
+   confirm `DATABASE_URL`'s stored value is exactly
+   `${{primary-db.DATABASE_URL}}`, replacing ``primary-db`` with the exact PostgreSQL
+   service name shown by ``railway service list``. Listings that print resolved values
+   display secret values and never serve as this verification. If the reference is
+   absent, the PostgreSQL service is not linked.
 
-2. Link the PostgreSQL service to your app (CLI or dashboard):
+2. Link the PostgreSQL service to your app with a no-deploy write on the proved target:
    ```bash
-   railway variable set 'DATABASE_URL=${{primary-db.DATABASE_URL}}' --service <app-name>
+   printf '%s' '${{primary-db.DATABASE_URL}}' | railway variable set DATABASE_URL --stdin --project <project-id> --environment <environment-id> --service <app-service-id> --skip-deploys
    ```
-   Replace ``primary-db`` with the exact PostgreSQL service name shown by
-   ``railway service list``.
-   Or use dashboard linking:
-   - Go to your Railway project dashboard
-   - Click on your app service
-   - Go to "Variables" tab
-   - Ensure "PostgreSQL" appears as a "Reference" variable source
-   - If not, click "New Variable" → "Add Reference" → Select PostgreSQL service
+   Prove and record those IDs first (Existing Services step 3 in
+   [service settings](railway-config-as-code.md#existing-services-cutover)), and replace
+   ``primary-db`` with the exact PostgreSQL service name shown by
+   ``railway service list``. A dashboard variable change deploys when applied, so it is
+   not a substitute for this no-deploy link before verification.
 
-3. Redeploy after linking:
-   ```bash
-   railway up --service <app-name> --detach
-   ```
+3. Redeploy after linking through the verified manual sequence in
+   [service settings](railway-config-as-code.md#manual-deployments): apply the IaC
+   settings, read the live settings back on the same verified target, compare them
+   against the contract, and only then upload with explicit project, environment
+   and service IDs. A bare `railway up` neither applies nor proves the settings.
 
 4. Check deployment logs to verify DATABASE_URL is available:
    ```bash
@@ -214,7 +221,7 @@ exemptions:
    never be set persistently or used while serving production requests.
 
 **Other database issues**:
-- Verify `DATABASE_URL` environment variable is set (Railway auto-provides this when linked)
+- Verify `DATABASE_URL` environment variable is set (link it from the PostgreSQL service and verify the stored reference as in Database Connection Errors above)
 - Check Railway PostgreSQL service is running: `railway service`
 - Review connection logs in Railway dashboard
 - Ensure the PostgreSQL service is in the same Railway project
@@ -233,7 +240,7 @@ exemptions:
 - Check `Dockerfile` syntax
 - Verify all dependencies in `pyproject.toml`
 - Review Railway build logs for specific errors
-- Try rebuilding: `railway up --detach`
+- Try rebuilding through the verified manual sequence in [service settings](railway-config-as-code.md#manual-deployments) (IaC apply, same-target live settings readback, explicit target IDs); a bare `railway up --detach` neither applies nor proves the settings.
 
 **ALLOWED_HOSTS Errors**:
 ```
@@ -243,72 +250,66 @@ You may need to add 'myapp-production-abc123.up.railway.app' to ALLOWED_HOSTS.
 
 **Problem**: Railway auto-generates a public URL, but Django blocks requests from unknown hosts.
 
-`quickscale deploy railway` generates the domain and sets ALLOWED_HOSTS; this error occurs only with manual deployment.
+`quickscale deploy railway` generates the domain and sets ALLOWED_HOSTS only when it obtains one; a CLI deploy whose domain is unconfirmed leaves the variable unchanged, so CLI operators with this error use the same-target check and remedy below too.
 
 **Manual Solution (if needed)**:
-1. Get your deployment URL:
-   ```bash
-   # Check Railway logs for the actual URL
-   railway logs --service <app-name>
+1. Prove and record the project, environment and app service IDs first
+   (Existing Services step 3 in [service settings](railway-config-as-code.md#existing-services-cutover)).
 
-   # Or generate a public domain if it doesn't exist
-   railway domain --service <app-name>
+2. Identify the domain on that same proved target:
+   ```bash
+   # List domains first: generation may have succeeded remotely even when its response was lost
+   railway domain list --project <project-id> --environment <environment-id> --service <app-service-id>
+
+   # Only if no domain is listed, generate one
+   railway domain --project <project-id> --environment <environment-id> --service <app-service-id>
    ```
 
-2. The URL will be in format: `<app-name>-production-<hash>.up.railway.app`
+3. Use the actual hostname from the listing or generation result on the proved target. The generated format `<app-name>-production-<hash>.up.railway.app` applies only when Railway generated the hostname; a custom-domain-only service lists its custom hostname instead.
 
-3. Set ALLOWED_HOSTS with the detected URL:
+4. Set ALLOWED_HOSTS with the actual hostname from step 2 on the proved target:
    ```bash
-   railway variable set ALLOWED_HOSTS=myapp-production-abc123.up.railway.app --service <app-name>
+   printf '%s' '<verified-hostname>' | railway variable set ALLOWED_HOSTS --stdin --project <project-id> --environment <environment-id> --service <app-service-id> --skip-deploys
    ```
 
-4. For multiple domains (including custom domains):
+5. For multiple domains (including custom domains), set the comma-separated hostnames verified in step 2:
    ```bash
-   railway variable set ALLOWED_HOSTS=myapp-production-abc123.up.railway.app,myapp.com,www.myapp.com --service <app-name>
+   printf '%s' '<verified-hostname>,<custom-hostname>' | railway variable set ALLOWED_HOSTS --stdin --project <project-id> --environment <environment-id> --service <app-service-id> --skip-deploys
    ```
 
-**Note**: Setting environment variables triggers a redeployment. Wait for the new deployment to complete before testing.
+**Note**: These steps set variables with `--skip-deploys`, so no deployment starts until the verified next deploy. Wait for that deployment to complete before testing.
 
 **Multi-Service Issues**:
 
 If you see "Multiple services found" errors:
-- Railway CLI 5.77.1+ uses the `--service`, `--environment` and `--project` flags for multi-service projects
+- Railway CLI 5.78.0+ uses the `--service`, `--environment` and `--project` flags for multi-service projects
 - Update Railway CLI: `npm update -g @railway/cli`
 - Specify service explicitly: `railway logs --service myapp`
 - The QuickScale CLI automatically handles service selection
 
 If environment variables aren't taking effect:
-- Verify variables are set for the correct service: `railway variables --service <app-name>`
-- Environment changes require redeployment: `railway up --service <app-name>`
+- Verify variables are set for the correct service in the Railway dashboard on the proved service; listings that print resolved values display secret values and never serve as verification
+- Environment changes take effect on the next deployment: set them with `--skip-deploys`, verify the live settings on the same target as in [service settings](railway-config-as-code.md#manual-deployments), then redeploy with explicit project, environment and service IDs.
 - Check service name matches your project directory name
 
 **Getting Deployment URL**:
 
-Railway auto-generates a public domain for your service. To find it:
+Railway auto-generates a public domain for your service. Prove and record the project, environment and app service IDs first (Existing Services step 3 in [service settings](railway-config-as-code.md#existing-services-cutover)), then on that same proved target:
 
-**Method 1: Check logs**
+1. List domains first; generate only if none is listed:
 ```bash
-railway logs --service <app-name>
-```
-Look for the URL in log errors (e.g., ALLOWED_HOSTS errors show the URL).
+railway domain list --project <project-id> --environment <environment-id> --service <app-service-id>
 
-**Method 2: Generate public domain**
+# Only if the list is empty:
+railway domain --project <project-id> --environment <environment-id> --service <app-service-id>
+```
+
+2. Inspect the submitted deployment on the same proved target: first verify in the Railway dashboard history that it is still the latest deployment for that target, then:
 ```bash
-railway domain --service <app-name>
+railway logs --latest --project <project-id> --environment <environment-id> --service <app-service-id>
 ```
-This creates a public domain if it doesn't exist and returns the URL.
+If it is no longer the latest, open that deployment in the dashboard to inspect its logs instead.
 
-**Method 3: Check Railway status** (doesn't support --service flag)
-```bash
-railway status
-```
-Note: In Railway CLI v4, `railway status` does not accept the `--service` flag.
-
-**Method 4: Railway Dashboard**
-1. Open https://railway.app
-2. Navigate to your project
-3. Click on your service
-4. Look for "Deployments" tab
-5. The URL will be shown under the deployment
+3. Or open https://railway.app, navigate to your project and service, and check the "Deployments" tab; the URL is shown under the deployment.
 
 The generated URL format is: `<service-name>-<environment>-<hash>.up.railway.app`

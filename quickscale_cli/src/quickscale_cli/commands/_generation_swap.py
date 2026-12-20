@@ -112,6 +112,26 @@ def _verify_swap_backup(
         raise
 
 
+def _record_swap_installing(backup_dir: Path) -> bool:
+    """Record installation begun beside the backup before publishing.
+
+    The installing marker carries no snapshot: a leftover marker without
+    a completion or verified-rollback marker strands the backup, and
+    recovery is manual.  A failed record removes partials, returns False.
+    """
+    marker = _files._swap_marker_path(backup_dir, _files._SWAP_INSTALLING_SUFFIX)
+    try:
+        marker.unlink(missing_ok=True)
+        marker.write_text("installing\n", encoding="utf-8")
+    except OSError:
+        try:
+            marker.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
+    return True
+
+
 def _install_swap_items(
     output_path: Path,
     temp_project: Path,
@@ -132,6 +152,16 @@ def _install_swap_items(
             # Re-check the desired text immediately before the move: an
             # in-place edit keeps the inode the identity check above sees.
             pre_publish_check()
+        # Record installation begun before publishing anything, so a
+        # process stopped mid-install strands even a payload-empty backup.
+        # Without that marker recorded, refuse before publishing: the
+        # rollback above restores the originals from the retained backup.
+        if not _record_swap_installing(backup_dir):
+            raise click.ClickException(
+                "Could not record the swap installation marker beside "
+                f"{backup_dir}; refusing to publish. The original files "
+                "remain in the backup. Fix the error and re-run 'quickscale apply'."
+            )
         _files._move_staged_project_items_with_post_check(
             temp_project,
             output_path,
@@ -167,3 +197,18 @@ def _install_swap_items(
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
         raise
+    # Completion recording sits outside the rollback boundary above: the
+    # install has succeeded, so a failure or cancellation here must never
+    # roll back over the installed replacement.  An unrecorded completion
+    # leaves the retained backup stranded-recoverable on retry instead.
+    try:
+        marked = _files._mark_swap_marker(backup_dir, _files._SWAP_COMPLETE_SUFFIX)
+    except OSError:
+        marked = False
+    if not marked:
+        click.echo(
+            "⚠️ Swap completion marker could not be recorded; the "
+            f"recovery copy at {backup_dir} is retained and a retry "
+            "may refuse it as stranded until it is reconciled.",
+            err=True,
+        )

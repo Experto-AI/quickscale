@@ -103,27 +103,24 @@ continuation:
     - {"id": "variants-hosted-e2e-chromium-cache", "state": "sampled", "runs_sampled": 1, "last_basis": "46c4ce7e9a0f193120e1ab49005bd370bf5d91e0", "note": "Hosted E2E selects two Chromium cache paths. Checked direct siblings and related tests in hosted-ci."}
 items:
   - {"id": "dr-env-copy-hides-follow-up", "status": "open", "severity": "S2", "category": "VI", "title": "Successful variable copies hide unresolved recovery work", "effort": "Small", "confidence": "High", "reality": "dr-cli", "anchors": ["quickscale_cli/src/quickscale_cli/commands/_dr_env_sync.py", "quickscale_cli/src/quickscale_cli/commands/dr_commands.py", "quickscale_cli/src/quickscale_cli/commands/_dr_report.py"], "fix_files": ["quickscale_cli/src/quickscale_cli/commands/_dr_env_sync.py", "quickscale_cli/src/quickscale_cli/commands/dr_output.py", "quickscale_cli/tests/commands/test_dr_commands.py"], "depends_on": [], "chain": ["dr-resume-target-mismatch"], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
-  - {"id": "railway-deploy-after-link-failure", "status": "open", "severity": "S2", "category": "VI", "title": "Deployment continues after database linking fails", "effort": "Small", "confidence": "High", "reality": "railway-cli", "anchors": ["quickscale_cli/src/quickscale_cli/commands/_deploy_steps.py", "quickscale_cli/src/quickscale_cli/commands/deployment_commands.py"], "fix_files": ["quickscale_cli/src/quickscale_cli/commands/deployment_commands.py", "quickscale_cli/tests/commands/test_deployment_commands.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
-  - {"id": "railway-upload-timeout-success", "status": "open", "severity": "S2", "category": "VI", "title": "A timed-out Railway upload exits successfully", "effort": "Small", "confidence": "High", "reality": "railway-cli", "anchors": ["quickscale_cli/src/quickscale_cli/commands/_deploy_service_config.py", "quickscale_cli/src/quickscale_cli/commands/deployment_commands.py"], "fix_files": ["quickscale_cli/src/quickscale_cli/commands/_deploy_service_config.py", "quickscale_cli/tests/commands/test_deployment_commands.py", "quickscale_cli/tests/commands/test_deployment_commands_extended.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
   - {"id": "empty-content-slug-breaks-index", "status": "open", "severity": "S2", "category": "I", "title": "One blank slug breaks published Blog or Listings pages", "effort": "Small", "confidence": "High", "reality": "generated-content", "anchors": ["quickscale_modules/blog/src/quickscale_modules_blog/models.py", "quickscale_modules/listings/src/quickscale_modules_listings/models.py", "quickscale_modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/_post_card.html", "quickscale_modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/listing_list.html"], "fix_files": ["quickscale_modules/blog/src/quickscale_modules_blog/admin.py", "quickscale_modules/listings/src/quickscale_modules_listings/admin.py", "quickscale_modules/blog/src/quickscale_modules_blog/views.py", "quickscale_modules/listings/src/quickscale_modules_listings/views.py", "quickscale_modules/blog/src/quickscale_modules_blog/_sitemap.py", "quickscale_modules/listings/src/quickscale_modules_listings/_sitemap.py", "quickscale_modules/blog/src/quickscale_modules_blog/feeds.py", "quickscale_modules/blog/tests/test_views.py", "quickscale_modules/listings/tests/test_views.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
   - {"id": "forms-required-field-no-answer", "status": "open", "severity": "S2", "category": "I", "title": "The Forms editor can publish a field nobody can answer", "effort": "Small", "confidence": "High", "reality": "generated-forms", "anchors": ["quickscale_modules/forms/src/quickscale_modules_forms/admin.py", "quickscale_modules/forms/src/quickscale_modules_forms/models.py", "quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html"], "fix_files": ["quickscale_modules/forms/src/quickscale_modules_forms/admin.py", "quickscale_modules/forms/tests/test_admin.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
   - {"id": "forms-fractional-step", "status": "open", "severity": "S2", "category": "I", "title": "The browser blocks valid fractional form answers", "effort": "Trivial", "confidence": "High", "reality": "generated-forms", "anchors": ["quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html", "quickscale_modules/forms/src/quickscale_modules_forms/views.py"], "fix_files": ["quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html", "quickscale_modules/forms/tests/test_scalar_field_contract.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
-  - {"id": "backup-prune-incomplete-successor", "status": "open", "severity": "S2", "category": "VI", "title": "Prune can delete the last complete snapshot", "effort": "Small", "confidence": "High", "reality": "backup-retention", "anchors": ["quickscale_core/src/quickscale_core/dr_engine/_prune.py", "quickscale_modules/backups/src/quickscale_modules_backups/_persistence_snapshots.py", "quickscale_core/src/quickscale_core/dr_engine/_sidecar.py"], "fix_files": ["quickscale_core/src/quickscale_core/dr_engine/_prune.py", "quickscale_modules/backups/tests/test_services.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
+  - {"id": "backup-prune-incomplete-successor", "status": "resolved", "severity": "S2", "category": "VI", "title": "Prune can delete the last complete snapshot", "effort": "Small", "confidence": "High", "reality": "backup-retention", "anchors": ["quickscale_core/src/quickscale_core/dr_engine/_prune.py", "quickscale_modules/backups/src/quickscale_modules_backups/_persistence_snapshots.py", "quickscale_core/src/quickscale_core/dr_engine/_sidecar.py"], "fix_files": ["quickscale_core/src/quickscale_core/dr_engine/_prune.py", "quickscale_modules/backups/tests/test_services.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-19"}
   - {"id": "apply-partial-embed-advances-options", "status": "open", "severity": "S3", "category": "I", "title": "A failed module addition records settings it never applied", "effort": "Small", "confidence": "High", "reality": "project-cli", "anchors": ["quickscale_cli/src/quickscale_cli/commands/_steps.py", "quickscale_cli/src/quickscale_cli/commands/_state.py", "quickscale_cli/src/quickscale_cli/commands/_config.py"], "fix_files": ["quickscale_cli/src/quickscale_cli/commands/_steps.py", "quickscale_cli/src/quickscale_cli/commands/_state.py", "quickscale_cli/tests/test_apply_command_extended.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
   - {"id": "apply-railway-marker-only", "status": "open", "severity": "S3", "category": "X", "title": "Apply skips linked Railway projects without a local marker", "effort": "Small", "confidence": "High", "reality": "project-cli", "anchors": ["quickscale_cli/src/quickscale_cli/commands/_finalize.py", "quickscale_cli/src/quickscale_cli/commands/_apply_intent.py", "quickscale_cli/src/quickscale_cli/commands/_state.py"], "fix_files": ["quickscale_cli/src/quickscale_cli/commands/_finalize.py", "quickscale_cli/src/quickscale_cli/commands/_apply_intent.py", "quickscale_cli/src/quickscale_cli/commands/_state.py", "quickscale_cli/src/quickscale_cli/utils/_railway_cli.py", "quickscale_cli/tests/test_apply_command_extended.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
   - {"id": "blog-taxonomy-blank-links", "status": "open", "severity": "S3", "category": "I", "title": "Unroutable tags and categories break Blog detail and sitemap", "effort": "Small", "confidence": "High", "reality": "generated-blog", "anchors": ["quickscale_modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/post_detail.html", "quickscale_modules/blog/src/quickscale_modules_blog/_sitemap.py"], "fix_files": ["quickscale_modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/post_detail.html", "quickscale_modules/blog/src/quickscale_modules_blog/_sitemap.py", "quickscale_modules/blog/tests/test_views.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
   - {"id": "listings-sold-filter", "status": "open", "severity": "S3", "category": "I", "title": "The Sold filter can never return a listing", "effort": "Trivial", "confidence": "High", "reality": "generated-listings", "anchors": ["quickscale_modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/listing_list.html", "quickscale_modules/listings/src/quickscale_modules_listings/views.py", "quickscale_modules/listings/src/quickscale_modules_listings/filters.py"], "fix_files": ["quickscale_modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/listing_list.html", "quickscale_modules/listings/tests/test_views.py", "quickscale_modules/listings/README.md"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
   - {"id": "blog-rss-related-queries", "status": "open", "severity": "S3", "category": "V", "title": "A populated RSS feed can perform 60 avoidable reads", "effort": "Trivial", "confidence": "High", "reality": "generated-blog", "anchors": ["quickscale_modules/blog/src/quickscale_modules_blog/feeds.py"], "fix_files": ["quickscale_modules/blog/src/quickscale_modules_blog/feeds.py", "quickscale_modules/blog/tests/test_views.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
-  - {"id": "manual-release-member-test-env", "status": "open", "severity": "S3", "category": "VII", "title": "Manual publishing can run tests outside the root environment", "effort": "Small", "confidence": "High", "reality": "maintainer-release", "anchors": ["scripts/publish.sh"], "fix_files": ["scripts/publish.sh", "scripts/test_publish_script.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
+  - {"id": "manual-release-member-test-env", "status": "resolved", "severity": "S3", "category": "VII", "title": "Manual publishing can run tests outside the root environment", "effort": "Small", "confidence": "High", "reality": "maintainer-release", "anchors": ["scripts/publish.sh"], "fix_files": ["scripts/publish.sh", "scripts/test_publish_script.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-19"}
   - {"id": "dr-plan-unavailable-ready", "status": "open", "severity": "S3", "category": "VI", "title": "DR plan reports ready with an unavailable environment manifest", "effort": "Small", "confidence": "High", "reality": "dr-cli", "anchors": ["quickscale_cli/src/quickscale_cli/commands/_dr_report.py", "quickscale_cli/src/quickscale_cli/commands/_dr_env_sync.py"], "fix_files": ["quickscale_cli/src/quickscale_cli/commands/_dr_report.py", "quickscale_cli/tests/commands/test_dr_commands.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
   - {"id": "backup-metadata-discards-readable-dump", "status": "open", "severity": "S3", "category": "IV", "title": "A migration-hash error deletes a readable dump", "effort": "Small", "confidence": "High", "reality": "backup-capture", "anchors": ["quickscale_core/src/quickscale_core/dr_engine/_capture.py", "quickscale_core/src/quickscale_core/dr_engine/_metadata.py"], "fix_files": ["quickscale_core/src/quickscale_core/dr_engine/_capture.py", "quickscale_core/tests/test_dr_engine_orchestration.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
   - {"id": "dr-resume-target-mismatch", "status": "open", "severity": "S3", "category": "II", "title": "Resume credits a different destination with completed media work", "effort": "Small", "confidence": "High", "reality": "dr-cli", "anchors": ["quickscale_cli/src/quickscale_cli/commands/_dr_report.py", "quickscale_cli/src/quickscale_cli/commands/dr_commands.py"], "fix_files": ["quickscale_cli/src/quickscale_cli/commands/_dr_report.py", "quickscale_cli/src/quickscale_cli/commands/dr_commands.py", "quickscale_cli/tests/commands/test_dr_commands.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
-  - {"id": "manual-testpypi-skipped-bytes", "status": "open", "severity": "S3", "category": "VII", "title": "Manual staging can claim a different file is the tested candidate", "effort": "Small", "confidence": "High", "reality": "maintainer-release", "anchors": ["scripts/publish.sh"], "fix_files": ["scripts/publish.sh", "scripts/test_publish_script.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
+  - {"id": "manual-testpypi-skipped-bytes", "status": "resolved", "severity": "S3", "category": "VII", "title": "Manual staging can claim a different file is the tested candidate", "effort": "Small", "confidence": "High", "reality": "maintainer-release", "anchors": ["scripts/publish.sh"], "fix_files": ["scripts/publish.sh", "scripts/test_publish_script.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-19"}
   - {"id": "social-missing-table-savepoint", "status": "open", "severity": "S3", "category": "VI", "title": "Missing Social tables break the documented empty response", "effort": "Small", "confidence": "High", "reality": "generated-social", "anchors": ["quickscale_modules/social/src/quickscale_modules_social/services.py", "quickscale_modules/social/src/quickscale_modules_social/_cache.py"], "fix_files": ["quickscale_modules/social/src/quickscale_modules_social/services.py", "quickscale_modules/social/tests/test_services.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
-  - {"id": "railway-summary-domain", "status": "open", "severity": "S4", "category": "VI", "title": "Deploy claims domain creation after it failed", "effort": "Trivial", "confidence": "High", "reality": "railway-cli", "anchors": ["quickscale_cli/src/quickscale_cli/commands/_deploy_service_config.py", "quickscale_cli/src/quickscale_cli/commands/_deploy_steps.py"], "fix_files": ["quickscale_cli/src/quickscale_cli/commands/_deploy_service_config.py", "quickscale_cli/tests/commands/test_deployment_commands_extended.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
   - {"id": "listings-filter-stale-head", "status": "open", "severity": "S4", "category": "I", "title": "Enhanced Listings filtering leaves stale page metadata", "effort": "Small", "confidence": "High", "reality": "generated-listings", "anchors": ["quickscale_modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/listing_list.html", "quickscale_modules/listings/src/quickscale_modules_listings/views.py"], "fix_files": ["quickscale_modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/listing_list.html", "quickscale_modules/listings/tests/test_templates.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
   - {"id": "partial-save-publishes-markers", "status": "open", "severity": "S4", "category": "I", "title": "A draft can acquire publication history from an unsaved status", "effort": "Small", "confidence": "High", "reality": "host-model-api", "anchors": ["quickscale_modules/orgs/src/quickscale_modules_orgs/models.py", "quickscale_modules/blog/src/quickscale_modules_blog/models.py", "quickscale_modules/listings/src/quickscale_modules_listings/models.py"], "fix_files": ["quickscale_modules/orgs/src/quickscale_modules_orgs/models.py", "quickscale_modules/listings/tests/test_models.py", "quickscale_modules/blog/tests/test_models.py"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
-  - {"id": "hosted-e2e-chromium-cache", "status": "open", "severity": "S4", "category": "VII", "title": "Hosted E2E selects two Chromium cache paths", "effort": "Trivial", "confidence": "Medium", "reality": "hosted-ci", "anchors": [".github/workflows/verify.yml", "scripts/test_e2e.sh"], "fix_files": [".github/workflows/verify.yml"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-18"}
+  - {"id": "hosted-e2e-chromium-cache", "status": "resolved", "severity": "S4", "category": "VII", "title": "Hosted E2E selects two Chromium cache paths", "effort": "Trivial", "confidence": "Medium", "reality": "hosted-ci", "anchors": [".github/workflows/verify.yml", "scripts/test_e2e.sh"], "fix_files": [".github/workflows/verify.yml"], "depends_on": [], "chain": [], "first_seen": "2026-12-18", "last_verified": "2026-12-19"}
   - {"id": "backup-prune-races-rollback-pin", "status": "accepted", "last_verified": "2026-12-18", "first_seen": "2026-11-20"}
   - {"id": "restore-retry-cannot-clear-after-unresolved-attempt", "status": "accepted", "last_verified": "2026-12-18", "first_seen": "2026-11-19"}
   - {"id": "account-deletion-hook-exception-text", "status": "watchlist", "last_verified": "2026-11-20"}
@@ -174,32 +171,25 @@ items:
 
 ## Summary table
 
-**22 open** · S1 0 · S2 7 · S3 11 · S4 4. All are new this pass. Three quick wins are marked below.
+**15 open** · S1 0 · S2 4 · S3 9 · S4 2. All are new this pass. Three quick wins are marked below.
 
 | ID | Severity | Category | Title | Effort | Confidence | Since |
 |---|---|---|---|---|---|---|
 | `dr-env-copy-hides-follow-up` | S2 | VI | Successful variable copies hide unresolved recovery work | Small | High | new |
-| `railway-deploy-after-link-failure` | S2 | VI | Deployment continues after database linking fails | Small | High | new |
-| `railway-upload-timeout-success` | S2 | VI | A timed-out Railway upload exits successfully | Small | High | new |
 | `empty-content-slug-breaks-index` | S2 | I | One blank slug breaks published Blog or Listings pages | Small | High | new |
 | `forms-required-field-no-answer` | S2 | I | The Forms editor can publish a field nobody can answer | Small | High | new |
 | `forms-fractional-step` | S2 | I | The browser blocks valid fractional form answers | Trivial · **quick win** | High | new |
-| `backup-prune-incomplete-successor` | S2 | VI | Prune can delete the last complete snapshot | Small | High | new |
 | `apply-partial-embed-advances-options` | S3 | I | A failed module addition records settings it never applied | Small | High | new |
 | `apply-railway-marker-only` | S3 | X | Apply skips linked Railway projects without a local marker | Small | High | new |
 | `blog-taxonomy-blank-links` | S3 | I | Unroutable tags and categories break Blog detail and sitemap | Small | High | new |
 | `listings-sold-filter` | S3 | I | The Sold filter can never return a listing | Trivial · **quick win** | High | new |
 | `blog-rss-related-queries` | S3 | V | A populated RSS feed can perform 60 avoidable reads | Trivial · **quick win** | High | new |
-| `manual-release-member-test-env` | S3 | VII | Manual publishing can run tests outside the root environment | Small | High | new |
 | `dr-plan-unavailable-ready` | S3 | VI | DR plan reports ready with an unavailable environment manifest | Small | High | new |
 | `backup-metadata-discards-readable-dump` | S3 | IV | A migration-hash error deletes a readable dump | Small | High | new |
 | `dr-resume-target-mismatch` | S3 | II | Resume credits a different destination with completed media work | Small | High | new |
-| `manual-testpypi-skipped-bytes` | S3 | VII | Manual staging can claim a different file is the tested candidate | Small | High | new |
 | `social-missing-table-savepoint` | S3 | VI | Missing Social tables break the documented empty response | Small | High | new |
-| `railway-summary-domain` | S4 | VI | Deploy claims domain creation after it failed | Trivial | High | new |
 | `listings-filter-stale-head` | S4 | I | Enhanced Listings filtering leaves stale page metadata | Small | High | new |
 | `partial-save-publishes-markers` | S4 | I | A draft can acquire publication history from an unsaved status | Small | High | new |
-| `hosted-e2e-chromium-cache` | S4 | VII | Hosted E2E selects two Chromium cache paths | Trivial | Medium | new |
 
 ## Findings
 
@@ -239,41 +229,7 @@ Source locations use the following repository-relative prefixes. Unqualified fil
 - **Effort** Small · **Depends on** none
 - **Fix files** `C/_dr_env_sync.py`, `C/dr_output.py`, `quickscale_cli/tests/commands/test_dr_commands.py`
 
-#### Finding 2 · Deployment continues after database linking fails
-
-- **ID** `railway-deploy-after-link-failure` · **Severity** S2 · **Category** VI · **Deployment** `railway-cli`
-- **Confidence** High. Source trace and independent review of the failure path.
-- **Severity** High × Common. A routine failed service binding leaves the selected database unconfirmed while the CLI proceeds. No extra assumption for dispatch. Actual writes to an older database depend on remote state and are unverified. See [Railway deployment](../deployment/railway.md) lines 367–415.
-- **Location and defect** `C/_deploy_steps.py:463–494` returns false on a failed link. `C/deployment_commands.py:509–570`, `railway`, uses it only in the summary.
-- **Failure scenario** Paper replay of `quickscale_cli/tests/commands/test_deployment_commands.py:1713–1809`. Select a replacement PostgreSQL service, keep the old database variable in the service readback, make linking fail and let the remaining operations succeed. Source submission is called and the command exits zero.
-- **Evidence** `C/_deploy_service_config.py:210–229,255–275` prepares separate runtime variables. The generated `G/predeploy.sh.j2:67–102,110–131` uses the privileged database address before serving preflight. There is no proof that address changed to the selected service.
-- **Refutation** The test deliberately expects manual guidance and success. Guidance printed before continuing gives no chance to repair the link before dispatch. Later verification checks presence only. Service-side refusal might stop rollout after submission.
-- **Fix** Stop before step 8 on a negative result, keep selected-service guidance and require a verified link before a new submission.
-- **Verification** In the existing test expect exit 1 and no variable batch or upload. Retain the successful custom-service case.
-- **Fix risk** A valid operator-managed link may need explicit confirmation following a transient provider failure.
-- **Detection signal** A failed link warning followed by a deployment-started message in the same invocation.
-- **Deliberate?** Warning-only behavior predates the deploy split (`dcb558ceb`). Automated pre-deploy work makes continuing consequential.
-- **Effort** Small · **Depends on** none
-- **Fix files** `C/deployment_commands.py`, `quickscale_cli/tests/commands/test_deployment_commands.py`
-
-#### Finding 3 · A timed-out Railway upload exits successfully
-
-- **ID** `railway-upload-timeout-success` · **Severity** S2 · **Category** VI · **Deployment** `railway-cli`
-- **Confidence** High. Source trace and independent review of the failure path.
-- **Severity** High × Common. Ordinary network timeout, zero added prerequisites. Automation receives success for an unconfirmed release, contrary to D13.
-- **Location and defect** `C/_deploy_service_config.py:426–459`, `_deploy_app_step`, warns on timeout and returns normally. `C/deployment_commands.py:554–572` falls through to success.
-- **Failure scenario** Paper replay with the upload helper raising `TimeoutError` after 60 seconds and a successful variable readback. The standalone command prints the timeout and successful completion and returns 0. No inference about provider acceptance is necessary.
-- **Evidence** `U/_railway_cli.py:376–382,431–440` translates subprocess timeout. `C/_deploy_service_config.py:462–513,585–587` checks variables previously written and prints success.
-- **Refutation** Detached submission needs no build wait, but losing the submission response leaves even acceptance unknown. Apply explicitly preserves ambiguity at `C/_finalize.py:507–517`. The standalone warning test at `quickscale_cli/tests/commands/test_deployment_commands.py:960–1011` does not prove acceptance.
-- **Fix** Raise a Click failure with instructions to check provider history before retrying. Avoid automatic resubmission.
-- **Verification** Simulate the timeout, assert exit 1 and no success summary, then verify acknowledged detached submission still returns 0.
-- **Fix risk** Wrappers may retry all failures. Document the ambiguous outcome so callers check it first.
-- **Detection signal** Timeout and completion messages in the same process.
-- **Deliberate?** Long-standing warning path (`dcb558ceb`). No rule permits claiming a lost acknowledgment.
-- **Effort** Small · **Depends on** none
-- **Fix files** `C/_deploy_service_config.py`, `quickscale_cli/tests/commands/test_deployment_commands.py`, `quickscale_cli/tests/commands/test_deployment_commands_extended.py`
-
-#### Finding 4 · One blank slug breaks published Blog or Listings pages
+#### Finding 2 · One blank slug breaks published Blog or Listings pages
 
 - **ID** `empty-content-slug-breaks-index` · **Severity** S2 · **Category** I · **Deployment** `generated-content`
 - **Confidence** High. Source trace and independent review of the failure path.
@@ -291,7 +247,7 @@ Source locations use the following repository-relative prefixes. Unqualified fil
 - **Effort** Small · **Depends on** none
 - **Fix files** `B/admin.py`, `L/admin.py`, `B/views.py`, `L/views.py`, `B/_sitemap.py`, `L/_sitemap.py`, `B/feeds.py`, `quickscale_modules/blog/tests/test_views.py`, `quickscale_modules/listings/tests/test_views.py`
 
-#### Finding 5 · The Forms editor can publish a field nobody can answer
+#### Finding 3 · The Forms editor can publish a field nobody can answer
 
 - **ID** `forms-required-field-no-answer` · **Severity** S2 · **Category** I · **Deployment** `generated-forms`
 - **Confidence** High. Source trace and independent review of the failure path.
@@ -309,7 +265,7 @@ Source locations use the following repository-relative prefixes. Unqualified fil
 - **Effort** Small · **Depends on** none
 - **Fix files** `F/admin.py`, `quickscale_modules/forms/tests/test_admin.py`
 
-#### Finding 6 · The browser blocks valid fractional form answers
+#### Finding 4 · The browser blocks valid fractional form answers
 
 - **ID** `forms-fractional-step` · **Severity** S2 · **Category** I · **Deployment** `generated-forms`
 - **Confidence** High. Source trace and independent review of the failure path.
@@ -326,7 +282,7 @@ Source locations use the following repository-relative prefixes. Unqualified fil
 - **Effort** Trivial · **quick win** · **Depends on** none
 - **Fix files** `F/templates/quickscale_forms/form_page.html`, `quickscale_modules/forms/tests/test_scalar_field_contract.py`
 
-#### Finding 7 · Prune can delete the last complete snapshot
+#### Finding 5 · Prune can delete the last complete snapshot
 
 - **ID** `backup-prune-incomplete-successor` · **Severity** S2 · **Category** VI · **Deployment** `backup-retention`
 - **Confidence** High. Source trace and independent review of the failure path.
@@ -342,6 +298,7 @@ Source locations use the following repository-relative prefixes. Unqualified fil
 - **Deliberate?** The tiered selector in `faca70dbc` and `1e5a42e52` intentionally prefers recoverable dumps. No exception to the full-snapshot promise was found.
 - **Effort** Small · **Depends on** none
 - **Fix files** `D/_prune.py`, `quickscale_modules/backups/tests/test_services.py`
+- **Resolved** (QST33, 2026-12-19): prune preview and execution subtract the classifier's retained points and any unknown-eligibility candidate from the deletion candidates and recheck each candidate against both retained sets before its tombstone, so the older proven-complete point and the newer capture's dump survive through failure and retry, and normal expiry resumes after repair.
 
 ### S3
 
@@ -367,7 +324,7 @@ S3 · V · Trivial · **quick win** · High confidence · `generated-blog`. Mode
 
 #### `manual-release-member-test-env` · Manual publishing can run tests outside the root environment
 
-S3 · VII · Small · High confidence · `maintainer-release`. Moderate × Common. In a new shell with pytest installed only in the root environment, `scripts/publish.sh:283–322,781–789,1091–1101` changes directory before running Core and CLI tests. `quickscale_cli/poetry.toml:5–6` and `quickscale_core/poetry.toml:5–6` disable environment creation. [Poetry 2.4.1](https://github.com/python-poetry/poetry/blob/2.4.1/src/poetry/utils/env/env_manager.py#L210-L249) selects by project and active environment. With no global pytest or active environment, the manual build stops. Run both from root with explicit test roots and correct per-package configuration. Make the fake runner at `scripts/test_publish_script.py:52–54` reject the wrong working directory.
+S3 · VII · Small · High confidence · `maintainer-release`. Moderate × Common. In a new shell with pytest installed only in the root environment, `scripts/publish.sh:283–322,781–789,1091–1101` changes directory before running Core and CLI tests. `quickscale_cli/poetry.toml:5–6` and `quickscale_core/poetry.toml:5–6` disable environment creation. [Poetry 2.4.1](https://github.com/python-poetry/poetry/blob/2.4.1/src/poetry/utils/env/env_manager.py#L210-L249) selects by project and active environment. With no global pytest or active environment, the manual build stops. Run both from root with explicit test roots and correct per-package configuration. Make the fake runner at `scripts/test_publish_script.py:52–54` reject the wrong working directory. **Resolved** (QST34, 2026-12-19): `run_tests` captures the root Poetry interpreter before entering members and runs every suite through it; a recording-interpreter control traces interpreter, working directory and suite for Core, UI and CLI in a fresh shell and refuses an unresolvable interpreter without ambient `poetry run pytest`.
 
 #### `dr-plan-unavailable-ready` · DR plan reports ready with an unavailable environment manifest
 
@@ -383,7 +340,7 @@ S3 · II · Small · High confidence · `dr-cli`. High × Rare. Complete media f
 
 #### `manual-testpypi-skipped-bytes` · Manual staging can claim a different file is the tested candidate
 
-S3 · VII · Small · High confidence · `maintainer-release`. High × Rare. Rebuild a same-name wheel with different bytes after the first TestPyPI upload. [Poetry 2.4.1](https://github.com/python-poetry/poetry/blob/2.4.1/src/poetry/publishing/uploader.py) can skip an existing file. `scripts/publish.sh:573–614,1000–1017,1130–1144` reports staging success and permits the manual promotion prompt. Human confirmation and `1054–1078`’s production digest check do not verify TestPyPI. Run the existing manifest verifier against staging before success. Reject missing or changed bytes, allow identical retries and retain production-only mode. The former hosted release/production finding remains closed.
+S3 · VII · Small · High confidence · `maintainer-release`. High × Rare. Rebuild a same-name wheel with different bytes after the first TestPyPI upload. [Poetry 2.4.1](https://github.com/python-poetry/poetry/blob/2.4.1/src/poetry/publishing/uploader.py) can skip an existing file. `scripts/publish.sh:573–614,1000–1017,1130–1144` reports staging success and permits the manual promotion prompt. Human confirmation and `1054–1078`’s production digest check do not verify TestPyPI. Run the existing manifest verifier against staging before success. Reject missing or changed bytes, allow identical retries and retain production-only mode. The former hosted release/production finding remains closed. **Resolved** (QST34, 2026-12-19): manual `test`/`full` staging runs the hosted manifest verifier against TestPyPI after upload and before success or the production prompt; fake-index controls reject absent and changed same-name bytes and accept identical retries, and production-only mode is unchanged.
 
 #### `social-missing-table-savepoint` · Missing Social tables break the documented empty response
 
@@ -391,10 +348,9 @@ S3 · VI · Small · High confidence · `generated-social`. High × Rare. With a
 
 ### S4
 
-- `railway-summary-domain` · `railway-cli` · `C/_deploy_steps.py:497–516` can return no domain, yet `C/_deploy_service_config.py:528–541` always prints success for it. Condition that line on a confirmed URL and retain the manual instructions.
 - `listings-filter-stale-head` · `generated-listings` · `L/templates/quickscale_listings/listing_list.html:24–28,57–59` pushes a filtered URL but [swaps only results](https://htmx.org/attributes/hx-target/), losing `L/views.py:223–255`’s noindex change. Use full navigation as Blog does and compare the head with direct loading.
 - `partial-save-publishes-markers` · `host-model-api` · `O/models.py:710–725,749–797`, called by `B/models.py:512–536` and `L/models.py:167–195`, adds publication markers when a host sets published in memory but saves only price or excerpt. Use the persisted status for omitted fields and prove a never-published draft still yields 404 instead of 410.
-- `hosted-e2e-chromium-cache` · `hosted-ci` · `.github/workflows/verify.yml:1135–1137,1148–1153` and `scripts/test_e2e.sh:1107–1127` install twice. Playwright 1.61.0 resolves a literal tilde in the second step relative to the workspace. Remove the override and compare cold-run download paths. Actual transfers unmeasured. Assumes cold caches and literal environment values. A shared resolved directory would remove this finding.
+- `hosted-e2e-chromium-cache` · `hosted-ci` · `.github/workflows/verify.yml:1135–1137,1148–1153` and `scripts/test_e2e.sh:1107–1127` install twice. Playwright 1.61.0 resolves a literal tilde in the second step relative to the workspace. Remove the override and compare cold-run download paths. Actual transfers unmeasured. Assumes cold caches and literal environment values. A shared resolved directory would remove this finding. **Resolved** (QST55, 2026-12-19): the hosted run step carries no browsers-path override, so both installs resolve Playwright's default location (measured cold with `playwright install --dry-run`: unset resolves under `$HOME/.cache/ms-playwright`, while the removed literal tilde resolved under the workspace at `$PWD/~/.cache/ms-playwright`); pin controls in `scripts/test_ci_github.py` require equal effective paths for the install and run steps.
 
 ## Safeguard matrix
 
@@ -405,7 +361,7 @@ Cells identify the responsible mechanism or the open ID. “Unknown” means the
 | Plan and config writes | Schema and `validate_package_name` | `_config_write` staged replacement | Refusal and quoted next command |
 | Apply, embed, update, remove | Locked admission, project and module contract checks | SHA checkpoints, intent and staged rollback, `apply-partial-embed-advances-options` | Recovery ledger and removal refusal. Status display checks stored delta only |
 | Compose and website verification | Resolved model, ports, per-run project | Volume labels and promotion recovery | Native child failure propagates. Live daemon unknown |
-| Railway apply and standalone | `apply-railway-marker-only` and `railway-deploy-after-link-failure` | Apply records submission, standalone `railway-upload-timeout-success` | Variable readback, `railway-summary-domain`. Provider acceptance unknown |
+| Railway apply and standalone | `apply-railway-marker-only`; database link refusal proved against the stored definition; a lost submission acknowledgement is unknown on both submitters | Apply records submission and refuses a second submit; standalone deploy fails on timeout without retry | Variable readback never proves acceptance. Provider acceptance unknown |
 | Generated startup and probes | Settings facade, migration checks | Predeploy bootstrap and cache creation | `urls.py.j2` readiness checks table and migrations. Actual traffic drain unknown |
 | Forms authoring and submission | `forms-required-field-no-answer`, `forms-fractional-step` | Shared value validation, per-field snapshots. No promised deduplication for independent submissions | HTML errors and JSON field feedback. Retention uses 200-row batches |
 | Blog, Listings and Social reads | Published query and System org context, `listings-sold-filter` | Read-only. Social partition locks coordinate cache fill and removal | `empty-content-slug-breaks-index`, `blog-taxonomy-blank-links`, `listings-filter-stale-head`, `social-missing-table-savepoint`, `blog-rss-related-queries` |
@@ -414,14 +370,14 @@ Cells identify the responsible mechanism or the open ID. “Unknown” means the
 | Billing and notifications | Business references and recipient IDs | Organization lock, event key, parent then delivery locks and status rank | Zero mail count fails, provider errors distinguished. Pre-link callback and remote reply outcomes uncertain |
 | Analytics, UI and caches | Event context snapshot, body depth and processing cap | Post-commit analytics, SQL budget UPSERT or Redis increment | Partial/page histories vary. Actual external cache invalidation unknown |
 | Backup create and scheduled jobs | Migration preflight, external scheduler | Capture lock, staged sidecars. `backup-metadata-discards-readable-dump` | Full/dump-only/failed exit handling. Job retry and monitoring unknown |
-| Retention, pins and restore | Catalog lease, owner check, archive identity and target inventory | `backup-prune-incomplete-successor`, pin exclusion, exact restore claim, purge replay | Checked validation write and named manual escalation. Live restore and key availability unknown |
+| Retention, pins and restore | Catalog lease, owner check, archive identity and target inventory | Pin exclusion, exact restore claim, purge replay | Checked validation write and named manual escalation. Live restore and key availability unknown |
 | DR plan, execute and report | `dr-plan-unavailable-ready` | `dr-resume-target-mismatch` and `dr-env-copy-hides-follow-up` | Stored receipts, selected failures exit nonzero. Local DB versus service-specific media selection |
-| Package build, E2E and publication | Roster and pinned candidate, `manual-release-member-test-env` | Candidate smoke, `manual-testpypi-skipped-bytes`, hosted digest verification | `hosted-e2e-chromium-cache`. Real registry state unknown |
+| Package build, E2E and publication | Roster and pinned candidate, `manual-release-member-test-env` | Candidate smoke, `manual-testpypi-skipped-bytes`, hosted digest verification | Shared resolved Chromium location with a required launch. Real registry state unknown |
 
 | Outbound operation | Deadline and attempts | Completion boundary |
 |---|---|---|
-| Detached standalone upload | 60 seconds. No automatic CLI resubmit in this step | Requires acknowledgment, timeout gap above |
-| Database link | Up to 12 attempts in `U/_railway_project.py`. Total provider deadline unknown | Negative result currently only warns |
+| Detached standalone upload | 60 seconds. No automatic CLI resubmit in this step | Acknowledged detached submission completes; a lost acknowledgement is an unknown outcome and fails without retry |
+| Database link | Up to 12 attempts in `U/_railway_project.py`. Total provider deadline unknown | Negative result refuses before submission unless the stored definition proves the exact reference |
 | Registry reads | Five retries configured, 30-second delay. Hosted network timing unknown | Production manifest filename and digest check |
 | Backup runners and storage | Connection timeout mapping observed. Total command and storage retry budgets unknown | Dump plus child descriptors. Remote object durability unmeasured |
 | Stripe, mail and analytics | End-to-end SDK and proxy budgets unknown | Event row, per-delivery records or best-effort callback. Provider acceptance outside database commit |
@@ -430,9 +386,9 @@ Cells identify the responsible mechanism or the open ID. “Unknown” means the
 
 1. Protect complete recovery points first. In a separate change preserve uncataloged dumps with explicit manual cleanup. Exercise both against retention.
 2. Combine DR planning, mixed environment results and resume identity checks in one CLI change. Share receipt fixtures. Reject incompatible prior work before copying its results.
-3. Fix link refusal, upload timeouts and domain reporting together. They share deployment tests. Keep Apply linkage separate and preserve confirmation and ambiguous-outcome recovery.
+3. Preserve the proved Railway boundaries: the link refusal landed with QST30, and lost submission acknowledgements and domain reporting are proved in the shared deployment tests. Keep Apply linkage separate and preserve confirmation and ambiguous-outcome recovery.
 4. In parallel fix form authoring and fractional HTML input. Use a rendered browser submission in addition to the direct POST. Batch Blog and Listings URL handling with legacy-data fixtures. Coordinate the shared feed and list edits with RSS prefetch and filtering.
-5. The partial-embed snapshot, shared publication markers and Social savepoint changes are independent. Release shell changes share `scripts/publish.sh`. The workflow cache fix can ship separately.
+5. The partial-embed snapshot, shared publication markers and Social savepoint changes are independent. Release shell changes share `scripts/publish.sh`.
 
 No strict inter-PR dependencies were established. Changes to embedded modules require the supported downstream update and adoption steps. Avoid changing existing permanent URLs or automatically replaying remote work.
 
@@ -460,13 +416,15 @@ No strict inter-PR dependencies were established. Changes to embedded modules re
 
 | Prevention check | IDs covered |
 |---|---|
-| Run failed verification append → real prune with controlled storage, plus migration-hash failure after dump | `backup-prune-incomplete-successor`, `backup-metadata-discards-readable-dump` |
+| Run failed verification append → real prune with controlled storage, plus migration-hash failure after dump | `backup-metadata-discards-readable-dump` (the prune half is closed, QST33) |
 | Compare persisted and displayed DR outcomes under unavailable, mixed and changed-target inputs | `dr-plan-unavailable-ready`, `dr-env-copy-hides-follow-up`, `dr-resume-target-mismatch` |
-| Mock provider return values and assert last side effect, exit and summary together | `railway-deploy-after-link-failure`, `railway-upload-timeout-success`, `railway-summary-domain`, `apply-railway-marker-only` |
+| Mock provider return values and assert last side effect, exit and summary together | `apply-railway-marker-only` |
 | Fail a combined add and reconfiguration, then compare generated values with recorded state | `apply-partial-embed-advances-options` |
 | Save stock admin definitions and content, then visit and submit actual browser pages | `forms-required-field-no-answer`, `forms-fractional-step`, `empty-content-slug-breaks-index`, `blog-taxonomy-blank-links`, `listings-sold-filter`, `listings-filter-stale-head` |
 | Count RSS queries, use partial model saves and exercise an actual PostgreSQL statement error | `blog-rss-related-queries`, `partial-save-publishes-markers`, `social-missing-table-savepoint` |
-| Compare a fake staging index with a same-name changed file, require root pytest and compare resolved browser cache paths | `manual-testpypi-skipped-bytes`, `manual-release-member-test-env`, `hosted-e2e-chromium-cache` |
+| Compare a fake staging index with a same-name changed file | `manual-testpypi-skipped-bytes` (closed, QST34) |
+| Require the root Poetry interpreter in member suites, including against an unrelated active virtualenv | `manual-release-member-test-env` (closed, QST34) |
+| Compare resolved browser cache paths | `hosted-e2e-chromium-cache` (closed, QST55) |
 
 ## Watchlist and accepted trade-offs
 
@@ -536,7 +494,6 @@ The [Operating Scale decision](../technical/decisions.md#operating-scale) at lin
 D3 answers the earlier restore question by requiring an empty or proven-compatible target. The workspace volume checks do not assume disposability. D6 preserves exact-file manual promotion. No usage data, historic image distribution, access-log policy, deployed traffic limits or Redis coverage was supplied. The old questions on those subjects provide no new evidence for reclassification. D10 limits the two deployed sites to public assets.
 
 1. Do manual `test` or `full` releases reuse a TestPyPI version after rebuilding files? Routine reuse would increase exposure for `manual-testpypi-skipped-bytes`.
-2. Do cold hosted runs resolve both Chromium installs to the same directory? A shared destination would remove `hosted-e2e-chromium-cache`.
 
 ## Coherence hand-offs
 
@@ -545,6 +502,13 @@ D3 answers the earlier restore question by requiring an empty or proven-compatib
 - The Vite proxy and Django-first route inventories differ. No failing supported Django-first request was established.
 
 ## Reconciliation log
+
+- 2026-12-19 — `hosted-e2e-chromium-cache` · **Resolved** (QST55), verified in code and focused tests: the hosted E2E run step carries no `PLAYWRIGHT_BROWSERS_PATH` override, so the workflow `--with-deps` install, the runner install and the tests share Playwright's resolved default browsers location; cold-path measurement (`playwright install --dry-run chromium`) resolves the unset location under `$HOME/.cache/ms-playwright` and the removed literal tilde under the workspace at `$PWD/~/.cache/ms-playwright`, and the pin controls in `scripts/test_ci_github.py` require equal effective install/run paths with no tilde literal. Total open **S1 0 · S2 5 · S3 9 · S4 2**; the watchlist stays **43**; accepted **3**.
+
+- 2026-12-19 — `backup-prune-incomplete-successor` · **Resolved** (QST33, building on the QST32 classifier): a read-only completeness classifier separates proven-complete, proven-incomplete and unknown snapshots from restore prerequisites (dump status and checksum, required sidecar descriptors and payloads, captured-media integrity), and a read-only replay selects the newest proven-complete snapshot while the independent slot retains the artifact chosen by the unchanged tiered live-artifact selector; prune preview and execution now subtract those retained points and any unknown-eligibility candidate from the deletion candidates and recheck each candidate against both retained sets before its tombstone, so a newer capture with a failed verification append keeps its dump without displacing the older complete point, and expiry resumes after repair. A dump whose module migration map holds no file hashes cannot classify complete while an empty project migration map stays valid, and a provenance conflict stays unknown when no reader can inspect a recorded remote copy. Controls in `quickscale_modules/backups/tests/test_services.py` and `quickscale_core/tests/test_dr_engine_snapshot_completeness.py` pass. Total open **S1 0 · S2 4 · S3 9 · S4 2**; the watchlist stays **43**; accepted **3**.
+- 2026-12-19 — `railway-upload-timeout-success`, `railway-summary-domain` · **Resolved** (QST35), verified in code and focused tests: a detached Railway submission that times out, is signalled, or is interrupted before acknowledgement fails both submitters as an unknown outcome with Railway dashboard history guidance and no automatic retry, even when variable readback succeeds, while an acknowledged detached submission still completes and the standalone deploy records its submission before dispatch so an interrupted attempt refuses a blind rerun; the deployment summary lists the public domain only from its confirmed URL and reports it unavailable with manual generation guidance otherwise, keeping the database-link bullet on its own result. Controls `TestDeployAppStep.test_timeout`, `test_railway_handles_timeout`, the four summary combination controls in `TestRemainingHelpers` and `TestStepRailwayDeployFailure.test_timeout_error` pass. Total open **S1 0 · S2 5 · S3 11 · S4 3**; the watchlist stays **43**; accepted **3**.
+
+- 2026-12-19 — `railway-deploy-after-link-failure` · **Resolved** (QST30), verified in code and focused tests: the standalone deploy proves a failed database link against the stored `DATABASE_URL` definition and refuses before the domain step, variable writes, IaC apply and upload unless it exactly matches the selected service reference, naming the guarded manual link command and re-run; a definition already carrying the exact reference proceeds. Controls `test_railway_custom_database_link_failure_shows_exact_guidance` and `test_failed_link_write_with_existing_reference_definition_proceeds` in `quickscale_cli/tests/commands/test_deployment_commands.py` pass. Total open **S1 0 · S2 6 · S3 11 · S4 4**; the watchlist stays **43**; accepted **3**.
 
 - 2026-12-18 — `public-page-seo-head` · **Resolved** (SA576), verified in code and focused tests: the public form page is classified public (`PublicPageMixin`) and supplies a canonical `build_seo` object from the active form's title and description (absolute request-path canonical, query string ignored, noindex false), so its pageload renders title, description and canonical with no `robots` noindex tag; suppressing the view's `build_seo` makes the pageload raise the public-page template error, and missing, inactive and slugless forms return 404 with no canonical. The forms test shell now mirrors the generated shell head so the controls run through the kit policy. With Forms adopted, every inspected public family (starter home, billing pricing, anonymous auth, social, forms) has adopted its classification, closing the finding. Total open **S1 0 · S2 0 · S3 0 · S4 1**; the watchlist stays **44**; accepted **3**.
 - 2026-12-18 — `backup-verification-report-rewrite-truncates-sidecar` · **Resolved** (SA525), verified in code and focused tests: verification appends publish through one boundary that serializes competing appends under a lock file outside the snapshot root, stages the JSON beside its destination and replaces it atomically so a failed publish keeps the prior reports, and refuses locally missing evidence with a recorded remote copy or local generation, unreadable evidence, and malformed evidence (including a missing reports list) explicitly instead of rewriting from an empty read; capture and resume saves splice the current verification descriptor under the same lock instead of overwriting a rival append, and a dumpless snapshot refuses verification recording. Controls in `quickscale_core/tests/test_dr_engine_sidecar.py`, `test_dr_engine_capture_metadata_state_failures.py`, `test_dr_engine_orchestration_a3.py` and `test_dr_engine_primitives.py` plus the two-process append controls in `quickscale_modules/backups/tests/test_dr_services.py` cover the lock, staged-publish failure, evidence refusal, capture preservation, descriptor splicing and dumpless refusal. Total open **S1 0 · S2 0 · S3 0 · S4 2**; the watchlist stays **44**; accepted **3**.
@@ -967,10 +931,12 @@ The pre-run working document had zero open findings. Of November’s 65 open fin
 - 2026-12-18 — `listings-sold-filter` · new open (S3).
 - 2026-12-18 — `blog-rss-related-queries` · new open (S3).
 - 2026-12-18 — `manual-release-member-test-env` · new open (S3).
+- 2026-12-19 — `manual-release-member-test-env` · **Resolved** (QST34), verified in code and hermetic shell tests: `scripts/publish.sh` captures the root Poetry interpreter before entering members and runs the Core, CLI and UI suites through it, failing closed when no absolute root interpreter resolves; `scripts/test_publish_script.py` traces interpreter, working directory and suite for all three roots in a fresh shell and records no ambient `poetry run pytest`. Total open **21** (S1 0 · S2 7 · S3 10 · S4 4); the watchlist stays **43**.
 - 2026-12-18 — `dr-plan-unavailable-ready` · new open (S3).
 - 2026-12-18 — `backup-metadata-discards-readable-dump` · new open (S3).
 - 2026-12-18 — `dr-resume-target-mismatch` · new open (S3).
 - 2026-12-18 — `manual-testpypi-skipped-bytes` · new open (S3).
+- 2026-12-19 — `manual-testpypi-skipped-bytes` · **Resolved** (QST34), verified in code and hermetic shell tests: manual `test`/`full` staging reuses the hosted `check_release_published.py` manifest verification against TestPyPI (`--index-url https://test.pypi.org/pypi`, pinned candidate manifest, five retries at thirty seconds) after upload and before success or the production prompt, so skipped absent or changed bytes fail the run while identical retries pass; production-only mode keeps its PyPI verification and approval unchanged. Total open **20** (S1 0 · S2 7 · S3 9 · S4 4); the watchlist stays **43**.
 - 2026-12-18 — `social-missing-table-savepoint` · new open (S3).
 - 2026-12-18 — `railway-summary-domain` · new open (S4).
 - 2026-12-18 — `listings-filter-stale-head` · new open (S4).

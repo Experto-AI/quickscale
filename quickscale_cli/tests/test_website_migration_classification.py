@@ -310,6 +310,27 @@ def test_unclassified_donor_file_blocks_and_a_recognized_location_is_the_control
     assert _classification(controlled).unclassified == []
 
 
+def test_retained_cutover_snapshot_is_a_donor_artifact(tmp_path, generated_pair):
+    """A donor keeping its Railway cutover snapshot still classifies clean."""
+    donor, recipient = _copy_pair(tmp_path, generated_pair)
+    snapshot = donor / ".railway" / ".cac-migration.json"
+    snapshot.parent.mkdir(exist_ok=True)
+    snapshot.write_text("{}\n")
+    # The documented ID-named archive beside the IaC file is the same site-local
+    # recovery evidence: never carried, never blocking donor preflight.
+    archive = donor / ".railway" / "production-app.cac-migration.json"
+    archive.write_text("{}\n")
+
+    report = _plan(donor, recipient)
+
+    assert report.status == "ready", report.blockers
+    classification = _classification(report)
+    assert classification.unclassified == []
+    assert ".railway/production-app.cac-migration.json" not in (
+        classification.project_owned + classification.generated_untouched
+    )
+
+
 def test_donor_documentation_and_tooling_paths_classify(tmp_path, generated_pair):
     """Root docs are project-owned; tooling stores and reports are artifacts."""
     donor, recipient = _copy_pair(tmp_path, generated_pair)
@@ -612,6 +633,11 @@ def test_artifact_path_rules_keep_env_example_as_emitted_content():
     assert _is_build_artifact("media/photo.jpg")
     assert _is_build_artifact("logs/django.log")
     assert _is_build_artifact(".migration_diff.json")
+    # The Railway cutover snapshot is one site's recovery evidence, never
+    # carried into a recipient, so a donor retaining it still classifies.
+    assert _is_build_artifact(".railway/.cac-migration.json")
+    assert _is_build_artifact(".railway/production-app.cac-migration.json")
+    assert not _is_build_artifact(".railway/railway.py")
     assert not _is_build_artifact("frontend/src/lib/utils.ts")
     assert not _is_build_artifact("quickscale.yml")
     assert not _is_build_artifact("beta_site/settings/base.py")

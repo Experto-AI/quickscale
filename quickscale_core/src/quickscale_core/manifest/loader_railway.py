@@ -109,10 +109,10 @@ def _parse_railway_service_settings(
     """Parse the optional top-level ``railway`` service-settings block.
 
     The block is closed-world: every key is required, an unknown key is
-    refused, and each value is checked against the type Railway's
-    ``ServiceInstanceUpdateInput`` accepts.  An absent block returns ``None``
-    so an older declaration stays readable; the deploy refuses to mutate a
-    service without it.
+    refused, and each value is checked against the type the generated
+    ``.railway/railway.py`` declares.  An absent block returns ``None``
+    so an older declaration stays readable; the generator and the deploy
+    refuse a declaration without it.
     """
     raw = data.get("railway")
     if raw is None:

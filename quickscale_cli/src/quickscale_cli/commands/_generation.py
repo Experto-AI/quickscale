@@ -50,7 +50,11 @@ from quickscale_cli.commands._generation_target import (
     _refuse_unresolved_module_prefixes as _refuse_unresolved_module_prefixes,
     _refuse_changed_fresh_target as _refuse_changed_fresh_target,
     _require_created_target_identity as _require_created_target_identity,
+    _resolve_existing_project_root as _resolve_existing_project_root,
     _target_is_publishable_empty as _target_is_publishable_empty,
+)
+from quickscale_cli.commands.apply_support import (
+    _verify_resolved_root_after_lock as _verify_resolved_root_after_lock,
 )
 import quickscale_cli.commands._git_ops as _git_ops
 import quickscale_cli.commands._operation_admission as _operation_admission
@@ -466,6 +470,11 @@ def _prepare_apply_project(
         )
 
     def _admit() -> None:
+        # Re-prove the prepared root under the destination lock before
+        # admission reads, cleanup or the staged publication move: beside
+        # state restored while apply waited must refuse here, not publish
+        # the now-unintended child first.
+        _verify_resolved_root_after_lock(ctx)
         _operation_admission.enforce_project_admission(
             ctx.output_path, operation="apply"
         )
@@ -482,10 +491,14 @@ def _prepare_apply_project(
         # normalizes under the destination lock and before any staged move.
         # A pre-generation refusal and a declined prompt leave the source bytes
         # untouched, and no amend is needed to keep the pre-embed Git guard's
-        # tree clean.
+        # tree clean.  The root proof composes here and in _pre_publish so
+        # every publication path re-proves beside-config resolution after
+        # rendering and before normalization or the first live mutation.
+        _verify_resolved_root_after_lock(ctx, record_proof=True)
         return _config._normalize_confirmed_fresh_context(ctx)
 
     def _pre_publish() -> None:
+        _verify_resolved_root_after_lock(ctx)
         _config._verify_desired_config_unchanged(ctx)
 
     def _register_late_lock(lock: Any) -> None:
@@ -703,7 +716,17 @@ def _swap_generated_project(
         preserve_config=preserve_config,
     )
 
-    backup_dir = Path(tempfile.mkdtemp(dir=str(output_path.parent)))
+    # Bind the backup name to the admitted root's device/inode: if the swap
+    # is interrupted after the backup moves the only identity record, a
+    # retry recognizing this exact sibling stays at this root instead of
+    # falling back to a fresh child.
+    _root_dev, _root_ino = _files._directory_identity(output_path)
+    backup_dir = Path(
+        tempfile.mkdtemp(
+            prefix=f".qs-swap-{_root_dev:x}-{_root_ino:x}-",
+            dir=str(output_path.parent),
+        )
+    )
     _backup_swap_target(
         output_path,
         backup_dir,

@@ -153,15 +153,15 @@ companion, runs the same candidate-mode installed smoke, and publishes only the 
 wheel and sdist for each distribution. It never reuses leftover per-package `dist/` contents as
 publication evidence. The smoke runs from an invocation-private snapshot of the candidate, so a
 concurrent rebuild cannot change what either index receives, and the candidate is verified again
-immediately before upload. Candidate creation and verification run their metadata checks through `poetry run`, so the Poetry project environment needs `markdown-it-py`, `mdit-py-plugins` and `readme-renderer[md]` independently of the smoke interpreter. The smoke interpreter is the caller's `PYTHON` when set, otherwise the
+immediately before upload. Its member suites run under the root Poetry interpreter captured at the repository root, so a fresh shell resolves the project environment, not a member-local one. Candidate creation and verification run their metadata checks through `poetry run`, so the Poetry project environment needs `markdown-it-py`, `mdit-py-plugins` and `readme-renderer[md]` independently of the smoke interpreter. The smoke interpreter is the caller's `PYTHON` when set, otherwise the
 project environment, Poetry's own interpreter, or `python3`; if none imports `packaging`, `poetry-core`, `markdown-it-py`, `mdit-py-plugins` and
 `readme-renderer[md]` (render-probed) within the project's Python range, the path provisions a temporary smoke venv with
 those packages and fails closed only when no compatible provisioning route is available. A retry
 reuses the same retained candidate with `--manifest`/`--dist-dir`; Poetry skips files already
-present, and `prod`/`full` reconcile every already-present file's indexed PyPI SHA-256 against the
-candidate, so a retry that skipped a file built with different bytes fails the run instead of
-reporting success. A `test`-only run publishes to TestPyPI and does not establish PyPI byte
-equality. A locally built candidate can be checked with
+present, and `test`/`full` reconcile every candidate file's indexed TestPyPI SHA-256 after
+staging, so different skipped bytes fail instead of reporting success or offering promotion;
+`prod`/`full` reconcile the same files on PyPI. A `test`-only run publishes to TestPyPI and does
+not establish PyPI byte equality. A locally built candidate can be checked with
 `poetry run python scripts/release_candidate.py verify --repo-root . --dist-dir <dir> --manifest
 <manifest>`: it rejects a missing, extra or mutated artifact, verifies every wheel's and sdist's
 coordinated dependency ranges against the source declaration, refuses a coordinated sibling
@@ -514,22 +514,13 @@ every missing module credential at the serving preflight. It reads `.env` and `.
 so put the Phase 4a test-only module credentials in one of those files; the target does not forward
 a shell export. It MUST pass before Step 1: a failure fixed here costs no Railway deployment.
 
-**Step 1 — Deploy.** From the Phase 4a project directory (`cd <recorded Phase 4a project path>`
-first if the shell is not there), choosing *create a new project* when prompted:
+**Step 1 — Deploy.** Install the Railway Python SDK in the environment that runs the deploy (`pip install railway-sdk`): the CLI evaluates `.railway/railway.py` with that environment's `python3`, and a missing SDK fails the config plan before any settings write. From the Phase 4a project directory (`cd <recorded Phase 4a project path>` first if needed), choosing *create a new project* when prompted. Pass the recorded Phase 4a slug explicitly, so a sibling `--output` directory whose name differs from the slug cannot retarget the deploy:
 
 ```bash
-quickscale deploy railway
+quickscale deploy railway --project-name myapp
 ```
 
-It must finish with `✅ Deployment process completed successfully!` and no `⚠️ Warning` lines. The
-deploy also provisions the restricted runtime database role: it sets `QS_RUNTIME_DB_ROLE`,
-`QS_RUNTIME_DB_PASSWORD`, and `QS_RUNTIME_DB_URL`. It applies the project contract's service
-settings through the Railway API, reads them back, and refuses a mismatch before deploying; the
-applied pre-deploy command runs `./predeploy.sh` (runtime-role provisioning, migrations and the
-cache table) before the new deployment starts, and the generated `start.sh` strips the superuser and dedicated backup URLs before serving under the
-restricted role
-([railway.md §Runtime Role Setup](../deployment/railway.md#runtime-role-setup)).
-There is no manual database step.
+It must finish with `✅ Deployment process completed successfully!` and no `⚠️ Warning` lines. The deploy provisions the restricted runtime database role (`QS_RUNTIME_DB_ROLE`, `QS_RUNTIME_DB_PASSWORD`, `QS_RUNTIME_DB_URL`). It runs `railway config plan` on `.railway/railway.py`, refuses any plan that destroys an undeclared resource, applies the contract's settings with `railway config apply --yes`, reads the live service settings back on the same verified project, environment and service IDs and refuses the upload unless they match the contract, and only then uploads; the printed plan and apply output are apply evidence only, and that same-target live readback is the settings proof. The declared pre-deploy command runs `./predeploy.sh` (role, migrations, cache table) before the new deployment starts, and `start.sh` strips the superuser and dedicated backup URLs before serving under the restricted role ([railway.md §Runtime Role Setup](../deployment/railway.md#runtime-role-setup)). There is no manual database step.
 
 The verification deployment must also satisfy the production media contract: a project whose
 `storage` module still uses its default `local` backend refuses to serve, because container-local
@@ -538,9 +529,9 @@ media is lost on redeploy. Configure S3-compatible object storage for this deplo
 storage and never sets that flag.
 
 The deploy's variable batch covers the core variables only. For a selection with vendor-backed
-modules, expect the first boot to fail its module startup checks until the Phase 4a test-only
-credentials are set on the application service; `railway redeploy --service myapp` then picks them
-up ([railway.md § Module Vendor Credentials](../deployment/railway.md#module-vendor-credentials)).
+modules, the deploy refuses before the IaC apply and upload while a required Phase 4a test-only
+credential is missing on the application service; set each missing credential without triggering
+a deployment, then rerun `quickscale deploy railway --project-name myapp` on the intended target ([railway.md § Module Vendor Credentials](../deployment/railway.md#module-vendor-credentials)).
 Run without a TTY, the deploy's initialization creates the Railway project non-interactively and
 names it automatically; record the created project for cleanup. A directory already linked with
 `railway link` is reused, so a pre-linked project is not initialized again
@@ -548,9 +539,13 @@ names it automatically; record the created project for cleanup. A directory alre
 
 **Step 2 — Watch it boot.**
 
+First verify in the Railway dashboard history for the proved project, environment and service that the deployment just submitted is the latest one, then watch that deployment:
+
 ```bash
-railway logs --service myapp
+railway logs --latest --project <project-id> --environment <environment-id> --service <app-service-id>
 ```
+
+If it is no longer the latest, open the submitted deployment in the dashboard to inspect its logs instead. Service-name-only logs select the most recent successful deployment by default and never prove this submission.
 
 Pass: `✅ Runtime role 'quickscale_runtime' created`, then pre-deploy migrations and the cache table
 complete, then `Booting worker` with no traceback, and `/healthcheck/` plus `/ready/` green in the

@@ -274,7 +274,7 @@ class ContractContentCheck:
     requires_modules: tuple[str, ...] = ()
 
 
-#: The restart policies Railway's ``ServiceInstanceUpdateInput`` accepts.
+#: The restart policies Railway service settings accept.
 RAILWAY_RESTART_POLICY_TYPES = frozenset({"ALWAYS", "NEVER", "ON_FAILURE"})
 
 
@@ -282,17 +282,19 @@ RAILWAY_RESTART_POLICY_TYPES = frozenset({"ALWAYS", "NEVER", "ON_FAILURE"})
 class RailwayServiceSettings:
     """The generated project's Railway service-instance settings.
 
-    Declared once in the packaged generated-project contract.  ``quickscale
-    deploy railway`` applies these values through Railway's public API before
-    it uploads, so the project contract is their single source and the retired
-    ``railway.json`` template no longer carries a copy.  The keys ``builder``
-    and ``dockerfilePath`` are deliberately absent: Railway detects the root
-    Dockerfile, and the deploy reads them back for its operator evidence.
+    Declared once in the packaged generated-project contract.  The generator
+    renders these values into the generated project's
+    ``.railway/railway.py`` Python IaC file, and ``quickscale deploy
+    railway`` applies that file through ``railway config plan``/``apply``
+    before it uploads, so the project contract is their single source and
+    the retired ``railway.json`` template carries no copy.  The keys
+    ``builder`` and ``dockerfilePath`` are deliberately absent: Railway
+    detects the root Dockerfile.
 
     Attributes:
         start_command: The service's start command (``./start.sh``).
         pre_deploy_command: The pre-deploy command argv
-            (``("./predeploy.sh",)``), applied as Railway's ``[String!]``.
+            (``("./predeploy.sh",)``).
         healthcheck_path: The readiness path Railway gates promotion on
             (``/ready/``).
         healthcheck_timeout: The readiness timeout in seconds.
@@ -308,7 +310,7 @@ class RailwayServiceSettings:
     restart_policy_max_retries: int
 
     def api_input(self) -> dict[str, object]:
-        """Return the settings under Railway's API input field names."""
+        """Return the settings under Railway's service-instance field names."""
         return {
             "startCommand": self.start_command,
             "preDeployCommand": list(self.pre_deploy_command),
@@ -397,10 +399,10 @@ class ProjectContractVintage:
 
     Attributes:
         steps: Ordered declared contract steps.
-        railway: The Railway service-instance settings ``deploy railway``
-            applies through the public API, or ``None`` for a declaration
-            that predates the typed block.  The deploy refuses to mutate a
-            service without it.
+        railway: The Railway service-instance settings the generator
+            renders into ``.railway/railway.py``, or ``None`` for a
+            declaration that predates the typed block.  The generator and
+            the deploy refuse a declaration without it.
         direct_upgrade_floor: The oldest recorded ``project_contract``
             version a project may carry into a direct upgrade with the
             running release, or ``None`` for a declaration that predates

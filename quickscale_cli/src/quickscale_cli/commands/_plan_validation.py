@@ -11,6 +11,7 @@ from pathlib import Path
 from quickscale_core.schema.config_schema import QuickScaleConfig
 
 import quickscale_cli.commands.apply_support as _apply_support
+import quickscale_cli.commands._generation_target as _generation_target
 import quickscale_cli.commands._plan_shared as _plan_shared
 import quickscale_core.schema.config_schema as _config_schema
 import click
@@ -118,14 +119,42 @@ def _detect_existing_project(
             if snapshot.source is None:
                 raise ValueError("the configuration could not be read")
             config = _config_schema.validate_config(snapshot.source)
-            return cwd, config
         except Exception:
             # Config exists but is invalid - treat as existing project anyway
             if strict_config_validation:
                 raise
             return cwd, None
+        # Share apply/status root selection beside the selected config: an
+        # existing project there is the root even when the directory is not
+        # named for the slug, and a conflicting recorded slug refuses before
+        # the planner rewrites the configuration.
+        root = _generation_target._resolve_existing_project_root(
+            config_path, config.project.slug
+        )
+        # The emitted bare apply resolves the full target decision,
+        # including the standalone fallback child; validate that target
+        # here so a save path never rewrites YAML apply would refuse, and
+        # select an already-applied child as the project root so plan
+        # state reads agree with status and apply.  Callers keep the
+        # selected launcher YAML as their write target.
+        determined = _generation_target._determine_output_path(
+            config_path, config.project.slug
+        )
+        if root is None and _generation_target._has_existing_project_identity(
+            determined
+        ):
+            root = determined
+        return root or cwd, config
     elif state_path.exists():
-        # State exists but no config - project exists but config is missing
-        return cwd, None
+        # State exists but no config - project exists but config is missing.
+        # The save paths derive the slug from this state and emit bare
+        # apply, so validate that emitted target (including a second
+        # existing project at the standalone child) before any YAML is
+        # created.
+        root = _generation_target._resolve_existing_project_root(config_path)
+        recorded = _generation_target._recorded_project_slug(root or cwd)
+        if recorded is not None:
+            _generation_target._determine_output_path(config_path, recorded[0])
+        return root or cwd, None
 
     return None, None

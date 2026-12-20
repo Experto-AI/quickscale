@@ -190,31 +190,23 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| QST46 | Restore baseline import and complexity gates | 2 | — | Required |
-| QST34 | Bind manual staging and member tests to one build | 3 | — | Required |
-| QST36 | Resolve one existing project before preflight | 2 | QST46 | Required |
-| QST32 | Prove which recovery points must survive prune | 3 | QST46 | Required |
-| QST30 | Finish the Railway IaC checkpoint review | 4 | QST46 | Required |
-| QST18 | Resume the version-key writer checkpoint (C2) | 1 | QST36 | Required |
+| QST18 | Resume the version-key writer checkpoint (C2) | 1 | — | Required |
 | QST43 | Make stock Forms answerable in a browser | 2 | — | Required |
-| QST33 | Veto unsafe prune candidates | 3 | QST32 | Required |
-| QST35 | Stop false Railway deployment success | 4 | QST30 | Required |
-| QST37 | Reject package disagreement across lifecycle commands | 1 | QST18, QST35 | Required |
+| QST37 | Reject package disagreement across lifecycle commands | 1 | QST18 | Required |
 | QST44 | Keep Blog URLs and feeds usable with legacy data | 2 | — | Required |
-| QST38 | Make DR plans and resumed receipts truthful | 3 | QST46 | Required |
-| QST69 | Implement explicit module selection alongside the picker | 4 | QST36 | Required |
+| QST38 | Make DR plans and resumed receipts truthful | 3 | — | Required |
+| QST69 | Implement explicit module selection alongside the picker | 4 | — | Required |
 | QST48 | Finish apply adoption under the selected lock | 1 | QST18, QST37 | Required |
 | QST45 | Protect Listings routes and synchronize filter metadata | 2 | — | Required |
-| QST40 | Preserve admitted restore source identity | 3 | QST46 | Required |
+| QST40 | Preserve admitted restore source identity | 3 | — | Required |
 | QST57 | Correct module installation and migration recipes | 4 | QST69 | Required |
 | QST49 | Finish update adoption and reject stale finalization | 1 | QST48 | Required |
 | QST47 | Guard ordinary settings reads in Blog and Billing | 2 | QST44 | Required |
 | QST39 | Expose partial media sync to automation | 3 | QST38 | Required |
-| QST55 | Require a working browser in release workflows | 4 | — | Required |
 | QST50 | Finish deploy admission and confirmation | 1 | QST49 | Required |
 | QST58 | Normalize Analytics, Auth and Backups flags | 2 | QST47 | Required |
-| QST42 | Retain readable dumps on metadata failure | 3 | QST33, QST40 | Required |
-| QST56 | Remove duplicate harness runs and derive provisioning counts | 4 | QST55 | Required |
+| QST42 | Retain readable dumps on metadata failure | 3 | QST40 | Required |
+| QST56 | Remove duplicate harness runs and derive provisioning counts | 4 | — | Required |
 | QST31 | Record outstanding installed module vintages | 1 | QST50 | Required |
 | QST75 | Normalize CRM, Forms, Listings and Notifications flags | 2 | QST58, QST43, QST45 | Required |
 | QST41 | Reconcile routed restore before issuing a receipt | 3 | QST40, QST38, QST42 | Required |
@@ -227,14 +219,14 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST64 | Enforce structured evidence for new obligations | 4 | QST62, QST63 | Required |
 | QST65 | Issue module successors without rewriting history | 1 | QST64, QST43, QST59 | Required |
 | QST53 | Respect persisted publication state on partial saves | 2 | QST45, QST44 | Required |
-| QST52 | Use provider link state for requested Apply deploys | 3 | QST51, QST35 | Required |
+| QST52 | Use provider link state for requested Apply deploys | 3 | QST51 | Required |
 | QST19 | Restore hosted and publish vintage verification | 4 | QST64, QST68 | Required |
 | QST66 | Prove the browser actually consumes analytics configuration | 1 | QST65 | Required |
 | QST60 | Move Storage inventory transaction scope into support | 2 | QST59 | Required |
-| QST70 | Rehearse site adoption of the Railway configuration | 4 | QST35 | Required |
+| QST70 | Rehearse site adoption of the Railway configuration | 4 | — | Required |
 | QST67 | Check build integrations at owned boundaries | 1 | QST66 | Required |
 | QST61 | Check nested collection response shape | 2 | — | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST46, QST36, QST30, QST18, QST32, QST35, QST37, QST33, QST38, QST48, QST34, QST39, QST49, QST43, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST69, QST47, QST63, QST55, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67, QST70 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST18, QST37, QST38, QST48, QST39, QST49, QST43, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST69, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67, QST70 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -242,33 +234,33 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 A dash means no open prerequisite. Each wave is a feasible set of concurrent deliveries, with no global barrier.
 Run one delivery per track, skip blocked work only after reordering and syncing, and serialize merges.
-Track 2 starts the baseline repairs while Track 3 tests manual publication against isolated indexes.
-Run shared validation on the merged baseline. Tracks 1 and 4 retain their parked reviews.
+Track 2 proceeds to stock Forms while Track 3 proceeds to make DR plans and resumed receipts truthful.
+Run shared validation on the merged baseline. Track 1 retains its parked review.
 
 ### Track board
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | QST18 → QST37 → QST48 → QST49 → QST50 → QST31 → QST63 → QST65 → QST66 → QST67 → QST71 | QST72 |
-| 2 | — | QST46 → QST36 → QST43 → QST44 → QST45 → QST47 → QST58 → QST75 → QST59 → QST53 → QST60 → QST61 | QST74 |
-| 3 | — | QST34 → QST32 → QST33 → QST38 → QST40 → QST39 → QST42 → QST41 → QST54 → QST51 → QST52 | QST73 |
-| 4 | — | QST30 → QST35 → QST69 → QST57 → QST55 → QST56 → QST68 → QST62 → QST64 → QST19 → QST70 | QST29 |
+| 2 | — | QST43 → QST44 → QST45 → QST47 → QST58 → QST75 → QST59 → QST53 → QST60 → QST61 | QST74 |
+| 3 | — | QST38 → QST40 → QST39 → QST42 → QST41 → QST54 → QST51 → QST52 | QST73 |
+| 4 | — | QST70 → QST69 → QST57 → QST56 → QST68 → QST62 → QST64 → QST19 | QST29 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST18 → QST37 … QST71 ► QST72
-Track 2: — ► QST46 → QST36 … QST61 ► QST74
-Track 3: — ► QST34 → QST32 … QST52 ► QST73
-Track 4: — ► QST30 → QST35 … QST70 ► QST29
-Next ready work: QST46 (Track 2), QST34 (Track 3)
+Track 2: — ► QST43 → QST44 … QST61 ► QST74
+Track 3: — ► QST38 → QST40 … QST52 ► QST73
+Track 4: — ► QST70 → QST69 … QST19 ► QST29
+Next ready work: QST43 (Track 2), QST38 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST18 | in progress; parked at 300ffd715 | resume after root and state handoff; 2026-12-18 triage kept F-009 only; last cycle | task + vintage + rollback review | clean review of b3b445a38..HEAD in queue | QST36 |
-| 2 | QST46 | yes: no open dependency | yes, baseline reproduced | task + imports, quality and recovery tests | clean review in queue | — |
-| 3 | QST34 | yes: no open dependency | yes, isolated staging fixtures | release + publish script tests | clean review in queue | — |
-| 4 | QST30 | in progress; closeout b8c83b768 on wt-track4 | verify existing closeout against third triage and last-cycle limit | task + generated lane | after QST46 and clean review in queue | QST46 |
+| 1 | QST18 | in progress; parked at 300ffd715 | resume after root and state handoff; 2026-12-18 triage kept F-009 only; last cycle | task + vintage + rollback review | clean review of b3b445a38..HEAD in queue | — |
+| 2 | QST43 | yes: no open dependency | yes: triaged 2026-12-19; one narrow cycle | task + plan/status/apply migration fixtures | after a clean review of 91cc30315..HEAD, serialized queue | — |
+| 3 | QST38 | yes: no open dependency | — | task + DR CLI text, JSON and saved-report tests | clean review in queue | — |
+| 4 | QST70 | in progress in `quickscale-wt-track4` (1 commits ahead) | yes: triaged 2026-12-19; one final cycle, only closure criteria (1)–(3) block | task + generated-project lane and offline site configuration comparisons | after a clean review of 7836b40d1..HEAD, serialized queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track. Restart its review from the merged prerequisite changes before resuming.
@@ -277,31 +269,23 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| QST46 | QST18 and QST30 baseline failures on v91 | 2-full | 2 | — | A |
-| QST34 | tech `manual-testpypi-skipped-bytes`, coherence `manual-testpypi-candidate`, tech `manual-release-member-test-env`, coherence `manual-release-test-environment` · gaps 80, 89 | 2-full | 3 | — | A |
-| QST36 | arch `project-target-identity-unbound` | 2-full | 2 | QST46 | B |
-| QST32 | tech `backup-prune-incomplete-successor` | 2-full | 3 | QST46 | B |
-| QST30 | Railway Config as Code decision and third triage, 2026-12-18 | 2-full | 4 | QST46 | B |
-| QST18 | arch `upgrade-path-manual-ledger` | 2-full | 1 | QST36 | C |
+| QST18 | arch `upgrade-path-manual-ledger` | 2-full | 1 | — | C |
 | QST43 | tech `forms-required-field-no-answer`, tech `forms-fractional-step`, coherence `forms-answerable-definitions`, coherence `forms-number-step` · gaps 85, 86 | 2-full | 2 | — | C |
-| QST33 | tech `backup-prune-incomplete-successor` | 2-full | 3 | QST32 | C |
-| QST35 | tech `railway-deploy-after-link-failure`, tech `railway-upload-timeout-success`, tech `railway-summary-domain`, coherence `railway-submission-outcome`, coherence `railway-domain-summary` · gaps 81, 95 | 2-full | 4 | QST30 | C |
-| QST37 | arch `project-target-identity-unbound` | 2-full | 1 | QST18, QST35 | D |
+| QST37 | arch `project-target-identity-unbound` | 2-full | 1 | QST18 | D |
 | QST44 | tech `empty-content-slug-breaks-index`, tech `blog-taxonomy-blank-links`, tech `blog-rss-related-queries`, coherence `blog-taxonomy-linkability` · gaps 84 | 2-full | 2 | — | D |
-| QST38 | tech `dr-env-copy-hides-follow-up`, tech `dr-plan-unavailable-ready`, tech `dr-resume-target-mismatch` | 2-full | 3 | QST46 | D |
-| QST69 | coherence `module-plan-add-examples` · gaps 88 | 2-full | 4 | QST36 | D |
+| QST38 | tech `dr-env-copy-hides-follow-up`, tech `dr-plan-unavailable-ready`, tech `dr-resume-target-mismatch` | 2-full | 3 | — | D |
+| QST69 | coherence `module-plan-add-examples` · gaps 88 | 2-full | 4 | — | D |
 | QST48 | arch `upgrade-path-manual-ledger`, arch `project-target-identity-unbound` | 2-full | 1 | QST18, QST37 | E |
 | QST45 | tech `empty-content-slug-breaks-index`, tech `listings-sold-filter`, tech `listings-filter-stale-head`, coherence `listings-filter-stale-head`, coherence `listings-filter-domain` · gaps 92, 93 | 2-full | 2 | — | E |
-| QST40 | arch `dr-execute-receipts-after-effects` | 2-full | 3 | QST46 | E |
+| QST40 | arch `dr-execute-receipts-after-effects` | 2-full | 3 | — | E |
 | QST57 | coherence `orgs-manual-route-mount`, coherence `module-plan-add-examples`, coherence `module-migration-guidance`, coherence `manual-orgs-prerequisites` · gaps 83, 88, 96, 97 | 2-full | 4 | QST69 | E |
 | QST49 | arch `upgrade-path-manual-ledger` | 2-full | 1 | QST48 | F |
 | QST47 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST44 | F |
 | QST39 | coherence `command-failure-exit-contract` · gaps 82 | 2-fast | 3 | QST38 | F |
-| QST55 | tech `hosted-e2e-chromium-cache`, coherence `release-browser-required` · gaps 91 | 2-full | 4 | — | F |
 | QST50 | arch `upgrade-path-manual-ledger` | 2-full | 1 | QST49 | G |
 | QST58 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-fast | 2 | QST47 | G |
-| QST42 | tech `backup-metadata-discards-readable-dump` | 2-full | 3 | QST33, QST40 | G |
-| QST56 | coherence `module-discovery-count-consumers`, coherence `hosted-harness-repeat` · gaps 98, 101 | 2-full | 4 | QST55 | G |
+| QST42 | tech `backup-metadata-discards-readable-dump` | 2-full | 3 | QST40 | G |
+| QST56 | coherence `module-discovery-count-consumers`, coherence `hosted-harness-repeat` · gaps 98, 101 | 2-full | 4 | — | G |
 | QST31 | arch `upgrade-path-manual-ledger` | 2-full | 1 | QST50 | H |
 | QST75 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-fast | 2 | QST58, QST43, QST45 | H |
 | QST41 | arch `dr-execute-receipts-after-effects` | 2-full | 3 | QST40, QST38, QST42 | H |
@@ -314,14 +298,14 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 | QST64 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | QST62, QST63 | J |
 | QST65 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST64, QST43, QST59 | K |
 | QST53 | tech `partial-save-publishes-markers` | 2-full | 2 | QST45, QST44 | K |
-| QST52 | tech `apply-railway-marker-only`, coherence `railway-link-discovery` · gaps 87 | 2-full | 3 | QST51, QST35 | K |
+| QST52 | tech `apply-railway-marker-only`, coherence `railway-link-discovery` · gaps 87 | 2-full | 3 | QST51 | K |
 | QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 4 | QST64, QST68 | K |
 | QST66 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST65 | L |
 | QST60 | coherence `command-off-refusal-and-atomic` · gaps 99 | 2-full | 2 | QST59 | L |
-| QST70 | QST30 downstream prerequisite for bap-web and experto-ai-web | 2-full | 4 | QST35 | L |
+| QST70 | QST30 downstream prerequisite for bap-web and experto-ai-web | 2-full | 4 | — | L |
 | QST67 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 1 | QST66 | M |
 | QST61 | coherence `http-api-shape` · gaps 77 | 2-full | 2 | — | M |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST46, QST36, QST30, QST18, QST32, QST35, QST37, QST33, QST38, QST48, QST34, QST39, QST49, QST43, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST69, QST47, QST63, QST55, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67, QST70 | N |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST18, QST37, QST38, QST48, QST39, QST49, QST43, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST69, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67, QST70 | N |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | O |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | O |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | O |
@@ -340,14 +324,13 @@ delivery. The optional passes use that fixed candidate. These are the complete t
   Hand off `_state.py` and the apply tests to Track 3 after QST48. QST63 supplies the installed
   proof for Track 4’s QST64. Track 1 then issues successors starting with QST65.
 - Track 2 owns baseline repairs, the project resolver, public pages and module conventions.
-  Hand off `_state.py` and `_context.py` to Track 1 after QST46 and QST36 respectively.
+  Hand off `_context.py` to Track 1 after QST36.
   The final settings sweep waits for Track 3’s Social fix and feeds QST65.
 - Track 3 owns manual staging, retention, recovery commands, Social savepoints and apply retries.
   Keep publication fixtures separate from Track 4’s hosted workflows. Use QST35’s provider
   outcome rules in QST52.
 - Track 4 owns Railway, module selection and guides, CI and vintage gates, and the optional
-  three-way merge study. Hand off `deployment_commands.py` to Track 1 after QST35. Verify the QST30
-  branch closeout against the current board before merging. Retain the newer QST18 triage.
+  three-way merge study. Hand off `deployment_commands.py` to Track 1 after QST35. Retain the newer QST18 triage.
 - Track N uses `wt-trackN` at `../quickscale-wt-trackN` for N from 1 through 4. Keep databases,
   fake remotes, build output, ports, Compose projects and browser profiles isolated. Never read a
   sibling's mutable output. Use merged fixtures and serialize shared integration checks.
@@ -409,7 +392,7 @@ policy. The default threat model in Rules applies throughout.
   blocking finding; if it ends unclean, stop for triage again.
   **Resume** Read `git log -1 300ffd715` first. The next delivery reviews
   `b3b445a38..HEAD` as one delta, checkpoint included.
-  **Dependencies** QST36.
+  **Dependencies** Independent.
   **Sizing** One saved writer delta and its existing regression suite. No independent reader rollout.
   **Gate** Task + vintage + roadmap checks.
   why → arch `upgrade-path-manual-ledger`
@@ -418,7 +401,7 @@ policy. The default threat model in Rules applies throughout.
   Before publication. **Scope** Reuse the resolved root and compare desired, recorded and selected package identity before delta, update, removal or deploy.
   **Files** `quickscale_core/src/quickscale_core/schema/delta.py`, `quickscale_cli/src/quickscale_cli/commands/_context_wiring.py`, `quickscale_cli/src/quickscale_cli/commands/_module_update_flow.py`, `quickscale_cli/src/quickscale_cli/commands/_remove_plan.py`, `quickscale_cli/src/quickscale_cli/commands/deployment_commands.py`.
   **Acceptance** A package-only edit cannot report a match. All commands select the same lock or refuse without effects. Repeat the migration fixture and retain standalone creation and normal plan output.
-  **Dependencies** QST18, QST35.
+  **Dependencies** QST18.
   **Sizing** Resolve differences between config and applied identity without enabling package renames.
   **Gate** Task + cross-command target matrix.
   why → arch `project-target-identity-unbound`
@@ -515,23 +498,9 @@ policy. The default threat model in Rules applies throughout.
 
 ### Track 2 — Project setup, public pages and module conventions
 
-- [ ] **QST46 — Restore baseline import and complexity gates. Tier 2-full, Track 2.**
-  Before publication. **Scope** Import BackupError and BackupStageError from _errors and _safe_failures directly. Extract sidecar classification from _capture_one_snapshot_sidecar without altering write order. Extract decision helpers from _build_project_state_snapshot, _parse_ledger and checkpoint_step on v91. Coordinate the _state.py handoff before resuming the parked writer.
-  **Files** `quickscale_core/src/quickscale_core/dr_engine/_adapter_post_restore.py`, `quickscale_core/src/quickscale_core/dr_engine/_sidecar.py`, `quickscale_core/tests/test_dr_engine_orchestration.py`, `quickscale_cli/src/quickscale_cli/commands/_state.py`, `quickscale_core/src/quickscale_core/apply/ledger.py`, `quickscale_core/src/quickscale_core/apply/executor.py`, `quickscale_cli/tests/test_apply_command_extended.py`.
-  **Acceptance** Both facade violations disappear, exception identity is unchanged and sidecar CC falls below 21. Cover append failure and successful capture. All four critical functions including the sidecar are below 21. Preserve serialized bytes, invalid-ledger refusals and checkpoint order. Reproduce the duplication scan on a supported runner and report any infrastructure failure separately.
-  **Dependencies** Independent.
-  **Sizing** Five production files share one failing task gate. Trace persistence and failure ordering before mechanical extractions.
-  **Gate** Task + `make check-split-facade-imports`, `make quality`, sidecar and apply recovery controls.
-  why → QST18 and QST30 baseline failures on v91
+- [x] **QST46 — Restore baseline import and complexity gates. Tier 2-full, Track 2.**
 
-- [ ] **QST36 — Resolve one existing project before preflight. Tier 2-full, Track 2.**
-  Before publication. **Scope** Share resolution beside the selected configuration across plan, status and raw/parsed apply. Recheck under the selected lock and refuse ambiguous roots or changed identity before any write.
-  **Files** `quickscale_cli/src/quickscale_cli/commands/_generation_target.py`, `quickscale_cli/src/quickscale_cli/commands/apply_support.py`, `quickscale_cli/src/quickscale_cli/commands/_context.py`, `quickscale_cli/src/quickscale_cli/commands/_plan_validation.py`, `quickscale_cli/src/quickscale_cli/commands/_status_context.py`.
-  **Acceptance** Before and after the migration swap the version-suffixed parent owns the lock and journal. Test missing and occupied children, parent recovery, symlinks and explicit standalone creation. Never create an unintended child.
-  **Dependencies** QST46.
-  **Sizing** Trace path selection and refusal through CLI fixtures. No move or rename.
-  **Gate** Task + plan/status/apply migration fixtures.
-  why → arch `project-target-identity-unbound`
+- [x] **QST36 — Resolve one existing project before preflight. Tier 2-full, Track 2.**
 
 - [ ] **QST43 — Make stock Forms answerable in a browser. Tier 2-full, Track 2.**
   Before publication. **Scope** Expose options inline and validate active required choices at editor and model validation. Refuse required hidden fields without a stock value source in the stock editor. Set step="any" for unquantized numbers only.
@@ -635,39 +604,17 @@ policy. The default threat model in Rules applies throughout.
 
 ### Track 3 — Publishing, recovery and apply retries
 
-- [ ] **QST34 — Bind manual staging and member tests to one build. Tier 2-full, Track 3.**
-  Before publication. **Scope** Capture the root Poetry interpreter before entering members. Reuse hosted manifest verification after manual test/full staging, including skipped uploads, before success or a production prompt.
-  **Files** `scripts/publish.sh`, `scripts/test_publish_script.py`.
-  **Acceptance** Trace interpreter, working directory and suite for Core, CLI and UI in a fresh shell. Fake indexes reject absent or changed same-name bytes, accept identical retries. Preserve D6 production-only checks and approval. No real uploads.
-  **Dependencies** Independent.
-  **Sizing** Trace shell branches and environment selection. Changes only narrow admission.
-  **Gate** Release + isolated publish script tests.
-  why → tech `manual-testpypi-skipped-bytes`, coherence `manual-testpypi-candidate`, tech `manual-release-member-test-env`, coherence `manual-release-test-environment` · guard 80, 89
+- [x] **QST34 — Bind manual staging and member tests to one build. Tier 2-full, Track 3.**
 
-- [ ] **QST32 — Prove which recovery points must survive prune. Tier 2-full, Track 3.**
-  Before publication. **Scope** Add a read-only completeness classifier using restore prerequisites. Replay the two retention slots without touching deletion paths.
-  **Files** `quickscale_core/src/quickscale_core/dr_engine/_prune.py`, `quickscale_core/src/quickscale_core/dr_engine/_report.py`, `quickscale_modules/backups/src/quickscale_modules_backups/_persistence_snapshots.py`, `quickscale_modules/backups/tests/test_services.py`.
-  **Acceptance** With complete A then newer B missing a verification sidecar, select A and protect B’s readable dump. Exercise remote read errors, missing media, no complete set and repaired B. Distinguish unknown from proven incomplete.
-  **Dependencies** QST46.
-  **Sizing** Storage adapters and later append failures need investigation in fixtures.
-  **Gate** Task + Backups retention and fake remote tests.
-  why → tech `backup-prune-incomplete-successor`
+- [x] **QST32 — Prove which recovery points must survive prune. Tier 2-full, Track 3.**
 
-- [ ] **QST33 — Veto unsafe prune candidates. Tier 2-full, Track 3.**
-  Before publication. **Scope** Apply the classifier as additional exclusions to preview and execution. Keep existing pins, lease, owner checks and live dump protection. Never expand the old deletion set.
-  **Files** `quickscale_core/src/quickscale_core/dr_engine/_prune.py`, `quickscale_modules/backups/tests/test_services.py`.
-  **Acceptance** Compare old and new candidate sets. Unknown eligibility or no safe fallback blocks deletion. Preview and actual prune on disposable copies keep A and B’s dump through failure and retry. After repair normal expiry can resume.
-  **Threat model** Scheduled pruning and an interrupted append under D5.
-  **Dependencies** QST32.
-  **Sizing** Only subtract candidates. Check both selection and final recheck with scheduled invocation.
-  **Gate** Task + isolated retention integration.
-  why → tech `backup-prune-incomplete-successor`
+- [x] **QST33 — Veto unsafe prune candidates. Tier 2-full, Track 3.**
 
 - [ ] **QST38 — Make DR plans and resumed receipts truthful. Tier 2-full, Track 3.**
   Before publication. **Scope** Bind carried results to snapshot, route and effective destination before effects. Derive saved and printed readiness from manifest availability and outstanding work.
   **Files** `quickscale_cli/src/quickscale_cli/commands/_dr_env_sync.py`, `quickscale_cli/src/quickscale_cli/commands/dr_output.py`, `quickscale_cli/src/quickscale_cli/commands/_dr_report.py`, `quickscale_cli/src/quickscale_cli/commands/dr_commands.py`, `quickscale_cli/tests/commands/test_dr_commands.py`.
   **Acceptance** Unavailable never reads ready. Successful writes with conflicts or missing values name unresolved keys only and return manual_required with exit 0. Failed writes stay partial. Reject changed or unprovable targets. Matching retries reuse only completed phases without replay.
-  **Dependencies** QST46.
+  **Dependencies** Independent.
   **Sizing** Trace phase selection and legacy receipts through planning and execution.
   **Gate** Task + DR CLI text, JSON and saved-report tests.
   why → tech `dr-env-copy-hides-follow-up`, tech `dr-plan-unavailable-ready`, tech `dr-resume-target-mismatch`
@@ -676,7 +623,7 @@ policy. The default threat model in Rules applies throughout.
   Before publication. **Scope** Carry the resolved catalog artifact out of admission as a distinct source from an exported report. Prove matching identity before handing off. Keep the replacement engine unchanged.
   **Files** `quickscale_core/src/quickscale_core/dr_engine/adapter.py`, `quickscale_core/src/quickscale_core/dr_engine/_restore.py`, `quickscale_cli/src/quickscale_cli/commands/_dr_adapter.py`, `quickscale_core/tests/test_dr_engine_orchestration.py`.
   **Acceptance** With a recording adapter, reject pending, mismatched and missing catalog artifacts before invocation. Keep explicit saved-report operation without a catalog. No fallback between modes.
-  **Dependencies** QST46.
+  **Dependencies** Independent.
   **Sizing** Trace source lifetime through the adapter with no new replacement authority.
   **Gate** Task + restore admission and bridge tests.
   why → arch `dr-execute-receipts-after-effects`
@@ -694,7 +641,7 @@ policy. The default threat model in Rules applies throughout.
   Before publication. **Scope** Route fresh and resumed migration-hash failures after a readable dump to existing uncataloged recovery guidance. Remove only the cleanup call for those bytes.
   **Files** `quickscale_core/src/quickscale_core/dr_engine/_capture.py`, `quickscale_core/tests/test_dr_engine_orchestration.py`.
   **Acceptance** Verify the same path and hash survive failure and retry. Return failure, keep restore ineligible, explain manual cleanup and prove prune ignores the uncataloged copy.
-  **Dependencies** QST33, QST40.
+  **Dependencies** QST40.
   **Sizing** Check both failure windows and retention interaction without granting cleanup rights.
   **Gate** Task + capture fault injection and retention tests.
   why → tech `backup-metadata-discards-readable-dump`
@@ -731,7 +678,7 @@ policy. The default threat model in Rules applies throughout.
   **Files** `quickscale_cli/src/quickscale_cli/commands/_apply_intent.py`, `quickscale_cli/src/quickscale_cli/commands/_finalize.py`, `quickscale_cli/src/quickscale_cli/commands/_state.py`, `quickscale_cli/src/quickscale_cli/utils/_railway_cli.py`, `quickscale_cli/tests/test_apply_command_extended.py`.
   **Acceptance** Linked without a marker can deploy with consent. A stale marker cannot authorize submission. Offline, changed target and prior ambiguous submission stop with guidance. No lookup triggers an unrequested deploy.
   **Threat model** Provider status changes or delayed responses.
-  **Dependencies** QST51, QST35.
+  **Dependencies** QST51.
   **Sizing** Trace consent and existing receipts across recovery.
   **Gate** Task + simulated Railway status matrix.
   why → tech `apply-railway-marker-only`, coherence `railway-link-discovery` · guard 87
@@ -747,33 +694,15 @@ policy. The default threat model in Rules applies throughout.
 
 ### Track 4 — Railway, module selection and validation gates
 
-- [ ] **QST30 — Finish the Railway IaC checkpoint review. Tier 2-full, Track 4.**
-  Before publication. **Scope** Keep the third triage scope on `wt-track4`. Closeout commit `b8c83b768` is on that branch only. Confirm its review status and reconcile the branch’s closed row with this schedule at integration. The existing delta generates `.railway/railway.py`, runs plan before apply and retires API settings writes. Site adoption belongs to QST70.
-  **Files** `quickscale_cli/src/quickscale_cli/commands/_deploy_service_config.py`, `docs/deployment/railway-config-as-code.md`, `docs/deployment/railway.md`, `quickscale_cli/tests/test_railway_manual_deploy_guidance.py`.
-  **Acceptance** Preserve generated settings, refuse undeclared variable or volume loss and verify the two retained closure criteria below. No remote apply.
-  **Progress** Checkpoint `308ebee2b64d4af03120140e980615a335416b14` on `wt-track4`, not merged, green at change tier (guidance suite 19 passed; `make check-change` exit 0; `make check-task` red only on pre-existing `v91` failures: split-facade dr_engine violations and offline smoke-interpreter provisioning, identical on `v91`). The three triage criteria from `46c4ce7e9` are implemented in the checkpoint delta; review stopped blocked after the post-triage cycle. The third user triage (2026-12-18) kept criterion (1) and only the combined write-plan-apply control of (2); this is the last cycle: merge when its review has no blocking finding.
-  **Closure criteria** (1) Manual IaC apply prerequisite: the deploy guide's manual sequence requires the bootability checks (every enabled module's vendor credential present, media backend allowed) immediately before the apply step, linking the credential and media instructions. (2) Regression coverage: one combined write-plan-apply shell sequence control (rejecting and accepting). Dropped at triage: the Runtime Role and OPERATIONS positive controls and the bootability retry replay.
-  **Resume** Inspect `308ebee2b`, `b8c83b768` and merge `636249903` first. Check the last cycle’s evidence for `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD` as one delta, checkpoint included. If the last cycle ended unclean, stop for triage. Record findings outside the retained criteria separately.
-  **Dependencies** QST46.
-  **Sizing** One checkpoint review and shell control including the generated-project integration.
-  **Gate** Task + generated-project lane and manual deploy guidance tests.
-  why → Railway Config as Code decision and third triage, 2026-12-18
+- [x] **QST30 — Finish the Railway IaC checkpoint review.**
 
-- [ ] **QST35 — Stop false Railway deployment success. Tier 2-full, Track 4.**
-  Before publication. **Scope** Require confirmed database linkage before submission. Treat lost acknowledgement as unknown and direct the operator to provider history. Render each optional summary bullet from its own result.
-  **Files** `quickscale_cli/src/quickscale_cli/commands/deployment_commands.py`, `quickscale_cli/src/quickscale_cli/commands/_deploy_service_config.py`, `quickscale_cli/tests/commands/test_deployment_commands.py`, `quickscale_cli/tests/commands/test_deployment_commands_extended.py`.
-  **Acceptance** Failed link sends nothing. Both submitters exit 1 on timeout even with good readback, never auto-retry. Accept acknowledged detached submission. Exercise all domain and optional setup combinations with redacted guidance.
-  **Threat model** Late provider replies and one interrupted submission.
-  **Dependencies** QST30.
-  **Sizing** Trace both callers after the IaC checkpoint and simulate provider outcomes.
-  **Gate** Task + Railway command transcript tests.
-  why → tech `railway-deploy-after-link-failure`, tech `railway-upload-timeout-success`, tech `railway-summary-domain`, coherence `railway-submission-outcome`, coherence `railway-domain-summary` · guard 81, 95
+- [x] **QST35 — Stop false Railway deployment success. Tier 2-full, Track 4.**
 
 - [ ] **QST69 — Implement explicit module selection alongside the picker. Tier 2-full, Track 4.**
   Before publication. **Scope** Within an existing project bind a name after --add to module selection. Route named and interactive choices through the same dependency and configuration checks. Keep new-project slug syntax.
   **Files** `quickscale_cli/src/quickscale_cli/commands/plan_command.py`, `quickscale_cli/src/quickscale_cli/commands/_plan_add.py`, `quickscale_cli/src/quickscale_cli/commands/plan_selection.py`, `quickscale_cli/tests/test_plan_command.py`.
   **Acceptance** Named Blog and picker Blog produce equivalent plans. Unknown, extra or conflicting names fail before writes with usage guidance. Preserve configuration prompts and require separate apply.
-  **Dependencies** QST36.
+  **Dependencies** Independent.
   **Sizing** Trace Click argument binding and mode selection.
   **Gate** Task + plan and selection tests.
   why → coherence `module-plan-add-examples` · guard 88
@@ -787,20 +716,13 @@ policy. The default threat model in Rules applies throughout.
   **Gate** Task + CLI docs parity and URL resolution tests.
   why → coherence `orgs-manual-route-mount`, coherence `module-plan-add-examples`, coherence `module-migration-guidance`, coherence `manual-orgs-prerequisites` · guard 83, 88, 96, 97
 
-- [ ] **QST55 — Require a working browser in release workflows. Tier 2-full, Track 4.**
-  Before publication. **Scope** Share one resolved Chromium location and required-launch setting across both hosted callers and local release. Remove the literal tilde override after measuring paths.
-  **Files** `.github/workflows/verify.yml`, `scripts/test_e2e.sh`, `scripts/ci_github.sh`, `scripts/test_ci_github.py`.
-  **Acceptance** Capture cold paths and install decisions. A simulated launch failure after successful install fails all three release invocations. Working launches and optional local skips still pass.
-  **Dependencies** Independent.
-  **Sizing** Cold cache and runner environment determine the result.
-  **Gate** Release + workflow parity and launch controls.
-  why → tech `hosted-e2e-chromium-cache`, coherence `release-browser-required` · guard 91
+- [x] **QST55 — Require a working browser in release workflows. Tier 2-full, Track 4.**
 
 - [ ] **QST56 — Remove duplicate harness runs and derive provisioning counts. Tier 2-full, Track 4.**
   Before publication. **Scope** Expand suite membership through job dependencies. Remove redundant standalone runs and mappings while preserving focused targets. Consume the approved module roster in provisioning.
   **Files** `.github/workflows/verify.yml`, `scripts/provision_ci_postgres.sh`, `scripts/test_ci_github.py`, `Makefile`, `scripts/gate_registry.json`.
   **Acceptance** Each of the three harnesses runs once per equivalent context. Distinct configurations remain explicit. Both shell consumers accept an approved extra member and reject missing, duplicate or unsorted entries. Preserve standalone shim validation.
-  **Dependencies** QST55.
+  **Dependencies** Independent.
   **Sizing** Trace CI projections, aggregate targets and fixture installation.
   **Gate** Release + gate parity and provisioning harnesses.
   why → coherence `module-discovery-count-consumers`, coherence `hosted-harness-repeat` · guard 98, 101
@@ -864,9 +786,13 @@ policy. The default threat model in Rules applies throughout.
   Before publication. **Scope** Prepare separate reviewed patches for bap-web and experto-ai-web from their own repositories. Verify SDK, generated service declaration, absence of competing root configs and documented rollback. Keep original files recoverable.
   **Files** `docs/deployment/railway-config-as-code.md`, `docs/deployment/railway.md`, `docs/technical/project_migration_procedure.md`.
   **Acceptance** Record plan parity per site and adoption evidence on the site branches. Block on unexpected variables, volumes or inherited Config File scope. Remote clearing and same-target verification remain operator steps at first deploy.
-  **Dependencies** QST35.
-  **Sizing** Two site configurations need inspection. No live cutover or resource removal.
+  **Dependencies** Independent.
+  **Sizing** Remaining work is three localized closure fixes over the checkpointed delta (re-review included); one Tier 2-full dispatch after maintainer triage, no re-discovery.
   **Gate** Task + generated-project lane and offline site configuration comparisons.
+  **Progress** Checkpoint `830c7d562` on `wt-track4`, not merged, green (28 focused tests; offline parity probe OK both sites; site branches `qst70-railway-iac-adoption` experto `af7da9d` / bap `ddd31fa`, unmerged and unpushed; no live Railway call; `railway_sdk` absent from every probed interpreter; bap-web main checkout has an unrelated dirty `templates/contact.html`, untouched). Two delivery cycles ended without a clean round; stopped for maintainer triage (2026-12-19).
+  **Triage** (2026-12-19, user decision) Keep all three closure criteria below; drop nothing. One final cycle: fix (1)–(3), review `7836b40d1..HEAD` as one delta, merge if clean. Only (1)–(3) may block that review; any new finding on procedure prose or wording is a pending lead under Deferred and monitored, not a closure criterion. Criteria (1) and (2) already stand in the Phase 5 body (`project_migration_procedure.md` steps 3 and 9); the fix brings the Phase 5 checklist and step 1 into line with it. Criterion (3) reorders the shipped diagnostic in `_deploy_service_config.py` to upgrade, then preview, then retry.
+  **Closure criteria** (1) Phase 5 checklist requires every affected inheritor's immutable baseline captured or verified before a Config File clear is confirmed, and verified again after undo. (2) Phase 5 step 1 and its checklist reuse a standing baseline on restart and capture only when no mutation has happened on that target; otherwise stop for the named recovery instead of recapturing. (3) The unprovable-plan diagnostic requires upgrading or fixing the CLI before the fresh same-target preview it enables, on the CLI version the retry will run. Confirm each with a failing-then-passing control.
+  **Resume** Read `git log -1 830c7d562` first. The next delivery reviews `7836b40d1..HEAD` as one delta, checkpoint included.
   why → QST30 downstream prerequisite for bap-web and experto-ai-web
 
 - [ ] **QST29 — Evaluate three-way merging of site-owned files. Tier 2-full, Track 4.**
@@ -987,6 +913,9 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - `quickscale status` reports a project with a pending apply recovery as clean applied state; `quickscale apply` and `quickscale deploy railway` are the detecting boundaries. (found in SA579)
 - The backups adapter reads its retained-report catalog before the engine's empty-target preflight, so a genuinely schema-empty replacement target fails closed; successful schema-empty support is a Track 3 follow-up deferred to the v91 owner. (found in SA448)
 - The hashed media owner is not bound to the exact backend image reference through Apply's census handoff and dispatch; the child recomputes the owner and can differ after `QS_RESOURCE_PREFIX` injection. A CLI package fix, so D1 places it after release; deferred to v91 by the 2026-11-30 triage. (found in SA448)
+- `quickscale status` and `quickscale apply` can choose different project targets for a symlinked YAML; status is read-only. Promote on a report of a wrong status target. (found in QST36)
+- The retention classifier can accept a jointly inconsistent combination of local and remote sidecar copies (provenance and captured-media proofs are checked separately); needs a local/remote copy disagreement. Promote if a false complete is shown without a chained failure. (found in QST32)
+- Media capture validation accepts captured entries with no recorded snapshot checksum and duplicate inventory paths on size and existence alone; the completeness classifier refuses both. (found in QST32)
 - The media-volume adoption guidance does not prove the recreation selects the inspected physical volume before removal; the step tells the operator to use the inspected volume and forbids `down -v`. Once released, a prose-only edit to that step carries the reviewed marker (Contract step identity); deferred to v91 by the 2026-11-30 triage. (found in SA448)
 - On a host without an IPv6 default route, Docker Hub pulls of `docker/dockerfile:1` can pick an IPv6 address and fail `network is unreachable`, reddening the CLI E2E lane (`ci-e2e-6.log`). (found in SA597)
 - A first `quickscale apply` whose Docker startup fails (here while the frontend container was still installing npm packages) leaves a stale `.quickscale/state.lock` and Compose `.pending` marker, and the retry then refuses re-attachment for lack of saved target evidence; the startup failure reason was also not kept in the captured log. (found in SA448)
@@ -1002,7 +931,6 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The kit's vendored icon set has no `map-pin` or `clock`; the contact info cards use the closest `compass` and `bell` icons until the kit grows the two. (found in SA599)
 - The deployed live build omits the design layer's Playfair `font-accent` value and the home hero's dark overlay gradient (its classes do not render); the migrated marketing pages match the live computed look (body font, raw hero image). Revisit when the site adopts those design-layer values. (found in SA599)
 - `quickscale deploy railway` uploads a project whose target database records migrations under the pre-0.88 module labels (`quickscale_modules_<name>`), and the pre-deploy then fails with `InconsistentMigrationHistory`; a read of the target's `django_migrations` before upload could refuse and name the route (data carry or fresh schema). experto's production took a fresh schema. (found in SA395)
-- On a Railway service that serves only a custom domain, the deploy cannot generate a `*.up.railway.app` domain, warns, leaves `ALLOWED_HOSTS` unchanged, and its summary still lists "Public domain generated". (found in SA395)
 - A generated project's fresh database keeps Django's `example.com` Site, which the sitemap and allauth mail use; seeding the Site from `SITE_BASE_URL` would remove the manual Phase 5 step. (found in SA395)
 - The website-migration tool refuses a project-owned app that has donor migrations but declares
   no models, whose donor migration graph does not compile or parse, whose cross-app edge

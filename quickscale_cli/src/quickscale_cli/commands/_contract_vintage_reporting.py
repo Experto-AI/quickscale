@@ -7,6 +7,7 @@ module re-exports these names for unchanged import paths.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import cast
@@ -113,6 +114,54 @@ class _ContractAdoption:
         return not self.outstanding_steps
 
 
+#: Gate note printed beside any adoption instruction that directs deleting
+#: retired Railway variables; a released step's prose is immutable, so every
+#: current rendering (admission, status text and JSON) carries the gate.
+VARIABLE_REMOVAL_GATE_NOTE = (
+    "STOP before deleting retired Railway variables: `variable delete` "
+    "accepts no `--skip-deploys` and triggers a deployment, so remove each "
+    "old name only at the separately gated step when that deployment is "
+    "safe (see docs/deployment/railway.md)."
+)
+
+
+def _directs_railway_variable_removal(steps: Sequence[str], step_id: str = "") -> bool:
+    """Return whether any adoption step directs deleting or removing variables.
+
+    A step directs a Railway removal when one adoption string pairs a
+    delete/remove verb with a Railway context (Railway itself or the
+    deployment environment) and a variable object (the word variable, the
+    old names, or a ``QS_``/``QUICKSCALE_`` environment name).  The two
+    shipped steps whose delete/remove instructions name only local files
+    or process-argument values are excluded by identity, verified against
+    the shipped declaration.
+    """
+    if step_id in {"railway-python-service-settings", "gunicorn-threaded-default"}:
+        return False
+    for step in steps:
+        lowered = step.lower()
+        verb = any(
+            word in lowered for word in ("delete", "deleting", "remove", "removing")
+        )
+        context = "railway" in lowered or "deployment environment" in lowered
+        objective = (
+            "variable" in lowered
+            or "old names" in lowered
+            or re.search(r"\b(?:QS|QUICKSCALE)_[A-Z0-9_]+", step) is not None
+        )
+        if verb and context and objective:
+            return True
+    return False
+
+
+def _print_removal_gate_note(steps: Sequence[str], step_id: str = "") -> None:
+    """Stop before deletion when a printed adoption step directs a variable delete."""
+    if _directs_railway_variable_removal(steps, step_id) and not any(
+        "STOP before deleting retired Railway variables" in step for step in steps
+    ):
+        click.echo(f"    - {VARIABLE_REMOVAL_GATE_NOTE}", err=True)
+
+
 def _print_behind_steps(
     steps_behind: list[dict[str, object]],
     consumers_behind: list[dict[str, object]],
@@ -139,8 +188,10 @@ def _print_behind_steps(
                 err=True,
             )
         click.echo(f"    - {entry['title']}", err=True)
-        for step in cast(list[str], entry["manual_adoption_steps"]):
+        adoption_steps = cast(list[str], entry["manual_adoption_steps"])
+        for step in adoption_steps:
             click.echo(f"    - {step}", err=True)
+        _print_removal_gate_note(adoption_steps, str(entry.get("id") or ""))
         for problem in cast(list[str], entry.get("proof_problems", [])):
             click.echo(f"    - {problem}", err=True)
     for entry in consumers_behind:
@@ -154,6 +205,7 @@ def _print_behind_steps(
         adoption_steps = cast(list[str], entry["manual_adoption_steps"])
         for step in adoption_steps:
             click.echo(f"    - {step}", err=True)
+        _print_removal_gate_note(adoption_steps, str(entry.get("id") or ""))
     click.echo(
         "\nComplete every adoption step before retrying. If those files are already "
         f"updated, re-run with {CONFIRM_CONTRACT_ADOPTION_OPTION} to record the "

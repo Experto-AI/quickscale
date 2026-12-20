@@ -320,16 +320,6 @@ _REVIEWED_PROMPTS = (
         "Declining after a missing lock file cancels the deployment.",
         "test_deploy_railway_terminal_decline_exits_aborted",
     ),
-    ReviewedPrompt(
-        "deploy railway",
-        "_deploy_service_config.py",
-        "_announce_clear",
-        "'Authorize the Railway Config File path clear with the evidence above?'",
-        1,
-        _TERMINAL,
-        "Declining the Config File cutover authorization leaves the path unchanged and cancels the deployment.",
-        "test_deploy_railway_terminal_decline_exits_aborted",
-    ),
 )
 
 
@@ -585,6 +575,11 @@ def test_deploy_railway_terminal_decline_exits_aborted(
         ),
     ):
         with cli_runner.isolated_filesystem():
+            iac_dir = Path(".railway")
+            iac_dir.mkdir()
+            (iac_dir / "railway.py").write_text(
+                'service("myapp", start="./start.sh")\n', encoding="utf-8"
+            )
             result = cli_runner.invoke(
                 railway, ["--project-name", "myapp"], input="n\n"
             )

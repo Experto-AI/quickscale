@@ -131,6 +131,36 @@ class TestAmbiguousRailwayDeployRecovery:
         assert "'myapp'" in output
         assert _marker(tmp_path) is not None
 
+    def test_interruption_during_submission_keeps_marker_and_refuses(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _seed_ledger(tmp_path, submitted_at=None)
+        ctx = _ctx(tmp_path)
+        deploy = Mock(side_effect=KeyboardInterrupt)
+        with patch(_DEPLOY_PATCH, deploy):
+            with pytest.raises(click.Abort):
+                _finalize._exec_step_railway_deploy(
+                    ctx,  # type: ignore[arg-type]
+                    None,  # type: ignore[arg-type]
+                    checkpoint_tree_id="tree-id",
+                )
+            assert deploy.call_count == 1
+            # The interrupt keeps the marker: the acknowledgement may
+            # have been lost after Railway accepted the submission.
+            assert _marker(tmp_path) is not None
+
+            checkpointed: list[str] = []
+            with pytest.raises(click.Abort):
+                _run_final_steps(ctx, checkpointed)
+
+        assert deploy.call_count == 1
+        assert checkpointed == []
+        output = capsys.readouterr().out
+        assert "unknown outcome" in output
+        assert "deployment history in the Railway dashboard" in output
+        assert "ambiguous Railway deployment" in output
+        assert _marker(tmp_path) is not None
+
     def test_recorded_marker_refuses_before_any_submit(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -196,6 +226,25 @@ class TestAmbiguousRailwayDeployRecovery:
         # The successful submission leaves its marker for the real
         # checkpoint to clear (the fake checkpoint here does not).
         assert _marker(tmp_path) is not None
+
+    def test_iac_present_legacy_marker_skips_without_submit(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # A legacy link entry beside the generated IaC file must never make
+        # apply upload unverified: only the guarded deploy may submit.
+        _seed_ledger(tmp_path, submitted_at=None)
+        railway_dir = tmp_path / ".railway"
+        (railway_dir / "railway.py").write_text("# IaC\n", encoding="utf-8")
+        (railway_dir / "legacy-link").write_text("{}\n", encoding="utf-8")
+        ctx = _ctx(tmp_path)
+        deploy = Mock(side_effect=AssertionError("must not submit"))
+        checkpointed: list[str] = []
+        with patch(_DEPLOY_PATCH, deploy):
+            _run_final_steps(ctx, checkpointed)
+
+        deploy.assert_not_called()
+        assert checkpointed == ["railway deploy"]
+        assert "Railway IaC project" in capsys.readouterr().out
 
     def test_unlinked_project_skips_without_submit(self, tmp_path: Path) -> None:
         LedgerManager(tmp_path).save(RecoveryLedger(git_index_checkpoint="tree-id"))

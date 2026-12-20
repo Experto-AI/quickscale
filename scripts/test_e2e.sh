@@ -1106,9 +1106,12 @@ echo ""
 
 echo -e "${BLUE}[2/4] Installing Playwright browsers...${NC}"
 echo -e "${YELLOW}Note: This may prompt for sudo password to install system dependencies${NC}"
-# _QS_REQUIRE_BROWSER=1 (set by `make ci-github`) matches hosted CI, where a
-# failed browser setup fails the job: an install failure or a Chromium that
-# cannot launch stops the run instead of letting the browser tests skip.
+# _QS_REQUIRE_BROWSER=1 (set by `make ci-github` locally and by the hosted
+# verify.yml E2E step) makes a failed browser setup fail the run: an install
+# failure or a Chromium that cannot launch stops it instead of letting the
+# browser tests skip.  Neither entry point overrides
+# PLAYWRIGHT_BROWSERS_PATH, so the workflow install, this install, the launch
+# check and the tests all use Playwright's one resolved browsers location.
 if ! poetry run playwright install chromium; then
     if [ "${_QS_REQUIRE_BROWSER:-}" = "1" ]; then
         echo -e "${RED}Error: Playwright browser installation failed (_QS_REQUIRE_BROWSER=1)${NC}" >&2

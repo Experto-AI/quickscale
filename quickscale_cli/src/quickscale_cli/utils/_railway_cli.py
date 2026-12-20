@@ -16,10 +16,11 @@ from pathlib import Path
 from typing import Any
 
 
-#: The first Railway CLI release that ships the ``railway api`` GraphQL
-#: command this deploy uses.  An older or unverifiable CLI is refused before
-#: any remote setup, so a deploy never skips the settings step silently.
-MINIMUM_RAILWAY_CLI_VERSION = "5.77.1"
+#: The first Railway CLI release verified to ship ``railway config
+#: plan``/``apply`` with Python IaC evaluation, which the deploy's service
+#: settings step uses.  An older or unverifiable CLI is refused before any
+#: remote setup, so a deploy never skips the settings step silently.
+MINIMUM_RAILWAY_CLI_VERSION = "5.78.0"
 
 #: Selectors the Railway CLI reads from the environment.  Every Railway child
 #: runs without them so a deploy is bound to the link it proved, never to an

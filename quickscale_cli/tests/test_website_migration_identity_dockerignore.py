@@ -1,4 +1,4 @@
-"""Fresh-first identity reconciliation keeps fixed ``.dockerignore`` components."""
+"""Fresh-first identity reconciliation for generated identity-bearing files."""
 
 from __future__ import annotations
 
@@ -90,6 +90,53 @@ def test_dockerignore_keeps_unrelated_lines() -> None:
     )
 
     assert rewritten == text
+
+
+def _rewrite_railway(
+    text: str, *, source: ProjectIdentity, target: ProjectIdentity
+) -> str:
+    return _replace_identity_text_for_path(
+        text,
+        relative_path=".railway/railway.py",
+        source=source,
+        target=target,
+    )
+
+
+def test_railway_partial_rewrite_is_bounded_across_the_limit() -> None:
+    """A short scaffold reconciled to a 65-character slug bounds ``PARTIAL``."""
+    from quickscale_core.generator.generator import railway_partial_name
+
+    target_slug = "a" * 65
+    text = 'PARTIAL = "candidate"\nservice(\n    "candidate",\n'
+
+    rewritten = _rewrite_railway(
+        text,
+        source=ProjectIdentity(slug="candidate", package="candidate"),
+        target=ProjectIdentity(slug=target_slug, package=target_slug),
+    )
+
+    assert f'PARTIAL = "{railway_partial_name(target_slug)}"' in rewritten
+    assert len(railway_partial_name(target_slug)) == 64
+    # The service name argument keeps the full slug.
+    assert f'"{target_slug}",' in rewritten
+
+
+def test_railway_partial_rewrite_drops_a_stale_shortened_value() -> None:
+    """A long-to-long rename derives the new partial instead of keeping the old."""
+    from quickscale_core.generator.generator import railway_partial_name
+
+    source_slug = "a" * 65
+    target_slug = "b" * 65
+    text = f'PARTIAL = "{railway_partial_name(source_slug)}"\n'
+
+    rewritten = _rewrite_railway(
+        text,
+        source=ProjectIdentity(slug=source_slug, package=source_slug),
+        target=ProjectIdentity(slug=target_slug, package=target_slug),
+    )
+
+    assert rewritten == f'PARTIAL = "{railway_partial_name(target_slug)}"\n'
 
 
 def test_migrated_dockerignore_matches_a_fresh_target_render() -> None:

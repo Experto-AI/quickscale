@@ -50,6 +50,8 @@ from quickscale_core.utils.regular_file import (
 from quickscale_cli.commands._contract_vintage_reporting import (
     ACKNOWLEDGE_CONTRACT_VINTAGE_OPTION as ACKNOWLEDGE_CONTRACT_VINTAGE_OPTION,
     CONFIRM_CONTRACT_ADOPTION_OPTION as CONFIRM_CONTRACT_ADOPTION_OPTION,
+    VARIABLE_REMOVAL_GATE_NOTE as _VARIABLE_REMOVAL_GATE_NOTE,
+    _directs_railway_variable_removal as _directs_railway_variable_removal,
     _ContractAdoption as _ContractAdoption,
     _failure_lines as _failure_lines,
     _format_adopted_check_failures as _format_adopted_check_failures,
@@ -265,6 +267,16 @@ def check_contract_vintage(
         tuple(declared.items()),
     )
 
+    def gated_steps(steps: Sequence[str], step_id: str = "") -> list[str]:
+        """Append the removal gate when adoption prose directs a variable removal."""
+        rendered = list(steps)
+        if _directs_railway_variable_removal(rendered, step_id) and not any(
+            "STOP before deleting retired Railway variables" in step
+            for step in rendered
+        ):
+            rendered.append(_VARIABLE_REMOVAL_GATE_NOTE)
+        return rendered
+
     project_steps_behind: list[dict[str, object]] = []
     for step in active_steps:
         if not credit.credits_step(step):
@@ -275,7 +287,9 @@ def check_contract_vintage(
                     "minimum": step.minimum,
                     "package_minimum": step.package_minimum,
                     "title": step.title,
-                    "manual_adoption_steps": list(step.manual_adoption_steps),
+                    "manual_adoption_steps": gated_steps(
+                        step.manual_adoption_steps, step.id
+                    ),
                 }
             )
 
@@ -289,7 +303,9 @@ def check_contract_vintage(
                     "module": consumer,
                     "id": vintage.id,
                     "minimum": vintage.minimum,
-                    "manual_adoption_steps": list(vintage.manual_adoption_steps),
+                    "manual_adoption_steps": gated_steps(
+                        vintage.manual_adoption_steps, vintage.id or ""
+                    ),
                 }
             )
 

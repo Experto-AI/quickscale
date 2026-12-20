@@ -50,6 +50,15 @@ class ApplyContext:
     # Captured before the operator confirmation: an absent or publishable-empty
     # destination keeps that publication mode under the later project lock.
     expected_publishable_empty: bool = False
+    # Root identity captured at preparation: (st_dev, st_ino) for an existing
+    # output directory, (0, 0) when it was absent, None in contexts built
+    # outside _prepare_apply_context.  The under-lock refresh re-proves the
+    # beside-config resolution and this identity before any write.
+    output_path_identity: tuple[int, int] | None = None
+    # Root proved at the post-render publication boundary.  Later proofs
+    # preserve it through apply-owned evidence moves (the force-swap
+    # backup) while still verifying the captured directory identity.
+    proved_root_path: Path | None = None
     # The apply lock acquired during publication of a fresh target.  The step
     # runner adopts this one acquisition instead of taking a second lock, so
     # publication, Git initialization and every step share one ownership scope.

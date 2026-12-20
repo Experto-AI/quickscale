@@ -204,6 +204,7 @@ class TestFacadePatchTargets:
             ) as artifacts,
             patch.object(persistence, "get_newest_live_snapshot", return_value=None),
             patch.object(persistence, "get_newest_live_artifact", return_value=None),
+            patch.object(persistence, "iter_retained_snapshots", return_value=[]),
             patch.object(
                 _lock,
                 "catalog_maintenance_lease",

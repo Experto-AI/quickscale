@@ -2032,7 +2032,7 @@ def test_public_apply_refuses_a_target_moved_under_lock(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An existing target directory moved at lock time refuses by state path."""
+    """An existing target directory moved at lock time refuses at the root proof."""
     project = tmp_path / "myapp"
     (project / ".quickscale").mkdir(parents=True)
     (project / ".quickscale" / "state.yml").write_text(
@@ -2090,7 +2090,7 @@ def test_public_apply_refuses_a_target_moved_under_lock(
     )
 
     assert result.exit_code != 0
-    assert "changed while apply prepared its publication" in result.output
+    assert "changed while apply waited for the lock" in result.output
     assert str(project) in result.output
     assert config_path.read_text() == original
     assert not (moved / ".quickscale" / "apply-recovery.yml").exists()

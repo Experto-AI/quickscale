@@ -25,6 +25,7 @@ import quickscale_cli.commands._apply_intent as _apply_intent
 import quickscale_cli.commands._apply_evidence as _apply_evidence
 import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._generation as _generation
+import quickscale_cli.commands._generation_files as _generation_files
 import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_core.project_state_manager as _project_state_manager
 import quickscale_core.schema.state_schema as _state_schema
@@ -213,6 +214,13 @@ def _prepare_apply_context(config_path: Path) -> ApplyContext:
     output_path = _generation._determine_output_path(
         config_path, qs_config.project.slug
     )
+    if output_path.exists():
+        try:
+            output_path_identity = _generation_files._directory_identity(output_path)
+        except OSError:
+            output_path_identity = None
+    else:
+        output_path_identity = (0, 0)
 
     # Load existing state if project exists.
     # Use ProjectStateManager.load_state() for read-through legacy
@@ -306,6 +314,7 @@ def _prepare_apply_context(config_path: Path) -> ApplyContext:
         original_config_text=desired_source,
         original_config_identity=(desired_stat.st_dev, desired_stat.st_ino),
         expected_publishable_empty=publishable_empty,
+        output_path_identity=output_path_identity,
     )
 
 
@@ -356,6 +365,7 @@ def _refresh_context_after_lock(ctx: ApplyContext) -> None:
             "waited for the lock (the project directory is no longer present). "
             "Restore it and re-run 'quickscale apply'."
         )
+    _generation._verify_resolved_root_after_lock(ctx)
     if not ctx.output_path.exists():
         return
 
@@ -765,6 +775,9 @@ def _record_adoption(
             f"adoption: {error}"
         ) from error
     try:
+        # The beside-config root preparation resolved must still be the
+        # locked root; a changed identity refuses before admission writes.
+        _generation._verify_resolved_root_after_lock(ctx)
         # The pre-lock preflight cannot see a journal another command created
         # while this apply waited for the lock.  Re-read it under the lock
         # before the refresh can migrate a legacy snapshot or record adoption.

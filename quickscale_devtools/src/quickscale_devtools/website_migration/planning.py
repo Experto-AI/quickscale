@@ -495,7 +495,7 @@ def _build_pending_manual_actions(
             ),
             PendingManualAction(
                 action="set-module-env-vars",
-                detail="Configure any required Railway environment variables for newly adopted modules without storing secret values in the report.",
+                detail="Configure any required Railway environment variables for newly adopted modules without storing secret values in the report. For each environment, prove the intended target first (the deploy-and-verify proof below) and pin each write to the proved project, environment and service IDs, with --skip-deploys on every write so preparatory writes cannot deploy before the gated deployment. Stop before any variable removal: Railway 5.78 `variable delete` accepts no --skip-deploys and triggers a deployment of the service, so do not remove variables in this preparatory step — perform removal only as a separately gated operator action once that triggered deployment is safe.",
                 paths=module_paths,
                 rule=(
                     "Set only the modules' declared environment variables; never store secret "
@@ -504,13 +504,15 @@ def _build_pending_manual_actions(
             ),
             PendingManualAction(
                 action="deploy-and-verify",
-                detail="Run the operator-gated `quickscale deploy railway` from the merged candidate after disabling auto-deploy. It applies the contract's settings, reads them back, prints the pre-clear Config File path with the verified project, environment, service and instance IDs, and asks for authorization; retain that evidence before authorizing the clear, then retain the matching final readback and settings. Confirm migrations in logs and run production smoke checks.",
+                detail="Run the operator-gated `quickscale deploy railway` from the merged candidate after disabling auto-deploy. Install `railway-sdk` in the deploy environment first (`pip install railway-sdk`). Before deploying, always link the intended environment and prove it is active (the `isLinked: true` entry of `railway environment list --json`; project status alone does not prove the linked environment) with `.railway/railway.py` present and no `.railway/railway.ts` beside it, and record the project ID (`railway status --json`), that environment's ID and the app service ID. Only when a service still carries a stored Config File path, record that path from the service settings, clear it separately with `railway config migrate cutover --service <app-service-name>` only after the deployment guide's inheritance-scope check proves every affected environment and the migration/handoff record contains recorded authorization for the selected environment and every affected inheriting environment (stop if the scope or that recorded authorization is missing from the record), and retain the `.railway/.cac-migration.json` snapshot the cutover writes archived as `<environment-id>-<app-service-id>.cac-migration.json` (copy it back to that fixed path before any undo); the deploy refuses at `railway config plan` until a set path is clear. If the service still carries a GitHub source, detach it in Railway before deploying and record the detachment in the migration/handoff record (the generated file omits source and the deploy refuses a plan that would clear it). The deploy prints the config plan (refusing any destroy), applies it with `railway config apply --yes`, reads the live service settings back on the same verified project, environment and service IDs and refuses the upload unless they match the contract, and only then uploads with the verified IDs; retain the plan and apply output as apply evidence only — that same-target live readback, not the plan/apply output, proves the settings are live. Confirm migrations in logs and run production smoke checks.",
                 paths=["."],
                 rule=(
                     "A merge must not trigger the first migrated deployment: Railway "
-                    "watches the repository, and an auto-deploy does not apply the API "
-                    "service settings. The first deploy runs through "
-                    "`quickscale deploy railway` and proves the same-instance clear."
+                    "watches the repository, and an auto-deploy does not apply the IaC "
+                    "service settings declared in .railway/railway.py. The first deploy "
+                    "runs through `quickscale deploy railway`, which proves the live "
+                    "settings by same-target readback against the verified link before "
+                    "uploading; plan/apply output alone proves only that apply ran."
                 ),
             ),
             PendingManualAction(
