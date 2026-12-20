@@ -200,12 +200,12 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST41 | Reconcile routed restore before issuing a receipt | 3 | — | Required |
 | QST63 | Prove installed module delivery before credit | 1 | QST31 | Required |
 | QST54 | Isolate missing Social relations inside tenant transactions | 3 | — | Required |
+| QST53 | Respect persisted publication state on partial saves | 4 | — | Required |
 | QST62 | Replace the local vintage history walk | 4 | QST50 | Required |
 | QST59 | Complete scalar reader enforcement across all modules | 2 | QST75, QST54 | Required |
 | QST51 | Preserve unapplied options after a partial embed | 3 | QST48 | Required |
 | QST64 | Enforce structured evidence for new obligations | 4 | QST62, QST63 | Required |
 | QST65 | Issue module successors without rewriting history | 1 | QST64, QST59 | Required |
-| QST53 | Respect persisted publication state on partial saves | 2 | — | Required |
 | QST52 | Use provider link state for requested Apply deploys | 3 | QST51 | Required |
 | QST19 | Restore hosted and publish vintage verification | 4 | QST64 | Required |
 | QST66 | Prove the browser actually consumes analytics configuration | 1 | QST65 | Required |
@@ -219,7 +219,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 A dash means no open prerequisite. Each wave is a feasible set of concurrent deliveries, with no global barrier.
 Run one delivery per track, skip blocked work only after reordering and syncing, and serialize merges.
-Track 1 proceeds to finish apply adoption under the selected lock, Track 2 proceeds to guard ordinary settings reads in Blog and Billing, Track 3 proceeds to reconcile routed restore before issuing a receipt, and Track 4 proceeds to replace the local vintage history walk.
+Track 1 proceeds to finish apply adoption under the selected lock, Track 2 proceeds to guard ordinary settings reads in Blog and Billing, Track 3 proceeds to reconcile routed restore before issuing a receipt, and Track 4 proceeds to respect persisted publication state on partial saves.
 Run shared validation on the merged baseline.
 
 ### Track board
@@ -227,17 +227,17 @@ Run shared validation on the merged baseline.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | QST48 → QST49 → QST50 → QST31 → QST63 → QST65 → QST66 → QST67 → QST71 | QST72 |
-| 2 | — | QST47 → QST58 → QST75 → QST59 → QST53 → QST60 | QST74 |
+| 2 | — | QST47 → QST58 → QST75 → QST59 → QST60 | QST74 |
 | 3 | — | QST41 → QST54 → QST51 → QST52 | QST73 |
-| 4 | — | QST62 → QST64 → QST19 | QST29 |
+| 4 | — | QST53 → QST62 → QST64 → QST19 | QST29 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST48 → QST49 … QST71 ► QST72
 Track 2: — ► QST47 → QST58 … QST60 ► QST74
 Track 3: — ► QST41 → QST54 … QST52 ► QST73
-Track 4: — ► QST62 → QST64 … QST19 ► QST29
-Next ready work: QST47 (Track 2), QST41 (Track 3)
+Track 4: — ► QST53 → QST62 … QST19 ► QST29
+Next ready work: QST47 (Track 2), QST41 (Track 3), QST53 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
@@ -245,7 +245,7 @@ Next ready work: QST47 (Track 2), QST41 (Track 3)
 | 1 | QST48 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: resume note 550953e7e | task + vintage + staged apply recovery | after a clean review of ecf316ecd..HEAD, serialized queue | — |
 | 2 | QST47 | yes: no open dependency | — | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | — |
 | 3 | QST41 | yes: no open dependency | — | task + isolated Backups PostgreSQL drill and CLI resume tests | clean review in queue | — |
-| 4 | QST62 | no: QST50 | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | QST50 |
+| 4 | QST53 | yes: no open dependency | — | task + Orgs, Blog and Listings model tests | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track. Restart its review from the merged prerequisite changes before resuming.
@@ -264,12 +264,12 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 | QST41 | arch `dr-execute-receipts-after-effects` | 2-full | 3 | — | H |
 | QST63 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST31 | I |
 | QST54 | tech `social-missing-table-savepoint` | 2-full | 3 | — | I |
+| QST53 | tech `partial-save-publishes-markers` | 2-full | 4 | — | K |
 | QST62 | arch `upgrade-path-manual-ledger` | 2-full | 4 | QST50 | I |
 | QST59 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-fast | 2 | QST75, QST54 | J |
 | QST51 | tech `apply-partial-embed-advances-options` | 2-full | 3 | QST48 | J |
 | QST64 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | QST62, QST63 | J |
 | QST65 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST64, QST59 | K |
-| QST53 | tech `partial-save-publishes-markers` | 2-full | 2 | — | K |
 | QST52 | tech `apply-railway-marker-only`, coherence `railway-link-discovery` · gaps 87 | 2-full | 3 | QST51 | K |
 | QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 4 | QST64 | K |
 | QST66 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST65 | L |
@@ -484,7 +484,7 @@ policy. The default threat model in Rules applies throughout.
   **Gate** Task + `make check-module-conventions` and module settings tests.
   why → coherence `settings-reader-coercion-defaults` · guard 52
 
-- [ ] **QST53 — Respect persisted publication state on partial saves. Tier 2-full, Track 2.**
+- [ ] **QST53 — Respect persisted publication state on partial saves. Tier 2-full, Track 4.**
   Before publication. **Scope** Use persisted publication status when update_fields omits status. Keep real transitions and explicit field selections intact.
   **Files** `quickscale_modules/orgs/src/quickscale_modules_orgs/models.py`, `quickscale_modules/blog/tests/test_models.py`, `quickscale_modules/listings/tests/test_models.py`.
   **Acceptance** Price-only and excerpt-only saves with an unsaved status leave drafts without history and returning 404. Full publication and withdrawal still produce expected timestamps and 410.
@@ -842,6 +842,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The missing-lockstep-declaration deferral regression admits at the locked gate without
   running the real dependency sync; a sync that fails to add the declaration is caught only
   by the post-write backstop. (found in QST48)
+- The copied public-pages detached-failure control matches a relative report-endpoint override as a substring instead of resolving it against the document base URL; resolve it if a project mounts the report view at a relative path. (found in QST45)
 
 **Additional activation watches.** Automated restore fencing, concurrent retention and
 unattended multi-surface DR retry stay out of scope under Operating Scale (see the operator
