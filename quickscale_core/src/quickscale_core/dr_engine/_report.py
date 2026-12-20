@@ -647,10 +647,19 @@ def record_backup_snapshot_verification(
     # whole root on failure, so no append may succeed against it first.
     # The in-lock recheck below retains this guard under the lock.
     if getattr(snapshot, "authoritative_dump", None) is None:
-        raise _primitives.BackupError(
+        raise BackupRestoreBlocked(
             "Cannot record verification for snapshot "
             f"'{snapshot.snapshot_id}' because its capture has not "
-            "produced a database dump yet"
+            "produced a database dump yet. The snapshot row is present "
+            "in this catalog, so the saved-report route does not apply: "
+            "if a restore already replaced the database, keep deployment "
+            "blocked and follow the interrupted-restore runbook "
+            "(with the orgs module: reconcile with `quickscale_orgs_reconcile_restore`; without it: keep deployment blocked and escalate to the rollback owner) to "
+            "decide the manual next step before retrying; otherwise "
+            "capture a fresh recovery point. A reconciliation retry "
+            "instruction does not prove this catalog can admit the "
+            "source; if the retry refuses the same way, stop and "
+            "escalate instead of retrying again."
         )
     recorded_at = now or _django_timezone.now()
     with _verification_publication._snapshot_sidecar_append_lock(
@@ -664,10 +673,19 @@ def record_backup_snapshot_verification(
         # the whole snapshot root on failure, so no append may succeed
         # against it first.
         if getattr(snapshot, "authoritative_dump", None) is None:
-            raise _primitives.BackupError(
+            raise BackupRestoreBlocked(
                 "Cannot record verification for snapshot "
                 f"'{snapshot.snapshot_id}' because its capture has not "
-                "produced a database dump yet"
+                "produced a database dump yet. The snapshot row is present "
+                "in this catalog, so the saved-report route does not apply: "
+                "if a restore already replaced the database, keep deployment "
+                "blocked and follow the interrupted-restore runbook "
+                "(with the orgs module: reconcile with `quickscale_orgs_reconcile_restore`; without it: keep deployment blocked and escalate to the rollback owner) to "
+                "decide the manual next step before retrying; otherwise "
+                "capture a fresh recovery point. A reconciliation retry "
+                "instruction does not prove this catalog can admit the "
+                "source; if the retry refuses the same way, stop and "
+                "escalate instead of retrying again."
             )
         # Build the contract from the snapshot refreshed inside the lock
         # so the persisted history cannot describe a superseded state.

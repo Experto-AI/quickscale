@@ -141,9 +141,10 @@ class _SnapshotDumpNotLinkedError(BackupRestoreBlocked):
     A capture interrupted after its pending snapshot row was written, or a
     restore interrupted after the database was replaced but before artifact
     metadata was re-recorded, leaves exactly this state.  It is distinct
-    from a deletion tombstone: a saved report for the same point may still
-    reach the guarded file restore under its own admission, while a
-    tombstoned snapshot keeps refusing in every mode.
+    from a deletion tombstone: catalog admission refuses it before any
+    engine invocation, while a tombstoned snapshot keeps refusing in
+    every mode.  Only a snapshot genuinely absent from the target
+    catalog takes the explicit saved-report route.
     """
 
 
@@ -159,7 +160,16 @@ def _resolve_authoritative_snapshot_dump(snapshot_id: str) -> Any:
     if artifact is None:
         raise _SnapshotDumpNotLinkedError(
             "Restore blocked because the requested snapshot does not have an "
-            "authoritative database dump artifact."
+            "authoritative database dump artifact. The snapshot row is "
+            "present in this catalog, so the saved-report route does not "
+            "apply: if a restore already replaced the database, keep "
+            "deployment blocked and follow the interrupted-restore runbook "
+            "(with the orgs module: reconcile with `quickscale_orgs_reconcile_restore`; without it: keep deployment blocked and escalate to the rollback owner) to decide "
+            "the manual next step before retrying; otherwise capture a "
+            "fresh recovery point. A reconciliation retry instruction "
+            "does not prove this catalog can admit the source; if the "
+            "retry refuses the same way, stop and escalate instead of "
+            "retrying again."
         )
 
     return artifact
