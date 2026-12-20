@@ -345,6 +345,12 @@ class ApplyExecutor:
                 existing.railway_deploy_tracking_format if existing is not None else 0
             ),
             operation_token=existing.operation_token if existing is not None else None,
+            confirm_contract_adoption=(
+                existing.confirm_contract_adoption if existing is not None else None
+            ),
+            acknowledge_contract_vintage=(
+                existing.acknowledge_contract_vintage if existing is not None else None
+            ),
             git_index_checkpoint=gic,
         )
 
@@ -380,6 +386,8 @@ class ApplyExecutor:
             railway_deploy_submitted_at=existing.railway_deploy_submitted_at,
             railway_deploy_tracking_format=existing.railway_deploy_tracking_format,
             operation_token=existing.operation_token,
+            confirm_contract_adoption=existing.confirm_contract_adoption,
+            acknowledge_contract_vintage=existing.acknowledge_contract_vintage,
             git_index_checkpoint=existing.git_index_checkpoint,
         )
         self._ledger_manager.save(ledger)

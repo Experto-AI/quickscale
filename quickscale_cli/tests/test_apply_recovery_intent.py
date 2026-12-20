@@ -75,6 +75,9 @@ def _seed_ledger(
     first_provision: bool | None = False,
     docker_startup_attempted: bool = False,
     docker_evidence: dict[str, object] | None = None,
+    confirm_contract_adoption: bool | None = None,
+    acknowledge_contract_vintage: bool | None = None,
+    operation_token: str | None = None,
 ) -> ApplyIntentRecord:
     record = build_apply_intent(config, **(execution or {})).to_record()
     steps = [step for step in APPLY_STEPS if step.order < 5]
@@ -93,6 +96,9 @@ def _seed_ledger(
             first_provision=first_provision,
             docker_startup_attempted=docker_startup_attempted,
             docker_evidence=docker_evidence,
+            confirm_contract_adoption=confirm_contract_adoption,
+            acknowledge_contract_vintage=acknowledge_contract_vintage,
+            operation_token=operation_token,
         )
     )
     return record
@@ -154,6 +160,8 @@ def _ctx(
     discard: bool = False,
     delta_changes: bool = True,
     existing_state: QuickScaleState | None = None,
+    confirm_contract_adoption: bool = False,
+    acknowledge_contract_vintage: bool = False,
 ) -> ApplyContext:
     return ApplyContext(
         config_path=tmp_path / "quickscale.yml",
@@ -166,6 +174,8 @@ def _ctx(
         has_pending_post_embed_recovery=pending,
         had_existing_state=existing_state is not None,
         discard_recovery=discard,
+        confirm_contract_adoption=confirm_contract_adoption,
+        acknowledge_contract_vintage=acknowledge_contract_vintage,
     )
 
 
@@ -327,6 +337,524 @@ class TestIntentBinding:
         error = capsys.readouterr().err
         assert "Failed to load .quickscale/apply-recovery.yml" in error
         assert "newer QuickScale" in error
+
+
+class TestAdoptionFlagCarry:
+    """A staged recovery retry retains its contract-adoption flags."""
+
+    def _arrange(
+        self,
+        tmp_path: Path,
+        *,
+        recorded_confirm: bool | None,
+        recorded_acknowledge: bool | None,
+    ) -> tuple[QuickScaleConfig, bytes]:
+        config = _config(modules=_analytics())
+        _seed_ledger(
+            tmp_path,
+            config=config,
+            confirm_contract_adoption=recorded_confirm,
+            acknowledge_contract_vintage=recorded_acknowledge,
+            operation_token="op-token-1",
+        )
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="demo",
+                package="demo",
+                theme="showcase_react",
+                project_contract="0.90.0",
+                adopted_contract_steps=["sa201-throttling"],
+            ),
+        )
+        StateManager(tmp_path).save(state)
+        return config, (tmp_path / ".quickscale" / "state.yml").read_bytes()
+
+    def test_fresh_bind_records_flags_and_checkpoints_carry_them(
+        self, tmp_path: Path
+    ) -> None:
+        config = _config(modules=_analytics())
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=False,
+            confirm_contract_adoption=True,
+        )
+
+        _enforce(ctx)
+
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None
+        assert ledger.confirm_contract_adoption is True
+        assert ledger.acknowledge_contract_vintage is False
+
+        _steps._apply.ApplyExecutor(tmp_path).checkpoint_step(
+            APPLY_STEPS[0], checkpoint_tree_id="abc123"
+        )
+
+        reloaded = LedgerManager(tmp_path).load()
+        assert reloaded is not None
+        assert reloaded.confirm_contract_adoption is True
+        assert reloaded.acknowledge_contract_vintage is False
+
+    def test_retry_dropping_a_recorded_flag_refuses_before_any_write(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        config, state_bytes = self._arrange(
+            tmp_path, recorded_confirm=True, recorded_acknowledge=True
+        )
+        ledger_bytes = (tmp_path / ".quickscale" / "apply-recovery.yml").read_bytes()
+        ctx = _ctx(tmp_path, config, pending=True)
+
+        with pytest.raises(click.Abort):
+            _enforce(ctx)
+
+        error = capsys.readouterr().err
+        assert "--confirm-contract-adoption" in error
+        assert "--acknowledge-contract-vintage" in error
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        assert (
+            tmp_path / ".quickscale" / "apply-recovery.yml"
+        ).read_bytes() == ledger_bytes
+        saved = StateManager(tmp_path).load()
+        assert saved is not None
+        assert saved.project.adopted_contract_steps == ["sa201-throttling"]
+
+    def test_retry_retaining_flags_resumes_with_the_bound_token(
+        self, tmp_path: Path
+    ) -> None:
+        config, _state_bytes = self._arrange(
+            tmp_path, recorded_confirm=True, recorded_acknowledge=True
+        )
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            confirm_contract_adoption=True,
+            acknowledge_contract_vintage=True,
+        )
+
+        _enforce(ctx)
+
+        assert ctx.apply_operation_token == "op-token-1"
+
+    def test_retry_adding_a_flag_the_bound_run_did_not_pass_is_allowed(
+        self, tmp_path: Path
+    ) -> None:
+        config, _state_bytes = self._arrange(
+            tmp_path, recorded_confirm=False, recorded_acknowledge=False
+        )
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            confirm_contract_adoption=True,
+        )
+
+        _enforce(ctx)
+
+        assert ctx.apply_operation_token == "op-token-1"
+
+    def test_older_ledger_without_flag_markers_stays_permissive(
+        self, tmp_path: Path
+    ) -> None:
+        config, _state_bytes = self._arrange(
+            tmp_path, recorded_confirm=None, recorded_acknowledge=None
+        )
+        ctx = _ctx(tmp_path, config, pending=True)
+
+        _enforce(ctx)
+
+        assert ctx.apply_operation_token == "op-token-1"
+
+    def test_discard_rebinds_with_the_current_flags(self, tmp_path: Path) -> None:
+        config, _state_bytes = self._arrange(
+            tmp_path, recorded_confirm=True, recorded_acknowledge=False
+        )
+        ctx = _ctx(tmp_path, config, pending=True, discard=True)
+
+        _enforce(ctx)
+
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None
+        assert ledger.confirm_contract_adoption is False
+        assert ledger.acknowledge_contract_vintage is False
+        assert ledger.resume_checkpoint is None
+
+    def test_flag_added_on_retry_becomes_binding_without_losing_progress(
+        self, tmp_path: Path
+    ) -> None:
+        config, _state_bytes = self._arrange(
+            tmp_path, recorded_confirm=False, recorded_acknowledge=False
+        )
+        before = LedgerManager(tmp_path).load()
+        assert before is not None and before.resume_checkpoint is not None
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            confirm_contract_adoption=True,
+        )
+
+        _enforce(ctx)
+
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None
+        assert ledger.confirm_contract_adoption is True
+        assert ledger.acknowledge_contract_vintage is False
+        assert ledger.intent == before.intent
+        assert ledger.operation_token == before.operation_token
+        assert ledger.resume_checkpoint == before.resume_checkpoint
+
+        _steps._apply.ApplyExecutor(tmp_path).checkpoint_step(
+            APPLY_STEPS[5], checkpoint_tree_id="abc123"
+        )
+        reloaded = LedgerManager(tmp_path).load()
+        assert reloaded is not None
+        assert reloaded.confirm_contract_adoption is True
+
+        plain_retry = _ctx(tmp_path, config, pending=True)
+        with pytest.raises(click.Abort):
+            _enforce(plain_retry)
+
+    def test_finalize_defers_clear_until_the_caller_clears(
+        self, tmp_path: Path
+    ) -> None:
+        """A deferred finalize leaves the flag-bearing ledger in place."""
+        from quickscale_cli.commands import _finalize as _finalize_module
+
+        config, _state_bytes = self._arrange(
+            tmp_path, recorded_confirm=True, recorded_acknowledge=False
+        )
+        state = StateManager(tmp_path).load()
+        assert state is not None
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            existing_state=state,
+            confirm_contract_adoption=True,
+        )
+        ctx.delta = compute_delta(config, state)
+        ctx.defer_recovery_clear = True
+
+        _finalize_module._finalize_apply_state(ctx, state, checkpoint_tree_id="abc123")
+
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None
+        assert ledger.confirm_contract_adoption is True
+
+        ctx.defer_recovery_clear = False
+        _finalize_module._finalize_apply_state(ctx, state, checkpoint_tree_id="abc123")
+
+        assert LedgerManager(tmp_path).load() is None
+
+    def test_interruption_at_finalize_retains_flags_for_the_retry(
+        self, tmp_path: Path
+    ) -> None:
+        """A kill after the final save cannot lose the bound flags.
+
+        The locked sequence defers the ledger clear until adoption
+        recording is durable, so interrupting the runner right after the
+        finalize save leaves a resumable ledger whose recorded flag a
+        plain retry must retain.
+        """
+        import quickscale_cli.commands._finalize as _finalize_module
+        import quickscale_cli.commands._steps_lock as _steps_lock
+
+        config, _state_bytes = self._arrange(
+            tmp_path, recorded_confirm=True, recorded_acknowledge=False
+        )
+        state = StateManager(tmp_path).load()
+        assert state is not None
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            existing_state=state,
+            confirm_contract_adoption=True,
+        )
+
+        def _runner(runner_ctx, *_args, **_kwargs):
+            _finalize_module._finalize_apply_state(
+                runner_ctx, state, checkpoint_tree_id="abc123"
+            )
+            raise KeyboardInterrupt
+
+        with pytest.raises(KeyboardInterrupt):
+            _steps_lock._run_locked_apply_sequence(
+                ctx,
+                False,
+                False,
+                False,
+                False,
+                split_ref_overrides=None,
+                split_refs_from_branches=False,
+                non_interactive=True,
+                locked_runner=_runner,
+            )
+
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None
+        assert ledger.confirm_contract_adoption is True
+
+        plain_retry = _ctx(tmp_path, config, pending=True, existing_state=state)
+        with pytest.raises(click.Abort):
+            _enforce(plain_retry)
+
+
+class TestPostWriteRecordedEvidence:
+    """The post-write gate refuses recorded evidence on confirming runs."""
+
+    def _package_step(self):
+        from quickscale_cli.commands._contract_vintage_support import (
+            load_declared_project_steps,
+        )
+        from quickscale_core.manifest import parse_version_tuple
+
+        floor = parse_version_tuple("0.90.0")
+        return next(
+            step
+            for step in load_declared_project_steps()
+            if step.step_class == "package"
+            and parse_version_tuple(step.minimum) >= floor
+        )
+
+    def _ctx(self, tmp_path: Path, state, *, confirm: bool, acknowledge: bool):
+        StateManager(tmp_path).save(state)
+        return SimpleNamespace(
+            output_path=tmp_path,
+            confirm_contract_adoption=confirm,
+            acknowledge_contract_vintage=acknowledge,
+        )
+
+    def _state_with_recorded_package(self, tmp_path: Path):
+        from quickscale_cli.commands._contract_vintage_tokens import (
+            project_step_version_key,
+        )
+
+        package_step = self._package_step()
+        return package_step, QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="demo",
+                package="demo",
+                theme="showcase_react",
+                project_contract="0.90.0",
+                adopted_contract_steps=[project_step_version_key(package_step)],
+            ),
+            modules={},
+        )
+
+    def test_confirming_post_write_refuses_broken_recorded_package_proof(
+        self, tmp_path: Path
+    ) -> None:
+        """Deferred proof is rechecked after install, before destructive steps."""
+        from quickscale_cli.commands import _context as _context_module
+
+        package_step, state = self._state_with_recorded_package(tmp_path)
+        ctx = self._ctx(tmp_path, state, confirm=True, acknowledge=False)
+
+        with pytest.raises(click.ClickException) as raised:
+            _context_module._enforce_post_write_adoption(ctx)
+
+        assert package_step.id in str(raised.value)
+
+    def test_plain_post_write_refuses_broken_recorded_lockstep_proof(
+        self, tmp_path: Path
+    ) -> None:
+        """Post-write rechecks recorded lockstep proof on plain runs.
+
+        Disjoint pins refuse at the locked gate outright; this disjoint
+        fixture exercises the post-write helper directly, as a deferred
+        missing declaration would after sync.
+        """
+        from quickscale_cli.commands import _context as _context_module
+        from quickscale_cli.commands._contract_vintage_support import (
+            load_declared_project_steps,
+        )
+
+        step = next(
+            resolved
+            for resolved in load_declared_project_steps()
+            if resolved.id == "ui-kit-lockstep-adoption"
+        )
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'quickscale-core = ">=0.91.0,<0.92.0"\n'
+            'quickscale-ui = ">=0.90.0,<0.91.0"\n',
+            encoding="utf-8",
+        )
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="demo",
+                package="demo",
+                theme="showcase_react",
+                project_contract="0.90.0",
+                adopted_contract_steps=[step.id],
+            ),
+            modules={},
+        )
+        ctx = self._ctx(tmp_path, state, confirm=False, acknowledge=False)
+
+        with pytest.raises(click.ClickException) as raised:
+            _context_module._enforce_post_write_adoption(ctx)
+
+        assert step.id in str(raised.value)
+
+    def test_acknowledged_post_write_refuses_broken_recorded_lockstep_proof(
+        self, tmp_path: Path
+    ) -> None:
+        """Acknowledgement keeps its gap bypass but not the lockstep bypass."""
+        from quickscale_cli.commands import _context as _context_module
+        from quickscale_cli.commands._contract_vintage_support import (
+            load_declared_project_steps,
+        )
+
+        step = next(
+            resolved
+            for resolved in load_declared_project_steps()
+            if resolved.id == "ui-kit-lockstep-adoption"
+        )
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'quickscale-core = ">=0.91.0,<0.92.0"\n'
+            'quickscale-ui = ">=0.90.0,<0.91.0"\n',
+            encoding="utf-8",
+        )
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="demo",
+                package="demo",
+                theme="showcase_react",
+                project_contract="0.90.0",
+                adopted_contract_steps=[step.id],
+            ),
+            modules={},
+        )
+        ctx = self._ctx(tmp_path, state, confirm=False, acknowledge=True)
+
+        with pytest.raises(click.ClickException) as raised:
+            _context_module._enforce_post_write_adoption(ctx)
+
+        assert step.id in str(raised.value)
+
+    def test_confirmed_adoption_only_refuses_broken_recorded_package_proof(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The adoption-only confirmed path applies the hard recorded policy.
+
+        With an unrecorded manual gap outstanding, the shared gate admits
+        confirmation, but the adoption-only record must refuse a broken
+        recorded package proof instead of recording and reporting success.
+        """
+        from quickscale_cli.commands import _context as _context_module
+
+        package_step, state = self._state_with_recorded_package(tmp_path)
+        ctx = self._ctx(tmp_path, state, confirm=True, acknowledge=False)
+        ctx.existing_state = state
+        monkeypatch.setattr(
+            _context_module,
+            "_regenerate_managed_wiring_for_apply",
+            lambda *_args, **_kwargs: True,
+        )
+
+        with pytest.raises(click.ClickException) as raised:
+            _context_module._regenerate_and_record_adoption(ctx, automatic=False)
+
+        assert package_step.id in str(raised.value)
+        saved = StateManager(tmp_path).load()
+        assert saved is not None
+        assert saved.project.adopted_contract_steps == (
+            state.project.adopted_contract_steps
+        )
+
+    def test_acknowledged_post_write_keeps_its_bypass(self, tmp_path: Path) -> None:
+        from quickscale_cli.commands import _context as _context_module
+
+        _step, state = self._state_with_recorded_package(tmp_path)
+        ctx = self._ctx(tmp_path, state, confirm=False, acknowledge=True)
+
+        _context_module._enforce_post_write_adoption(ctx)
+
+    def test_confirming_post_write_refuses_broken_recorded_lockstep_proof(
+        self, tmp_path: Path
+    ) -> None:
+        """After dependency sync, a broken recorded pin overlap still stops.
+
+        Repairing the pins lets the same confirming run pass the
+        post-write recorded check without rewriting legacy tokens.
+        """
+        from quickscale_cli.commands import _context as _context_module
+        from quickscale_cli.commands._contract_vintage_support import (
+            load_declared_project_steps,
+        )
+        from quickscale_cli.commands._contract_vintage_tokens import (
+            project_step_version_key,
+        )
+
+        step = next(
+            resolved
+            for resolved in load_declared_project_steps()
+            if resolved.id == "ui-kit-lockstep-adoption"
+        )
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'quickscale-core = ">=0.91.0,<0.92.0"\n'
+            'quickscale-ui = ">=0.90.0,<0.91.0"\n',
+            encoding="utf-8",
+        )
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="demo",
+                package="demo",
+                theme="showcase_react",
+                project_contract="0.90.0",
+                adopted_contract_steps=[project_step_version_key(step)],
+            ),
+            modules={},
+        )
+        ctx = self._ctx(tmp_path, state, confirm=True, acknowledge=False)
+
+        with pytest.raises(click.ClickException) as raised:
+            _context_module._enforce_post_write_adoption(ctx)
+
+        assert step.id in str(raised.value)
+
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'quickscale-core = ">=0.91.0,<0.92.0"\n'
+            'quickscale-ui = ">=0.91.0,<0.92.0"\n',
+            encoding="utf-8",
+        )
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        _context_module._enforce_post_write_adoption(ctx)
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+
+    def test_confirming_post_write_allows_unrecorded_gaps(self, tmp_path: Path) -> None:
+        from quickscale_cli.commands import _context as _context_module
+
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="demo",
+                package="demo",
+                theme="showcase_react",
+                project_contract="0.90.0",
+                adopted_contract_steps=[],
+            ),
+            modules={},
+        )
+        ctx = self._ctx(tmp_path, state, confirm=True, acknowledge=False)
+
+        _context_module._enforce_post_write_adoption(ctx)
 
 
 class TestSameIntentResume:
@@ -641,7 +1169,12 @@ class TestDiscardRecovery:
 
 @contextmanager
 def _patched_apply_entry(*, patch_split_coverage: bool = True):
-    """Patch the non-target collaborators of the outer apply-step entry."""
+    """Patch the non-target collaborators of the outer apply-step entry.
+
+    The locked gates re-run the vintage check on a pending-recovery
+    retry, so callers arrange a confirming context (the posture the
+    public command needs to reach the locked entry on these fixtures).
+    """
     with ExitStack() as stack:
         yield {
             "drift": stack.enter_context(
@@ -752,6 +1285,7 @@ class TestLegacyRecoveryPreflight:
             pending=True,
             existing_state=state,
             discard=True,
+            confirm_contract_adoption=True,
         )
         refresh = Mock()
 
@@ -829,6 +1363,7 @@ class TestApplyEntryGate:
             config,
             pending=True,
             existing_state=self._existing_state(),
+            confirm_contract_adoption=True,
         )
         with _patched_apply_entry():
             with patch(
@@ -845,6 +1380,797 @@ class TestApplyEntryGate:
         locked.assert_called_once()
         assert locked.call_args.kwargs["has_pending_post_embed_recovery"] is True
 
+    def test_plain_retry_rechecks_vintage_under_lock_before_locked_steps(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A plain pending-recovery retry is rejudged on refreshed state.
+
+        The refreshed state carries no adopted evidence, so the locked
+        vintage recheck refuses before the locked runner, any state
+        write, or a fresh intent bind can happen.
+        """
+        config = _config(modules=_analytics())
+        _seed_ledger(tmp_path, config=config)
+        existing_state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="demo",
+                package="demo",
+                theme="showcase_react",
+                adopted_contract_steps=["sa201-throttling"],
+            ),
+            modules={},
+        )
+        StateManager(tmp_path).save(existing_state)
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        ledger_bytes = (tmp_path / ".quickscale" / "apply-recovery.yml").read_bytes()
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            existing_state=existing_state,
+        )
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                with pytest.raises(click.Abort):
+                    _steps._execute_apply_steps(
+                        ctx,
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                    )
+
+        locked.assert_not_called()
+        assert "Complete every adoption step before retrying" in capsys.readouterr().err
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        assert (
+            tmp_path / ".quickscale" / "apply-recovery.yml"
+        ).read_bytes() == ledger_bytes
+
+    def test_confirming_retry_refuses_broken_recorded_package_proof(
+        self, tmp_path: Path
+    ) -> None:
+        """Past the install step, a broken recorded package proof refuses.
+
+        The shared gate skips recorded package proof while any adoption
+        gap remains; on a migrations-stage retry no install step remains
+        to repair the pins, so the locked recheck refuses before the
+        locked runner despite the confirming flag and the manual gaps.
+        """
+        from quickscale_cli.commands._contract_vintage_support import (
+            load_declared_project_steps,
+        )
+        from quickscale_cli.commands._contract_vintage_tokens import (
+            project_step_version_key,
+        )
+        from quickscale_core.manifest import parse_version_tuple
+
+        floor = parse_version_tuple("0.90.0")
+        package_step = next(
+            step
+            for step in load_declared_project_steps()
+            if step.step_class == "package"
+            and parse_version_tuple(step.minimum) >= floor
+        )
+        config = _config(modules=_analytics())
+        _seed_ledger(
+            tmp_path,
+            config=config,
+            resume_step=APPLY_STEPS[12].step_id,
+            confirm_contract_adoption=True,
+        )
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="demo",
+                package="demo",
+                theme="showcase_react",
+                project_contract="0.90.0",
+                adopted_contract_steps=[project_step_version_key(package_step)],
+            ),
+            modules={"analytics": ModuleState(name="analytics")},
+        )
+        StateManager(tmp_path).save(state)
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        ledger_bytes = (tmp_path / ".quickscale" / "apply-recovery.yml").read_bytes()
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            existing_state=state,
+            confirm_contract_adoption=True,
+        )
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                with pytest.raises(click.ClickException) as raised:
+                    _steps._execute_apply_steps(
+                        ctx,
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                    )
+
+        locked.assert_not_called()
+        assert package_step.id in str(raised.value)
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        assert (
+            tmp_path / ".quickscale" / "apply-recovery.yml"
+        ).read_bytes() == ledger_bytes
+
+    def test_confirming_retry_refuses_failing_recorded_module_witness(
+        self, tmp_path: Path
+    ) -> None:
+        """Past embedding, a failing recorded module witness refuses.
+
+        The shared gate defers module-source failures because embedding
+        may replace the source; a migrations-stage retry has no embed
+        step left, so the locked recheck refuses before suffix effects
+        while unrecorded gaps keep confirmation behavior.
+        """
+        from quickscale_cli.commands._contract_vintage_support import (
+            load_declared_project_steps,
+        )
+        from quickscale_cli.commands._contract_vintage_tokens import (
+            project_step_version_key,
+        )
+        from quickscale_core.manifest import parse_version_tuple
+
+        floor = parse_version_tuple("0.90.0")
+        module_step = next(
+            step
+            for step in load_declared_project_steps()
+            if step.step_class == "manual"
+            and parse_version_tuple(step.minimum) >= floor
+            and step.content_check is not None
+            and any(
+                target.path.startswith("modules/")
+                for target in step.content_check.targets
+            )
+        )
+        assert module_step.content_check is not None
+        module_name = module_step.content_check.targets[0].path.split("/")[1]
+        config = _config(modules=_analytics())
+        _seed_ledger(
+            tmp_path,
+            config=config,
+            resume_step=APPLY_STEPS[12].step_id,
+            confirm_contract_adoption=True,
+        )
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="demo",
+                package="demo",
+                theme="showcase_react",
+                project_contract="0.90.0",
+                adopted_contract_steps=[project_step_version_key(module_step)],
+            ),
+            modules={module_name: ModuleState(name=module_name)},
+        )
+        StateManager(tmp_path).save(state)
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            existing_state=state,
+            confirm_contract_adoption=True,
+        )
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                with pytest.raises(click.ClickException) as raised:
+                    _steps._execute_apply_steps(
+                        ctx,
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                    )
+
+        locked.assert_not_called()
+        assert module_step.id in str(raised.value)
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+
+    def test_confirming_retry_ignores_retired_recorded_witness(
+        self, tmp_path: Path
+    ) -> None:
+        """A retired pre-floor witness outside the adoption window is ignored.
+
+        With the floor window completed, shared enforcement and the
+        recorders judge only that window; a preserved legacy token for a
+        retired step must not refuse the locked retry on its stale
+        witness.
+        """
+        from quickscale_cli.commands._contract_vintage_support import (
+            load_declared_project_steps,
+        )
+        from quickscale_core.manifest import parse_version_tuple
+
+        floor = parse_version_tuple("0.90.0")
+        retired_step = next(
+            step
+            for step in load_declared_project_steps()
+            if step.step_class == "manual"
+            and parse_version_tuple(step.minimum) < floor
+            and step.content_check is not None
+        )
+        config = _config(modules=_analytics())
+        _seed_ledger(
+            tmp_path,
+            config=config,
+            resume_step=APPLY_STEPS[12].step_id,
+            confirm_contract_adoption=True,
+        )
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="demo",
+                package="demo",
+                theme="showcase_react",
+                contract_version="0.91.0",
+                adopted_contract_steps=[retired_step.id],
+            ),
+            modules={},
+        )
+        StateManager(tmp_path).save(state)
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            existing_state=state,
+            confirm_contract_adoption=True,
+        )
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                _steps._execute_apply_steps(
+                    ctx,
+                    force=False,
+                    no_docker=False,
+                    no_modules=False,
+                )
+
+        locked.assert_called_once()
+
+    def test_early_retry_refuses_unrepairable_recorded_module_witness(
+        self, tmp_path: Path
+    ) -> None:
+        """An early retry still refuses a witness no pending embed repairs.
+
+        Embedding is ahead in the registry, but this invocation embeds
+        nothing (Analytics is already installed and only its options
+        changed), so no remaining step rewrites the failing Analytics
+        source and the locked recheck refuses before suffix effects.
+        """
+        from quickscale_cli.commands._contract_vintage_support import (
+            load_declared_project_steps,
+        )
+        from quickscale_cli.commands._contract_vintage_tokens import (
+            project_step_version_key,
+        )
+        from quickscale_core.manifest import parse_version_tuple
+
+        floor = parse_version_tuple("0.90.0")
+        module_step = next(
+            step
+            for step in load_declared_project_steps()
+            if step.step_class == "manual"
+            and parse_version_tuple(step.minimum) >= floor
+            and step.content_check is not None
+            and step.content_check.targets
+            and all(
+                target.path.startswith("modules/analytics/")
+                for target in step.content_check.targets
+            )
+        )
+        config = _config(modules=_analytics())
+        _seed_ledger(
+            tmp_path,
+            config=config,
+            resume_step=APPLY_STEPS[0].step_id,
+            confirm_contract_adoption=True,
+        )
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="demo",
+                package="demo",
+                theme="showcase_react",
+                project_contract="0.90.0",
+                adopted_contract_steps=[project_step_version_key(module_step)],
+            ),
+            modules={"analytics": ModuleState(name="analytics")},
+        )
+        StateManager(tmp_path).save(state)
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            existing_state=state,
+            confirm_contract_adoption=True,
+        )
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                with pytest.raises(click.ClickException) as raised:
+                    _steps._execute_apply_steps(
+                        ctx,
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                    )
+
+        locked.assert_not_called()
+        assert module_step.id in str(raised.value)
+
+    def test_confirming_retry_ignores_recorded_project_only_witness_variant(
+        self, tmp_path: Path
+    ) -> None:
+        """A recorded project-only witness is judged with recorder applicability.
+
+        The operator replaced the literal whole-output COPY instruction
+        with an equivalent per-folder layout after recording the step;
+        the recorder accepts that state, so the locked retry must not
+        refuse on the diagnostic literal recheck.
+        """
+        from quickscale_cli.commands._contract_vintage_support import (
+            load_declared_project_steps,
+        )
+        from quickscale_cli.commands._contract_vintage_tokens import (
+            project_step_version_key,
+        )
+
+        step = next(
+            resolved
+            for resolved in load_declared_project_steps()
+            if resolved.id == "frontend-whole-output-copy"
+        )
+        (tmp_path / "Dockerfile").write_text(
+            "COPY --from=frontend-builder --chown=django:django "
+            "/app/static/frontend/assets /app/static/frontend/assets\n"
+            "COPY --from=frontend-builder --chown=django:django "
+            "/app/static/frontend/images /app/static/frontend/images\n",
+            encoding="utf-8",
+        )
+        config = _config(modules=_analytics())
+        _seed_ledger(
+            tmp_path,
+            config=config,
+            resume_step=APPLY_STEPS[12].step_id,
+            confirm_contract_adoption=True,
+        )
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="demo",
+                package="demo",
+                theme="showcase_react",
+                project_contract="0.90.0",
+                adopted_contract_steps=[project_step_version_key(step)],
+            ),
+            modules={},
+        )
+        StateManager(tmp_path).save(state)
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            existing_state=state,
+            confirm_contract_adoption=True,
+        )
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                _steps._execute_apply_steps(
+                    ctx,
+                    force=False,
+                    no_docker=False,
+                    no_modules=False,
+                )
+
+        locked.assert_called_once()
+
+    def test_discard_retry_ignores_stale_recorded_region_witness(
+        self, tmp_path: Path
+    ) -> None:
+        """Discard judges repairability from the fresh plan, not the old cursor.
+
+        A recorded tenant-isolation step's project targets are absent or
+        stale and the ledger cursor sits at migrations; an explicit
+        discard rebinds at step one where wiring rerenders them, and the
+        recorder's applicability does not refuse project-only targets.
+        """
+        from quickscale_cli.commands._contract_vintage_support import (
+            load_declared_project_steps,
+        )
+        from quickscale_cli.commands._contract_vintage_tokens import (
+            project_step_version_key,
+        )
+
+        step = next(
+            resolved
+            for resolved in load_declared_project_steps()
+            if resolved.content_check is not None
+            and any(
+                target.path == "tests/test_tenant_isolation.py"
+                for target in resolved.content_check.targets
+            )
+        )
+        from test_contract_vintage_enforcement import _write_declared_content_checks
+
+        _write_declared_content_checks(
+            tmp_path, package="demo", modules=("orgs", "analytics")
+        )
+        (tmp_path / "Makefile").write_text(
+            "# QuickScale module make targets (managed)\n"
+            "stale-body\n"
+            "# End QuickScale module make targets\n",
+            encoding="utf-8",
+        )
+        config = _config(modules=_analytics())
+        _seed_ledger(
+            tmp_path,
+            config=config,
+            resume_step=APPLY_STEPS[12].step_id,
+            confirm_contract_adoption=True,
+        )
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="demo",
+                package="demo",
+                theme="showcase_react",
+                project_contract="0.90.0",
+                adopted_contract_steps=[project_step_version_key(step)],
+            ),
+            modules={"orgs": ModuleState(name="orgs")},
+        )
+        StateManager(tmp_path).save(state)
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            discard=True,
+            existing_state=state,
+            confirm_contract_adoption=True,
+        )
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                _steps._execute_apply_steps(
+                    ctx,
+                    force=False,
+                    no_docker=False,
+                    no_modules=False,
+                )
+
+        locked.assert_called_once()
+
+    def _kit_lockstep_arrange(
+        self,
+        tmp_path: Path,
+        resume_step: str,
+        *,
+        confirm: bool = True,
+        acknowledge: bool | None = None,
+    ):
+        from quickscale_cli.commands._contract_vintage_support import (
+            load_declared_project_steps,
+        )
+
+        step = next(
+            resolved
+            for resolved in load_declared_project_steps()
+            if resolved.id == "ui-kit-lockstep-adoption"
+        )
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'quickscale-core = ">=0.91.0,<0.92.0"\n'
+            'quickscale-ui = ">=0.90.0,<0.91.0"\n',
+            encoding="utf-8",
+        )
+        config = _config(modules=_analytics())
+        _seed_ledger(
+            tmp_path,
+            config=config,
+            resume_step=resume_step,
+            confirm_contract_adoption=confirm,
+            acknowledge_contract_vintage=acknowledge,
+        )
+        # The bare legacy alias credits the step (dual read) and must
+        # survive both the refusal and the repaired retry byte-for-byte.
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="demo",
+                package="demo",
+                theme="showcase_react",
+                project_contract="0.90.0",
+                adopted_contract_steps=[step.id],
+            ),
+            modules={},
+        )
+        StateManager(tmp_path).save(state)
+        return config, state, step
+
+    def test_confirming_retry_refuses_broken_recorded_lockstep_proof(
+        self, tmp_path: Path
+    ) -> None:
+        """Past dependency sync, a broken recorded lockstep proof refuses.
+
+        Neither content reader reruns the recorder's separate lockstep
+        check, so the locked recheck must: with non-overlapping pins the
+        migrations-stage confirming retry stops before the locked runner.
+        """
+        config, state, step = self._kit_lockstep_arrange(
+            tmp_path, APPLY_STEPS[12].step_id
+        )
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            existing_state=state,
+            confirm_contract_adoption=True,
+        )
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                with pytest.raises(click.ClickException) as raised:
+                    _steps._execute_apply_steps(
+                        ctx,
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                    )
+
+        locked.assert_not_called()
+        assert step.id in str(raised.value)
+
+        # Repairing the pin overlap lets the same staged retry reach the
+        # suffix with its retained confirmation, legacy token unchanged.
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'quickscale-core = ">=0.91.0,<0.92.0"\n'
+            'quickscale-ui = ">=0.91.0,<0.92.0"\n',
+            encoding="utf-8",
+        )
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked_retry:
+                _steps._execute_apply_steps(
+                    ctx,
+                    force=False,
+                    no_docker=False,
+                    no_modules=False,
+                )
+
+        locked_retry.assert_called_once()
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        saved = StateManager(tmp_path).load()
+        assert saved is not None
+        assert saved.project.adopted_contract_steps == [step.id]
+
+    def test_lockstep_proof_refuses_at_dependency_sync_without_wheelhouse(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Without a wheelhouse the pending sync cannot repair disjoint pins."""
+        monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
+        config, state, step = self._kit_lockstep_arrange(
+            tmp_path, APPLY_STEPS[8].step_id
+        )
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            existing_state=state,
+            confirm_contract_adoption=True,
+        )
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                with pytest.raises(click.ClickException) as raised:
+                    _steps._execute_apply_steps(
+                        ctx,
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                    )
+
+        locked.assert_not_called()
+        assert step.id in str(raised.value)
+
+    def test_lockstep_proof_refuses_disjoint_wheelhouse_candidates(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Per-pin wheelhouse candidates cannot repair disjoint declared bounds.
+
+        Each candidate satisfies its own declared pin, yet the resulting
+        declarations stay disjoint, so the pending sync cannot restore the
+        recorder's shared lockstep proof and the gate refuses up front.
+        """
+        wheelhouse = tmp_path / "wheelhouse"
+        wheelhouse.mkdir()
+        (wheelhouse / "quickscale_core-0.91.0-py3-none-any.whl").write_bytes(b"core")
+        (wheelhouse / "quickscale_ui-0.90.1-py3-none-any.whl").write_bytes(b"ui")
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
+        config, state, step = self._kit_lockstep_arrange(
+            tmp_path, APPLY_STEPS[8].step_id
+        )
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            existing_state=state,
+            confirm_contract_adoption=True,
+        )
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                with pytest.raises(click.ClickException) as raised:
+                    _steps._execute_apply_steps(
+                        ctx,
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                    )
+
+        locked.assert_not_called()
+        assert step.id in str(raised.value)
+
+    def test_acknowledged_retry_refuses_broken_recorded_lockstep_proof(
+        self, tmp_path: Path
+    ) -> None:
+        """Acknowledgement bypasses gaps, not the hard lockstep refusal."""
+        config, state, step = self._kit_lockstep_arrange(
+            tmp_path,
+            APPLY_STEPS[12].step_id,
+            confirm=False,
+            acknowledge=True,
+        )
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            existing_state=state,
+            acknowledge_contract_vintage=True,
+        )
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                with pytest.raises(click.ClickException) as raised:
+                    _steps._execute_apply_steps(
+                        ctx,
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                    )
+
+        locked.assert_not_called()
+        assert step.id in str(raised.value)
+
+    def test_missing_lockstep_declaration_defers_to_dependency_sync(
+        self, tmp_path: Path
+    ) -> None:
+        """A missing lockstep declaration defers; the post-write backstop rechecks.
+
+        Blog is installed and its kit witnesses verify, but the root
+        pyproject declares only the core pin: the pending dependency sync
+        adds the missing UI entry, so the locked gate admits the retry
+        and the post-write recorded check still refuses until it lands.
+        """
+        from quickscale_cli.commands import _context as _context_module
+        from test_contract_vintage_enforcement import _write_declared_content_checks
+
+        _write_declared_content_checks(tmp_path, package="demo", modules=("blog",))
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'quickscale-core = ">=0.91.0,<0.92.0"\n',
+            encoding="utf-8",
+        )
+        config = _config(modules={"blog": ModuleConfig(name="blog", options={})})
+        _seed_ledger(
+            tmp_path,
+            config=config,
+            resume_step=APPLY_STEPS[8].step_id,
+            confirm_contract_adoption=True,
+        )
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="demo",
+                package="demo",
+                theme="showcase_react",
+                project_contract="0.90.0",
+                adopted_contract_steps=["ui-kit-lockstep-adoption"],
+            ),
+            modules={"blog": ModuleState(name="blog")},
+        )
+        StateManager(tmp_path).save(state)
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            existing_state=state,
+            confirm_contract_adoption=True,
+        )
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                _steps._execute_apply_steps(
+                    ctx,
+                    force=False,
+                    no_docker=False,
+                    no_modules=False,
+                )
+
+        locked.assert_called_once()
+        with pytest.raises(click.ClickException) as raised:
+            _context_module._enforce_post_write_adoption(ctx)
+        assert "ui-kit-lockstep-adoption" in str(raised.value)
+
+    def test_lockstep_gate_refuses_undecodable_pyproject_without_crashing(
+        self, tmp_path: Path
+    ) -> None:
+        """Invalid UTF-8 declarations refuse with the recorder diagnostic."""
+        config, state, step = self._kit_lockstep_arrange(
+            tmp_path, APPLY_STEPS[8].step_id
+        )
+        (tmp_path / "pyproject.toml").write_bytes(b"\xff\xfe invalid utf-8")
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            existing_state=state,
+            confirm_contract_adoption=True,
+        )
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                with pytest.raises(click.ClickException) as raised:
+                    _steps._execute_apply_steps(
+                        ctx,
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                    )
+
+        locked.assert_not_called()
+        assert step.id in str(raised.value)
+
     def test_discard_recovery_reaches_a_fresh_path(self, tmp_path: Path) -> None:
         _seed_ledger(tmp_path, config=_config(modules=_analytics(enabled=True)))
         current = _config(modules=_analytics(enabled=False))
@@ -854,6 +2180,7 @@ class TestApplyEntryGate:
             pending=True,
             discard=True,
             existing_state=self._existing_state(),
+            confirm_contract_adoption=True,
         )
         with _patched_apply_entry():
             with patch(
@@ -892,6 +2219,7 @@ class TestApplyEntryGate:
             config,
             pending=True,
             existing_state=existing_state,
+            confirm_contract_adoption=True,
         )
         ctx.delta = SimpleNamespace(has_changes=False, modules_to_add=[])
 
@@ -927,6 +2255,7 @@ class TestApplyEntryGate:
             config,
             pending=True,
             existing_state=existing_state,
+            confirm_contract_adoption=True,
         )
         ctx.delta = SimpleNamespace(has_changes=False, modules_to_add=[])
 
@@ -2651,7 +3980,13 @@ class TestPendingSettlementAdmission:
         )
         StateManager(tmp_path).save(state)
         (tmp_path / "docker-compose.yml").write_text("project: [broken\n")
-        ctx = _ctx(tmp_path, config, discard=True, existing_state=state)
+        ctx = _ctx(
+            tmp_path,
+            config,
+            discard=True,
+            existing_state=state,
+            confirm_contract_adoption=True,
+        )
         runner = Mock()
 
         def _unresolvable(_ctx):

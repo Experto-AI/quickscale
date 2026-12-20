@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import copy
+import tomllib
 from collections.abc import Iterable, Mapping
 from pathlib import Path
+from typing import Any
 
 import click
 
@@ -13,16 +15,35 @@ import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._state as _state
 import quickscale_core.apply as _apply
+from quickscale_core.contracts.adoption_checks import ContentCheckResult
 import quickscale_core.manifest.required_modules as _required_modules
 import quickscale_core.project_state_manager as _project_state_manager
 import quickscale_core.schema.delta as _delta
 import quickscale_core.schema.state_schema as _state_schema
 from quickscale_cli.commands._contract_vintage_support import (
+    _format_adopted_check_failures,
+    adoption_window_steps,
     applied_mechanical_step_classes,
+    contract_token_credit,
+    credited_step_ids,
     declared_manifest_dependencies,
+    load_declared_project_steps,
     load_shipped_contract_manifests,
+    shipped_declaration_vintage_entries,
+    state_with_resolved_adoption,
 )
-from quickscale_cli.commands.contract_vintage import enforce_shipped_contract_vintage
+from quickscale_cli.commands.contract_vintage import (
+    enforce_shipped_contract_vintage,
+    lock_absent_by_skip,
+)
+from quickscale_core.contracts.adoption_checks import recorded_package_proof_failures
+from quickscale_core.contracts.adoption_verification import (
+    _repairable_by_region,
+    confirmed_content_failures,
+    present_region_markers,
+    recorded_lockstep_failures,
+    rewritten_region_texts,
+)
 from quickscale_core.manifest.schema import ModuleManifest
 
 
@@ -185,6 +206,286 @@ def state_with_first_install_adoption(
             adopted.append(step_id)
     copied.project.adopted_contract_steps = adopted
     return copied
+
+
+def reenforce_apply_contract_vintage_after_refresh(
+    existing_state: _state_schema.QuickScaleState | None,
+    output_path: Path,
+    *,
+    configured_modules: Iterable[str],
+    delta_has_changes: bool,
+    has_pending_recovery: bool,
+    discard_recovery: bool = False,
+    acknowledged: bool = False,
+    confirming: bool = False,
+) -> None:
+    """Re-run the apply vintage gate on state refreshed under the lock.
+
+    The pre-lock gates judge the snapshot taken before the lock wait.  A
+    staged recovery retry resumes steps whose evidence predates this
+    invocation, and the under-lock refresh may have replaced that snapshot
+    (a cooperating command completed meanwhile, or a legacy snapshot was
+    migrated), so the refreshed state — with the same first-install
+    augmentation and pending-dependency predictions the pre-lock second
+    gate used — is judged again before any step effect or state write.
+    Contexts without a real state object (loose test doubles) judge
+    nothing, matching the pending predicates' guard.
+    """
+    if not isinstance(existing_state, _state_schema.QuickScaleState) or not isinstance(
+        output_path, Path
+    ):
+        return
+    module_names = set(configured_modules) | set(existing_state.modules)
+    shipped_manifests = load_shipped_contract_manifests(module_names)
+    pending_dependencies = apply_pending_dependencies(
+        output_path,
+        shipped_manifests=shipped_manifests,
+        delta_has_changes=delta_has_changes,
+        has_pending_recovery=has_pending_recovery,
+        discard_recovery=discard_recovery,
+    )
+    install_pending = package_install_pending(
+        output_path,
+        delta_has_changes=delta_has_changes,
+        has_pending_recovery=has_pending_recovery,
+        discard_recovery=discard_recovery,
+    )
+    enforcement_state = apply_enforcement_state(
+        existing_state,
+        output_path,
+        has_pending_recovery,
+        module_names,
+        shipped_manifests,
+    )
+    enforce_shipped_contract_vintage(
+        enforcement_state,
+        module_names,
+        operation="'quickscale apply'",
+        acknowledged=acknowledged or confirming,
+        allow_mechanical_steps=True,
+        applied_mechanical_classes=applied_mechanical_step_classes(output_path),
+        confirming=confirming,
+        project_path=output_path,
+        writes_managed_files=True,
+        records_verified_steps=True,
+        pending_dependencies=pending_dependencies,
+        package_sync_pending=install_pending,
+        check_recorded_package_proof=True,
+    )
+    if enforcement_state is None:
+        return
+    _refuse_unrepaired_recorded_evidence(
+        enforcement_state,
+        output_path,
+        configured_modules=configured_modules,
+        install_pending=install_pending,
+        discard_recovery=discard_recovery,
+        acknowledged=acknowledged,
+        confirming=confirming,
+    )
+
+
+def _resume_step_index(output_path: Path) -> int | None:
+    """Return the registry index of the recorded resume step, if readable.
+
+    An unreadable or absent ledger yields ``None`` (callers defer to the
+    install-pending prediction's own handling); the gates elsewhere refuse
+    a malformed ledger outright.
+    """
+    try:
+        ledger = _state._load_apply_recovery_ledger(output_path)
+    except _state_schema.StateError:
+        return None
+    if ledger is None:
+        return None
+    first_step = _apply.resolve_resume_step(ledger.resume_checkpoint)
+    return _apply.step_index(first_step.step_id)
+
+
+def _module_named_in_path(path: str) -> str:
+    """Return the module segment of a ``modules/<name>/...`` target path."""
+    parts = path.split("/")
+    return parts[1] if len(parts) > 1 else ""
+
+
+def _content_failure_still_repairable(
+    failure: ContentCheckResult,
+    *,
+    resume_index: int | None,
+    embed_delta_modules: frozenset[str],
+    rendered_regions: Mapping[tuple[str, str], str],
+    present_regions: frozenset[tuple[str, str]],
+) -> bool:
+    """Return whether a remaining step can still rewrite this failure's target.
+
+    Module source is rewritten only by embedding a module this invocation
+    still has to embed, before the embedding step; a region body only by
+    the wiring sync, before its step, and only when the rendered body
+    demonstrably carries the required text (the recorder's own
+    repairability predicate).  Any other recorded target is user-owned
+    text no remaining step writes.
+    """
+    if resume_index is None:
+        return False
+    if failure.path.startswith("modules/"):
+        return (
+            resume_index <= _apply.step_index("module embedding")
+            and _module_named_in_path(failure.path) in embed_delta_modules
+        )
+    return resume_index <= _apply.step_index(
+        "managed module wiring generation"
+    ) and _repairable_by_region(
+        failure,
+        rendered_regions=rendered_regions,
+        present_regions=present_regions,
+    )
+
+
+def _declared_poetry_dependencies(output_path: Path) -> Mapping[str, Any] | None:
+    """Return the declared Poetry dependencies table, shape-checked.
+
+    ``None`` means the declaration cannot be adjudicated here (missing
+    file, malformed TOML, or a non-mapping table): the recorder's own
+    diagnostic stands and no sync deferral applies.
+    """
+    try:
+        document = tomllib.loads(
+            (output_path / "pyproject.toml").read_text(encoding="utf-8")
+        )
+    except OSError, UnicodeDecodeError, tomllib.TOMLDecodeError:
+        return None
+    tool = document.get("tool")
+    poetry = tool.get("poetry") if isinstance(tool, dict) else None
+    dependencies = poetry.get("dependencies") if isinstance(poetry, dict) else None
+    return dependencies if isinstance(dependencies, dict) else None
+
+
+def _lockstep_failures_repairable_by_sync(
+    failures: tuple[ContentCheckResult, ...],
+    output_path: Path,
+    *,
+    dep_sync_pending: bool,
+) -> tuple[ContentCheckResult, ...]:
+    """Return the lockstep failures a pending dependency sync cannot repair.
+
+    The sync adds missing lockstep declarations from the installed
+    modules' declared dependencies, so a failure caused only by a missing
+    declaration defers to it (the post-write backstop rechecks the
+    result).  Declared-but-disjoint or below-release bounds are preserved
+    by the sync, published or wheelhouse-repinned alike, so those refuse
+    at the gate.
+    """
+    if not dep_sync_pending:
+        return failures
+    dependencies = _declared_poetry_dependencies(output_path)
+    if dependencies is None:
+        return failures
+    return tuple(
+        failure
+        for failure in failures
+        if failure.toml_dependency is not None
+        and failure.toml_dependency in dependencies
+        and "quickscale-core" in dependencies
+    )
+
+
+def _refuse_unrepaired_recorded_evidence(
+    state: _state_schema.QuickScaleState,
+    output_path: Path,
+    *,
+    configured_modules: Iterable[str],
+    install_pending: bool,
+    discard_recovery: bool,
+    acknowledged: bool,
+    confirming: bool,
+) -> None:
+    """Refuse recorded evidence no remaining apply step can repair.
+
+    Recorded failures are judged with the recorder's own applicability
+    over the actionable adoption window — the same adopted failures and
+    recorded package proof ``record_contract_adoption`` refuses on — not
+    the diagnostic readers that rerun every recorded target.  The shared
+    gate still defers module-source failures embedding may replace and
+    package proof the install step may repair, and skips the package
+    check while any adoption gap remains; on a retry resumed past the
+    relevant step, or for a module this invocation does not embed, that
+    deferral is wrong: migrations would run on evidence the recorder
+    then refuses.  Unrecorded gaps keep confirmation behavior, and an
+    acknowledgement-only invocation keeps the gate's bypass for content
+    and package gaps — but not for the recorder's hard recorded-lockstep
+    refusal, which no flag bypasses.
+    """
+    full_steps = load_declared_project_steps()
+    window_steps = adoption_window_steps(full_steps, state)
+    if not window_steps:
+        return
+    credit = contract_token_credit(
+        state.project.adopted_contract_steps,
+        full_steps,
+        shipped_declaration_vintage_entries(),
+    )
+    credited = credited_step_ids(window_steps, credit)
+    resolved = state_with_resolved_adoption(state, credited)
+    # An explicit discard rebinds at the first step, so repairability is
+    # judged from there, not from the cursor being discarded.
+    resume_index = (
+        _apply.step_index("module embedding")
+        if discard_recovery
+        else _resume_step_index(output_path)
+    )
+    # Recorded lockstep proofs (pin overlap) are the recorder's separate
+    # manual check neither content reader reruns, and its refusal is hard
+    # under every flag posture.  Only a missing declaration defers: the
+    # pending dependency sync adds it, leaving declared-but-disjoint or
+    # below-release bounds (preserved or wheelhouse-repinned per pin)
+    # failing after sync alike, so those refuse at the gate.
+    dep_sync_pending = resume_index is not None and resume_index <= _apply.step_index(
+        "module dependency sync"
+    )
+    lockstep_failures = _lockstep_failures_repairable_by_sync(
+        recorded_lockstep_failures(
+            window_steps,
+            output_path,
+            package=state.project.package,
+            installed_modules=state.modules,
+            adopted_steps=credited,
+        ),
+        output_path,
+        dep_sync_pending=dep_sync_pending,
+    )
+    if lockstep_failures:
+        raise click.ClickException(_format_adopted_check_failures(lockstep_failures))
+    if acknowledged and not confirming:
+        return
+    _unadopted_failures, failures = confirmed_content_failures(
+        window_steps, resolved, output_path
+    )
+    if install_pending:
+        embed_delta_modules = frozenset(configured_modules) - frozenset(state.modules)
+        rendered_regions = rewritten_region_texts(
+            state,
+            module_names=set(state.modules) | set(configured_modules),
+        )
+        present_regions = present_region_markers(output_path)
+        failures = tuple(
+            failure
+            for failure in failures
+            if not _content_failure_still_repairable(
+                failure,
+                resume_index=resume_index,
+                embed_delta_modules=embed_delta_modules,
+                rendered_regions=rendered_regions,
+                present_regions=present_regions,
+            )
+        )
+    if failures:
+        raise click.ClickException(_format_adopted_check_failures(failures))
+    if not install_pending and not lock_absent_by_skip(output_path):
+        package_failures = recorded_package_proof_failures(
+            window_steps, output_path, adopted_steps=credited
+        )
+        if package_failures:
+            raise click.ClickException(_format_adopted_check_failures(package_failures))
 
 
 def _enforce_apply_contract_vintage_preflight(

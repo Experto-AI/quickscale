@@ -237,8 +237,9 @@ def _run_final_apply_steps(
 ) -> None:
     """Run steps 14-16: Railway deploy, finalize, and next-steps display.
 
-    No checkpoint follows finalize or display: those steps clear the recovery
-    ledger, and writing another would recreate a stale one (AF5-CR-001).
+    No checkpoint follows finalize or display: the locked sequence clears
+    the recovery ledger only after adoption recording is durable, and
+    writing a checkpoint there would recreate a stale one (AF5-CR-001).
     """
     if should_run("railway deploy"):
         already_submitted = _finalize._reconcile_ambiguous_railway_deploy(

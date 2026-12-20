@@ -343,6 +343,14 @@ class RecoveryLedger:
             checkpoints record it so a retry can prove the pending
             operation itself embedded a module, across separate
             operations that happen to share an intent digest.
+        confirm_contract_adoption: Whether the bound invocation passed
+            ``--confirm-contract-adoption``.  ``None`` means an older
+            ledger predates the marker; a retry that drops a recorded
+            confirmation refuses as stale intent instead of silently
+            losing it, while adding one on retry stays allowed.
+        acknowledge_contract_vintage: Whether the bound invocation passed
+            ``--acknowledge-contract-vintage``; same presence semantics
+            as *confirm_contract_adoption*.
     """
 
     git_index_checkpoint: str
@@ -356,6 +364,8 @@ class RecoveryLedger:
     railway_deploy_submitted_at: str | None = field(default=None)
     railway_deploy_tracking_format: int = field(default=0)
     operation_token: str | None = field(default=None)
+    confirm_contract_adoption: bool | None = field(default=None)
+    acknowledge_contract_vintage: bool | None = field(default=None)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialise to a YAML-friendly mapping suitable for atomic write."""
@@ -386,6 +396,12 @@ class RecoveryLedger:
 
         if self.operation_token is not None:
             data["operation_token"] = self.operation_token
+
+        if self.confirm_contract_adoption is not None:
+            data["confirm_contract_adoption"] = self.confirm_contract_adoption
+
+        if self.acknowledge_contract_vintage is not None:
+            data["acknowledge_contract_vintage"] = self.acknowledge_contract_vintage
 
         if self.step_progress:
             data["step_progress"] = [
@@ -645,6 +661,18 @@ def _parse_ledger(raw: Any) -> RecoveryLedger:
     ):
         raise LedgerError("Invalid operation_token marker")
 
+    confirm_contract_adoption = raw.get("confirm_contract_adoption")
+    if confirm_contract_adoption is not None and not isinstance(
+        confirm_contract_adoption, bool
+    ):
+        raise LedgerError("Invalid confirm_contract_adoption marker")
+
+    acknowledge_contract_vintage = raw.get("acknowledge_contract_vintage")
+    if acknowledge_contract_vintage is not None and not isinstance(
+        acknowledge_contract_vintage, bool
+    ):
+        raise LedgerError("Invalid acknowledge_contract_vintage marker")
+
     railway_deploy_submitted_at, tracking_format = _parse_railway_deploy_marker(raw)
     _validate_docker_namespace_agreement(docker_namespace, evidence)
 
@@ -659,6 +687,8 @@ def _parse_ledger(raw: Any) -> RecoveryLedger:
         railway_deploy_submitted_at=railway_deploy_submitted_at,
         railway_deploy_tracking_format=tracking_format,
         operation_token=operation_token,
+        confirm_contract_adoption=confirm_contract_adoption,
+        acknowledge_contract_vintage=acknowledge_contract_vintage,
         git_index_checkpoint=raw_gic,
     )
 

@@ -313,6 +313,7 @@ When `quickscale apply` runs:
 | Module recorded in `state.yml` | The delta leaves it alone; its recorded tracking is reused and it is not re-embedded |
 | Scheduled module prefix | Reuse a verified completed embed and carry its exact ref; refuse an existing path that cannot be proven (dirty, partially cleaned, or tracked but missing from the worktree) |
 | Changed intent with `--discard-recovery` and a generated scaffold or an unresolved module prefix | Refuse before the recovery pointer changes; re-run with the original intent, or reconcile and remove the scaffold or prefix. Omitting a module from the desired YAML does not reconcile its interrupted prefix. |
+| Retry drops a recorded `--confirm-contract-adoption` or `--acknowledge-contract-vintage` flag | Refuse before any write; re-run with the original flag. Adding a flag the bound run did not pass is accepted. |
 | Immutable config changed | Error + suggest remove/re-embed |
 | Project package changed | Error + reconcile the selected configuration with the recorded package (or restore the recorded state) and re-run the original invocation; package renames are not supported after generation (see [Plan/Apply Contract Summary](implementation_contract.md#planapply-architecture)) |
 | Legacy or non-canonical auth keys in `quickscale.yml` | Error + show the canonical auth desired-config contract before sanitization |

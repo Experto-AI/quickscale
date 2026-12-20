@@ -372,12 +372,15 @@ writes no managed file or region, so those steps stay outstanding for the next a
 except steps below the direct-upgrade floor, which retire from the enforcement window once the
 completion scalar covers it (`quickscale status` still lists them in the all-steps window).
 
-`--confirm-contract-adoption` lets a command proceed for that invocation while a manual check still
-fails: it records only the steps whose check passes, leaves every failing step unrecorded, and names
-each failing target. `--acknowledge-contract-vintage` also proceeds for that invocation at or
+`--confirm-contract-adoption` lets a command proceed for that invocation while an unrecorded manual
+check still fails: it records only the steps whose check passes, leaves every failing unrecorded
+step unrecorded, and names each failing target. A recorded step whose applicable witness or pin
+proof no longer verifies still stops the command before destructive effects; confirmation never
+records over it. `--acknowledge-contract-vintage` also proceeds for that invocation at or
 after the floor (below the floor it stops with the floor instruction above), but it
 asserts nothing about the ledger: the command still records only the steps its automatic path can
-prove. Neither flag records a step the project does not carry. A check may name several targets,
+prove, and a recorded step whose lockstep pin proof fails still stops apply. Neither flag records
+a step the project does not carry. A check may name several targets,
 and the step passes only while every target verifies. A check that declares `requires_modules` applies only
 while every named module is installed and is re-verified even after its step is recorded; the
 `sa486-tenant-isolation-lane-v3` step names `orgs`, so a project with orgs must carry the whole generated tenant-isolation
@@ -777,7 +780,8 @@ quickscale apply --force
 # named contract step (below the floor this stops with the intermediate-path instruction)
 quickscale apply --acknowledge-contract-vintage
 
-# Proceed past an unfinished manual check, recording only the verified steps
+# Proceed past an unrecorded manual check, recording only the verified steps
+# (a recorded step whose witness or pin proof fails still stops apply)
 quickscale apply --confirm-contract-adoption
 
 # Run without prompts, accepting each prompt's declared default

@@ -715,6 +715,11 @@ class TestScheduledEmbedClassification:
         assert merged is not None
         assert "orgs" in merged.modules  # supplied only by legacy read-through
         ctx = _context(project, loaded, merged)
+        # The locked retry re-runs the vintage gate on the refreshed state;
+        # this minimal fixture carries no adopted evidence, so the retry is
+        # arranged as a confirming invocation (the posture the public
+        # command would need to reach these gates at all).
+        ctx.confirm_contract_adoption = True
 
         proceed, _, _ = _run_locked_apply_gates(
             ctx,
@@ -1279,6 +1284,17 @@ class TestFirstProvisionAdmission:
         """Seed a first-provision target with one completed embed."""
         project = tmp_path / "myapp"
         _init_project(project, _config(module_name), with_state=False)
+        # A generated project carries matching lockstep pins; the recorded
+        # kit lockstep proof rechecks them on acknowledged retries.
+        (project / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'quickscale-core = ">=0.91.0,<0.92.0"\n'
+            'quickscale-ui = ">=0.91.0,<0.92.0"\n',
+            encoding="utf-8",
+        )
+        _git(project, "add", "-A")
+        _git(project, "commit", "-qm", "Add pyproject")
         source, commit_sha = _seed_source_module(tmp_path, module_name)
         _embed_completed_module(project, source, module_name, commit_sha)
         return project, commit_sha
@@ -1728,6 +1744,15 @@ class TestFirstProvisionAdmission:
         config = _config("storage")
         project = tmp_path / "myapp"
         _init_project(project, config, with_state=False)
+        (project / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'quickscale-core = ">=0.91.0,<0.92.0"\n'
+            'quickscale-ui = ">=0.91.0,<0.92.0"\n',
+            encoding="utf-8",
+        )
+        _git(project, "add", "-A")
+        _git(project, "commit", "-qm", "Add pyproject")
         source, commit_sha = _seed_source_module(tmp_path, "storage")
         _embed_completed_module(project, source, "storage", commit_sha)
         loaded = _load_and_validate_config(

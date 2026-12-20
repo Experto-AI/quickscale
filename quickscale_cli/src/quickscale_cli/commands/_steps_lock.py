@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack
+from pathlib import Path
 from typing import Any
 
 import click
@@ -19,6 +20,7 @@ import quickscale_cli.commands._apply_evidence as _apply_evidence
 import quickscale_cli.commands._apply_intent as _apply_intent
 import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._context as _context
+import quickscale_cli.commands._context_contract as _context_contract
 import quickscale_cli.commands.apply_support as _apply_support
 import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._split_refs as _split_refs
@@ -33,6 +35,30 @@ from quickscale_cli.commands.contract_vintage import (
     record_automatic_contract_adoption,
     record_contract_adoption,
 )
+
+
+def _reenforce_vintage_after_refresh(
+    ctx: ApplyContext,
+    verify_lock: Callable[[], None] | None,
+) -> None:
+    """Re-run the vintage gate on refreshed state for a recovery retry."""
+    if verify_lock is not None:
+        verify_lock()
+    configured_modules = getattr(getattr(ctx, "qs_config", None), "modules", None)
+    _context_contract.reenforce_apply_contract_vintage_after_refresh(
+        ctx.existing_state,
+        ctx.output_path,
+        configured_modules=(
+            set(configured_modules)
+            if isinstance(configured_modules, Mapping)
+            else set()
+        ),
+        delta_has_changes=ctx.delta.has_changes,
+        has_pending_recovery=True,
+        discard_recovery=getattr(ctx, "discard_recovery", False) is True,
+        acknowledged=_context._context_acknowledges_contract_vintage(ctx),
+        confirming=_context._context_confirms_contract_adoption(ctx),
+    )
 
 
 def _run_locked_apply_gates(
@@ -102,6 +128,12 @@ def _run_locked_apply_gates(
     # Re-read authoritative state and recompute delta after acquiring the
     # lock so that planning uses fresh state, not a stale pre-lock snapshot.
     _context._refresh_context_after_lock_or_refuse(ctx)
+    # Capture verified first installs against the refreshed state before
+    # any adoption predicate judges it, so the pending/completion checks
+    # below see the same first-install tokens the preflight gate credited.
+    # The raw persisted state still predates every write below, including
+    # the provenance repair.
+    ctx.first_install_modules = _apply_evidence.capture_first_install_modules(ctx)
     # The embed set can change under the lock, so a set derived before it
     # would no longer cover exactly the modules being embedded.  Re-derive
     # rather than re-validating a stale map.
@@ -124,6 +156,13 @@ def _run_locked_apply_gates(
         split_ref_overrides=split_ref_overrides,
         split_refs_from_branches=split_refs_from_branches,
     )
+
+    # A staged recovery retry resumes completed steps on evidence that
+    # predates this invocation, and the refresh may have replaced the
+    # snapshot the pre-lock gates judged.  Re-run the vintage gate on the
+    # refreshed state before the delta gate or any write below.
+    if ctx.has_pending_post_embed_recovery is True:
+        _reenforce_vintage_after_refresh(ctx, verify_lock)
 
     # Re-run top-level gate decisions with the refreshed state so that stale
     # pre-lock no-op / immutable-change / config-removal decisions cannot
@@ -155,11 +194,9 @@ def _run_locked_apply_gates(
 
     # Provenance repair writes applied state, so it runs only after the last
     # desired-source check above: a source refusal can no longer leave a
-    # repaired SHA on disk.  Capture verified first installs first, while
-    # the raw persisted state still predates that write.
+    # repaired SHA on disk.
     if verify_lock is not None:
         verify_lock()
-    ctx.first_install_modules = _apply_evidence.capture_first_install_modules(ctx)
     _context._attempt_provenance_repair_if_needed(ctx)
 
     # Bind this invocation's intent, or refuse progress recorded for a
@@ -277,6 +314,10 @@ def _run_locked_apply_sequence(
 
         if verify_lock is not None:
             verify_lock()
+        # Keep the flag-bearing recovery ledger until adoption recording
+        # below is durable: the finalize step must not clear the only
+        # durable copy of the bound invocation's flags before it.
+        ctx.defer_recovery_clear = True
         locked_runner(
             ctx,
             force,
@@ -315,3 +356,12 @@ def _run_locked_apply_sequence(
                 ctx.output_path,
                 acknowledged=_context._context_acknowledges_contract_vintage(ctx),
             )
+
+    # Adoption is durable (or nothing needed recording): the recovery
+    # ledger the finalize step deferred clearing can now go.  A runner or
+    # recording failure propagates above with the ledger retained, so the
+    # retry resumes at the finalize step with its flags intact.
+    if getattr(ctx, "recovery_clear_deferred", False) is True and isinstance(
+        getattr(ctx, "output_path", None), Path
+    ):
+        _state._clear_apply_recovery_state(ctx.output_path)

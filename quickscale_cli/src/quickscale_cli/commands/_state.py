@@ -558,6 +558,8 @@ def _bind_apply_intent(
     railway_deploy_submitted_at: str | None = None,
     railway_deploy_tracking_format: int = 1,
     operation_token: str | None = None,
+    confirm_contract_adoption: bool | None = None,
+    acknowledge_contract_vintage: bool | None = None,
 ) -> bool:
     """Write a fresh recovery ledger bound to *intent*.
 
@@ -571,6 +573,11 @@ def _bind_apply_intent(
     Railway deploy marker fields carry an unresolved ambiguous submission
     across a ``--discard-recovery`` rebind, so discarding the resume pointer
     never erases the evidence a retry must reconcile before submitting again.
+    The contract-adoption flags record the bound invocation's
+    ``--confirm-contract-adoption`` / ``--acknowledge-contract-vintage``
+    choices beside the intent (never inside its digest), so a staged
+    recovery retry must retain a recorded flag instead of silently
+    resuming as a plain run.
     """
     try:
         mgr = _get_apply_recovery_manager(output_path)
@@ -582,6 +589,8 @@ def _bind_apply_intent(
                 railway_deploy_submitted_at=railway_deploy_submitted_at,
                 railway_deploy_tracking_format=railway_deploy_tracking_format,
                 operation_token=operation_token,
+                confirm_contract_adoption=confirm_contract_adoption,
+                acknowledge_contract_vintage=acknowledge_contract_vintage,
             )
         )
         return True

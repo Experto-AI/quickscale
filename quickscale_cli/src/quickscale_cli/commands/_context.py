@@ -37,8 +37,17 @@ import quickscale_core.utils.theme_validation as _theme_validation
 import quickscale_cli.commands._contract_vintage_support as _contract_vintage_support
 from quickscale_cli.commands.contract_vintage import (
     enforce_adoption_content,
+    lock_absent_by_skip,
     record_automatic_contract_adoption,
     record_contract_adoption,
+)
+from quickscale_core.contracts.adoption_checks import (
+    ContentCheckResult,
+    recorded_package_proof_failures,
+)
+from quickscale_core.contracts.adoption_verification import (
+    confirmed_content_failures,
+    recorded_lockstep_failures,
 )
 import quickscale_core.advisory_lock as _advisory_lock
 import quickscale_core.manifest.loader_errors as _loader_errors
@@ -559,6 +568,10 @@ def _regenerate_and_record_adoption(
         # run, so it keeps the preflight's bypass.
         _enforce_post_write_adoption(ctx)
     else:
+        # The confirmed adoption-only path records and reports success
+        # without entering the staged runner, so the same hard recorded
+        # policy applies here before anything is recorded.
+        _enforce_recorded_adoption_content(ctx)
         record_contract_adoption(
             current_state,
             ctx.output_path,
@@ -586,19 +599,86 @@ def _enforce_adoption_content(ctx: Any) -> None:
     enforce_adoption_content(state, output_path)
 
 
+def _enforce_recorded_adoption_content(
+    ctx: Any, *, lockstep_only: bool = False
+) -> None:
+    """Refuse recorded evidence the recorder would refuse, on confirming runs.
+
+    Runs at the post-write gate, after the install step had its chance to
+    repair pins and embedding/wiring rewrote their targets: a confirmation
+    proceeds past unrecorded gaps by design, but a recorded step whose
+    applicable witness or package proof still fails stops the run before
+    destructive effects instead of only at the final recorder.  Judged
+    with the recorder's own applicability over the adoption window.  With
+    *lockstep_only* (acknowledgement-only runs) only the recorder's hard
+    recorded-lockstep refusal applies; content and package gaps keep the
+    acknowledgement bypass.
+    """
+    output_path = getattr(ctx, "output_path", None)
+    if not isinstance(output_path, Path):
+        return
+    state = _project_state_manager.ProjectStateManager(output_path).load_state()
+    if state is None:
+        return
+    full_steps = _contract_vintage_support.load_declared_project_steps()
+    window_steps = _contract_vintage_support.adoption_window_steps(full_steps, state)
+    if not window_steps:
+        return
+    credit = _contract_vintage_support.contract_token_credit(
+        state.project.adopted_contract_steps,
+        full_steps,
+        _contract_vintage_support.shipped_declaration_vintage_entries(),
+    )
+    credited = _contract_vintage_support.credited_step_ids(window_steps, credit)
+    resolved = _contract_vintage_support.state_with_resolved_adoption(state, credited)
+    adopted_failures: tuple[ContentCheckResult, ...]
+    if lockstep_only:
+        adopted_failures = ()
+    else:
+        _unadopted_failures, adopted_failures = confirmed_content_failures(
+            window_steps, resolved, output_path
+        )
+    failures: tuple[Any, ...] = tuple(adopted_failures)
+    # The recorder's separate recorded lockstep proof (pin overlap) is not
+    # rerun by the content readers above; recheck it here, after the
+    # dependency sync had its chance to repair the declared pins.
+    failures += recorded_lockstep_failures(
+        window_steps,
+        output_path,
+        package=state.project.package,
+        installed_modules=state.modules,
+        adopted_steps=credited,
+    )
+    if not lockstep_only and not lock_absent_by_skip(output_path):
+        failures += recorded_package_proof_failures(
+            window_steps, output_path, adopted_steps=credited
+        )
+    if failures:
+        raise click.ClickException(
+            _contract_vintage_support._format_adopted_check_failures(failures)
+        )
+
+
 def _enforce_post_write_adoption(ctx: Any) -> None:
     """Run the post-write content gate unless the operator overrode it.
 
-    A confirmation run proceeds by design and records only passing steps; the
-    one-invocation acknowledgement keeps the preflight bypass it was granted.
-    Both report the failing targets themselves, so the gate would duplicate
-    the refusal.  Any other run stops before the destructive phase when a
-    deferred check still fails.
+    A confirmation run proceeds past unrecorded gaps by design and records
+    only passing steps, but recorded evidence the recorder would refuse
+    still stops it here.  The one-invocation acknowledgement keeps its
+    bypass for content and package gaps, but not for the recorder's hard
+    recorded-lockstep refusal.  Any other run stops before the
+    destructive phase when a deferred check still fails.
     """
-    if _context_confirms_contract_adoption(
-        ctx
-    ) or _context_acknowledges_contract_vintage(ctx):
+    if _context_confirms_contract_adoption(ctx):
+        _enforce_recorded_adoption_content(ctx)
         return
+    if _context_acknowledges_contract_vintage(ctx):
+        _enforce_recorded_adoption_content(ctx, lockstep_only=True)
+        return
+    # A plain run defers only a missing lockstep declaration at the locked
+    # gate while the dependency sync is pending; recheck the recorder's
+    # recorded checks here (post-sync) before the full content gate runs.
+    _enforce_recorded_adoption_content(ctx)
     _enforce_adoption_content(ctx)
 
 

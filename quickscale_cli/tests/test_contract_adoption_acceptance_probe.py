@@ -64,8 +64,14 @@ from django.urls import clear_url_caches, re_path, resolve, set_urlconf
 
 from quickscale_cli.commands import _module_update, _module_update_guard
 from quickscale_cli.commands import _module_update_seal as _seal_module
+from quickscale_cli.commands._context import _context_needs_adoption_refresh
 from quickscale_cli.commands._contract_vintage_tokens import project_step_version_key
 from quickscale_cli.commands._module_update import update
+from quickscale_cli.commands.contract_vintage import (
+    record_automatic_contract_adoption,
+    record_contract_adoption,
+)
+from quickscale_core.project_state_manager import ProjectStateManager
 from quickscale_core import __version__ as CORE_VERSION
 from quickscale_core.manifest import load_project_contract_vintage
 from quickscale_core.manifest.loader_sections import _parse_project_contract_vintage
@@ -75,6 +81,10 @@ from quickscale_core.utils.git_subtree import run_git_subtree_add
 from test_contract_vintage_enforcement import (
     _write_declared_content_checks,
     _write_effective_pin_state,
+)
+from test_contract_vintage_recorder_retries import (
+    _full_absent_floor_setup,
+    _partial_absent_floor_setup,
 )
 from quickscale_core.schema.state_schema import StateManager
 
@@ -888,3 +898,110 @@ def test_unchanged_manual_target_blocks_a_plain_update_and_stays_unrecorded(
     assert manual_key not in (state.project.adopted_contract_steps or ())
     assert _MANUAL_STEP not in (state.project.adopted_contract_steps or ())
     assert production_path.read_text() == unchanged
+
+
+def _adoption_predicate_ctx(state: Any, project: Path) -> types.SimpleNamespace:
+    """Return the plain-apply context the adoption predicates judge."""
+    return types.SimpleNamespace(
+        existing_state=state,
+        output_path=project,
+        confirm_contract_adoption=False,
+        acknowledge_contract_vintage=False,
+    )
+
+
+def _record_with_both_writers(project: Path) -> tuple[Any, Any, tuple[str, ...]]:
+    """Record from the disk state with each writer; the outcomes must agree.
+
+    Each writer starts from the same persisted bytes, records, and then
+    retries byte-identically.  Returns the agreed
+    ``(project_contract, contract_version, adopted_tokens)`` outcome.
+    """
+    state_path = project / ".quickscale" / "state.yml"
+    starting_bytes = state_path.read_bytes()
+    outcomes: dict[str, tuple[Any, Any, tuple[str, ...]]] = {}
+    for label, recorder in (
+        ("automatic", record_automatic_contract_adoption),
+        ("confirmed", record_contract_adoption),
+    ):
+        state_path.write_bytes(starting_bytes)
+        loaded = ProjectStateManager(project).load_state()
+        assert loaded is not None
+        recorder(loaded, project)
+        outcomes[label] = (
+            loaded.project.project_contract,
+            loaded.project.contract_version,
+            tuple(loaded.project.adopted_contract_steps or ()),
+        )
+        recorded_bytes = state_path.read_bytes()
+        retry = ProjectStateManager(project).load_state()
+        assert retry is not None
+        recorder(retry, project)
+        assert state_path.read_bytes() == recorded_bytes, label
+    assert outcomes["automatic"] == outcomes["confirmed"]
+    return outcomes["automatic"]
+
+
+def test_apply_predicates_agree_with_full_and_partial_records_around_a_patch(
+    tmp_path: Path,
+) -> None:
+    """Apply predicates and both recorders agree before/after a resolved patch.
+
+    Partial ledger (absent marker, scalar at the floor, one pre-floor
+    witness failing): the plain-apply predicate claims the recordable
+    informational step, both writers record it while holding the scalar
+    at the floor and leaving the blocked witness unrecorded, and the
+    predicates then claim nothing more.  Resolving the witness by
+    writing its declared content makes the predicate claim the record
+    again and both writers advance together.  Full ledger (every step
+    credited except one informational): predicate, writers, marker and
+    scalar all land on the same completion.
+    """
+    project = tmp_path / "partial"
+    project.mkdir()
+    missing, blocked, state = _partial_absent_floor_setup(project)
+    StateManager(project).save(state)
+    loaded = ProjectStateManager(project).load_state()
+    assert loaded is not None
+    assert _context_needs_adoption_refresh(_adoption_predicate_ctx(loaded, project))
+
+    marker, scalar, adopted = _record_with_both_writers(project)
+    assert marker is None
+    assert scalar == "0.90.0"
+    assert project_step_version_key(missing) in adopted
+    assert project_step_version_key(blocked) not in adopted
+    assert blocked.id not in adopted
+
+    loaded = ProjectStateManager(project).load_state()
+    assert loaded is not None
+    assert not _context_needs_adoption_refresh(_adoption_predicate_ctx(loaded, project))
+
+    _write_declared_content_checks(project, package="example", modules=("orgs",))
+    loaded = ProjectStateManager(project).load_state()
+    assert loaded is not None
+    assert _context_needs_adoption_refresh(_adoption_predicate_ctx(loaded, project))
+
+    _marker, scalar, adopted = _record_with_both_writers(project)
+    assert scalar == "0.91.0"
+    assert project_step_version_key(blocked) in adopted
+
+    full_project = tmp_path / "full"
+    full_project.mkdir()
+    full_missing, base_tokens, full_state = _full_absent_floor_setup(full_project)
+    StateManager(full_project).save(full_state)
+    loaded = ProjectStateManager(full_project).load_state()
+    assert loaded is not None
+    assert _context_needs_adoption_refresh(
+        _adoption_predicate_ctx(loaded, full_project)
+    )
+
+    marker, scalar, adopted = _record_with_both_writers(full_project)
+    assert marker == "0.91.0"
+    assert scalar == "0.91.0"
+    assert list(adopted) == [*base_tokens, project_step_version_key(full_missing)]
+
+    loaded = ProjectStateManager(full_project).load_state()
+    assert loaded is not None
+    assert not _context_needs_adoption_refresh(
+        _adoption_predicate_ctx(loaded, full_project)
+    )

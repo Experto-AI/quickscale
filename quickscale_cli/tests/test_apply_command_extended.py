@@ -8174,6 +8174,9 @@ class TestCRF12_3B_002RecoveryRerunMigrationGate:
         ctx.qs_config.modules = {}
         ctx.qs_config.docker.start = False
         ctx.qs_config.docker.build = True
+        # The locked retry re-runs the vintage gate on refreshed state;
+        # arrange the confirming posture the public command would need.
+        ctx.confirm_contract_adoption = True
 
         _execute_apply_steps(
             ctx,

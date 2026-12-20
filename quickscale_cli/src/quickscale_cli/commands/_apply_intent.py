@@ -25,6 +25,12 @@ Design invariants
   derived from the full desired module set, not the remaining embed delta, so
   the identical command keeps its identity after embedding completes.  Explicit
   ``--split-ref`` values are the operator's stable invocation input.
+* **Contract-adoption flags ride beside the intent.**  ``--confirm-contract-adoption``
+  and ``--acknowledge-contract-vintage`` stay out of the intent digest, but a
+  fresh bind records them on the ledger; a retry that drops a recorded flag
+  refuses as stale intent before any write, while adding a flag on retry is
+  allowed and becomes binding for later retries.  Ledgers written before the
+  markers carry ``None`` and stay permissive.
 * **Fail closed.**  A changed digest, a legacy ledger without an identity, or
   an unreadable/downgraded intent refuses the run before any step effect.
 * **No automatic reset.**  The explicit ``--discard-recovery`` path replaces
@@ -38,6 +44,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import NoReturn
 
@@ -112,6 +119,8 @@ def enforce_apply_intent(
 
     match = _apply.classify_intent(ledger.intent, intent)
     if match is _apply.IntentMatch.SAME and not _discards_recovery(ctx):
+        _refuse_dropped_adoption_flags(ctx, ledger)
+        _persist_added_adoption_flags(ctx, ledger)
         ctx.apply_operation_token = ledger.operation_token
         return
 
@@ -200,6 +209,8 @@ def enforce_recorded_apply_intent(
         return
     match = _apply.classify_intent(ledger.intent, intent)
     if match is _apply.IntentMatch.SAME:
+        if not _discards_recovery(ctx):
+            _refuse_dropped_adoption_flags(ctx, ledger)
         ctx.apply_operation_token = ledger.operation_token
         return
     if _discards_recovery(ctx):
@@ -369,6 +380,86 @@ def _discards_recovery(ctx: ApplyContext) -> bool:
     return getattr(ctx, "discard_recovery", False) is True
 
 
+def _confirms_contract_adoption(ctx: ApplyContext) -> bool:
+    """Return whether this invocation confirms contract adoption."""
+    return getattr(ctx, "confirm_contract_adoption", False) is True
+
+
+def _acknowledges_contract_vintage(ctx: ApplyContext) -> bool:
+    """Return whether this invocation acknowledges the contract vintage."""
+    return getattr(ctx, "acknowledge_contract_vintage", False) is True
+
+
+def _refuse_dropped_adoption_flags(
+    ctx: ApplyContext, ledger: _apply.RecoveryLedger
+) -> None:
+    """Refuse a same-intent retry that drops a recorded adoption flag.
+
+    The flags change how adoption is recorded and whether the post-write
+    gate stops a plain run, so losing one mid-recovery would silently
+    resume as a different kind of run.  Adding a flag the bound run did
+    not pass stays allowed, and a ledger without the markers (``None``)
+    predates them and grants no refusal.
+    """
+    dropped: list[str] = []
+    if ledger.confirm_contract_adoption is True and not _confirms_contract_adoption(
+        ctx
+    ):
+        dropped.append("--confirm-contract-adoption")
+    if (
+        ledger.acknowledge_contract_vintage is True
+        and not _acknowledges_contract_vintage(ctx)
+    ):
+        dropped.append("--acknowledge-contract-vintage")
+    if not dropped:
+        return
+    flags = " and ".join(dropped)
+    _abort(
+        "Cannot resume this apply: the interrupted run passed "
+        f"{flags}, which this invocation drops.",
+        "The recovery ledger records the contract-adoption flag(s) the "
+        "interrupted run relied on; resuming without them would lose the "
+        "confirmation and could stop or record adoption differently. "
+        f"Re-run 'quickscale apply' with {flags} (and the original "
+        "configuration and options), or reconcile prior effects before "
+        "running 'quickscale apply --discard-recovery' to start a fresh "
+        "plan. No project state was changed.",
+    )
+
+
+def _persist_added_adoption_flags(
+    ctx: ApplyContext, ledger: _apply.RecoveryLedger
+) -> None:
+    """Persist flags this admitted retry adds beyond the bound invocation.
+
+    A flag first supplied on retry becomes binding once this invocation
+    advances recovery: the ledger rewrite preserves the checkpoint,
+    progress, digest and operation token, and only raises a recorded
+    ``False``/absent marker to ``True``.  Dropping a recorded flag is
+    refused by the caller before this runs.
+    """
+    confirm = ledger.confirm_contract_adoption
+    acknowledge = ledger.acknowledge_contract_vintage
+    new_confirm = True if _confirms_contract_adoption(ctx) else confirm
+    new_acknowledge = True if _acknowledges_contract_vintage(ctx) else acknowledge
+    if new_confirm == confirm and new_acknowledge == acknowledge:
+        return
+    updated = replace(
+        ledger,
+        confirm_contract_adoption=new_confirm,
+        acknowledge_contract_vintage=new_acknowledge,
+    )
+    try:
+        _state._get_apply_recovery_manager(ctx.output_path).save(updated)
+    except _apply.LedgerError, OSError:
+        _abort(
+            "Failed to record the apply intent",
+            "QuickScale could not write .quickscale/apply-recovery.yml. "
+            "No apply step ran; fix the project path or permissions and re-run "
+            "'quickscale apply'.",
+        )
+
+
 def _bind_fresh_intent(
     ctx: ApplyContext,
     intent: _apply.ApplyIntent,
@@ -409,6 +500,8 @@ def _bind_fresh_intent(
             else railway_deploy_tracking_format
         ),
         operation_token=operation_token,
+        confirm_contract_adoption=_confirms_contract_adoption(ctx),
+        acknowledge_contract_vintage=_acknowledges_contract_vintage(ctx),
     ):
         _abort(
             "Failed to record the apply intent",

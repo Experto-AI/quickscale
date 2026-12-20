@@ -401,6 +401,12 @@ def _finalize_apply_state(
         )
 
     def _clear_recovery() -> None:
+        # A deferred clear leaves the flag-bearing ledger for the locked
+        # sequence (_steps_lock) to remove only after adoption recording
+        # is durable, so an interruption after this save stays resumable.
+        if getattr(ctx, "defer_recovery_clear", False) is True:
+            ctx.recovery_clear_deferred = True
+            return
         _state._clear_apply_recovery_state(ctx.output_path)
 
     step_ctx = _context._build_step_context(ctx, state_snapshot=post_embed_state)

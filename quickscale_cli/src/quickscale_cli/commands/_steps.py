@@ -624,10 +624,12 @@ def _execute_apply_steps_locked(
 
     # A deferred manual check must be satisfied by the writes above before
     # any destructive or remote operation runs.  A confirmation run
-    # proceeds by design and reports the failure without recording it; a
-    # plain run stops here, while --acknowledge-contract-vintage keeps its
-    # one-invocation preflight bypass.  The final recorder verifies
-    # again after the run.
+    # proceeds past unrecorded gaps by design (and records only passing
+    # steps) but stops on recorded failures; a plain run stops here as
+    # well, while --acknowledge-contract-vintage keeps its
+    # one-invocation bypass for content/package gaps (not for a broken
+    # recorded lockstep proof).  The final recorder verifies again after
+    # the run.
     _context._enforce_post_write_adoption(ctx)
 
     # Late confirmation gate — destructive/remote phase (steps 11-16)

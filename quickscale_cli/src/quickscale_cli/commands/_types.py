@@ -81,6 +81,13 @@ class ApplyContext:
     # write consolidates legacy read-through state.
     first_install_modules: frozenset[str] = frozenset()
     apply_operation_token: str | None = None
+    # Set by the locked apply sequence so the finalize step leaves the
+    # flag-bearing recovery ledger in place until adoption recording is
+    # durable; an interruption in between stays a resumable retry.
+    defer_recovery_clear: bool = False
+    # Set by the finalize step when it honored a deferred clear, so the
+    # locked sequence clears only a ledger finalization actually deferred.
+    recovery_clear_deferred: bool = False
 
 
 @dataclass
