@@ -245,13 +245,13 @@ Track 1: — ► QST37 → QST61 … QST71 ► QST72
 Track 2: — ► QST45 → QST47 … QST60 ► QST74
 Track 3: — ► QST40 → QST39 … QST52 ► QST73
 Track 4: — ► QST56 → QST68 … QST19 ► QST29
-Next ready work: QST37 (Track 1), QST40 (Track 3), QST56 (Track 4)
+Next ready work: QST37 (Track 1), QST45 (Track 2), QST40 (Track 3), QST56 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST37 | yes: no open dependency | yes: no open dependency | task + cross-command target matrix | clean review in queue | — |
-| 2 | QST45 | in progress in `quickscale-wt-track2` (dirty tree) | — | task + Listings views, sitemap and public-pages browser spec | clean review in queue | — |
+| 2 | QST45 | yes: no open dependency | — | task + Listings views, sitemap and public-pages browser spec | clean review in queue | — |
 | 3 | QST40 | yes: no open dependency | — | task + restore admission and bridge tests | clean review in queue | — |
 | 4 | QST56 | yes: no open dependency | — | release + gate parity and provisioning harnesses | clean review in queue | — |
 
