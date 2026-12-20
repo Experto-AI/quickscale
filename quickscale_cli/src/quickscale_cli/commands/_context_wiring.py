@@ -90,18 +90,30 @@ def _regenerate_managed_wiring_for_apply(
         delta: Any | None,
     ) -> tuple[bool, str]:
         try:
-            del existing_state, delta
+            del delta
             selected = sorted(dict.fromkeys(module_names))
             options = {
                 module_name: dict(module_config.options or {})
                 for module_name, module_config in qs_config.modules.items()
                 if module_name in selected
             }
+            # The recorded package selects the wiring target when state
+            # exists; the desired package is used only for fresh provision.
+            # The apply delta gate refuses a desired/recorded disagreement
+            # before this runs, so the two agree on every existing project.
+            recorded_package = getattr(
+                getattr(existing_state, "project", None), "package", None
+            )
+            project_package = (
+                recorded_package
+                if isinstance(recorded_package, str) and recorded_package
+                else qs_config.project.package
+            )
             return _module_wiring_manager.regenerate_managed_wiring(
                 output_path,
                 module_names=selected,
                 option_overrides=options,
-                project_package=qs_config.project.package,
+                project_package=project_package,
             )
         except Exception as exc:
             # Reducing the exception to str(exc) discards the traceback, which

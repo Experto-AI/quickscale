@@ -716,7 +716,7 @@ def test_internal_alias_keeps_the_slug_candidate_over_partial_state(
     assert result == project.resolve()
 
 
-def _write_legacy_ledger(root: Path, slug: str) -> Path:
+def _write_legacy_ledger(root: Path, slug: str, package: str | None = None) -> Path:
     state_dir = root / ".quickscale"
     state_dir.mkdir(parents=True, exist_ok=True)
     ledger = state_dir / "apply-recovery.yml"
@@ -726,7 +726,7 @@ def _write_legacy_ledger(root: Path, slug: str) -> Path:
                 "version": "1",
                 "project": {
                     "slug": slug,
-                    "package": slug,
+                    "package": package or slug,
                     "theme": "showcase_react",
                     "created_at": "2025-12-01T10:00:00",
                     "last_applied": "2025-12-01T12:00:00",
@@ -2579,3 +2579,737 @@ def test_stranded_recovery_quarantines_published_directory_collision(
         _generation_target._determine_output_path(project / "quickscale.yml", "myapp")
         == project.resolve()
     )
+
+
+def test_status_reports_a_package_disagreement_without_claiming_a_match(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Status reports a package-only edit as pending, never as a match."""
+    import json
+
+    project = tmp_path / "myapp-v0.91"
+    _write_config(project / "quickscale.yml")
+    _write_state(project, package="recordedapp")
+    monkeypatch.chdir(project)
+
+    text_result = CliRunner().invoke(status)
+    assert text_result.exit_code == 0, text_result.output
+    assert "Package: recordedapp → myapp" in text_result.output
+    assert "Project package differs" in text_result.output
+    assert "Run 'quickscale apply' to apply these changes" not in text_result.output
+    assert "Configuration matches applied state" not in text_result.output
+
+    json_result = CliRunner().invoke(status, ["--json"])
+    assert json_result.exit_code == 0, json_result.output
+    pending = json.loads(json_result.output)["pending_changes"]
+    assert pending["has_changes"] is True
+    assert pending["package_changed"] is True
+    assert pending["slug_conflict"] is False
+
+
+def test_apply_refuses_a_package_disagreement_without_writes(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Apply refuses a package-only edit before any write or journal."""
+    project = tmp_path / "myapp-v0.91"
+    config = _write_config(project / "quickscale.yml")
+    state_path = _write_state(project, package="recordedapp")
+    state_bytes = state_path.read_bytes()
+    config_bytes = config.read_bytes()
+    monkeypatch.chdir(project)
+
+    result = CliRunner().invoke(
+        apply,
+        ["--no-docker", "--yes", "--acknowledge-contract-vintage"],
+    )
+
+    assert result.exit_code != 0, result.output
+    assert "names project package" in result.output
+    assert state_path.read_bytes() == state_bytes
+    assert config.read_bytes() == config_bytes
+    assert not (project / "manage.py").exists()
+    assert not (project / "myapp").exists()
+    assert not (project / ".quickscale" / "update-journal.yml").exists()
+
+
+def test_apply_with_pending_journal_and_package_disagreement_writes_nothing(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A pending journal refuses apply without touching any record."""
+    project = tmp_path / "myapp-v0.91"
+    config = _write_config(project / "quickscale.yml")
+    state_path = _write_state(project, package="recordedapp")
+    journal_path = _seed_pending_journal(project)
+    state_bytes = state_path.read_bytes()
+    config_bytes = config.read_bytes()
+    journal_bytes = journal_path.read_bytes()
+    monkeypatch.chdir(project)
+
+    result = CliRunner().invoke(
+        apply,
+        ["--no-docker", "--yes", "--acknowledge-contract-vintage"],
+    )
+
+    assert result.exit_code != 0, result.output
+    assert state_path.read_bytes() == state_bytes
+    assert config.read_bytes() == config_bytes
+    assert journal_path.read_bytes() == journal_bytes
+    assert not (project / "manage.py").exists()
+    assert not (project / "myapp").exists()
+
+
+def test_update_preconditions_refuse_a_package_disagreement(tmp_path: Path) -> None:
+    """Update refuses a package-only edit before vintage, guards, or journal."""
+    import quickscale_cli.commands._module_update_flow as _update_flow
+    from quickscale_core.project_state import ProjectStateManager
+
+    project = tmp_path / "myapp-v0.91"
+    _write_config(project / "quickscale.yml")
+    _write_state(project, package="recordedapp")
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+
+    with pytest.raises(click.ClickException, match="names project package"):
+        _update_flow._validate_update_preconditions(
+            state, project, acknowledged=False, confirming=False
+        )
+    assert not (project / ".quickscale" / "update-journal.yml").exists()
+
+    _write_state(project)
+    matching_state = ProjectStateManager(project).load_state()
+    assert matching_state is not None
+    _update_flow._refuse_package_disagreement(matching_state, project)
+    assert _update_flow._load_update_state(project) is None
+
+    _write_state(project, package="recordedapp")
+    with pytest.raises(click.ClickException, match="names project package"):
+        _update_flow._load_update_state(project)
+
+    _write_state(project, package="recordedapp")
+    mismatched_state = ProjectStateManager(project).load_state()
+    assert mismatched_state is not None
+    (project / "quickscale.yml").rename(project / "intent.yml")
+    _update_flow._refuse_package_disagreement(mismatched_state, project)
+
+    from quickscale_cli.commands._module_update_journal import _UpdateJournalError
+
+    target = project / "target.yml"
+    target.write_text(_CONFIG_TEXT)
+    (project / "quickscale.yml").symlink_to(target)
+    with pytest.raises(_UpdateJournalError, match="quickscale.yml"):
+        _update_flow._load_update_state(project)
+
+
+def test_removal_plan_refuses_a_package_disagreement_without_writes(
+    tmp_path: Path,
+) -> None:
+    """Removal planning refuses a package-only edit before any staging."""
+    import quickscale_cli.commands._remove_plan as _remove_plan
+    from quickscale_cli.commands.remove_command import _build_removal_plan
+    from quickscale_core.project_state import ProjectStateManager
+    from quickscale_core.schema.config_schema import validate_config
+    from quickscale_core.schema.state_schema import StateManager
+
+    project = tmp_path / "myapp-v0.91"
+    _write_config(project / "quickscale.yml")
+    state_path = _write_state(project, package="recordedapp")
+    state_bytes = state_path.read_bytes()
+
+    with pytest.raises(click.ClickException, match="names project package"):
+        _build_removal_plan(project, "auth", StateManager(project))
+    assert state_path.read_bytes() == state_bytes
+    assert not (project / ".quickscale" / "remove-recovery").exists()
+
+    _write_state(project)
+    matching_state = ProjectStateManager(project).load_state()
+    assert matching_state is not None
+    resolved = _remove_plan._resolve_project_package(
+        validate_config(_CONFIG_TEXT), matching_state
+    )
+    assert resolved == "myapp"
+
+
+def test_deploy_admission_refuses_a_package_disagreement(tmp_path: Path) -> None:
+    """Deploy admission refuses a package-only edit from snapshot bytes."""
+    import quickscale_cli.commands.deployment_commands as _deployment
+
+    project = tmp_path / "myapp-v0.91"
+    _write_config(project / "quickscale.yml")
+    _write_state(project, package="recordedapp")
+
+    with pytest.raises(click.ClickException, match="names project package"):
+        _deployment._admit_project_snapshot(project)
+
+    legacy = tmp_path / "legacy"
+    _write_config(legacy / "quickscale.yml")
+    state, _snapshot = _deployment._admit_project_snapshot(legacy)
+    assert state is None
+
+
+def test_standalone_apply_context_has_no_package_disagreement(tmp_path: Path) -> None:
+    """Standalone creation keeps no existing state and no package change."""
+    scratch = tmp_path / "scratch"
+    config = _write_config(scratch / "intent.yml")
+
+    ctx = _context._prepare_apply_context(config)
+
+    assert ctx.existing_state is None
+    assert ctx.delta.package_changed is False
+    assert ctx.delta.has_changes is True
+
+
+def _write_state_with_auth_module(project: Path, package: str) -> Path:
+    state_dir = project / ".quickscale"
+    state_dir.mkdir(parents=True, exist_ok=True)
+    state_path = state_dir / "state.yml"
+    state_path.write_text(
+        yaml.dump(
+            {
+                "version": "1",
+                "project": {
+                    "slug": "myapp",
+                    "package": package,
+                    "theme": "showcase_react",
+                    "created_at": "2025-12-01T10:00:00",
+                    "last_applied": "2025-12-01T12:00:00",
+                },
+                "modules": {
+                    "auth": {
+                        "version": "0.90.0",
+                        "commit_sha": "c" * 40,
+                        "embedded_at": "2025-12-01T11:00:00",
+                        "options": {},
+                    }
+                },
+            }
+        )
+    )
+    return state_path
+
+
+def _git_init_and_commit(project: Path) -> str:
+    subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+    subprocess.run(
+        ["git", "add", "quickscale.yml", ".quickscale/state.yml"],
+        cwd=project,
+        check=True,
+    )
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "user.name=Test",
+            "commit",
+            "-qm",
+            "initial",
+        ],
+        cwd=project,
+        check=True,
+    )
+    return subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+def test_public_update_refuses_a_package_disagreement_without_writes(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Public update dispatch refuses before any journal or pull."""
+    from quickscale_cli.commands._module_update import update as update_command
+
+    project = tmp_path / "myapp-v0.91"
+    _write_config(project / "quickscale.yml")
+    state_path = _write_state_with_auth_module(project, package="recordedapp")
+    _git_init_and_commit(project)
+    state_bytes = state_path.read_bytes()
+    monkeypatch.chdir(project)
+
+    result = CliRunner().invoke(update_command)
+
+    assert result.exit_code != 0, result.output
+    assert "names project package" in result.output
+    assert state_path.read_bytes() == state_bytes
+    assert not (project / ".quickscale" / "update-journal.yml").exists()
+
+
+def test_public_remove_refuses_a_package_disagreement_without_writes(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Public remove dispatch refuses during planning, before staging."""
+    from quickscale_cli.commands.remove_command import remove as remove_command
+
+    project = tmp_path / "myapp-v0.91"
+    _write_config(project / "quickscale.yml")
+    state_path = _write_state_with_auth_module(project, package="recordedapp")
+    (project / "modules" / "auth").mkdir(parents=True)
+    (project / "myapp").mkdir()
+    state_bytes = state_path.read_bytes()
+    monkeypatch.chdir(project)
+
+    result = CliRunner().invoke(remove_command, ["auth", "--force"])
+
+    assert result.exit_code != 0, result.output
+    assert "names project package" in result.output
+    assert state_path.read_bytes() == state_bytes
+    assert not (project / ".quickscale" / "remove-recovery").exists()
+
+
+def test_public_deploy_refuses_a_package_disagreement_without_writes(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Public deploy dispatch refuses during admission, before remote work."""
+    from quickscale_cli.commands.deployment_commands import railway
+
+    project = tmp_path / "myapp-v0.91"
+    _write_config(project / "quickscale.yml")
+    state_path = _write_state(project, package="recordedapp")
+    state_bytes = state_path.read_bytes()
+    monkeypatch.chdir(project)
+
+    result = CliRunner().invoke(railway)
+
+    assert result.exit_code != 0, result.output
+    assert "names project package" in result.output
+    assert state_path.read_bytes() == state_bytes
+
+
+def test_public_interrupted_update_refuses_a_package_disagreement(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A journaled resume refuses a package edit before any recovery step."""
+    from quickscale_cli.commands._module_update import update as update_command
+
+    project = tmp_path / "myapp-v0.91"
+    config = _write_config(project / "quickscale.yml")
+    state_path = _write_state_with_auth_module(project, package="myapp")
+    head = _git_init_and_commit(project)
+    journal_path = _seed_pending_journal(project)
+    # Re-seed the journal on the real baseline commit.
+    journal_path.unlink()
+    _write_update_journal(
+        project,
+        pre_update_head=head,
+        targets=(
+            _ModuleUpdateTarget(
+                name="auth",
+                version="0.91.0",
+                branch="splits/auth-module",
+                commit_sha="d" * 40,
+            ),
+        ),
+    )
+    config.write_text(config.read_text().replace("package: myapp", "package: otherapp"))
+    journal_bytes = journal_path.read_bytes()
+    state_bytes = state_path.read_bytes()
+    monkeypatch.chdir(project)
+
+    result = CliRunner().invoke(update_command, ["--yes"])
+
+    assert result.exit_code != 0, result.output
+    assert "names project package" in result.output
+    assert journal_path.read_bytes() == journal_bytes
+    assert state_path.read_bytes() == state_bytes
+    assert not (project / ".quickscale" / "update-staging").exists()
+
+
+def test_status_package_conflict_takes_drift_guidance_precedence(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Region-drift guidance reconciles the package before advising apply."""
+    project = tmp_path / "myapp-v0.91"
+    _write_config(project / "quickscale.yml")
+    state_dir = project / ".quickscale"
+    state_dir.mkdir(parents=True)
+    (state_dir / "state.yml").write_text(
+        yaml.dump(
+            {
+                "version": "1",
+                "project": {
+                    "slug": "myapp",
+                    "package": "recordedapp",
+                    "theme": "showcase_react",
+                    "created_at": "2025-12-01T10:00:00",
+                    "last_applied": "2025-12-01T12:00:00",
+                },
+                "modules": {},
+                "managed_regions": [
+                    {"path": "Makefile", "region": "core", "hash": "0" * 64}
+                ],
+            }
+        )
+    )
+    (project / "Makefile").write_text("all:\n\techo hi\n")
+    monkeypatch.chdir(project)
+
+    result = CliRunner().invoke(status)
+
+    assert result.exit_code == 0, result.output
+    assert "Project package differs" in result.output
+    assert result.output.index(
+        "reconcile the recorded project package"
+    ) < result.output.index("Add each missing marker pair")
+
+
+def test_status_reports_a_legacy_snapshot_package_conflict(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Status reports the legacy-recorded package without materializing state."""
+    import json
+
+    project = tmp_path / "myapp-v0.91"
+    _write_config(project / "quickscale.yml")
+    _write_legacy_ledger(project, slug="myapp", package="recordedapp")
+    monkeypatch.chdir(project)
+
+    text_result = CliRunner().invoke(status)
+    assert text_result.exit_code == 0, text_result.output
+    assert "Project package differs" in text_result.output
+    assert "Run 'quickscale apply' to initialize" not in text_result.output
+    assert "no state yet — run 'quickscale apply'" not in text_result.output
+    assert "Configuration matches applied state" not in text_result.output
+    assert not (project / ".quickscale" / "state.yml").exists()
+
+    json_result = CliRunner().invoke(status, ["--json"])
+    assert json_result.exit_code == 0, json_result.output
+    pending = json.loads(json_result.output)["pending_changes"]
+    assert pending["has_changes"] is True
+    assert pending["package_conflict"] is True
+    assert pending["recorded_package"] == "recordedapp"
+    assert pending["slug_conflict"] is False
+
+
+def test_public_interrupted_update_refuses_a_fifo_desired_config_promptly(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A FIFO desired config refuses promptly instead of blocking the read."""
+    from quickscale_cli.commands._module_update import update as update_command
+
+    project = tmp_path / "myapp-v0.91"
+    config = _write_config(project / "quickscale.yml")
+    _write_state_with_auth_module(project, package="myapp")
+    head = _git_init_and_commit(project)
+    _write_update_journal(
+        project,
+        pre_update_head=head,
+        targets=(
+            _ModuleUpdateTarget(
+                name="auth",
+                version="0.91.0",
+                branch="splits/auth-module",
+                commit_sha="d" * 40,
+            ),
+        ),
+    )
+    journal_path = project / ".quickscale" / "update-journal.yml"
+    journal_bytes = journal_path.read_bytes()
+    transaction_id = yaml.safe_load(journal_bytes)["id"]
+    staging = project / ".quickscale" / "update-staging" / transaction_id
+    staging.mkdir(parents=True)
+    sentinel = staging / "keep.txt"
+    sentinel.write_text("keep\n")
+    config.unlink()
+    os.mkfifo(config)
+    monkeypatch.chdir(project)
+
+    result = CliRunner().invoke(update_command, ["--yes"])
+
+    assert result.exit_code != 0, result.output
+    assert "quickscale.yml" in result.output
+    assert "not a regular file" in result.output
+    assert journal_path.read_bytes() == journal_bytes
+    assert sentinel.read_text() == "keep\n"
+
+
+def test_apply_custom_config_path_names_the_selected_file(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A custom-path apply refusal names that file and the original invocation."""
+    project = tmp_path / "myapp-v0.91"
+    _write_config(project / "selected config.yml")
+    state_path = _write_state(project, package="recordedapp")
+    state_bytes = state_path.read_bytes()
+    monkeypatch.chdir(project)
+
+    result = CliRunner().invoke(
+        apply,
+        [
+            "selected config.yml",
+            "--no-docker",
+            "--yes",
+            "--acknowledge-contract-vintage",
+        ],
+    )
+
+    assert result.exit_code != 0, result.output
+    assert "selected config.yml" in result.output
+    assert "original 'quickscale apply' invocation" in result.output
+    assert state_path.read_bytes() == state_bytes
+
+
+def test_status_json_withholds_adoption_steps_for_a_package_conflict(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """JSON keeps step facts but withholds apply instructions on package conflict."""
+    import json
+
+    project = tmp_path / "myapp-v0.91"
+    _write_config(project / "quickscale.yml")
+    state_dir = project / ".quickscale"
+    state_dir.mkdir(parents=True)
+    (state_dir / "state.yml").write_text(
+        yaml.dump(
+            {
+                "version": "1",
+                "project": {
+                    "slug": "myapp",
+                    "package": "recordedapp",
+                    "theme": "showcase_react",
+                    "created_at": "2025-12-01T10:00:00",
+                    "last_applied": "2025-12-01T12:00:00",
+                    "project_contract": "0.88.0",
+                },
+                "modules": {},
+            }
+        )
+    )
+    monkeypatch.chdir(project)
+
+    result = CliRunner().invoke(status, ["--json"])
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["pending_changes"]["package_conflict"] is True
+    steps = payload["drift"]["contract_vintage"]["project_steps_behind"]
+    assert steps
+    assert all(not step.get("manual_adoption_steps") for step in steps)
+
+
+def test_module_content_drift_advice_reconciles_package_first(capsys) -> None:
+    """Module-content drift advice names package reconciliation before update."""
+    import quickscale_cli.commands._status_display as _status_display
+
+    _status_display._display_module_content_drift(
+        {
+            "module_content_drift": [
+                {
+                    "module": "auth",
+                    "changed_paths": ["modules/auth/views.py"],
+                    "unverifiable_reason": None,
+                }
+            ]
+        },
+        package_conflict=True,
+    )
+
+    output = capsys.readouterr().out
+    assert "Reconcile the recorded project package first" in output
+
+
+def test_deploy_admission_selects_the_desired_package_without_state(
+    tmp_path: Path,
+) -> None:
+    """Stateless deploy admission binds the admitted desired package."""
+    import quickscale_cli.commands.deployment_commands as _deployment
+    from quickscale_core.project_state import ProjectStateManager
+
+    legacy = tmp_path / "legacy"
+    legacy.mkdir()
+    (legacy / "quickscale.yml").write_text(
+        _CONFIG_TEXT.replace("package: myapp", "package: actual_pkg")
+    )
+    state, snapshot = _deployment._admit_project_snapshot(legacy)
+
+    assert state is None
+    assert "actual_pkg/settings/production.py" in snapshot
+    assert (
+        _deployment._deploy_settings_package(
+            None, {"quickscale.yml": b"project:\n  package: actual_pkg\n"}
+        )
+        == "actual_pkg"
+    )
+    assert _deployment._deploy_settings_package(None, {}) is None
+
+    _write_state(legacy, package="recordedapp")
+    recorded_state = ProjectStateManager(legacy).load_state()
+    assert recorded_state is not None
+    assert (
+        _deployment._deploy_settings_package(
+            recorded_state, {"quickscale.yml": b"project:\n  package: actual_pkg\n"}
+        )
+        == "recordedapp"
+    )
+
+
+def test_deploy_admission_refuses_stateless_package_against_dockerfile(
+    tmp_path: Path,
+) -> None:
+    """A stateless scaffold naming another package refuses admission."""
+    import quickscale_cli.commands.deployment_commands as _deployment
+
+    scaffold = tmp_path / "myapp"
+    _write_config(scaffold / "quickscale.yml")
+    (scaffold / "Dockerfile").write_text(
+        "ENV DJANGO_SETTINGS_MODULE=myapp.settings.production\n"
+    )
+    production = scaffold / "myapp" / "settings" / "production.py"
+    production.parent.mkdir(parents=True)
+    production.write_text("# production settings\n")
+    (scaffold / "quickscale.yml").write_text(
+        _CONFIG_TEXT.replace("package: myapp", "package: renamedapp")
+    )
+
+    with pytest.raises(click.ClickException, match="Dockerfile selects"):
+        _deployment._admit_project_snapshot(scaffold)
+
+    (scaffold / "quickscale.yml").write_text(_CONFIG_TEXT)
+    state, snapshot = _deployment._admit_project_snapshot(scaffold)
+    assert state is None
+    assert "myapp/settings/production.py" in snapshot
+
+
+def test_apply_legacy_only_refusal_names_the_recorded_state(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A ledger-only package refusal uses source-neutral wording."""
+    project = tmp_path / "myapp-v0.91"
+    _write_config(project / "quickscale.yml")
+    state_dir = project / ".quickscale"
+    state_dir.mkdir(parents=True)
+    (state_dir / "apply-recovery.yml").write_text(
+        yaml.dump(
+            {
+                "version": "1",
+                "project": {
+                    "slug": "myapp",
+                    "package": "recordedapp",
+                    "theme": "showcase_react",
+                    "created_at": "2025-12-01T10:00:00",
+                    "last_applied": "2025-12-01T12:00:00",
+                },
+                "modules": {},
+                "git_index_checkpoint": "a" * 40,
+            }
+        )
+    )
+    monkeypatch.chdir(project)
+
+    result = CliRunner().invoke(
+        apply,
+        ["--no-docker", "--yes", "--acknowledge-contract-vintage"],
+    )
+
+    assert result.exit_code != 0, result.output
+    assert "the recorded state records 'recordedapp'" in result.output
+    assert ".quickscale/state.yml records" not in result.output
+    assert "original 'quickscale apply' invocation" in result.output
+    assert not (project / ".quickscale" / "state.yml").exists()
+
+
+def test_deploy_admission_resolves_package_from_dockerfile_only(
+    tmp_path: Path,
+) -> None:
+    """Dockerfile-only evidence binds selection; labels never override ENV."""
+    import quickscale_cli.commands.deployment_commands as _deployment
+
+    scaffold = tmp_path / "recipient-v91"
+    scaffold.mkdir()
+    dockerfile = scaffold / "Dockerfile"
+    dockerfile.write_text(
+        "FROM python:3.14 AS build\n"
+        "ENV DJANGO_SETTINGS_MODULE=stage_pkg.settings.production\n"
+        "FROM python:3.14\n"
+        'LABEL legacy="old_pkg.settings.production"\n'
+        "ENV PYTHONUNBUFFERED=1 \\\n"
+        "    DJANGO_SETTINGS_MODULE=donor_pkg.settings.production\n"
+    )
+
+    # No desired YAML: the effective final-stage assignment binds.
+    state, snapshot = _deployment._admit_project_snapshot(scaffold)
+    assert state is None
+    assert "donor_pkg/settings/production.py" in snapshot
+    assert _deployment._deploy_settings_package(None, snapshot) == "donor_pkg"
+
+    # A matching desired package is accepted despite the LABEL mention.
+    (scaffold / "quickscale.yml").write_text(
+        _CONFIG_TEXT.replace("package: myapp", "package: donor_pkg")
+    )
+    state, snapshot = _deployment._admit_project_snapshot(scaffold)
+    assert state is None
+    assert _deployment._deploy_settings_package(None, snapshot) == "donor_pkg"
+
+    # A quoted mention inside another ENV value is not an assignment.
+    dockerfile.write_text(
+        dockerfile.read_text()
+        + 'ENV APP_DESCRIPTION="uses DJANGO_SETTINGS_MODULE=old_pkg.settings.production"\n'
+    )
+    state, snapshot = _deployment._admit_project_snapshot(scaffold)
+    assert state is None
+    assert _deployment._deploy_settings_package(None, snapshot) == "donor_pkg"
+
+    # The legacy space form assigns the whole remainder to its own key.
+    dockerfile.write_text(
+        dockerfile.read_text()
+        + "ENV APP_DESCRIPTION uses DJANGO_SETTINGS_MODULE=old_pkg.settings.production\n"
+    )
+    state, snapshot = _deployment._admit_project_snapshot(scaffold)
+    assert state is None
+    assert _deployment._deploy_settings_package(None, snapshot) == "donor_pkg"
+
+    # A tab delimiter is BuildKit-valid instruction syntax and binds alone.
+    dockerfile.write_text(
+        dockerfile.read_text().replace(
+            "ENV PYTHONUNBUFFERED=1 \\\n"
+            "    DJANGO_SETTINGS_MODULE=donor_pkg.settings.production\n",
+            "ENV PYTHONUNBUFFERED=1\n"
+            "ENV\tDJANGO_SETTINGS_MODULE=donor_pkg.settings.production\n",
+        )
+    )
+    assert "\tDJANGO_SETTINGS_MODULE=donor_pkg" in dockerfile.read_text()
+    (scaffold / "quickscale.yml").unlink()
+    state, snapshot = _deployment._admit_project_snapshot(scaffold)
+    assert state is None
+    assert _deployment._deploy_settings_package(None, snapshot) == "donor_pkg"
+    (scaffold / "quickscale.yml").write_text(
+        _CONFIG_TEXT.replace("package: myapp", "package: donor_pkg")
+    )
+
+    # A conflicting effective assignment refuses before remote work.
+    dockerfile.write_text(
+        dockerfile.read_text().replace(
+            "DJANGO_SETTINGS_MODULE=donor_pkg.settings.production",
+            "DJANGO_SETTINGS_MODULE=other_pkg.settings.production",
+        )
+    )
+    with pytest.raises(click.ClickException, match="Dockerfile selects"):
+        _deployment._admit_project_snapshot(scaffold)
+
+
+def test_public_deploy_refuses_stateless_conflict_without_creating_state_dir(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Public deploy refuses a stateless conflict leaving no new path."""
+    from quickscale_cli.commands.deployment_commands import railway
+
+    scaffold = tmp_path / "myapp"
+    scaffold.mkdir()
+    (scaffold / "Dockerfile").write_text(
+        "FROM python:3.14\nENV DJANGO_SETTINGS_MODULE=myapp.settings.production\n"
+    )
+    (scaffold / "quickscale.yml").write_text(
+        _CONFIG_TEXT.replace("package: myapp", "package: renamedapp")
+    )
+    before = sorted(path.name for path in scaffold.iterdir())
+    monkeypatch.chdir(scaffold)
+
+    result = CliRunner().invoke(railway)
+
+    assert result.exit_code != 0, result.output
+    assert "Dockerfile selects" in result.output
+    assert sorted(path.name for path in scaffold.iterdir()) == before
+    assert not (scaffold / ".quickscale").exists()

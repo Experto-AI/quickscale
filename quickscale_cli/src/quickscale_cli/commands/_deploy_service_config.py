@@ -329,10 +329,12 @@ def _configure_env_vars_step(
 ) -> None:
     """Configure environment variables in batch, including the runtime DB role.
 
-    ``settings_package`` is the project's Python package from project state.
-    An existing ``DJANGO_SETTINGS_MODULE`` is left alone, so an operator's
-    manual correction survives re-deploys; the service name is only a last
-    resort when neither is available.
+    ``settings_package`` is the admitted project package supplied by the
+    caller: recorded state when present, else the stateless package
+    resolved from admitted desired/Dockerfile evidence.  An existing
+    ``DJANGO_SETTINGS_MODULE`` is left alone, so an operator's manual
+    correction survives re-deploys; the service name is only a last
+    resort when no package evidence is available.
     """
     if existing_vars is None:
         raise click.ClickException(

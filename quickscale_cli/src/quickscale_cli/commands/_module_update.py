@@ -16,9 +16,12 @@ import click
 from quickscale_cli.commands._module_update_flow import (
     _acquire_update_lock as _acquire_update_lock,
     _ensure_authoritative_state_for_update as _ensure_authoritative_state_for_update,
+    _format_required_module_error as _format_required_module_error,
     _load_update_state as _load_update_state,
     _missing_required_module_error as _missing_required_module_error,
     _preflight_local_guards as _preflight_local_guards,
+    _refuse_package_disagreement as _refuse_package_disagreement,
+    _refuse_resume_package_disagreement as _refuse_resume_package_disagreement,
     _regenerate_update_wiring as _regenerate_update_wiring,
     _report_update_outcome as _report_update_outcome,
     _resolve_pre_update_head as _resolve_pre_update_head,
@@ -47,9 +50,6 @@ from quickscale_cli.commands._module_update_helpers import (
 )
 from quickscale_cli.commands._module_update_wheel_cache import (
     _journal_wheel_refusal as _journal_wheel_refusal,
-)
-from quickscale_cli.commands._module_update_flow import (
-    _format_required_module_error as _format_required_module_error,
 )
 from quickscale_cli.commands._module_update_identity import (
     _collect_update_migration_identity,
@@ -498,6 +498,7 @@ def _resume_journaled_update(
     commit would report the target integrated without reapplying content.
     Remaining modules are pulled, then finalized with one state write.
     """
+    _refuse_resume_package_disagreement(project_path, journal.pre_update_head)
     if not _module_update_io._commit_exists(project_path, journal.pre_update_head):
         raise _UpdateJournalError(
             "The journal records a pre-pull commit that is not in this "
@@ -716,7 +717,7 @@ def _run_update_under_lock(
             )
             raise click.Abort()
         state = applied_state
-
+        _refuse_package_disagreement(state, project_path)
         # The hand-edit check runs under the lock, after the last read of
         # state and before the first pull, so it judges the tree the update
         # is about to replace.

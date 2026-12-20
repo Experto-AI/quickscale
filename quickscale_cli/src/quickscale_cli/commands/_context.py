@@ -509,7 +509,7 @@ def _record_regenerated_wiring_hashes(ctx: ApplyContext) -> None:
     _project_state_hashes.record_managed_file_hashes(
         state.managed_files,
         ctx.output_path,
-        ctx.qs_config.project.package,
+        state.project.package,
         managed_regions=state.managed_regions,
     )
     state_manager.save_state(state)
