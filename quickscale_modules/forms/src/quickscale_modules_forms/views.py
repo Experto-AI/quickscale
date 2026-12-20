@@ -501,6 +501,13 @@ def _field_rows(
                 "describedby": " ".join(part for part in (help_id, error_id) if part),
                 "value": value,
                 "input_type": _INPUT_TYPES.get(field.field_type, "text"),
+                # The submission service accepts any decimal precision for
+                # a number field, so its browser control must not impose
+                # the HTML default whole-number step.  Other input types
+                # render no step attribute.
+                "step": (
+                    "any" if field.field_type == FormField.FieldType.NUMBER else ""
+                ),
                 "options": options,
                 "errors": errors_for_field,
                 "invalid": bool(errors_for_field),

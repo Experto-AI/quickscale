@@ -122,7 +122,89 @@ Number, date, and URL fields are type-checked by the shared submission service r
 only by browser controls; a number field's `validation_rules` may also declare numeric
 `min`/`max` bounds. An invalid value is rejected with a field error and nothing is stored.
 Stored values remain the submitted strings, and an empty value on an optional field stays
-valid. Telephone fields have no intrinsic format check.
+valid. Telephone fields have no intrinsic format check. The stock page renders number
+inputs with `step="any"`, so a fractional answer the service accepts also submits in a
+browser; a project overriding `templates/quickscale_forms/form_page.html` carries the
+same `step="any"` on its number input (for example `{% qs_input ... step="any" %}` for a
+number row), or fractions keep failing browser validation there.
+
+#### Answerable field definitions
+
+An active required field must admit an answer. A select or radio field needs at least one
+option with a non-blank `value` — the admin inline edits `options` as a JSON list like
+`[{"value": "low", "label": "Low"}]` — and a checkbox that declares option values needs
+the same. Model validation refuses those definitions without a usable option, and the
+stock editor refuses them too, so a respondent never faces a choice with nothing to
+choose. Drafts (inactive fields), optional fields, and a checkbox with no declared option
+values stay accepted: the optionless checkbox is the boolean control, whose unchecked
+`false` is a valid answer.
+
+A hidden field renders with an empty value on the stock page, and the stock editor offers
+no value source for it, so the stock editor refuses to create an active required hidden
+field or newly make one active and required. Optional and draft hidden fields stay
+editable there. A host that supplies the value —
+through a template override that renders the hidden input with its value, or through the
+submit API — defines the field through that surface instead; model validation and the
+submission service accept a required hidden field's supplied value as an ordinary field.
+
+Existing definitions written before this rule keep loading and their stored submissions
+stay readable; saving one again runs the same validation and refuses until it is repaired.
+Detect the affected fields once per organization scope (an unscoped query does not see
+other organizations' rows under row-level security):
+
+```python
+from quickscale_modules_orgs.current_org import org_scope
+from quickscale_modules_orgs.models import Organization
+from quickscale_modules_forms.models import FormField
+
+def usable(field):
+    if not isinstance(field.options, list):
+        return False
+    return any(
+        isinstance(option, dict)
+        and "value" in option
+        and option["value"] is not None
+        and str(option["value"]).strip()
+        for option in field.options
+    )
+
+def declares_values(field):
+    return isinstance(field.options, list) and any(
+        isinstance(option, dict) and "value" in option for option in field.options
+    )
+
+for org in Organization.objects.all():
+    with org_scope(org):
+        choices = FormField.objects.filter(
+            is_active=True, required=True, field_type__in=["select", "radio", "checkbox"]
+        )
+        for field in choices:
+            if field.field_type == "checkbox" and not declares_values(field):
+                continue  # the optionless boolean checkbox admits false
+            if not usable(field):
+                print(org.slug, field.form.slug, field.label, field.options)
+        hidden = FormField.objects.filter(
+            is_active=True, required=True, field_type="hidden"
+        )
+        for field in hidden:
+            print(org.slug, field.form.slug, field.label, "active required hidden")
+```
+
+Run the detection before updating the embedded module; it needs no options editor. After
+redeploying the update, make the repairs in the deployed admin, whose updated inline
+edits options against this database: add at least one option with a non-blank value, or
+make the field optional or inactive. For an active required hidden field, make it optional
+or inactive in the stock editor, or keep it for a host surface that supplies its value.
+Leave an already-active required hidden row unchanged in the inline while repairing other
+fields on the same form: the editor refuses only creating such a field, newly making one
+active and required, or renaming one while it stays active and required, so the unchanged
+host-supplied row saves with the repaired fields. Rename such a field only together with
+its host client through the host-owned path (the model or a shell), never in the inline
+alone.
+Stored submissions keep their snapshot names and values; nothing is rewritten. A project
+overriding `form_page.html` makes the number-step carry described under Submission field
+rules above in its checkout before deploying; only the field-row repairs happen after
+the deploy, in the deployed admin.
 
 ### Spam protection
 
@@ -132,9 +214,10 @@ handling treats a populated value as spam while still returning success — prev
 enumeration. If either switch is off, `_hp_name` is ignored. The name is reserved: a field
 cannot be configured with the internal name `_hp_name`, because submission handling reads the
 same key as the honeypot. A form defined before the reservation keeps its stored values
-readable; rename such a field in the admin to any other internal name — past submissions keep
-their snapshot name and stored strings, and new submissions then store under the new name
-instead of being read as honeypot spam. Rate limiting
+readable; rename such a field to any other internal name (in the admin, unless the row is
+active, required and hidden — that row renames only through the host-owned path, together
+with its host client) — past submissions keep their snapshot name and stored strings,
+and new submissions then store under the new name instead of being read as honeypot spam. Rate limiting
 (the scoped throttle with `QS_FORMS_RATE_LIMIT`, keyed by client IP)
 adds a second layer of protection.
 
@@ -158,10 +241,13 @@ either switch is off, the token is neither issued nor checked and `_time_token`
 is ignored as a token (a field configured with that name before the
 reservation still stores its answer). The name is reserved like `_hp_name`: a configured field cannot use
 it. A field configured with that name before the reservation keeps loading;
-rename it in the admin to any other internal name so its answers store under
-the new name. Before enabling screening, run that detection for this name
+rename it to any other internal name so its answers store under the new
+name — in the admin, unless the row is active, required and hidden, in which case rename
+it only through the host-owned path together with its host client. Before enabling
+screening, run that detection for this name
 explicitly — once per organization scope, `FormField.objects.filter(name="_time_token")`
-with `org_scope(org)` active — and rename every hit first: while screening is
+with `org_scope(org)` active — and rename every hit first (by the route its row shape
+allows): while screening is
 on, a configured answer under that name is read as the token, so legitimate
 submissions to that form are stored as spam behind the normal success
 response until it is renamed. Past submissions keep their snapshot name and
@@ -218,8 +304,10 @@ for org in Organization.objects.all():
 A non-empty result blocks the upgrade until those fields are renamed. The remediation is a
 rename, with no data-rewriting step alongside it:
 
-1. In the admin, change that field's internal name to any other slug — the label shown to
-   visitors can stay the same — and save the form.
+1. Change that field's internal name to any other slug and save the form; the label
+   shown to visitors can stay the same. Use the admin for this rename unless the row is
+   active, required and hidden: such a row renames only through the host-owned path,
+   together with its host client, because the inline refuses that rename.
 2. Stored submissions keep their snapshot field name and stored strings; nothing is rewritten.
 3. Submit the form once and confirm the renamed field's answer is stored on a non-spam
    submission.

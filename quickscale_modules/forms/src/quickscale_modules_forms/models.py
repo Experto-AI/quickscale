@@ -132,6 +132,37 @@ def exempt_submission_keys(form: "Form") -> frozenset[str]:
     return NON_FIELD_SUBMISSION_KEYS - {TIME_TOKEN_FIELD_NAME}
 
 
+def _usable_option_values(options: Any) -> list[str]:
+    """Return the declared option values a respondent can actually submit.
+
+    An entry counts only when it carries a ``value`` whose text is
+    non-blank: the stock page renders such entries as the selectable
+    choices, and the submission service accepts exactly their string
+    forms.  Entries without a value, a ``None`` value, or a blank value
+    admit no answer.
+    """
+    if not isinstance(options, list):
+        return []
+    values: list[str] = []
+    for option in options:
+        if not isinstance(option, dict) or "value" not in option:
+            continue
+        value = option["value"]
+        if value is None:
+            continue
+        text = str(value)
+        if text.strip():
+            values.append(text)
+    return values
+
+
+def _declares_option_values(options: Any) -> bool:
+    """Return whether any declared option carries a value entry at all."""
+    return isinstance(options, list) and any(
+        isinstance(option, dict) and "value" in option for option in options
+    )
+
+
 class Form(TenantModel):
     """Top-level form definition — defines structure, metadata, and notification settings"""
 
@@ -245,6 +276,17 @@ class FormField(TenantModel):
         token's name is reserved for the same reason: submission handling
         reads it as the issued token.  New definitions are refused here,
         at the configuration owner.
+
+        An active required choice field must also admit an answer: a
+        select or radio with no usable option renders nothing a
+        respondent can submit, and a checkbox that declares option
+        values renders those entries instead of its boolean control.
+        Drafts (inactive fields), optional fields, and the optionless
+        boolean checkbox — whose unchecked state submits the valid
+        answer ``false`` — stay accepted.  A required hidden field is
+        not refused here: a host can supply its value through a
+        template override or the submit API, so only the stock editor
+        (which has no value source) refuses it.
         """
         super().clean()
         if self.name == HONEYPOT_FIELD_NAME:
@@ -265,6 +307,38 @@ class FormField(TenantModel):
                     )
                 }
             )
+        if self.is_active and self.required:
+            if self.field_type in {
+                self.FieldType.SELECT,
+                self.FieldType.RADIO,
+            } and not _usable_option_values(self.options):
+                raise ValidationError(
+                    {
+                        "options": (
+                            "An active required choice field needs at least "
+                            "one option with a non-blank value. Add an option "
+                            "with a value and label, or make the field "
+                            "optional or inactive."
+                        )
+                    }
+                )
+            if (
+                self.field_type == self.FieldType.CHECKBOX
+                and _declares_option_values(self.options)
+                and not _usable_option_values(self.options)
+            ):
+                raise ValidationError(
+                    {
+                        "options": (
+                            "An active required checkbox field that declares "
+                            "options needs at least one option with a "
+                            "non-blank value. Add an option with a value and "
+                            "label, remove the blank-valued options to keep "
+                            "the boolean checkbox, or make the field "
+                            "optional or inactive."
+                        )
+                    }
+                )
 
     def save(self, *args: Any, **kwargs: Any) -> None:
         """Save the field after the reserved-name check.
