@@ -938,3 +938,20 @@ steps:
     title: "Adopt routable Blog slugs for publication and public listings"
     adoption_steps:
       - "Detect the posts to repair before updating, one pass per organization scope with `org_scope(org)` active (an unscoped query misses other organizations' rows under row-level security): published posts whose `slug` is blank or otherwise unroutable, for example `Post.objects.filter(status=\"published\")` checked against the slug route pattern. Note each hit. Then update the embedded blog module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: publishing refuses a post whose supplied slug and title-derived slug are both unusable (a field error in the admin, while drafts keep a blank slug and already-published rows stay editable), legacy unroutable posts leave the post index, category and tag pages, sitemap and RSS feed while valid URLs and slug redirects stay unchanged, categories and tags without a routable slug render as unlinked text on post cards and detail pages and leave the sitemap, and the RSS feed joins author and category and prefetches tags instead of loading them per item. Repair each noted post in the deployed admin — the post list's slug filter lists posts without a routable slug — by giving it a usable slug or a title that produces one, and republish it as needed. Projects overriding `templates/quickscale_blog/post_detail.html` must carry the same unlinked-label fallback into their override (render the category or tag name as text when its URL cannot reverse) or adopt the shipped template; projects using the shipped templates need no other project-side edit. The check reads the shipped blog models and views executable statements and the detail template marker, so a stale embedded copy leaves the step outstanding. No data migration runs."
+
+  - id: backups-partial-media-sync-failure
+    order: 254
+    class: manual
+    content_check:
+      requires_modules: [backups]
+      targets:
+        - path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_sync_media.py"
+          python_ast_contains: |
+            partial_failure = self._partial_failure_message(result)
+        - path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_sync_media.py"
+          python_ast_contains: |
+            raise CommandError(partial_failure)
+    minimum: "0.91.0"
+    title: "Adopt partial media sync failure reporting"
+    adoption_steps:
+      - "Update the embedded backups module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: a media sync that copies only part of the planned files reports failure after printing its one structured report — `quickscale_backups_sync_media` prints its report, then fails naming the missing paths and the target destination, and `quickscale dr execute --media` exits nonzero with the same inspection guidance on stderr in JSON mode (labelled historical when a resume carries an earlier partial receipt) — and both name the runnable `python manage.py quickscale_backups_report <snapshot_id> --sidecar-payload media-sync-manifest.json --json` read that lists the planned inventory for comparison in normalized form (trimming surrounding whitespace, converting backslashes to forward slashes, removing leading slashes, and collapsing repeated slashes) before retrying; complete copies and dry-run previews succeed. The check reads the shipped embedded sync command for the partial-failure markers, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
