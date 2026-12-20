@@ -57,8 +57,72 @@ def _context(
         source_railway_environment=None,
         target_railway_environment=None,
         source_runtime_variables={"DEBUG": "False"},
-        target_runtime_variables={"DEBUG": "False"},
+        target_runtime_variables={
+            "DEBUG": "False",
+            "QS_STORAGE_BACKEND": "s3",
+            "AWS_STORAGE_BUCKET_NAME": "bucket-a",
+            "AWS_S3_ENDPOINT_URL": "",
+            "AWS_S3_REGION_NAME": "eu-west-1",
+        },
+        source_endpoint=(
+            {
+                "project_id": "project-1",
+                "service_id": "source-service-1",
+                "environment_id": "source-env-1",
+            }
+            if selected_route.source_kind == "railway"
+            else None
+        ),
+        target_endpoint={
+            "project_id": "project-1",
+            "service_id": "service-1",
+            "environment_id": "env-1",
+        },
     )
+
+
+_DEFAULT_MEDIA_DESTINATION = {
+    "backend": "s3",
+    "bucket_name": "bucket-a",
+    "endpoint_url": "https://s3.eu-west-1.amazonaws.com",
+    "location": "",
+}
+
+
+def _matching_execute_payload(surface_payloads: dict) -> dict:
+    """Receipt payload identity matching ``_context()`` selectors."""
+    payloads = dict(surface_payloads)
+    media = payloads.get("media")
+    if (
+        isinstance(media, dict)
+        and media.get("status") == "completed"
+        and "target_destination" not in media
+    ):
+        payloads["media"] = {
+            **media,
+            "target_destination": dict(_DEFAULT_MEDIA_DESTINATION),
+        }
+    return {
+        "snapshot_id": "snap-123",
+        "route": "local-to-railway-develop",
+        "source": {
+            "environment": "local",
+            "service": None,
+            "railway_environment": None,
+            "endpoint": None,
+        },
+        "target": {
+            "environment": "railway-develop",
+            "service": "myapp-target",
+            "railway_environment": None,
+            "endpoint": {
+                "project_id": "project-1",
+                "service_id": "service-1",
+                "environment_id": "env-1",
+            },
+        },
+        **payloads,
+    }
 
 
 def test_capture_requires_source_service_for_railway_source_route() -> None:
@@ -566,7 +630,16 @@ def test_plan_outputs_json_payload() -> None:
         ),
         patch(
             "quickscale_cli.commands._dr_adapter._run_media_sync",
-            return_value={"status": "ready", "planned_count": 2},
+            return_value={
+                "status": "ready",
+                "planned_count": 2,
+                "target_destination": {
+                    "backend": "s3",
+                    "bucket_name": "bucket-a",
+                    "endpoint_url": "https://s3.eu-west-1.amazonaws.com",
+                    "location": "",
+                },
+            },
         ),
         patch(
             "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
@@ -600,6 +673,90 @@ def test_plan_outputs_json_payload() -> None:
     assert payload["status"] == "ready"
     assert payload["snapshot_id"] == "snap-123"
     assert payload["release_metadata"]["git_sha"] == "abc123"
+
+
+def test_plan_unavailable_env_never_reports_ready_text_json_and_saved_record() -> None:
+    runner = CliRunner()
+    context = _context()
+    unavailable_plan = {
+        "status": "unavailable",
+        "reason": "env-var sidecar payload was not requested or could not be parsed",
+        "portable_candidates": [],
+        "portable_conflicts": [],
+        "portable_existing": [],
+        "manual_requirements": [],
+        "ignored_count": 0,
+    }
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value={
+                "snapshot_id": "snap-123",
+                "sidecar_payloads": {
+                    "release-metadata.json": {"git_sha": "abc123"},
+                },
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._build_database_plan",
+            return_value={"status": "ready"},
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._run_media_sync",
+            return_value={"status": "ready", "planned_count": 1},
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value=unavailable_plan,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        text_result = runner.invoke(
+            dr,
+            [
+                "plan",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+            ],
+        )
+        json_result = runner.invoke(
+            dr,
+            [
+                "plan",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+                "--json",
+            ],
+        )
+
+    assert text_result.exit_code == 0
+    assert "Plan status: unavailable" in text_result.output
+    assert "Plan status: ready" not in text_result.output
+    assert (
+        "Env vars unavailable: env-var sidecar payload was not requested or "
+        "could not be parsed" in text_result.output
+    )
+    assert json_result.exit_code == 0
+    payload = json.loads(json_result.output)
+    assert payload["status"] == "unavailable"
+    assert payload["env_vars"]["status"] == "unavailable"
+    assert mocked_record.call_args_list[-1].kwargs["status"] == "unavailable"
+    assert payload == mocked_record.call_args_list[-1].kwargs["payload"]
 
 
 def test_execute_runs_selected_surfaces_and_records_report() -> None:
@@ -670,6 +827,100 @@ def test_execute_runs_selected_surfaces_and_records_report() -> None:
     )
     mocked_record.assert_called_once()
     assert mocked_record.call_args.kwargs["phase"] == "execute"
+
+
+def test_execute_env_success_with_unresolved_names_only_unresolved_and_exits_zero() -> (
+    None
+):
+    runner = CliRunner()
+    context = _context()
+    env_plan = {
+        "status": "manual_required",
+        "portable_candidates": ["DEBUG"],
+        "portable_conflicts": [
+            {"name": "BLOG_THEME", "reason": "target already defines a different value"}
+        ],
+        "manual_requirements": [
+            {
+                "name": "DATABASE_URL",
+                "reason": "provider-owned or target-owned variable",
+                "target_has_value": False,
+            }
+        ],
+        "ignored_count": 0,
+    }
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value={"snapshot_id": "snap-123", "sidecar_payloads": {}},
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value=env_plan,
+        ),
+        patch.object(
+            _dr_adapter,
+            "_load_source_live_variables",
+            return_value={"DEBUG": "true"},
+        ),
+        patch.object(
+            _railway_cli,
+            "set_railway_variables_batch",
+            return_value=(True, []),
+        ) as mocked_set,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        json_result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+                "--env-vars",
+                "--json",
+            ],
+        )
+        text_result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+                "--env-vars",
+            ],
+        )
+
+    assert json_result.exit_code == 0
+    payload = json.loads(json_result.output)
+    assert payload["env_vars"]["status"] == "manual_required"
+    assert payload["env_vars"]["copied"] == ["DEBUG"]
+    assert payload == mocked_record.call_args_list[0].kwargs["payload"]
+    assert text_result.exit_code == 0
+    unresolved_lines = [
+        line
+        for line in text_result.output.splitlines()
+        if line.startswith("Unresolved env vars:")
+    ]
+    assert unresolved_lines == ["Unresolved env vars: BLOG_THEME, DATABASE_URL"]
+    assert mocked_set.call_count == 2
+    assert mocked_set.call_args_list[0] == call(
+        {"DEBUG": "true"}, service="myapp-target", environment=None
+    )
 
 
 def test_execute_records_partial_result_when_surface_fails() -> None:
@@ -1133,6 +1384,24 @@ def test_execute_resume_preserves_a_completed_surface_after_an_earlier_failure()
                         "status": "partial",
                         "recorded_at": "2026-04-06T12:30:00+00:00",
                         "payload": {
+                            "snapshot_id": "snap-123",
+                            "route": "local-to-railway-develop",
+                            "source": {
+                                "environment": "local",
+                                "service": None,
+                                "railway_environment": None,
+                                "endpoint": None,
+                            },
+                            "target": {
+                                "environment": "railway-develop",
+                                "service": "myapp-target",
+                                "railway_environment": None,
+                                "endpoint": {
+                                    "project_id": "project-1",
+                                    "service_id": "service-1",
+                                    "environment_id": "env-1",
+                                },
+                            },
                             "env_vars": {
                                 "status": "partial",
                                 "copied": [],
@@ -1144,7 +1413,11 @@ def test_execute_resume_preserves_a_completed_surface_after_an_earlier_failure()
                                 "status": "completed",
                                 "restore_message": "Restore executed.",
                             },
-                            "media": {"status": "completed", "copied_count": 3},
+                            "media": {
+                                "status": "completed",
+                                "copied_count": 3,
+                                "target_destination": dict(_DEFAULT_MEDIA_DESTINATION),
+                            },
                         },
                     }
                 ]
@@ -1176,7 +1449,14 @@ def test_execute_resume_preserves_a_completed_surface_after_an_earlier_failure()
         patch(
             "quickscale_cli.commands._dr_adapter._execute_database_restore"
         ) as mocked_db,
-        patch("quickscale_cli.commands._dr_adapter._run_media_sync") as mocked_media,
+        patch(
+            "quickscale_cli.commands._dr_adapter._run_media_sync",
+            return_value={
+                "status": "ready",
+                "dry_run": True,
+                "target_destination": dict(_DEFAULT_MEDIA_DESTINATION),
+            },
+        ) as mocked_media,
         patch(
             "quickscale_cli.commands._dr_adapter._record_verification"
         ) as mocked_record,
@@ -1204,9 +1484,13 @@ def test_execute_resume_preserves_a_completed_surface_after_an_earlier_failure()
         "status": "completed",
         "restore_message": "Restore executed.",
     }
-    assert payload["media"] == {"status": "completed", "copied_count": 3}
+    assert payload["media"] == {
+        "status": "completed",
+        "copied_count": 3,
+        "target_destination": _DEFAULT_MEDIA_DESTINATION,
+    }
     mocked_db.assert_not_called()
-    mocked_media.assert_not_called()
+    mocked_media.assert_called_once_with(context, snapshot_id="snap-123", dry_run=True)
     assert _dr_report._resolve_execute_surface_selection(
         latest_execute_record={"payload": payload},
         database=False,
@@ -1282,6 +1566,24 @@ def test_execute_resume_skips_completed_surfaces_and_retries_remaining() -> None
                         "status": "partial",
                         "recorded_at": "2026-04-06T12:30:00+00:00",
                         "payload": {
+                            "snapshot_id": "snap-123",
+                            "route": "local-to-railway-develop",
+                            "source": {
+                                "environment": "local",
+                                "service": None,
+                                "railway_environment": None,
+                                "endpoint": None,
+                            },
+                            "target": {
+                                "environment": "railway-develop",
+                                "service": "myapp-target",
+                                "railway_environment": None,
+                                "endpoint": {
+                                    "project_id": "project-1",
+                                    "service_id": "service-1",
+                                    "environment_id": "env-1",
+                                },
+                            },
                             "env_vars": {"status": "completed", "copied": ["DEBUG"]},
                             "database": {
                                 "status": "failed",
@@ -1383,6 +1685,24 @@ def test_execute_bare_resume_preserves_completed_surfaces_from_prior_partial_exe
                         "status": "partial",
                         "recorded_at": "2026-04-06T12:30:00+00:00",
                         "payload": {
+                            "snapshot_id": "snap-123",
+                            "route": "local-to-railway-develop",
+                            "source": {
+                                "environment": "local",
+                                "service": None,
+                                "railway_environment": None,
+                                "endpoint": None,
+                            },
+                            "target": {
+                                "environment": "railway-develop",
+                                "service": "myapp-target",
+                                "railway_environment": None,
+                                "endpoint": {
+                                    "project_id": "project-1",
+                                    "service_id": "service-1",
+                                    "environment_id": "env-1",
+                                },
+                            },
                             "env_vars": {
                                 "status": "completed",
                                 "copied": ["DEBUG"],
@@ -1473,6 +1793,583 @@ def test_execute_bare_resume_preserves_completed_surfaces_from_prior_partial_exe
     assert payload["media"]["status"] == "completed"
 
 
+def _run_resume_against_prior(
+    payload: dict,
+    context: DisasterRecoveryContext,
+    *,
+    media_return: dict | None = None,
+    media_side_effect: object | None = None,
+):
+    """Invoke ``execute --resume --media`` against one prior receipt payload."""
+    runner = CliRunner()
+    snapshot_report = {
+        "snapshot_id": "snap-123",
+        "sidecar_payloads": {
+            "promotion-verification.json": {
+                "reports": [
+                    {
+                        "route": "local-to-railway-develop",
+                        "phase": "execute",
+                        "status": "partial",
+                        "recorded_at": "2026-04-06T12:30:00+00:00",
+                        "payload": payload,
+                    }
+                ]
+            }
+        },
+    }
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._run_media_sync",
+            return_value=media_return
+            or {
+                "status": "ready",
+                "dry_run": True,
+                "target_destination": dict(_DEFAULT_MEDIA_DESTINATION),
+            },
+            side_effect=media_side_effect,
+        ) as mocked_media,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+                "--resume",
+                "--media",
+            ],
+        )
+
+    return result, mocked_media, mocked_record
+
+
+def test_execute_resume_rejects_changed_target_service() -> None:
+    payload = _matching_execute_payload(
+        {"media": {"status": "completed", "copied_count": 3}}
+    )
+    result, mocked_media, mocked_record = _run_resume_against_prior(
+        payload, replace(_context(), target_service="myapp-other")
+    )
+
+    assert result.exit_code == 1
+    assert "target does not match this run" in result.output
+    mocked_media.assert_not_called()
+    mocked_record.assert_not_called()
+
+
+def test_execute_resume_rejects_changed_target_railway_environment() -> None:
+    payload = _matching_execute_payload(
+        {"media": {"status": "completed", "copied_count": 3}}
+    )
+    result, mocked_media, mocked_record = _run_resume_against_prior(
+        payload, replace(_context(), target_railway_environment="staging")
+    )
+
+    assert result.exit_code == 1
+    assert "target does not match this run" in result.output
+    mocked_media.assert_not_called()
+    mocked_record.assert_not_called()
+
+
+def test_execute_resume_rejects_same_name_relink_to_another_project() -> None:
+    payload = _matching_execute_payload(
+        {"media": {"status": "completed", "copied_count": 3}}
+    )
+    relinked = replace(
+        _context(),
+        target_endpoint={
+            "project_id": "project-2",
+            "service_id": "service-2",
+            "environment_id": "env-2",
+        },
+    )
+    result, mocked_media, mocked_record = _run_resume_against_prior(payload, relinked)
+
+    assert result.exit_code == 1
+    assert "target does not match this run" in result.output
+    assert "Reconcile the current target state by hand" in result.output
+    mocked_media.assert_not_called()
+    mocked_record.assert_not_called()
+
+
+def test_execute_resume_rejects_carried_media_for_changed_bucket() -> None:
+    payload = _matching_execute_payload(
+        {"media": {"status": "completed", "copied_count": 3}}
+    )
+    repointed = replace(
+        _context(),
+        target_runtime_variables={
+            **_context().target_runtime_variables,
+            "AWS_STORAGE_BUCKET_NAME": "bucket-b",
+        },
+    )
+    result, mocked_media, mocked_record = _run_resume_against_prior(
+        payload,
+        repointed,
+        media_return={
+            "status": "ready",
+            "dry_run": True,
+            "target_destination": {
+                **_DEFAULT_MEDIA_DESTINATION,
+                "bucket_name": "bucket-b",
+            },
+        },
+    )
+
+    assert result.exit_code == 1
+    assert "media_destination does not match this run" in result.output
+    mocked_media.assert_called_once_with(
+        repointed, snapshot_id="snap-123", dry_run=True
+    )
+    mocked_record.assert_not_called()
+
+
+def test_execute_resume_rejects_carried_media_without_destination_proof() -> None:
+    payload = _matching_execute_payload(
+        {"media": {"status": "completed", "copied_count": 3}}
+    )
+    del payload["media"]["target_destination"]
+    result, mocked_media, mocked_record = _run_resume_against_prior(payload, _context())
+
+    assert result.exit_code == 1
+    assert "media_destination does not match this run" in result.output
+    mocked_media.assert_called_once()
+    assert mocked_media.call_args.kwargs["dry_run"] is True
+    mocked_record.assert_not_called()
+
+
+def test_execute_resume_rejects_carried_media_for_sealed_endpoint() -> None:
+    payload = _matching_execute_payload(
+        {"media": {"status": "completed", "copied_count": 3}}
+    )
+    sealed_endpoint = replace(
+        _context(),
+        target_runtime_variables={
+            **_context().target_runtime_variables,
+            "AWS_S3_ENDPOINT_URL": None,
+        },
+    )
+    result, mocked_media, mocked_record = _run_resume_against_prior(
+        payload,
+        sealed_endpoint,
+        media_side_effect=click.ClickException(
+            "Cannot run media sync because the S3 endpoint is sealed and unreadable"
+        ),
+    )
+
+    assert result.exit_code == 1
+    assert "sealed and unreadable" in result.output
+    mocked_media.assert_called_once()
+    assert mocked_media.call_args.kwargs["dry_run"] is True
+    mocked_record.assert_not_called()
+
+
+def test_normalize_media_destination_redacts_and_rejects_unprovable() -> None:
+    raw = {
+        "backend": "s3",
+        "bucket_name": "bucket-a",
+        "endpoint_url": "https://user:secret-token@storage.example.com:9000/prefix/?sig=abc",
+        "location": "media",
+    }
+    identity = _dr_report._normalize_media_destination(raw)
+
+    # A credential-bearing endpoint form proves no destination: it is
+    # rejected outright instead of being stripped into a valid-looking
+    # proof for a destination the transfer cannot resolve.
+    assert identity is None
+    assert "secret-token" not in str(identity)
+    assert "sig=abc" not in str(identity)
+    plain = {**raw, "endpoint_url": "https://storage.example.com:9000/prefix/"}
+    assert _dr_report._normalize_media_destination(plain) == {
+        "backend": "s3",
+        "bucket_name": "bucket-a",
+        "endpoint_url": "https://storage.example.com:9000/prefix",
+        "location": "media",
+    }
+    # A bracketed IPv6 authority round-trips with its brackets intact.
+    assert _dr_report._normalize_media_destination(
+        {**raw, "endpoint_url": "http://[::1]:9000/"}
+    ) == {
+        "backend": "s3",
+        "bucket_name": "bucket-a",
+        "endpoint_url": "http://[::1]:9000",
+        "location": "media",
+    }
+    # Unparseable and incomplete reports prove no destination.
+    assert (
+        _dr_report._normalize_media_destination({**raw, "endpoint_url": "https://[::1"})
+        is None
+    )
+    assert (
+        _dr_report._normalize_media_destination(
+            {name: value for name, value in raw.items() if name != "bucket_name"}
+        )
+        is None
+    )
+    assert _dr_report._normalize_media_destination(None) is None
+    assert _dr_report._normalize_media_destination(
+        {"backend": "local", "media_root": "/srv/media"}
+    ) == {"backend": "local", "media_root": "/srv/media"}
+    # The effective key prefix strips surrounding slashes, as the
+    # transfer's object-key builder does.
+    assert (
+        _dr_report._normalize_media_destination(
+            {
+                **raw,
+                "endpoint_url": "https://storage.example.com",
+                "location": " uploads/ ",
+            }
+        )["location"]
+        == "uploads"
+    )
+
+
+def test_execute_resume_rejects_query_bearing_endpoint_form() -> None:
+    payload = _matching_execute_payload(
+        {"media": {"status": "completed", "copied_count": 3}}
+    )
+    query_bearing = replace(
+        _context(),
+        target_runtime_variables={
+            **_context().target_runtime_variables,
+            "AWS_S3_ENDPOINT_URL": "https://storage.example.com/?sig=abc",
+        },
+    )
+    result, mocked_media, mocked_record = _run_resume_against_prior(
+        payload, query_bearing
+    )
+
+    assert result.exit_code == 1
+    assert "media_destination does not match this run" in result.output
+    mocked_media.assert_not_called()
+    mocked_record.assert_not_called()
+
+
+def test_run_media_sync_refuses_sealed_first_db_selector() -> None:
+    context = replace(
+        _context(),
+        target_runtime_variables={
+            "QS_BACKUPS_DB_URL": None,
+            "DATABASE_URL": "postgresql://readable/db",
+        },
+    )
+
+    with (
+        patch.object(_dr_adapter, "_call_adapter") as mocked_adapter,
+        pytest.raises(click.ClickException, match="QS_BACKUPS_DB_URL.*sealed"),
+    ):
+        _dr_adapter._run_media_sync(context, snapshot_id="snap-123", dry_run=False)
+
+    mocked_adapter.assert_not_called()
+
+
+def test_run_media_sync_proceeds_on_readable_first_db_selector() -> None:
+    context = replace(
+        _context(),
+        target_runtime_variables={
+            "QS_BACKUPS_DB_URL": "postgresql://readable/db",
+            "DATABASE_URL": None,
+        },
+    )
+
+    with patch.object(
+        _dr_adapter, "_call_adapter", return_value={"status": "completed"}
+    ) as mocked_adapter:
+        result = _dr_adapter._run_media_sync(
+            context, snapshot_id="snap-123", dry_run=False
+        )
+
+    assert result == {"status": "completed"}
+    mocked_adapter.assert_called_once()
+
+
+def test_run_media_sync_refuses_sealed_target_database_url() -> None:
+    context = replace(_context(), target_runtime_variables={"DATABASE_URL": None})
+
+    with (
+        patch.object(_dr_adapter, "_call_adapter") as mocked_adapter,
+        pytest.raises(click.ClickException, match="sealed and unreadable"),
+    ):
+        _dr_adapter._run_media_sync(context, snapshot_id="snap-123", dry_run=False)
+
+    mocked_adapter.assert_not_called()
+
+
+def test_execute_resume_rejects_receipt_without_provable_identity() -> None:
+    payload = {"media": {"status": "completed", "copied_count": 3}}
+    result, mocked_media, mocked_record = _run_resume_against_prior(payload, _context())
+
+    assert result.exit_code == 1
+    assert "does not match this run" in result.output
+    mocked_media.assert_not_called()
+    mocked_record.assert_not_called()
+
+
+def test_execute_resume_rejects_receipt_for_another_snapshot() -> None:
+    payload = _matching_execute_payload(
+        {"media": {"status": "completed", "copied_count": 3}}
+    )
+    payload["snapshot_id"] = "snap-other"
+    result, mocked_media, mocked_record = _run_resume_against_prior(payload, _context())
+
+    assert result.exit_code == 1
+    assert "snapshot_id does not match this run" in result.output
+    mocked_media.assert_not_called()
+    mocked_record.assert_not_called()
+
+
+def test_execute_bare_resume_reruns_manual_env_and_preserves_completed_media() -> None:
+    runner = CliRunner()
+    context = _context()
+    prior_payload = _matching_execute_payload(
+        {
+            "env_vars": {
+                "status": "manual_required",
+                "copied": ["DEBUG"],
+                "failed": [],
+                "manual_requirements": [{"name": "DATABASE_URL"}],
+                "portable_conflicts": [],
+            },
+            "database": {"status": "failed", "error": "restore exploded"},
+            "media": {"status": "completed", "copied_count": 3},
+        }
+    )
+    snapshot_report = {
+        "snapshot_id": "snap-123",
+        "sidecar_payloads": {
+            "promotion-verification.json": {
+                "reports": [
+                    {
+                        "route": "local-to-railway-develop",
+                        "phase": "execute",
+                        "status": "partial",
+                        "recorded_at": "2026-04-06T12:30:00+00:00",
+                        "payload": prior_payload,
+                    }
+                ]
+            }
+        },
+    }
+    env_retry = {
+        "status": "manual_required",
+        "copied": [],
+        "failed": [],
+        "manual_requirements": [{"name": "DATABASE_URL"}],
+        "portable_conflicts": [],
+    }
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [{"name": "DATABASE_URL"}],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._execute_portable_env_sync",
+            return_value=env_retry,
+        ) as mocked_env,
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore",
+            return_value={
+                "status": "completed",
+                "restore_message": "Restore executed.",
+            },
+        ) as mocked_db,
+        patch(
+            "quickscale_cli.commands._dr_adapter._run_media_sync",
+            return_value={
+                "status": "ready",
+                "dry_run": True,
+                "target_destination": dict(_DEFAULT_MEDIA_DESTINATION),
+            },
+        ) as mocked_media,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+                "--resume",
+            ],
+        )
+
+    assert result.exit_code == 0
+    mocked_env.assert_called_once()
+    mocked_db.assert_called_once()
+    mocked_media.assert_called_once_with(context, snapshot_id="snap-123", dry_run=True)
+    payload = mocked_record.call_args.kwargs["payload"]
+    assert payload["status"] == "partial"
+    assert payload["env_vars"] == env_retry
+    assert payload["media"] == {
+        "status": "completed",
+        "copied_count": 3,
+        "target_destination": _DEFAULT_MEDIA_DESTINATION,
+    }
+
+
+def test_execute_bare_resume_treats_contradicted_legacy_env_completion_as_follow_up() -> (
+    None
+):
+    runner = CliRunner()
+    context = _context()
+    prior_payload = _matching_execute_payload(
+        {
+            "env_vars": {
+                "status": "completed",
+                "copied": ["DEBUG"],
+                "failed": [],
+                "manual_requirements": [],
+                "portable_conflicts": [
+                    {
+                        "name": "BLOG_THEME",
+                        "reason": "target already defines a different value",
+                    }
+                ],
+            },
+            "database": {"status": "completed", "restore_message": "Restore executed."},
+            "media": {"status": "completed", "copied_count": 3},
+        }
+    )
+    snapshot_report = {
+        "snapshot_id": "snap-123",
+        "sidecar_payloads": {
+            "promotion-verification.json": {
+                "reports": [
+                    {
+                        "route": "local-to-railway-develop",
+                        "phase": "execute",
+                        "status": "completed",
+                        "recorded_at": "2026-04-06T12:30:00+00:00",
+                        "payload": prior_payload,
+                    }
+                ]
+            }
+        },
+    }
+    env_retry = {
+        "status": "manual_required",
+        "copied": [],
+        "failed": [],
+        "manual_requirements": [],
+        "portable_conflicts": [
+            {"name": "BLOG_THEME", "reason": "target already defines a different value"}
+        ],
+    }
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": env_retry["portable_conflicts"],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._execute_portable_env_sync",
+            return_value=env_retry,
+        ) as mocked_env,
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore"
+        ) as mocked_db,
+        patch(
+            "quickscale_cli.commands._dr_adapter._run_media_sync",
+            return_value={
+                "status": "ready",
+                "dry_run": True,
+                "target_destination": dict(_DEFAULT_MEDIA_DESTINATION),
+            },
+        ) as mocked_media,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+                "--resume",
+            ],
+        )
+
+    assert result.exit_code == 0
+    assert "Env Vars: manual_required" in result.output
+    assert "Unresolved env vars: BLOG_THEME" in result.output
+    mocked_env.assert_called_once()
+    mocked_db.assert_not_called()
+    mocked_media.assert_called_once_with(context, snapshot_id="snap-123", dry_run=True)
+    payload = mocked_record.call_args.kwargs["payload"]
+    assert payload["status"] == "partial"
+    assert payload["env_vars"] == env_retry
+    assert payload["database"] == {
+        "status": "completed",
+        "restore_message": "Restore executed.",
+    }
+    assert payload["media"] == {
+        "status": "completed",
+        "copied_count": 3,
+        "target_destination": _DEFAULT_MEDIA_DESTINATION,
+    }
+
+
 def test_execute_resume_subset_retry_preserves_omitted_open_surfaces() -> None:
     runner = CliRunner()
     context = _context()
@@ -1487,6 +2384,24 @@ def test_execute_resume_subset_retry_preserves_omitted_open_surfaces() -> None:
                         "status": "partial",
                         "recorded_at": "2026-04-06T12:30:00+00:00",
                         "payload": {
+                            "snapshot_id": "snap-123",
+                            "route": "local-to-railway-develop",
+                            "source": {
+                                "environment": "local",
+                                "service": None,
+                                "railway_environment": None,
+                                "endpoint": None,
+                            },
+                            "target": {
+                                "environment": "railway-develop",
+                                "service": "myapp-target",
+                                "railway_environment": None,
+                                "endpoint": {
+                                    "project_id": "project-1",
+                                    "service_id": "service-1",
+                                    "environment_id": "env-1",
+                                },
+                            },
                             "env_vars": {
                                 "status": "manual_required",
                                 "copied": [],
@@ -1908,6 +2823,24 @@ def test_build_context_fetches_source_and_target_runtime_variables_for_railway_r
             "quickscale_cli.commands._dr_context._resolve_project_identity",
             return_value=ProjectIdentity(slug="myapp", package="myapp"),
         ),
+        patch.object(
+            _dr_context._railway_api,
+            "_prove_project_service",
+            side_effect=lambda service: ({}, "project-1", f"svc-{service}", service),
+        ),
+        patch.object(
+            _dr_context._railway_api,
+            "_prove_linked_environment",
+            return_value=(
+                {"id": "env-dev", "name": "develop"},
+                "env-dev",
+                "develop",
+                {
+                    "env-dev": {"id": "env-dev", "name": "develop"},
+                    "env-prod": {"id": "env-prod", "name": "production"},
+                },
+            ),
+        ),
         patch(
             "quickscale_cli.commands._dr_context._fetch_railway_runtime_variables",
             side_effect=[{"DEBUG": "false"}, {"DEBUG": "true"}],
@@ -1924,6 +2857,16 @@ def test_build_context_fetches_source_and_target_runtime_variables_for_railway_r
 
     assert context.source_service == "myapp-develop"
     assert context.target_service == "myapp-production"
+    assert context.source_endpoint == {
+        "project_id": "project-1",
+        "service_id": "svc-myapp-develop",
+        "environment_id": "env-dev",
+    }
+    assert context.target_endpoint == {
+        "project_id": "project-1",
+        "service_id": "svc-myapp-production",
+        "environment_id": "env-prod",
+    }
     assert context.source_runtime_variables == {"DEBUG": "false"}
     assert context.target_runtime_variables == {"DEBUG": "true"}
     assert mocked_fetch.call_args_list == [
@@ -1938,6 +2881,132 @@ def test_build_context_fetches_source_and_target_runtime_variables_for_railway_r
             role="target",
         ),
     ]
+
+
+def test_build_context_resolves_linked_railway_endpoint_for_target() -> None:
+    with (
+        patch("quickscale_cli.commands._dr_context._validate_project_and_docker"),
+        patch(
+            "quickscale_cli.commands._dr_context._resolve_project_identity",
+            return_value=ProjectIdentity(slug="myapp", package="myapp"),
+        ),
+        patch.object(
+            _dr_context._railway_api,
+            "_prove_project_service",
+            return_value=({}, "project-1", "service-1", "myapp-target"),
+        ),
+        patch.object(
+            _dr_context._railway_api,
+            "_prove_linked_environment",
+            return_value=(
+                {"id": "env-1", "name": "staging"},
+                "env-1",
+                "staging",
+                {"env-1": {"id": "env-1", "name": "staging"}},
+            ),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_context._fetch_railway_runtime_variables",
+            return_value={},
+        ) as mocked_fetch,
+    ):
+        context = _dr_context._build_context(
+            "local-to-railway-develop",
+            source_service=None,
+            target_service="myapp-target",
+            source_railway_environment=None,
+            target_railway_environment=None,
+            include_target=True,
+        )
+
+    assert context.target_railway_environment == "staging"
+    assert context.target_endpoint == {
+        "project_id": "project-1",
+        "service_id": "service-1",
+        "environment_id": "env-1",
+    }
+    mocked_fetch.assert_called_once_with(
+        service="myapp-target", railway_environment="staging", role="target"
+    )
+
+
+def test_build_context_explicit_railway_environment_resolves_endpoint_id() -> None:
+    with (
+        patch("quickscale_cli.commands._dr_context._validate_project_and_docker"),
+        patch(
+            "quickscale_cli.commands._dr_context._resolve_project_identity",
+            return_value=ProjectIdentity(slug="myapp", package="myapp"),
+        ),
+        patch.object(
+            _dr_context._railway_api,
+            "_prove_project_service",
+            return_value=({}, "project-1", "service-1", "myapp-target"),
+        ),
+        patch.object(
+            _dr_context._railway_api,
+            "_prove_linked_environment",
+            return_value=(
+                {"id": "env-1", "name": "staging"},
+                "env-1",
+                "staging",
+                {
+                    "env-1": {"id": "env-1", "name": "staging"},
+                    "env-9": {"id": "env-9", "name": "production"},
+                },
+            ),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_context._fetch_railway_runtime_variables",
+            return_value={},
+        ) as mocked_fetch,
+    ):
+        context = _dr_context._build_context(
+            "local-to-railway-develop",
+            source_service=None,
+            target_service="myapp-target",
+            source_railway_environment=None,
+            target_railway_environment="production",
+            include_target=True,
+        )
+
+    assert context.target_railway_environment == "production"
+    assert context.target_endpoint == {
+        "project_id": "project-1",
+        "service_id": "service-1",
+        "environment_id": "env-9",
+    }
+    mocked_fetch.assert_called_once_with(
+        service="myapp-target", railway_environment="production", role="target"
+    )
+
+
+def test_build_context_refuses_unprovable_railway_endpoint() -> None:
+    from quickscale_cli.utils._railway_api import RailwayApiError
+
+    with (
+        patch("quickscale_cli.commands._dr_context._validate_project_and_docker"),
+        patch(
+            "quickscale_cli.commands._dr_context._resolve_project_identity",
+            return_value=ProjectIdentity(slug="myapp", package="myapp"),
+        ),
+        patch.object(
+            _dr_context._railway_api,
+            "_prove_project_service",
+            side_effect=RailwayApiError("service not found"),
+        ),
+        pytest.raises(
+            click.ClickException,
+            match="Unable to prove the linked Railway endpoint",
+        ),
+    ):
+        _dr_context._build_context(
+            "local-to-railway-develop",
+            source_service=None,
+            target_service="myapp-target",
+            source_railway_environment=None,
+            target_railway_environment=None,
+            include_target=True,
+        )
 
 
 def test_manage_wrappers_forward_expected_arguments() -> None:
@@ -2351,6 +3420,669 @@ def test_build_plan_payload_and_execute_portable_env_sync_cover_manual_and_parti
         service="myapp-target",
         environment=None,
     )
+
+
+def test_execute_portable_env_sync_success_with_unresolved_is_manual_required() -> None:
+    context = _context()
+    conflicts = [
+        {"name": "BLOG_THEME", "reason": "target already defines a different value"}
+    ]
+    manual = [
+        {
+            "name": "DATABASE_URL",
+            "reason": "provider-owned or target-owned variable",
+            "target_has_value": False,
+        }
+    ]
+
+    with (
+        patch.object(
+            _dr_adapter,
+            "_load_source_live_variables",
+            return_value={"DEBUG": "true"},
+        ),
+        patch.object(
+            _railway_cli,
+            "set_railway_variables_batch",
+            return_value=(True, []),
+        ) as mocked_set,
+    ):
+        result = _dr_env_sync._execute_portable_env_sync(
+            context,
+            {
+                "portable_candidates": ["DEBUG"],
+                "portable_conflicts": conflicts,
+                "manual_requirements": manual,
+            },
+        )
+
+    assert result == {
+        "status": "manual_required",
+        "copied": ["DEBUG"],
+        "failed": [],
+        "manual_requirements": manual,
+        "portable_conflicts": conflicts,
+    }
+    mocked_set.assert_called_once_with(
+        {"DEBUG": "true"}, service="myapp-target", environment=None
+    )
+
+
+def test_execute_portable_env_sync_failed_batch_stays_partial_with_unresolved() -> None:
+    context = _context()
+    manual = [
+        {"name": "DATABASE_URL", "reason": "provider-owned or target-owned variable"}
+    ]
+
+    with (
+        patch.object(
+            _dr_adapter,
+            "_load_source_live_variables",
+            return_value={"DEBUG": "true"},
+        ),
+        patch.object(
+            _railway_cli,
+            "set_railway_variables_batch",
+            return_value=(False, ["DEBUG"]),
+        ),
+    ):
+        result = _dr_env_sync._execute_portable_env_sync(
+            context,
+            {
+                "portable_candidates": ["DEBUG"],
+                "portable_conflicts": [],
+                "manual_requirements": manual,
+            },
+        )
+
+    assert result == {
+        "status": "partial",
+        "copied": [],
+        "failed": ["DEBUG"],
+        "manual_requirements": manual,
+        "portable_conflicts": [],
+    }
+
+
+def test_execute_portable_env_sync_names_candidates_whose_source_value_vanished() -> (
+    None
+):
+    context = _context()
+
+    with (
+        patch.object(
+            _dr_adapter,
+            "_load_source_live_variables",
+            return_value={"DEBUG": "true"},
+        ),
+        patch.object(
+            _railway_cli,
+            "set_railway_variables_batch",
+            return_value=(True, []),
+        ),
+    ):
+        result = _dr_env_sync._execute_portable_env_sync(
+            context,
+            {
+                "portable_candidates": ["DEBUG", "BLOG_THEME"],
+                "portable_conflicts": [],
+                "manual_requirements": [],
+            },
+        )
+
+    assert result == {
+        "status": "partial",
+        "copied": ["DEBUG"],
+        "failed": ["BLOG_THEME"],
+        "manual_requirements": [],
+        "portable_conflicts": [],
+    }
+
+    with (
+        patch.object(
+            _dr_adapter,
+            "_load_source_live_variables",
+            return_value={},
+        ),
+        patch.object(
+            _railway_cli,
+            "set_railway_variables_batch",
+            return_value=(True, []),
+        ) as mocked_set,
+    ):
+        all_missing = _dr_env_sync._execute_portable_env_sync(
+            context,
+            {
+                "portable_candidates": ["DEBUG"],
+                "portable_conflicts": [],
+                "manual_requirements": [],
+            },
+        )
+
+    assert all_missing == {
+        "status": "partial",
+        "copied": [],
+        "failed": ["DEBUG"],
+        "manual_requirements": [],
+        "portable_conflicts": [],
+    }
+    mocked_set.assert_not_called()
+
+
+def test_build_env_sync_plan_names_portable_key_missing_on_both_sides() -> None:
+    context = replace(_context(), target_runtime_variables={})
+
+    with patch.object(
+        _dr_adapter,
+        "_load_source_live_variables",
+        return_value={"BLOG_THEME": "midnight"},
+    ):
+        plan = _dr_env_sync._build_env_sync_plan(
+            context,
+            {
+                "sidecar_payloads": {
+                    "env-var-manifest.json": {
+                        "status": "ready",
+                        "names": ["DEBUG", "BLOG_THEME"],
+                    }
+                }
+            },
+        )
+
+    assert plan["status"] == "manual_required"
+    assert plan["portable_candidates"] == ["BLOG_THEME"]
+    assert plan["portable_conflicts"] == []
+    assert plan["manual_requirements"] == [
+        {
+            "name": "DEBUG",
+            "reason": "source value is missing",
+            "target_has_value": False,
+        }
+    ]
+
+
+def test_build_env_sync_plan_names_sealed_source_value_as_unreadable() -> None:
+    context = replace(
+        _context(),
+        source_runtime_variables={"DEBUG": None, "BLOG_THEME": "midnight"},
+        target_runtime_variables={},
+    )
+
+    with patch.object(
+        _dr_adapter,
+        "_load_source_live_variables",
+        return_value={"DEBUG": None, "BLOG_THEME": "midnight"},
+    ):
+        plan = _dr_env_sync._build_env_sync_plan(
+            context,
+            {
+                "sidecar_payloads": {
+                    "env-var-manifest.json": {
+                        "status": "ready",
+                        "names": ["DEBUG", "BLOG_THEME"],
+                    }
+                }
+            },
+        )
+
+    assert plan["status"] == "manual_required"
+    assert plan["portable_candidates"] == ["BLOG_THEME"]
+    assert plan["manual_requirements"] == [
+        {
+            "name": "DEBUG",
+            "reason": "source value is unreadable",
+            "target_has_value": False,
+        }
+    ]
+
+
+def test_build_env_sync_plan_conflicts_on_sealed_target_value() -> None:
+    context = replace(_context(), target_runtime_variables={"DEBUG": None})
+
+    with patch.object(
+        _dr_adapter,
+        "_load_source_live_variables",
+        return_value={"DEBUG": "true"},
+    ):
+        plan = _dr_env_sync._build_env_sync_plan(
+            context,
+            {
+                "sidecar_payloads": {
+                    "env-var-manifest.json": {
+                        "status": "ready",
+                        "names": ["DEBUG"],
+                    }
+                }
+            },
+        )
+
+    assert plan["portable_candidates"] == []
+    assert plan["portable_conflicts"] == [
+        {"name": "DEBUG", "reason": "target already defines a different value"}
+    ]
+
+
+def test_execute_portable_env_sync_never_writes_sealed_source_value() -> None:
+    context = _context()
+    manual = [
+        {
+            "name": "DEBUG",
+            "reason": "source value is unreadable",
+            "target_has_value": False,
+        }
+    ]
+
+    with (
+        patch.object(
+            _dr_adapter,
+            "_load_source_live_variables",
+            return_value={"DEBUG": None, "BLOG_THEME": "midnight"},
+        ),
+        patch.object(
+            _railway_cli,
+            "set_railway_variables_batch",
+            return_value=(True, []),
+        ) as mocked_set,
+    ):
+        result = _dr_env_sync._execute_portable_env_sync(
+            context,
+            {
+                "portable_candidates": ["BLOG_THEME"],
+                "portable_conflicts": [],
+                "manual_requirements": manual,
+            },
+        )
+
+    assert result["status"] == "manual_required"
+    assert result["copied"] == ["BLOG_THEME"]
+    mocked_set.assert_called_once_with(
+        {"BLOG_THEME": "midnight"}, service="myapp-target", environment=None
+    )
+
+
+def test_env_sync_sealed_on_both_sides_stays_unresolved_through_receipt() -> None:
+    context = replace(
+        _context(),
+        source_runtime_variables={"DEBUG": None, "BLOG_THEME": "midnight"},
+        target_runtime_variables={"DEBUG": None},
+    )
+
+    with (
+        patch.object(
+            _dr_adapter,
+            "_load_source_live_variables",
+            return_value={"DEBUG": None, "BLOG_THEME": "midnight"},
+        ),
+        patch.object(
+            _railway_cli,
+            "set_railway_variables_batch",
+            return_value=(True, []),
+        ) as mocked_set,
+    ):
+        plan = _dr_env_sync._build_env_sync_plan(
+            context,
+            {
+                "sidecar_payloads": {
+                    "env-var-manifest.json": {
+                        "status": "ready",
+                        "names": ["DEBUG", "BLOG_THEME"],
+                    }
+                }
+            },
+        )
+        result = _dr_env_sync._execute_portable_env_sync(context, plan)
+
+    assert plan["manual_requirements"] == [
+        {
+            "name": "DEBUG",
+            "reason": "source value is sealed on both sides",
+            "target_has_value": True,
+        }
+    ]
+    assert result["status"] == "manual_required"
+    assert result["copied"] == ["BLOG_THEME"]
+    assert [item["name"] for item in result["manual_requirements"]] == ["DEBUG"]
+    mocked_set.assert_called_once_with(
+        {"BLOG_THEME": "midnight"}, service="myapp-target", environment=None
+    )
+
+
+def test_execute_env_vars_sealed_provider_json_names_only_sealed_key() -> None:
+    """The invoked CLI consumes raw Railway JSON through its real loader."""
+    snapshot_report = {
+        "snapshot_id": "snap-123",
+        "sidecar_payloads": {
+            "env-var-manifest.json": {
+                "status": "ready",
+                "names": ["DEBUG", "BLOG_THEME"],
+            }
+        },
+    }
+    runner = CliRunner()
+
+    with (
+        patch("quickscale_cli.commands._dr_context._validate_project_and_docker"),
+        patch.object(_dr_context._theme_validation, "validate_theme_preflight"),
+        patch(
+            "quickscale_cli.commands._dr_context._resolve_project_identity",
+            return_value=ProjectIdentity(slug="myapp", package="myapp"),
+        ),
+        patch.object(
+            _dr_context._railway_api,
+            "_prove_project_service",
+            side_effect=lambda service: ({}, "project-1", f"svc-{service}", service),
+        ),
+        patch.object(
+            _dr_context._railway_api,
+            "_prove_linked_environment",
+            return_value=(
+                {"id": "env-dev", "name": "develop"},
+                "env-dev",
+                "develop",
+                {
+                    "env-dev": {"id": "env-dev", "name": "develop"},
+                    "env-prod": {"id": "env-prod", "name": "production"},
+                },
+            ),
+        ),
+        patch.object(
+            _railway_cli,
+            "run_railway_command",
+            side_effect=[
+                Mock(
+                    returncode=0,
+                    stdout='{"DEBUG": null, "BLOG_THEME": "midnight"}',
+                ),
+                Mock(returncode=0, stdout='{"DEBUG": null}'),
+            ],
+        ) as mocked_run,
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch.object(
+            _railway_cli,
+            "set_railway_variables_batch",
+            return_value=(True, []),
+        ) as mocked_set,
+        patch(
+            "quickscale_cli.commands._dr_adapter._set_rollback_pin",
+            return_value={
+                "rollback_pin": {"active": True, "expires_at": "2026-12-21T00:00:00Z"}
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "railway-develop-to-railway-production",
+                "--snapshot-id",
+                "snap-123",
+                "--source-service",
+                "myapp-develop",
+                "--target-service",
+                "myapp-target",
+                "--source-railway-environment",
+                "develop",
+                "--target-railway-environment",
+                "production",
+                "--env-vars",
+                "--rollback-pin-hours",
+                "6",
+                "--rollback-pin-reason",
+                "sealed-value rehearsal",
+            ],
+        )
+
+    assert result.exit_code == 0, result.output
+    assert mocked_run.call_count == 2
+    mocked_set.assert_called_once_with(
+        {"BLOG_THEME": "midnight"}, service="myapp-target", environment="production"
+    )
+    payload = mocked_record.call_args.kwargs["payload"]
+    assert payload["env_vars"]["status"] == "manual_required"
+    assert payload["env_vars"]["copied"] == ["BLOG_THEME"]
+    assert [item["name"] for item in payload["env_vars"]["manual_requirements"]] == [
+        "DEBUG"
+    ]
+
+
+def test_execute_media_text_shows_sealed_database_refusal() -> None:
+    context = replace(_context(), target_runtime_variables={"DATABASE_URL": None})
+    runner = CliRunner()
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value={"snapshot_id": "snap-123", "sidecar_payloads": {}},
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch.object(_dr_adapter, "_call_adapter") as mocked_adapter,
+        patch("quickscale_cli.commands._dr_adapter._record_verification"),
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+                "--media",
+            ],
+        )
+
+    assert result.exit_code == 1
+    assert "Media: failed" in result.output
+    assert "DATABASE_URL" in result.output
+    assert "sealed and unreadable" in result.output
+    mocked_adapter.assert_not_called()
+
+
+def test_execute_media_receipt_redacts_endpoint_credentials() -> None:
+    """A credential-bearing reported endpoint never reaches receipt or JSON."""
+    runner = CliRunner()
+    context = _context()
+    media_result = {
+        "status": "completed",
+        "copied_count": 1,
+        "target_destination": {
+            "backend": "s3",
+            "bucket_name": "bucket-a",
+            "endpoint_url": "https://user:secret-token@storage.example.com:9000/prefix/?sig=abc",
+            "location": "media",
+        },
+    }
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value={"snapshot_id": "snap-123", "sidecar_payloads": {}},
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch.object(
+            _dr_adapter, "_run_media_sync", return_value=media_result
+        ) as mocked_media,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+                "--media",
+                "--json",
+            ],
+        )
+
+    assert result.exit_code == 0, result.output
+    assert "secret-token" not in result.output
+    assert "sig=abc" not in result.output
+    payload = mocked_record.call_args.kwargs["payload"]
+    assert "secret-token" not in str(payload)
+    assert payload["media_destination"] is None
+    assert payload["media"]["target_destination"] is None
+    mocked_media.assert_called_once_with(context, snapshot_id="snap-123", dry_run=False)
+
+
+def test_build_plan_payload_unprovable_media_destination_is_never_ready() -> None:
+    payload = _dr_report._build_plan_payload(
+        _context(),
+        {"snapshot_id": "snap-123", "sidecar_payloads": {}},
+        database_plan={"status": "ready"},
+        media_plan={
+            "status": "ready",
+            "target_destination": {
+                "backend": "s3",
+                "bucket_name": "bucket-a",
+                "endpoint_url": "https://example.invalid/?sig=sentinel",
+                "location": "",
+            },
+        },
+        env_sync_plan={
+            "status": "ready",
+            "portable_candidates": [],
+            "portable_existing": [],
+            "portable_conflicts": [],
+            "manual_requirements": [],
+            "ignored_count": 0,
+        },
+    )
+
+    assert payload["status"] == "partial"
+    assert payload["media"]["target_destination"] is None
+    assert "sentinel" not in str(payload)
+
+    missing_proof = _dr_report._build_plan_payload(
+        _context(),
+        {"snapshot_id": "snap-123", "sidecar_payloads": {}},
+        database_plan={"status": "ready"},
+        media_plan={"status": "ready", "planned_count": 1},
+        env_sync_plan={
+            "status": "ready",
+            "portable_candidates": [],
+            "portable_existing": [],
+            "portable_conflicts": [],
+            "manual_requirements": [],
+            "ignored_count": 0,
+        },
+    )
+    assert missing_proof["status"] == "partial"
+
+
+def test_execute_resume_carries_media_for_unchanged_ipv6_destination() -> None:
+    ipv6_destination = {
+        "backend": "s3",
+        "bucket_name": "bucket-a",
+        "endpoint_url": "http://[::1]:9000",
+        "location": "",
+    }
+    payload = _matching_execute_payload(
+        {
+            "media": {
+                "status": "completed",
+                "copied_count": 3,
+                "target_destination": dict(ipv6_destination),
+            }
+        }
+    )
+    result, mocked_media, mocked_record = _run_resume_against_prior(
+        payload,
+        _context(),
+        media_return={
+            "status": "ready",
+            "dry_run": True,
+            "target_destination": dict(ipv6_destination),
+        },
+    )
+
+    assert result.exit_code == 0, result.output
+    assert mocked_media.call_count == 1
+    assert mocked_media.call_args.kwargs["dry_run"] is True
+    recorded = mocked_record.call_args.kwargs["payload"]
+    assert recorded["status"] == "completed"
+    assert recorded["media"]["status"] == "completed"
+
+
+def test_run_media_sync_refuses_sealed_storage_credentials() -> None:
+    context = replace(
+        _context(),
+        target_runtime_variables={
+            "QS_STORAGE_BACKEND": "s3",
+            "AWS_STORAGE_BUCKET_NAME": "bucket-a",
+            "AWS_S3_ENDPOINT_URL": "https://storage.example.com",
+            "AWS_S3_REGION_NAME": "eu-west-1",
+            "AWS_ACCESS_KEY_ID": None,
+            "AWS_SECRET_ACCESS_KEY": None,
+        },
+    )
+
+    with (
+        patch.object(_dr_adapter, "_call_adapter") as mocked_adapter,
+        pytest.raises(
+            click.ClickException,
+            match="AWS_ACCESS_KEY_ID.*AWS_SECRET_ACCESS_KEY|sealed",
+        ),
+    ):
+        _dr_adapter._run_media_sync(context, snapshot_id="snap-123", dry_run=False)
+
+    mocked_adapter.assert_not_called()
+
+
+def test_build_plan_payload_mirrors_partial_media_surface_instead_of_ready() -> None:
+    payload = _dr_report._build_plan_payload(
+        _context(),
+        {"snapshot_id": "snap-123", "sidecar_payloads": {}},
+        database_plan={"status": "ready"},
+        media_plan={"status": "partial"},
+        env_sync_plan={
+            "status": "ready",
+            "portable_candidates": [],
+            "portable_existing": [],
+            "portable_conflicts": [],
+            "manual_requirements": [],
+            "ignored_count": 0,
+        },
+    )
+
+    assert payload["status"] == "partial"
+    assert payload["manual_actions"] == []
 
 
 def test_execute_database_restore_runs_production_flow_and_missing_metadata_raises() -> (

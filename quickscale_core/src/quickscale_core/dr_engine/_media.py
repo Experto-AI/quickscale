@@ -458,6 +458,53 @@ def _media_sync_source(
     return _resolve_captured_media_source(snapshot), "snapshot"
 
 
+def _media_target_destination(target_runtime: dict[str, Any]) -> dict[str, Any]:
+    """Report the effective destination the transfer writes media to.
+
+    The endpoint and object-key location come from the constructed
+    storage client itself, so defaults the storage library supplies are
+    reported exactly as the transfer resolves them.
+    """
+    if target_runtime.get("use_s3_compatible"):
+        endpoint_url: Any = None
+        location: Any = ""
+        storage = target_runtime.get("storage")
+        try:
+            endpoint_url = storage.connection.meta.client.meta.endpoint_url
+            location = storage.location
+        except Exception:  # noqa: BLE001 - destination proof stays unprovable
+            endpoint_url = None
+            location = ""
+        # The sync result is serialized by public and bridge JSON
+        # commands: a credential-bearing endpoint form (userinfo, query
+        # or fragment) must never leave this process, and the transfer
+        # cannot resolve that form anyway, so the proof stays unprovable.
+        if isinstance(endpoint_url, str):
+            try:
+                from urllib.parse import urlparse
+
+                parsed = urlparse(endpoint_url)
+                if (
+                    parsed.query
+                    or parsed.fragment
+                    or parsed.username is not None
+                    or parsed.password is not None
+                ):
+                    endpoint_url = None
+            except ValueError:
+                endpoint_url = None
+        return {
+            "backend": str(target_runtime.get("backend") or ""),
+            "bucket_name": str(target_runtime.get("bucket_name") or ""),
+            "endpoint_url": endpoint_url if isinstance(endpoint_url, str) else None,
+            "location": location if isinstance(location, str) else "",
+        }
+    return {
+        "backend": str(target_runtime.get("backend") or ""),
+        "media_root": str(target_runtime.get("media_root") or ""),
+    }
+
+
 def _media_sync_counts(
     inventory: list[Any],
     *,
@@ -599,6 +646,7 @@ def sync_backup_snapshot_media(
             "planned_count": planned_count,
             "copied_count": copied_count,
             "missing_paths": missing_paths,
+            "target_destination": _media_target_destination(target_runtime),
         }
 
     if dry_run:

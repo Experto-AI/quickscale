@@ -575,12 +575,15 @@ def fix_poetry_lock() -> tuple[bool, str]:
 def get_railway_variables(
     service: str | None = None,
     environment: str | None = None,
-) -> dict[str, str] | None:
+) -> dict[str, str | None] | None:
     """
     Get all environment variables for a Railway service.
 
     Tries JSON output first (--json flag) for reliable structured parsing,
     then falls back to KEY=VALUE line parsing for older CLI versions.
+    JSON ``null`` values (sealed variables whose values the CLI cannot
+    read) are preserved as ``None`` so callers can distinguish an
+    unreadable value from a readable string.
 
     Args:
     ----
@@ -705,7 +708,7 @@ def get_railway_variable_definition(
 
 def _get_railway_variables_json(
     base_cmd: list[str],
-) -> dict[str, str] | None:
+) -> dict[str, str | None] | None:
     """Try to get variables using Railway CLI --json flag.
 
     Args:
@@ -728,9 +731,11 @@ def _get_railway_variables_json(
                 "Railway CLI returned success but JSON output could not be "
                 "parsed. Output format may have changed."
             )
-        # Railway JSON output can be a dict of {key: value} or a list of objects
+        # Railway JSON output can be a dict of {key: value} or a list of objects.
+        # Sealed variables arrive as JSON null: preserve None instead of
+        # stringifying it into a readable-looking "None" value.
         if isinstance(data, dict):
-            return {k: str(v) for k, v in data.items()}
+            return {k: (None if v is None else str(v)) for k, v in data.items()}
         if isinstance(data, list):
             if not data:
                 return {}
@@ -743,7 +748,12 @@ def _get_railway_variables_json(
                     f"unrecognized entries ({len(data)} received). "
                     "Output format may have changed."
                 )
-            return {str(item["name"]): str(item["value"]) for item in data}
+            return {
+                str(item["name"]): (
+                    None if item["value"] is None else str(item["value"])
+                )
+                for item in data
+            }
         raise ValueError(
             f"Railway CLI returned success but output format is unrecognized "
             f"(expected dict or list, got {type(data).__name__}). "

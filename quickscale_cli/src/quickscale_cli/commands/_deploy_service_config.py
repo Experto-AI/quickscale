@@ -69,7 +69,7 @@ def runtime_database_url(postgres_service: str, password: str) -> str:
     )
 
 
-def _existing_service_variables(app_service: str) -> dict[str, str]:
+def _existing_service_variables(app_service: str) -> dict[str, str | None]:
     """Return the app service's current Railway variables or fail hard."""
     try:
         variables = _railway_project.get_railway_variables(app_service)
@@ -85,7 +85,7 @@ def _existing_service_variables(app_service: str) -> dict[str, str]:
 
 
 def _refuse_retired_service_variables(
-    existing: dict[str, str] | None,
+    existing: Mapping[str, str | None] | None,
 ) -> None:
     """Refuse a service whose Railway variable map carries a retired name.
 
@@ -102,10 +102,10 @@ def _refuse_retired_service_variables(
     if not existing:
         return
     legacy_variables = [
-        name for name in _LEGACY_RUNTIME_ROLE_VARIABLES if existing.get(name)
+        name for name in _LEGACY_RUNTIME_ROLE_VARIABLES if name in existing
     ]
-    current_variables = existing.get("QS_RUNTIME_DB_URL") or existing.get(
-        "QS_RUNTIME_DB_PASSWORD"
+    current_variables = (
+        "QS_RUNTIME_DB_URL" in existing or "QS_RUNTIME_DB_PASSWORD" in existing
     )
     if legacy_variables and not current_variables:
         raise click.ClickException(
@@ -117,7 +117,11 @@ def _refuse_retired_service_variables(
             "see docs/deployment/railway.md."
         )
     try:
-        require_no_retired_env_vars(environ=existing)
+        # The retired-name check reads names only, never values, so a
+        # sealed (None) value blanks to "" without losing its presence.
+        require_no_retired_env_vars(
+            environ={name: value or "" for name, value in existing.items()}
+        )
     except _ConfigurationError as exc:
         raise click.ClickException(
             f"{exc} STOP before deleting retired Railway variables: "
@@ -155,7 +159,7 @@ def _module_credential_variables(
 
 def _local_media_without_allowance(
     module_options: Mapping[str, Mapping[str, Any] | None],
-    service_variables: Mapping[str, str],
+    service_variables: Mapping[str, str | None],
 ) -> bool:
     """Return whether production serving would refuse container-local media.
 
@@ -168,14 +172,14 @@ def _local_media_without_allowance(
         resolved = resolve_manifest_module_options("storage", options)
         if resolved.get("enabled") is not False and resolved.get("backend") != "local":
             return False
-    allowance = service_variables.get(ALLOW_LOCAL_MEDIA_ENV_VAR, "")
+    allowance = str(service_variables.get(ALLOW_LOCAL_MEDIA_ENV_VAR) or "")
     return allowance.strip().lower() not in _DECOUPLE_TRUE_VALUES
 
 
 def _refuse_unbootable_service_configuration(
     app_service: str,
     module_options: Mapping[str, Mapping[str, Any] | None],
-    service_variables: Mapping[str, str],
+    service_variables: Mapping[str, str | None],
     *,
     link: _railway_api.RailwayLink,
     retry_flags: str = "",
@@ -188,10 +192,20 @@ def _refuse_unbootable_service_configuration(
     crash loop, one module at a time, so the deploy names every gap up front
     with the command that closes it.
     """
+
+    def _credential_missing(variable: str) -> bool:
+        # A sealed value (None) is present on the service and readable by
+        # the serving process: only presence matters at boot, so it is
+        # not missing. An absent name or a blank readable value is.
+        if variable not in service_variables:
+            return True
+        value = service_variables[variable]
+        return isinstance(value, str) and not value.strip()
+
     missing = [
         (module, variable)
         for module, variable in _module_credential_variables(module_options)
-        if not str(service_variables.get(variable) or "").strip()
+        if _credential_missing(variable)
     ]
     local_media = _local_media_without_allowance(module_options, service_variables)
     if not missing and not local_media:
@@ -225,8 +239,45 @@ def _refuse_unbootable_service_configuration(
     raise click.ClickException("\n".join(lines))
 
 
+_SEALED_REDEPLOY_SETTINGS = (
+    "DJANGO_SETTINGS_MODULE",
+    "SECRET_KEY",
+    "QS_RUNTIME_DB_PASSWORD",
+    "QS_RUNTIME_DB_URL",
+)
+
+
+def _refuse_sealed_deploy_settings(
+    existing_vars: Mapping[str, str | None] | None,
+) -> None:
+    """Refuse a redeploy whose required readable settings are sealed.
+
+    Classified on the initial live read, before any remote mutation:
+    redeploy must read these settings to preserve them, and a sealed
+    (present but unreadable, ``None``) value cannot be preserved by
+    regenerating or deriving a replacement. Presence-only checks
+    elsewhere (retired names, bootability credentials, verification)
+    keep treating sealed values as present.
+    """
+    if not existing_vars:
+        return
+    sealed = [
+        name
+        for name in _SEALED_REDEPLOY_SETTINGS
+        if name in existing_vars and existing_vars[name] is None
+    ]
+    if sealed:
+        raise click.ClickException(
+            "The service carries sealed (unreadable) setting(s): "
+            f"{', '.join(sealed)}. Their current values cannot be read to "
+            "preserve them across a redeploy. Unseal each variable or "
+            "replace it with a readable value, then re-run the deploy; "
+            "nothing was changed on the service."
+        )
+
+
 def _runtime_role_variables(
-    postgres_service: str, existing: dict[str, str]
+    postgres_service: str, existing: Mapping[str, str | None]
 ) -> dict[str, str]:
     """Return the runtime-role variables to set, honouring what already exists.
 
@@ -235,8 +286,29 @@ def _runtime_role_variables(
     - ``QS_RUNTIME_DB_PASSWORD`` already set: it is reused, so a re-deploy never
       rotates the password underneath the container still serving traffic.
     - Otherwise a new URL-safe (hex) password is generated.
+    - A sealed (present but unreadable, ``None``) password or URL refuses
+      before any write: reusing it is impossible and replacing it would
+      rotate the live role password or overwrite an operator-managed URL.
     """
     _refuse_retired_service_variables(existing)
+    if (
+        "QS_RUNTIME_DB_PASSWORD" in existing
+        and existing["QS_RUNTIME_DB_PASSWORD"] is None
+    ):
+        raise click.ClickException(
+            "QS_RUNTIME_DB_PASSWORD is set on the service but sealed, so "
+            "its value cannot be read to reuse it. Unseal the variable "
+            "(or rotate the database role password deliberately) and "
+            "re-run the deploy; replacing it silently would rotate the "
+            "live role password."
+        )
+    if "QS_RUNTIME_DB_URL" in existing and existing["QS_RUNTIME_DB_URL"] is None:
+        raise click.ClickException(
+            "QS_RUNTIME_DB_URL is set on the service but sealed, so its "
+            "value cannot be read to prove it matches the runtime role. "
+            "Unseal the variable or replace it with a readable "
+            "operator-managed URL, then re-run the deploy."
+        )
     if existing.get("QS_RUNTIME_DB_URL") and not existing.get("QS_RUNTIME_DB_PASSWORD"):
         return {}
     password = existing.get("QS_RUNTIME_DB_PASSWORD") or secrets.token_hex(24)
@@ -251,7 +323,7 @@ def _configure_env_vars_step(
     app_service: str,
     domain_name: str | None,
     postgres_service: str = "Postgres",
-    existing_vars: dict[str, str] | None = None,
+    existing_vars: Mapping[str, str | None] | None = None,
     settings_package: str | None = None,
     verify: Callable[[], None] | None = None,
 ) -> None:
@@ -271,8 +343,26 @@ def _configure_env_vars_step(
     click.echo("💡 Setting all variables at once to minimize deployments")
 
     # DJANGO_SETTINGS_MODULE must name the project's own package; deriving it
-    # from the service name breaks projects whose package differs.
-    settings_module = existing_vars.get("DJANGO_SETTINGS_MODULE", "").strip()
+    # from the service name breaks projects whose package differs. A sealed
+    # existing value cannot be read to keep it, and deriving a replacement
+    # would silently change the settings module the service boots with.
+    if (
+        "DJANGO_SETTINGS_MODULE" in existing_vars
+        and existing_vars["DJANGO_SETTINGS_MODULE"] is None
+    ):
+        raise click.ClickException(
+            "DJANGO_SETTINGS_MODULE is set on the service but sealed, so "
+            "its existing value cannot be read to preserve it. Unseal the "
+            "variable or set it to a readable value, then re-run the deploy."
+        )
+    if "SECRET_KEY" in existing_vars and existing_vars["SECRET_KEY"] is None:
+        raise click.ClickException(
+            "SECRET_KEY is set on the service but sealed, so its existing "
+            "value cannot be read to reuse it. Unseal the variable (or "
+            "rotate it deliberately) and re-run the deploy; generating a "
+            "replacement would invalidate existing sessions."
+        )
+    settings_module = str(existing_vars.get("DJANGO_SETTINGS_MODULE") or "").strip()
     if not settings_module:
         package = settings_package or app_service.replace("-", "_")
         settings_module = f"{package}.settings.production"
@@ -1132,19 +1222,26 @@ def _verify_deployment_step(app_service: str) -> bool:
     missing_vars: list[str] = []
     present_vars: list[tuple[str, str]] = []
     for var in required_vars:
-        if var in deployed_vars and deployed_vars[var]:
-            if var == "SECRET_KEY":
-                present_vars.append((var, "<set>"))
-            elif var == "DATABASE_URL":
-                present_vars.append((var, "<linked to PostgreSQL>"))
-                database_url_present = True
+        # A sealed variable reads back as None: the provider reports the
+        # name present with an unreadable value, which proves presence
+        # exactly as a readable value did before sealed reads existed.
+        # An absent name or a blank readable value proves nothing.
+        if var not in deployed_vars or deployed_vars[var] == "":
+            missing_vars.append(var)
+            continue
+        if var == "SECRET_KEY":
+            present_vars.append((var, "<set>"))
+        elif var == "DATABASE_URL":
+            present_vars.append((var, "<linked to PostgreSQL>"))
+            database_url_present = True
+        else:
+            value = deployed_vars[var]
+            if value is None:
+                present_vars.append((var, "<sealed>"))
             else:
-                value = deployed_vars[var]
                 if len(value) > 50:
                     value = value[:50] + "..."
                 present_vars.append((var, value))
-        else:
-            missing_vars.append(var)
 
     if not missing_vars:
         click.secho("✅ Environment variables verified", fg="green")

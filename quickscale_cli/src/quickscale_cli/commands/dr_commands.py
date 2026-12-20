@@ -475,6 +475,49 @@ def execute(
         raise click.ClickException(
             "Cannot resume execute because no prior execute record is stored for this route and snapshot."
         )
+    if resume and latest_execute_record is not None:
+        # Bind carried results to this run's snapshot/route/source/target
+        # before surface selection, the rollback-pin write, or execution.
+        _dr_report._require_execute_record_identity(
+            context,
+            latest_execute_record,
+            snapshot_id=snapshot_id,
+        )
+        # A carried completed media surface is evidence about the object
+        # store it copied into. Prove that store still resolves to the
+        # recorded destination through a read-only dry-run sync before
+        # any effect; a dry run that cannot resolve its destination
+        # refuses here with the adapter's own diagnostic.
+        latest_payload = latest_execute_record.get("payload")
+        carried_media = (
+            latest_payload.get("media") if isinstance(latest_payload, dict) else None
+        )
+        if (
+            isinstance(carried_media, dict)
+            and str(carried_media.get("status") or "").strip() == "completed"
+        ):
+            if _dr_report._endpoint_form_unresolvable(
+                context.target_runtime_variables.get("AWS_S3_ENDPOINT_URL")
+            ):
+                raise click.ClickException(
+                    "Cannot resume execute because the latest execute record's "
+                    "media_destination does not match this run; refusing to carry "
+                    "its results over. Reconcile the current target state by hand "
+                    "first, then start a fresh execute without --resume for "
+                    "deliberately selected surfaces; never repeat a completed "
+                    "database restore from a refused receipt."
+                )
+            dry_run_result = _dr_adapter._run_media_sync(
+                context,
+                snapshot_id=snapshot_id,
+                dry_run=True,
+            )
+            _dr_report._require_media_destination_match(
+                latest_execute_record,
+                dry_run_result.get("target_destination")
+                if isinstance(dry_run_result, dict)
+                else None,
+            )
     selected_surfaces = _dr_report._resolve_execute_surface_selection(
         latest_execute_record=latest_execute_record,
         database=database,
@@ -517,13 +560,16 @@ def execute(
             "environment": context.route.source_environment,
             "service": context.source_service,
             "railway_environment": context.source_railway_environment,
+            "endpoint": context.source_endpoint,
         },
         "target": {
             "environment": context.route.target_environment,
             "service": context.target_service,
             "railway_environment": context.target_railway_environment,
+            "endpoint": context.target_endpoint,
         },
         "rollback_pin": rollback_pin,
+        "media_destination": None,
         "env_vars": {"status": "skipped"},
         "database": {"status": "skipped"},
         "media": {"status": "skipped"},
@@ -544,6 +590,21 @@ def execute(
         source_lost_confirmation=source_lost_confirmation,
     )
     _mark_partial_execute_payload(execute_payload)
+    # The media surface reports its effective destination verbatim; the
+    # receipt stores only the normalized nonsecret proof, in both the
+    # surface payload and the top-level destination field.
+    media_surface = execute_payload.get("media")
+    if isinstance(media_surface, dict) and "target_destination" in media_surface:
+        media_surface = {
+            **media_surface,
+            "target_destination": _dr_report._normalize_media_destination(
+                media_surface.get("target_destination")
+            ),
+        }
+        execute_payload["media"] = media_surface
+    execute_payload["media_destination"] = _dr_report._media_destination_from_surface(
+        execute_payload.get("media")
+    )
 
     _dr_adapter._record_verification(
         context,

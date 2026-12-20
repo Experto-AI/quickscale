@@ -335,7 +335,7 @@ quickscale dr execute \
   --rollback-pin-reason "pre-production cutover"
 ```
 
-Resume a partial execute from the latest stored verification record for the same route and snapshot:
+Resume a partial execute from the latest stored verification record for the same snapshot, route, source and target:
 
 ```bash
 quickscale dr execute \
@@ -346,6 +346,8 @@ quickscale dr execute \
   --resume
 ```
 
+`--resume` selects the same effective endpoints the recorded execute used: the same source and target services and the same effective Railway environments. A completed media surface also requires the recorded object-store destination (backend, bucket, effective endpoint and object-key location as the transfer resolves them) to match the destination a fresh dry run resolves now; a repointed bucket refuses the resume instead of crediting the new store with the old copy. An explicit `--source-railway-environment` or `--target-railway-environment` value records that environment; omitting the flag records the environment linked at execution time, resolved when the command builds its context. A receipt recorded for a different snapshot, route, source or target, or a receipt from before effective environments were recorded, refuses `--resume` before any surface or rollback-pin effect. Reconcile a refused receipt by checking the current target state by hand and starting a fresh `dr execute` without `--resume` for the deliberately selected surfaces; a completed database restore is never repeated blindly from a refused receipt.
+
 ### Operational model
 
 - DR commands drive Django work through `manage.py` inside the local backend container
@@ -354,7 +356,7 @@ quickscale dr execute \
 - A DR snapshot restore runs its forward migration as a fresh privileged command bound to the restored target; the post-restore system check stays on the restricted serving connection
 - Media sync is source-side and follows the stored media manifest rather than turning media into a second restore path; a routed media sync takes its lifecycle lock on the target service's database URL when the target variables provide one, so a private-only target database refuses the sync instead of locking the source database
 - Environment-variable sync is conservative: only portable variables are copied automatically, while provider-owned, target-owned, and sensitive keys are reported as manual actions
-- `quickscale dr execute --resume` uses the latest stored execute record for the same route and `snapshot_id` to skip completed work and retry only incomplete, failed, partial, or manual-required surfaces
+- `quickscale dr execute --resume` uses the latest stored execute record for the same snapshot, route, source and target to skip completed work and retry only incomplete, failed, partial, or manual-required surfaces; a receipt whose snapshot, route, source or target does not match the current run refuses the resume before any effect; an env surface recorded `completed` while still listing unresolved conflicts or manual requirements counts as manual-required follow-up instead of completed work
 - `quickscale dr execute` stores and prints the same aggregated report in both output modes and reports failure when a selected surface ends `failed` or `partial`; completed surfaces and intentional skips keep their success status, except a completed database surface carrying a `post_restore_check_failed` warning, which fails the initial run (aggregate `partial`, nonzero exit) while staying `completed` for resume; on resume the carried warning keeps the aggregate `partial` but the resume exits `0` when its retried surfaces succeed, because no new check ran; and a `manual_required` surface remains a reported follow-up; a receipt error reports failure without printing the aggregated report, and the [CLI command contract](../technical/implementation_contract.md#cli-command-matrix) owns this exit behavior
 - Verification reports for `plan` and `execute` are stored per snapshot and can be reviewed with `quickscale dr report`
 

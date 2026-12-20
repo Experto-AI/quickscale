@@ -697,7 +697,7 @@ quickscale dr execute \
   --rollback-pin-reason "pre-production cutover"
 ```
 
-Resume the latest partial execute record for the same route and snapshot:
+Resume the latest partial execute record for the same snapshot, route, source and target:
 
 ```bash
 quickscale dr execute \
@@ -715,7 +715,8 @@ Execution rules to remember:
 - `snapshot_id` is the public stored-snapshot locator for DR workflows
 - Database restore and media sync remain separate operational surfaces
 - Media sync is source-side rather than a second restore path
-- `quickscale dr execute --resume` uses stored verification records to skip completed work and retry only incomplete, failed, partial, or manual-required surfaces
+- `quickscale dr execute --resume` uses stored verification records for the same snapshot, route, source and target to skip completed work and retry only incomplete, failed, partial, or manual-required surfaces; a receipt recorded for a different identity refuses the resume before any effect, and the operator reconciles the target by hand before a fresh execute without `--resume`
+- `--resume` requires the same effective source and target endpoints as the recorded execute: the same services and the same effective Railway environments (an explicit `--source-railway-environment`/`--target-railway-environment`, or the environment linked when the recorded execute ran, resolved when the command builds its context); a completed media surface also requires the recorded object-store destination (backend, bucket, effective endpoint and object-key location as the transfer resolves them) to match a fresh dry run's destination
 - A selected surface that ends `failed` or `partial` makes `quickscale dr execute` report failure after it stores and prints the same human or JSON report; a completed surface and an intentional skip (not selected, or already completed during `--resume`) keep their success status, except a completed database surface carrying a `post_restore_check_failed` warning, which fails the run (aggregate `partial`, nonzero exit, remaining surfaces stop) while the surface itself stays `completed` so resume never re-runs the replacement — on that later resume the carried warning keeps the aggregate `partial` but the resume exits `0` when its retried surfaces succeed, because no new check ran; and a `manual_required` surface stays a reported follow-up rather than a command failure; if the verification report cannot be recorded, the command reports failure without printing the aggregated report, and the [CLI command contract](implementation_contract.md#cli-command-matrix) owns this exit behavior
 - Railway-target `--media` requires the `storage` module backed by external object storage; Railway container disk is not a durable media target
 - Raw secret values are never persisted into snapshot sidecars

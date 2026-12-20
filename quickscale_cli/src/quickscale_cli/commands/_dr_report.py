@@ -10,6 +10,7 @@ from __future__ import annotations
 from copy import deepcopy
 import json
 from typing import Any
+from urllib.parse import urlparse
 
 import click
 
@@ -35,12 +36,53 @@ def _build_plan_payload(
     media_plan: dict[str, Any],
     env_sync_plan: dict[str, Any],
 ) -> dict[str, Any]:
+    # A missing destination proof is as unprovable as an invalid one: a
+    # pre-change backend that reports no destination cannot make the
+    # plan ready.
+    media_destination_unprovable = "target_destination" not in media_plan
+    if "target_destination" in media_plan:
+        # Plan receipts persist the media surface too: store only the
+        # normalized nonsecret destination proof there as well. A media
+        # destination the transfer cannot resolve (normalizes to None)
+        # can never make the plan ready, even when the dry run itself
+        # reported ready without uploading.
+        normalized_destination = _normalize_media_destination(
+            media_plan.get("target_destination")
+        )
+        media_destination_unprovable = normalized_destination is None
+        media_plan = {
+            **media_plan,
+            "target_destination": normalized_destination,
+        }
     sidecar_payloads = snapshot_report.get("sidecar_payloads") or {}
     release_metadata = sidecar_payloads.get(_primitives._RELEASE_METADATA_FILENAME, {})
     manual_actions = [
         item["name"] for item in env_sync_plan.get("manual_requirements", [])
     ] + [item["name"] for item in env_sync_plan.get("portable_conflicts", [])]
-    status = "ready" if not manual_actions else "manual_required"
+    blocking_surface_status = next(
+        (
+            surface_status
+            for surface_status in (
+                str(database_plan.get("status") or "").strip(),
+                str(media_plan.get("status") or "").strip(),
+            )
+            if surface_status in {"failed", "partial", "unavailable"}
+        ),
+        "",
+    )
+    if str(env_sync_plan.get("status") or "").strip() == "unavailable":
+        # An unavailable env manifest has empty conflict/manual lists, so
+        # deriving readiness from those lists alone would read ready while
+        # execution of the same plan fails the surface.
+        status = "unavailable"
+    elif blocking_surface_status:
+        status = blocking_surface_status
+    elif manual_actions:
+        status = "manual_required"
+    elif media_destination_unprovable:
+        status = "partial"
+    else:
+        status = "ready"
 
     return {
         "status": status,
@@ -50,11 +92,13 @@ def _build_plan_payload(
             "environment": context.route.source_environment,
             "service": context.source_service,
             "railway_environment": context.source_railway_environment,
+            "endpoint": context.source_endpoint,
         },
         "target": {
             "environment": context.route.target_environment,
             "service": context.target_service,
             "railway_environment": context.target_railway_environment,
+            "endpoint": context.target_endpoint,
         },
         "database": database_plan,
         "media": media_plan,
@@ -84,6 +128,23 @@ def _latest_route_phase_record(
     return record if isinstance(record, dict) else None
 
 
+def _env_completion_contradicted(surface_payload: dict[str, Any]) -> bool:
+    """Whether a ``completed`` env receipt still lists unresolved keys.
+
+    Receipts recorded before successful copies stopped reading
+    ``completed`` can carry conflicts or manual requirements beside that
+    status. The status string alone is not completion evidence for such
+    a receipt: selection, skipping and carried output must all treat it
+    as follow-up work instead of crediting the surface as done.
+    """
+    if str(surface_payload.get("status") or "").strip() != "completed":
+        return False
+    return bool(
+        surface_payload.get("manual_requirements")
+        or surface_payload.get("portable_conflicts")
+    )
+
+
 def _latest_execute_surface_statuses(
     latest_execute_record: dict[str, Any] | None,
 ) -> dict[str, str]:
@@ -99,6 +160,9 @@ def _latest_execute_surface_statuses(
     for surface_name in _DR_EXECUTE_SURFACES:
         surface_payload = payload.get(surface_name)
         if not isinstance(surface_payload, dict):
+            continue
+        if surface_name == "env_vars" and _env_completion_contradicted(surface_payload):
+            statuses[surface_name] = "manual_required"
             continue
         statuses[surface_name] = str(surface_payload.get("status") or "").strip()
     return statuses
@@ -119,8 +183,179 @@ def _latest_execute_surface_payloads(
     for surface_name in _DR_EXECUTE_SURFACES:
         surface_payload = payload.get(surface_name)
         if isinstance(surface_payload, dict):
-            carried_payloads[surface_name] = deepcopy(surface_payload)
+            carried = deepcopy(surface_payload)
+            if surface_name == "env_vars" and _env_completion_contradicted(carried):
+                carried["status"] = "manual_required"
+            carried_payloads[surface_name] = carried
     return carried_payloads
+
+
+def _normalize_media_destination(raw: Any) -> dict[str, str] | None:
+    """Reduce a transfer-reported media destination to its nonsecret proof.
+
+    The destination comes from the transfer's own resolved storage
+    (endpoint and key location as the constructed client reports them),
+    never from settings re-derived here. The endpoint is reduced to
+    scheme, host, port and path; a reported endpoint carrying userinfo,
+    a query or a fragment proves no destination at all, because the
+    transfer cannot resolve that form.
+    """
+    if not isinstance(raw, dict):
+        return None
+    backend = str(raw.get("backend") or "").strip().lower()
+    if backend in {"filesystem", "file"}:
+        backend = "local"
+    if backend == "local":
+        media_root = str(raw.get("media_root") or "").strip()
+        if not media_root:
+            return None
+        return {"backend": "local", "media_root": media_root}
+    if backend not in {"s3", "r2"}:
+        return None
+    bucket_name = str(raw.get("bucket_name") or "").strip()
+    endpoint_raw = raw.get("endpoint_url")
+    if not bucket_name or not isinstance(endpoint_raw, str) or not endpoint_raw.strip():
+        return None
+    try:
+        parsed = urlparse(endpoint_raw.strip())
+        hostname = parsed.hostname
+        port = parsed.port
+        has_credentials_form = bool(
+            parsed.query or parsed.fragment or parsed.username or parsed.password
+        )
+    except ValueError:
+        return None
+    if has_credentials_form:
+        # A query/fragment/userinfo-bearing endpoint is a form the S3
+        # client cannot resolve for uploads; stripping it would invent
+        # proof for a different destination than the configured one.
+        return None
+    if not hostname:
+        return None
+    scheme = (parsed.scheme or "https").lower()
+    port_part = f":{port}" if port else ""
+    path_part = parsed.path.rstrip("/")
+    host_part = f"[{hostname.lower()}]" if ":" in hostname else hostname.lower()
+    return {
+        "backend": backend,
+        "bucket_name": bucket_name,
+        "endpoint_url": f"{scheme}://{host_part}{port_part}{path_part}",
+        "location": str(raw.get("location") or "").strip().strip("/"),
+    }
+
+
+def _media_destination_from_surface(media_payload: Any) -> dict[str, str] | None:
+    """Return the normalized destination a media surface result reported."""
+    if not isinstance(media_payload, dict):
+        return None
+    return _normalize_media_destination(media_payload.get("target_destination"))
+
+
+def _endpoint_form_unresolvable(configured_endpoint: object) -> bool:
+    """Whether a configured endpoint has a form the S3 client cannot resolve.
+
+    Query, fragment and userinfo components make the transfer's endpoint
+    resolution fail, even though a dry run that never uploads can report
+    ready. Such a configuration proves no destination for resume.
+    """
+    if not isinstance(configured_endpoint, str) or not configured_endpoint.strip():
+        return False
+    try:
+        parsed = urlparse(configured_endpoint.strip())
+        return bool(
+            parsed.query or parsed.fragment or parsed.username or parsed.password
+        )
+    except ValueError:
+        return True
+
+
+def _require_media_destination_match(
+    latest_execute_record: dict[str, Any],
+    current_destination_raw: Any,
+) -> None:
+    """Refuse carried media completion the current destination cannot prove.
+
+    ``current_destination_raw`` is the destination a fresh dry-run media
+    sync just resolved through the transfer's own storage selection, so
+    both sides of the comparison are observed by the transfer itself.
+    """
+    payload = latest_execute_record.get("payload")
+    recorded = (
+        _media_destination_from_surface(payload.get("media"))
+        if isinstance(payload, dict)
+        else None
+    )
+    current = _normalize_media_destination(current_destination_raw)
+    if recorded is None or current is None or recorded != current:
+        raise click.ClickException(
+            "Cannot resume execute because the latest execute record's "
+            "media_destination does not match this run; refusing to carry "
+            "its results over. Reconcile the current target state by hand "
+            "first, then start a fresh execute without --resume for "
+            "deliberately selected surfaces; never repeat a completed "
+            "database restore from a refused receipt."
+        )
+
+
+def _require_execute_record_identity(
+    context: DisasterRecoveryContext,
+    latest_execute_record: dict[str, Any],
+    *,
+    snapshot_id: str,
+) -> None:
+    """Refuse resume when the stored receipt does not prove this run's identity.
+
+    A carried execute result is evidence about the snapshot, route, source
+    and target it was recorded against. Resuming under a different snapshot
+    or destination must refuse before any effect instead of crediting the
+    earlier run's completed surfaces to the new destination, and a receipt
+    that omits its identity proves nothing about this run.
+    """
+    payload = latest_execute_record.get("payload")
+    if not isinstance(payload, dict):
+        raise click.ClickException(
+            "Cannot resume execute because the latest execute record does not "
+            "contain a structured payload."
+        )
+
+    def _refuse(field: str) -> click.ClickException:
+        return click.ClickException(
+            f"Cannot resume execute because the latest execute record's {field} "
+            "does not match this run; refusing to carry its results over. "
+            "Reconcile the current target state by hand first, then start a "
+            "fresh execute without --resume for deliberately selected "
+            "surfaces; never repeat a completed database restore from a "
+            "refused receipt."
+        )
+
+    if payload.get("snapshot_id") != snapshot_id:
+        raise _refuse("snapshot_id")
+    if payload.get("route") != context.route.label:
+        raise _refuse("route")
+    expected_source = {
+        "environment": context.route.source_environment,
+        "service": context.source_service,
+        "railway_environment": context.source_railway_environment,
+        "endpoint": context.source_endpoint,
+    }
+    if payload.get("source") != expected_source:
+        raise _refuse("source")
+    expected_target = {
+        "environment": context.route.target_environment,
+        "service": context.target_service,
+        "railway_environment": context.target_railway_environment,
+        "endpoint": context.target_endpoint,
+    }
+    if payload.get("target") != expected_target:
+        raise _refuse("target")
+    if not any(
+        isinstance(payload.get(surface_name), dict)
+        for surface_name in _DR_EXECUTE_SURFACES
+    ):
+        raise click.ClickException(
+            "Cannot resume execute because the latest execute record does not "
+            "contain any surface results."
+        )
 
 
 def _resolve_execute_surface_selection(
@@ -160,12 +395,18 @@ def _resolve_execute_surface_selection(
             "Cannot resume execute because the latest execute record does not contain a structured payload."
         )
 
+    def _effective_status(surface_name: str) -> str:
+        surface_payload = payload.get(surface_name)
+        if not isinstance(surface_payload, dict):
+            return ""
+        if surface_name == "env_vars" and _env_completion_contradicted(surface_payload):
+            return "manual_required"
+        return str(surface_payload.get("status") or "").strip()
+
     return tuple(
         surface_name
         for surface_name in _DR_EXECUTE_SURFACES
-        if isinstance(payload.get(surface_name), dict)
-        and str(payload[surface_name].get("status") or "").strip()
-        in _DR_EXECUTE_RETRYABLE_STATUSES
+        if _effective_status(surface_name) in _DR_EXECUTE_RETRYABLE_STATUSES
     )
 
 

@@ -1352,6 +1352,12 @@ class TestMediaSyncOrchestration:
             "planned_count": 2,
             "copied_count": 0,
             "missing_paths": ["missing.jpg"],
+            "target_destination": {
+                "backend": "railway",
+                "bucket_name": "",
+                "endpoint_url": None,
+                "location": "",
+            },
         }
         copier.assert_not_called()
 
@@ -1403,6 +1409,55 @@ class TestMediaSyncOrchestration:
             call(relative_path="a", source_runtime=source, target_runtime=target),
             call(relative_path="b", source_runtime=source, target_runtime=target),
         ]
+
+    def test_target_destination_never_emits_credential_bearing_endpoint(self) -> None:
+        """A query-bearing reported endpoint proves no destination."""
+        storage = SimpleNamespace(
+            location="media",
+            connection=SimpleNamespace(
+                meta=SimpleNamespace(
+                    client=SimpleNamespace(
+                        meta=SimpleNamespace(
+                            endpoint_url="https://storage.example.com/?sig=sentinel"
+                        )
+                    )
+                )
+            ),
+        )
+        destination = _media._media_target_destination(
+            {
+                "backend": "s3",
+                "use_s3_compatible": True,
+                "storage": storage,
+                "bucket_name": "bucket-a",
+            }
+        )
+
+        assert destination["endpoint_url"] is None
+        assert "sentinel" not in str(destination)
+
+        password_only_storage = SimpleNamespace(
+            location="media",
+            connection=SimpleNamespace(
+                meta=SimpleNamespace(
+                    client=SimpleNamespace(
+                        meta=SimpleNamespace(
+                            endpoint_url="https://:sentinel@storage.example.com"
+                        )
+                    )
+                )
+            ),
+        )
+        password_only = _media._media_target_destination(
+            {
+                "backend": "s3",
+                "use_s3_compatible": True,
+                "storage": password_only_storage,
+                "bucket_name": "bucket-a",
+            }
+        )
+        assert password_only["endpoint_url"] is None
+        assert "sentinel" not in str(password_only)
 
     def test_sync_rejects_an_unsafe_inventory_path(self, tmp_path: Path) -> None:
         with (

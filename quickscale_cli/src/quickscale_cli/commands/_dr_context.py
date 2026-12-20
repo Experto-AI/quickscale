@@ -16,6 +16,7 @@ from quickscale_core.utils.theme_validation import ThemeValidationError
 
 from quickscale_cli.commands.development_commands import _validate_project_and_docker
 import quickscale_core.utils.project_identity as _project_identity
+import quickscale_cli.utils._railway_api as _railway_api
 import quickscale_cli.utils._railway_project as _railway_project
 import quickscale_core.utils.theme_validation as _theme_validation
 import pathlib as _pathlib
@@ -54,8 +55,15 @@ class DisasterRecoveryContext:
     target_service: str | None
     source_railway_environment: str | None
     target_railway_environment: str | None
-    source_runtime_variables: dict[str, str]
-    target_runtime_variables: dict[str, str]
+    source_runtime_variables: dict[str, str | None]
+    target_runtime_variables: dict[str, str | None]
+    # Nonsecret provider identity (project/service/environment IDs) of the
+    # effective Railway endpoint each side reaches, resolved for the
+    # receipt-recording commands (plan/execute). ``None`` on a side means
+    # no provider endpoint exists there (a local source) or the command
+    # records no receipt for that side (capture/report).
+    source_endpoint: dict[str, str] | None = None
+    target_endpoint: dict[str, str] | None = None
 
 
 _DR_ROUTES: dict[str, DrRouteSpec] = {
@@ -117,7 +125,7 @@ def _fetch_railway_runtime_variables(
     service: str,
     railway_environment: str | None,
     role: str,
-) -> dict[str, str]:
+) -> dict[str, str | None]:
     try:
         variables = _railway_project.get_railway_variables(
             service=service,
@@ -138,6 +146,62 @@ def _fetch_railway_runtime_variables(
             f"Unable to load Railway variables for the {role} service '{label}'."
         )
     return variables
+
+
+def _resolve_railway_endpoint(
+    *,
+    service: str,
+    explicit_environment: str | None,
+    role: str,
+) -> tuple[str, dict[str, str]]:
+    """Return the effective environment name and endpoint IDs for one side.
+
+    Names alone do not prove a destination: the same service and
+    environment names exist in every Railway project. The endpoint proof
+    (linked project ID, service ID, environment ID) is what receipts
+    record and resume compares, for an explicit selector exactly as for
+    the linked-environment default. An explicit name resolves to the one
+    environment of that name in the linked project; the default resolves
+    to the linked environment itself.
+    """
+    explicit = str(explicit_environment or "").strip()
+    try:
+        _project, project_id, service_id, _service_name = (
+            _railway_api._prove_project_service(service)
+        )
+        linked, linked_id, linked_name, environments = (
+            _railway_api._prove_linked_environment()
+        )
+    except _railway_api.RailwayApiError as exc:
+        raise click.ClickException(
+            f"Unable to prove the linked Railway endpoint for the {role} "
+            f"service: {exc} Pass --{role}-railway-environment explicitly or "
+            "re-run 'railway link' so the effective destination can be proved."
+        ) from exc
+
+    if explicit:
+        matches = [
+            (environment_id, str(environment.get("name") or "").strip())
+            for environment_id, environment in environments.items()
+            if str(environment.get("name") or "").strip() == explicit
+        ]
+        if len(matches) != 1:
+            raise click.ClickException(
+                f"Unable to prove Railway environment {explicit!r} for the "
+                f"{role} service in the linked project; pass an environment "
+                "name from the linked project or re-run 'railway link'."
+            )
+        environment_id, environment_name = matches[0]
+    else:
+        environment_id, environment_name = linked_id, linked_name
+        del linked
+
+    endpoint = {
+        "project_id": project_id,
+        "service_id": service_id,
+        "environment_id": environment_id,
+    }
+    return environment_name, endpoint
 
 
 def _build_context(
@@ -171,18 +235,40 @@ def _build_context(
     )
     identity = _resolve_project_identity()
 
-    source_runtime_variables: dict[str, str] = {}
+    source_endpoint: dict[str, str] | None = None
+    source_runtime_variables: dict[str, str | None] = {}
     if route.source_requires_service():
         assert source_service is not None  # noqa: S101 - internal invariant guaranteed by the caller
+        if include_target:
+            # Plan/execute record source identity; bind the effective
+            # endpoint there. Capture/report keep the raw selector,
+            # because they record no source/target receipt of their own.
+            (
+                source_railway_environment,
+                source_endpoint,
+            ) = _resolve_railway_endpoint(
+                service=source_service,
+                explicit_environment=source_railway_environment,
+                role="source",
+            )
         source_runtime_variables = _fetch_railway_runtime_variables(
             service=source_service,
             railway_environment=source_railway_environment,
             role="source",
         )
 
-    target_runtime_variables: dict[str, str] = {}
+    target_endpoint: dict[str, str] | None = None
+    target_runtime_variables: dict[str, str | None] = {}
     if include_target and route.target_requires_service():
         assert target_service is not None  # noqa: S101 - internal invariant guaranteed by the caller
+        (
+            target_railway_environment,
+            target_endpoint,
+        ) = _resolve_railway_endpoint(
+            service=target_service,
+            explicit_environment=target_railway_environment,
+            role="target",
+        )
         target_runtime_variables = _fetch_railway_runtime_variables(
             service=target_service,
             railway_environment=target_railway_environment,
@@ -198,4 +284,6 @@ def _build_context(
         target_railway_environment=target_railway_environment,
         source_runtime_variables=source_runtime_variables,
         target_runtime_variables=target_runtime_variables,
+        source_endpoint=source_endpoint,
+        target_endpoint=target_endpoint,
     )
