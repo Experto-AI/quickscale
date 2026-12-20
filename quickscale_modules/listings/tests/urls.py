@@ -13,6 +13,11 @@ urlpatterns = [
     # Custom URLs for concrete model testing
     path("concrete/", ConcreteListingListView.as_view(), name="concrete_listing_list"),
     path(
+        "owner's-properties/",
+        ConcreteListingListView.as_view(),
+        name="apostrophe_listing_list",
+    ),
+    path(
         "concrete/sitemap.xml",
         ConcreteListingSitemapView.as_view(),
         name="concrete_listing_sitemap",

@@ -1006,3 +1006,16 @@ steps:
     title: "Adopt the kit-rendered Listings Clear controls"
     adoption_steps:
       - "Update the embedded listings module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: both Clear filters controls render through the UI kit button tag carrying their htmx attributes, producing the same enhanced clear behavior the routable-listings adoption step describes. Projects overriding `templates/quickscale_listings/listing_list.html` must render both Clear controls through the kit tag with the same hx-get, hx-target, hx-swap and hx-push-url attributes, or adopt the shipped template. The check reads the shipped template's Clear controls, so a stale embedded copy leaves the step outstanding. No data migration runs."
+
+  - id: listings-clear-controls-quote-safe
+    order: 259
+    class: manual
+    content_check:
+      requires_modules: [listings]
+      targets:
+        - path: "modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/listing_list.html"
+          contains: "hx-get=\"'|add:request.path"
+    minimum: "0.91.0"
+    title: "Adopt the quote-safe Listings Clear controls"
+    adoption_steps:
+      - "Update the embedded listings module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: both Clear filters controls pass their hx-get path as one double-quoted literal attribute value, so a project mount whose path contains an apostrophe keeps rendering and clearing. Projects overriding `templates/quickscale_listings/listing_list.html` must pass the Clear hx-get value the same way, or adopt the shipped template. The check reads the shipped template's quoted hx-get construction, so a stale embedded copy leaves the step outstanding. No data migration runs."
