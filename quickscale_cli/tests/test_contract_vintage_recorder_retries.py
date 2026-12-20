@@ -14,6 +14,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import cast
 
+import click
 import pytest
 
 from quickscale_cli.commands._contract_vintage_tokens import (
@@ -22,6 +23,7 @@ from quickscale_cli.commands._contract_vintage_tokens import (
 )
 from quickscale_cli.commands.contract_vintage import (
     check_contract_vintage,
+    enforce_adoption_content,
     enforce_contract_vintage,
     load_shipped_contract_manifests,
     pending_automatic_step_ids,
@@ -247,7 +249,9 @@ def _assert_partial_confirmed_retry(
     assert confirmed_state is not None
     assert record_contract_adoption(confirmed_state, project) is None
     assert confirmed_state.project.project_contract is None
-    assert confirmed_state.project.contract_version == "0.91.0"
+    # The failing pre-floor witness stays in the actionable window: the
+    # scalar does not advance past it until it is repaired.
+    assert confirmed_state.project.contract_version == "0.90.0"
     adopted = confirmed_state.project.adopted_contract_steps or []
     assert project_step_version_key(missing) in adopted
     assert project_step_version_key(blocked) not in adopted
@@ -256,10 +260,10 @@ def _assert_partial_confirmed_retry(
     assert "Recorded generated-project contract steps" in first_output
     assert blocked.id in first_output
     confirmed_bytes = state_file.read_bytes()
-    assert record_contract_adoption(confirmed_state, project) == "0.91.0"
+    assert record_contract_adoption(confirmed_state, project) is None
     retry_output = capsys.readouterr().out
-    assert "already recorded as 0.91.0" in retry_output
-    assert blocked.id not in retry_output
+    assert "still behind" in retry_output
+    assert blocked.id in retry_output
     assert state_file.read_bytes() == confirmed_bytes
 
 
@@ -275,13 +279,13 @@ def _assert_partial_automatic_retry(
     assert automatic_state is not None
     assert record_automatic_contract_adoption(automatic_state, project) is None
     assert automatic_state.project.project_contract is None
-    assert automatic_state.project.contract_version == "0.91.0"
+    assert automatic_state.project.contract_version == "0.90.0"
     adopted = automatic_state.project.adopted_contract_steps or []
     assert project_step_version_key(missing) in adopted
     assert project_step_version_key(blocked) not in adopted
     assert blocked.id not in adopted
     automatic_bytes = state_file.read_bytes()
-    assert record_automatic_contract_adoption(automatic_state, project) == "0.91.0"
+    assert record_automatic_contract_adoption(automatic_state, project) is None
     assert state_file.read_bytes() == automatic_bytes
 
 
@@ -298,6 +302,35 @@ def test_recorder_keeps_unknown_floor_scalar_when_completion_is_partial(
         project, state, state_file, missing, blocked, capsys
     )
     _assert_partial_automatic_retry(project, state, state_file, missing, blocked)
+
+
+def test_partial_confirmation_keeps_failing_witness_actionable_until_repair(
+    tmp_path: Path,
+) -> None:
+    """A partial confirmation cannot retire a still-failing pre-floor witness.
+
+    Advancing the completion scalar would narrow the absent-marker
+    enforcement window to the floor window and drop the failing witness
+    unrepaired; the scalar stays until the witness passes, then advances.
+    """
+    project = tmp_path / "example"
+    project.mkdir()
+    _missing, blocked, state = _partial_absent_floor_setup(project)
+    StateManager(project).save(state)
+    loaded = ProjectStateManager(project).load_state()
+    assert loaded is not None
+    with pytest.raises(click.ClickException, match=blocked.id):
+        enforce_adoption_content(loaded, project)
+
+    record_contract_adoption(loaded, project)
+    assert loaded.project.contract_version == "0.90.0"
+    with pytest.raises(click.ClickException, match=blocked.id):
+        enforce_adoption_content(loaded, project)
+
+    _write_declared_content_checks(project, package="example", modules=("orgs",))
+    record_contract_adoption(loaded, project)
+    assert loaded.project.contract_version == "0.91.0"
+    enforce_adoption_content(loaded, project)
 
 
 def test_confirmed_adoption_does_not_mint_module_vintage_on_partial_absent_floor(

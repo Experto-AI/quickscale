@@ -326,12 +326,17 @@ def record_contract_version(
     *,
     direct_upgrade_floor: str | None = None,
     failed_step_ids: Iterable[str] = (),
+    unresolved_step_ids: Iterable[str] = (),
 ) -> bool:
     """Persist the monotonic completion scalar for recorded tokens; report change.
 
     *failed_step_ids* names obligations whose proof failed on this run; their
     recorded tokens stay in state but do not credit a release here, so the
     scalar never advances through an unverified applicable release.
+    *unresolved_step_ids* names every step whose check failed on this run;
+    while one of them sits below the direct-upgrade floor, advancing the
+    scalar would retire it from the absent-marker enforcement window, so
+    the scalar stays until the witness is repaired.
     """
     entries = (
         tuple(module_vintages)
@@ -378,6 +383,14 @@ def record_contract_version(
     )
     if merged == stored:
         return False
+    unresolved = set(unresolved_step_ids)
+    if unresolved and direct_upgrade_floor is not None:
+        floor = parse_version_tuple(direct_upgrade_floor)
+        if any(
+            step.id in unresolved and parse_version_tuple(step.minimum) < floor
+            for step in steps
+        ):
+            return False
     state.project.contract_version = merged
     return True
 

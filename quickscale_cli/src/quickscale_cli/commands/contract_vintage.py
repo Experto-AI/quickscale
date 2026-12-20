@@ -361,6 +361,7 @@ def _automatic_adoption(
         failed_step_ids={
             failure.step_id for failure in (*package_failures, *adopted_failures)
         },
+        unresolved_step_ids={failure.step_id for failure in failed_checks},
     )
     already_recorded = not recorded_ids and not advance_contract and not scalar_changed
     adoption = _ContractAdoption(
@@ -484,6 +485,7 @@ def _confirmed_adoption(
         adopted,
         direct_upgrade_floor=load_direct_upgrade_floor(),
         failed_step_ids=failing_package_ids,
+        unresolved_step_ids={failure.step_id for failure in failed_checks},
     )
     already_recorded = not recorded_ids and not advance_contract and not scalar_changed
     if adopted != adopted_before:

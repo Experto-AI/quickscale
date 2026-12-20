@@ -292,8 +292,7 @@ adoption there, repair any failing witness, confirm `.quickscale/state.lock` is 
 `contract_version` from the `project` section of `.quickscale/state.yml` (or set it to `null`),
 then run `quickscale deploy railway --confirm-contract-adoption` or `quickscale apply
 --confirm-contract-adoption`; the confirmation records the installed module vintage by legacy
-alias and plain lifecycle commands pass. Running the current version-keyed CLI once after repair
-completes the same adoption and scalar.
+alias and plain lifecycle commands pass.
 
 **Direct-upgrade floor.** Direct upgrades are supported only from the migrated `0.90.0`
 baseline: a recorded `project_contract` of `0.90.0` with the migrated site's module pins at
