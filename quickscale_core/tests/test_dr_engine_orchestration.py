@@ -1821,6 +1821,10 @@ class TestPruneAndDelete:
                 return_value=None,
             ),
             patch(
+                "quickscale_core.dr_engine.persistence.iter_retained_snapshots",
+                return_value=[],
+            ),
+            patch(
                 "quickscale_core.dr_engine._state._get_authoritative_snapshot_for_artifact",
                 return_value=None,
             ),
@@ -1986,6 +1990,10 @@ class TestPruneAndDelete:
                 return_value=None,
             ),
             patch(
+                "quickscale_core.dr_engine.persistence.iter_retained_snapshots",
+                return_value=[],
+            ),
+            patch(
                 "quickscale_core.dr_engine._remote._delete_snapshot_storage",
                 side_effect=lambda *_args, **_kwargs: events.append("snapshot"),
             ),
@@ -2045,6 +2053,10 @@ class TestPruneAndDelete:
                 return_value=None,
             ),
             patch(
+                "quickscale_core.dr_engine.persistence.iter_retained_snapshots",
+                return_value=[],
+            ),
+            patch(
                 "quickscale_core.dr_engine._remote._delete_snapshot_storage"
             ) as delete_storage,
             patch(
@@ -2098,6 +2110,10 @@ class TestPruneAndDelete:
                 "quickscale_core.dr_engine.persistence.get_newest_live_artifact",
                 return_value=None,
             ),
+            patch(
+                "quickscale_core.dr_engine.persistence.iter_retained_snapshots",
+                return_value=[],
+            ),
             patch("django.utils.timezone.now", return_value=_NOW),
         ):
             assert _prune.prune_expired_backups(now=_NOW, dry_run=True) == 0
@@ -2126,6 +2142,10 @@ class TestPruneAndDelete:
             patch(
                 "quickscale_core.dr_engine.persistence.get_newest_live_artifact",
                 return_value=None,
+            ),
+            patch(
+                "quickscale_core.dr_engine.persistence.iter_retained_snapshots",
+                return_value=[],
             ),
             patch("django.utils.timezone.now", return_value=_NOW),
         ):
@@ -2170,6 +2190,10 @@ class TestPruneAndDelete:
             patch(
                 "quickscale_core.dr_engine.persistence.get_newest_live_artifact",
                 return_value=newest_dump,
+            ),
+            patch(
+                "quickscale_core.dr_engine.persistence.iter_retained_snapshots",
+                return_value=[],
             ),
             patch(
                 "quickscale_core.dr_engine._state._get_authoritative_snapshot_for_artifact",
@@ -2247,6 +2271,10 @@ class TestPruneAndDelete:
             patch(
                 "quickscale_core.dr_engine.persistence.get_newest_live_artifact",
                 return_value=failed_dump,
+            ),
+            patch(
+                "quickscale_core.dr_engine.persistence.iter_retained_snapshots",
+                return_value=[],
             ),
             patch(
                 "quickscale_core.dr_engine._state._get_authoritative_snapshot_for_artifact",

@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
 from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
@@ -24,6 +23,13 @@ import quickscale_core.dr_engine._remote as _remote
 import quickscale_core.dr_engine._lock as _lock
 import quickscale_core.dr_engine._restore_boundary as _restore_boundary
 from quickscale_core.dr_engine.recovery import BackupRestoreBlocked
+from quickscale_core.dr_engine._retention import (
+    _get_retained_recovery_point_ids,
+    _get_retained_recovery_point_ids_by_classifier,
+    _sidecar_generations_reconciled,
+    _snapshot_eligibility_is_unknown,
+    _snapshot_is_retained_at_final_recheck,
+)
 import django.utils.timezone as _django_timezone
 import quickscale_core.dr_engine._paths as _paths
 
@@ -288,130 +294,6 @@ def _delete_artifact_files_under_lease(
             )
 
 
-def _retained_ids_from_newest_points(
-    newest_snapshot: Any,
-    newest_artifact: Any,
-) -> tuple[set[int], set[int]]:
-    """Assemble retained ids from the two newest surviving points."""
-    retained_snapshot_ids: set[int] = set()
-    retained_artifact_ids: set[int] = set()
-
-    if (
-        newest_snapshot is not None
-        and str(getattr(newest_snapshot, "status", "")) != "deleted"
-    ):
-        retained_snapshot_ids.add(newest_snapshot.pk)
-        if newest_snapshot.authoritative_dump_id is not None:
-            retained_artifact_ids.add(newest_snapshot.authoritative_dump_id)
-
-    if newest_artifact is not None:
-        linked_snapshot = _state._get_authoritative_snapshot_for_artifact(
-            newest_artifact
-        )
-        # A live artifact linked to a deleted snapshot is a split pair
-        # excluded from retention (storage cleanup may still be pending):
-        # neither row is a recovery point, so neither is retained and the
-        # retry can complete cleanup and tombstone the artifact instead of
-        # shielding it over a surviving older point.
-        if (
-            linked_snapshot is None
-            or str(getattr(linked_snapshot, "status", "")) != "deleted"
-        ):
-            retained_artifact_ids.add(newest_artifact.pk)
-            if linked_snapshot is not None:
-                retained_snapshot_ids.add(linked_snapshot.pk)
-
-    return retained_snapshot_ids, retained_artifact_ids
-
-
-def _get_retained_recovery_point_ids() -> tuple[set[int], set[int]]:
-    """Return the recovery points that prune must keep.
-
-    Retention may shrink a catalog, but it must never erase its last complete
-    recovery point or its newest live artifact: the newest ready snapshot and
-    the newest live artifact survive every prune, along with their files and
-    each other's rows.  A newer failed capture therefore cannot displace an
-    older complete snapshot.
-    """
-    newest_snapshot = _persistence.get_newest_live_snapshot(
-        lambda snapshot: _restore_boundary.artifact_storage_owner_is_foreign(
-            getattr(snapshot, "authoritative_dump", None)
-        )
-    )
-    newest_artifact = _persistence.get_newest_live_artifact(
-        _restore_boundary.artifact_storage_owner_is_foreign
-    )
-    return _retained_ids_from_newest_points(newest_snapshot, newest_artifact)
-
-
-@dataclass(frozen=True)
-class _ClassifierRetainedRecoveryPoints:
-    """Read-only retained-id replay using the completeness classifier."""
-
-    snapshot_ids: frozenset[int]
-    artifact_ids: frozenset[int]
-    complete_snapshot_id: int | None
-
-
-def _get_retained_recovery_point_ids_by_classifier(
-    remote_reader: Callable[[str], Any] | None = None,
-) -> _ClassifierRetainedRecoveryPoints:
-    """Replay both retention slots with a classifier-selected complete snapshot.
-
-    Slot one is the newest snapshot the completeness classifier proves
-    complete, selected newest-first independently of the dump tiers the
-    catalog selector applies; slot two is the artifact chosen by the
-    unchanged tiered live-artifact selector, so a newer snapshot proven
-    incomplete cannot displace the older complete point in slot one.
-    This writes nothing and ``prune_expired_backups`` does not consume
-    it yet.
-    """
-    from quickscale_core.dr_engine import _completeness as _completeness_module
-
-    newest_snapshot = None
-    for snapshot in reversed(list(_persistence.iter_retained_snapshots())):
-        if _restore_boundary.artifact_storage_owner_is_foreign(
-            getattr(snapshot, "authoritative_dump", None)
-        ):
-            continue
-        if (
-            _completeness_module.classify_snapshot_completeness(
-                snapshot, remote_reader=remote_reader
-            ).status
-            == "complete"
-        ):
-            newest_snapshot = snapshot
-            break
-    try:
-        newest_artifact = _persistence.get_newest_live_artifact(
-            _restore_boundary.artifact_storage_owner_is_foreign
-        )
-    except OSError as exc:
-        # The unchanged live-artifact selector propagates storage inspection
-        # failures instead of treating unreadable storage as absent.  The
-        # replay refuses explicitly rather than returning a partial result
-        # that looks like an empty retention set.
-        raise BackupRestoreBlocked(
-            "Retention replay refused because live-artifact selection "
-            f"could not inspect backing storage ({type(exc).__name__}); "
-            "restore storage access and retry the replay."
-        ) from exc
-    snapshot_ids, artifact_ids = _retained_ids_from_newest_points(
-        newest_snapshot, newest_artifact
-    )
-    complete_snapshot_id = (
-        newest_snapshot.pk
-        if newest_snapshot is not None
-        and str(getattr(newest_snapshot, "status", "")) != "deleted"
-        else None
-    )
-    return _ClassifierRetainedRecoveryPoints(
-        snapshot_ids=frozenset(snapshot_ids),
-        artifact_ids=frozenset(artifact_ids),
-        complete_snapshot_id=complete_snapshot_id,
-    )
-
-
 def _is_retained_snapshot(snapshot: Any, retained_snapshot_ids: set[int]) -> bool:
     """Return whether one snapshot is the retained recovery point."""
     return snapshot.pk in retained_snapshot_ids
@@ -593,15 +475,31 @@ def prune_expired_backups(
     policy: BackupPolicySnapshot | None = None,
     now: datetime | None = None,
     remote_deleter: _RemoteDeleter | None = None,
+    remote_reader: Callable[[str], Any] | None = None,
     dry_run: bool = False,
 ) -> int:
     """Delete expired backup files and mark their metadata records as deleted.
 
     With ``dry_run=True``, report how many records would be deleted and write
     nothing.  The newest complete snapshot and the newest live artifact are
-    never deleted, so retention cannot erase the last recovery point.  Both
-    modes hold the catalog-maintenance boundary from before the eligibility
-    reads through every deletion and catalog status write.
+    never deleted, so retention cannot erase the last recovery point: the
+    existing retained points are kept, and the completeness classifier's
+    retained points are subtracted as well, so a newer capture that is
+    only incomplete or unprovable cannot displace the older proven
+    complete point, and the independent live-artifact slot still keeps
+    the newer point's dump.  A candidate whose completeness is unknown,
+    or whose local sidecars no longer match their recorded descriptor
+    generations, is vetoed as well, so retention grows for that point
+    until it is repaired, proven or reconciled.  When retained
+    snapshots exist but none is proven complete, no safe fallback
+    survives, so every non-deleted snapshot candidate is vetoed until
+    a proven-complete point exists; the existing retained live points
+    are the fallback kept in that case, never a licence to delete the
+    others.
+    Every candidate is rechecked against both retained sets
+    immediately before its tombstone.  Both modes hold the
+    catalog-maintenance boundary from before the eligibility reads
+    through every deletion and catalog status write.
     """
     if not dry_run and _in_enclosing_transaction():
         raise BackupRestoreBlocked(
@@ -628,10 +526,39 @@ def prune_expired_backups(
         retained_snapshot_ids, retained_artifact_ids = (
             _get_retained_recovery_point_ids()
         )
+        # The classifier veto only ever subtracts from the candidates
+        # above: its retained points (newest proven-complete snapshot
+        # and the tiered newest live artifact, with their linked rows)
+        # join the existing retained points before preview and
+        # execution read the same filtered lists.
+        classifier_replay = _get_retained_recovery_point_ids_by_classifier(
+            remote_reader=remote_reader
+        )
+        retained_snapshot_ids |= classifier_replay.snapshot_ids
+        retained_artifact_ids |= classifier_replay.artifact_ids
+        # No safe fallback: retained snapshots exist but none is proven
+        # complete, so a legacy live slot alone cannot prove the
+        # survivor safe — its dump may itself be unproven.  Every
+        # non-deleted candidate waits until a proven-complete point
+        # exists; already-deleted cleanup retries still finish.
+        has_safe_fallback = (
+            classifier_replay.complete_snapshot_id is not None
+            or classifier_replay.examined_snapshot_count == 0
+        )
         expired_snapshots = [
             snapshot
             for snapshot in expired_snapshots
             if not _is_retained_snapshot(snapshot, retained_snapshot_ids)
+            and (
+                str(getattr(snapshot, "status", "")) == "deleted"
+                or (
+                    has_safe_fallback
+                    and _sidecar_generations_reconciled(snapshot)
+                    and not _snapshot_eligibility_is_unknown(
+                        snapshot, remote_reader=remote_reader
+                    )
+                )
+            )
         ]
         expired_artifacts = [
             artifact
@@ -646,8 +573,17 @@ def prune_expired_backups(
                 return len(expired_snapshots) + len(expired_artifacts)
 
         deleted_at = _django_timezone.now()
+        deleted_count = 0
         with _held_storage_owner_boundaries(expired_snapshots, expired_artifacts):
             for snapshot in expired_snapshots:
+                # Final recheck: evidence may have changed since
+                # selection, and a now-vetoed candidate is skipped
+                # (not tombstoned, not counted) rather than deleted
+                # on the stale verdict.
+                if _snapshot_is_retained_at_final_recheck(
+                    snapshot, remote_reader=remote_reader
+                ):
+                    continue
                 _delete_expired_snapshot(
                     snapshot,
                     policy=resolved_policy,
@@ -655,14 +591,28 @@ def prune_expired_backups(
                     deleted_at=deleted_at,
                     retained_artifact_ids=retained_artifact_ids,
                 )
+                deleted_count += 1
+            # Final recheck for artifacts uses the retained sets
+            # recomputed after the snapshot deletions: a candidate
+            # that retention would keep at this moment is skipped,
+            # never deleted.
+            final_replay = _get_retained_recovery_point_ids_by_classifier(
+                remote_reader=remote_reader
+            )
+            _, final_retained_artifact_ids = _get_retained_recovery_point_ids()
             for artifact in expired_artifacts:
+                if artifact.pk in final_replay.artifact_ids or (
+                    artifact.pk in final_retained_artifact_ids
+                ):
+                    continue
                 _delete_expired_artifact(
                     artifact,
                     policy=resolved_policy,
                     remote_deleter=remote_deleter,
                     deleted_at=deleted_at,
                 )
-        return len(expired_snapshots) + len(expired_artifacts)
+                deleted_count += 1
+        return deleted_count
 
 
 def _is_path_within_root(candidate_path: Path, root_path: Path) -> bool:

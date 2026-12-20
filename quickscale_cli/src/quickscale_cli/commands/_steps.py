@@ -112,6 +112,9 @@ def _execute_apply_steps(
             owned_lock.release()
             raise
         try:
+            # Re-prove the prepared root under this lock before admission,
+            # snapshot refresh, cleanup or generation can write.
+            _generation._verify_resolved_root_after_lock(ctx)
             _operation_admission.enforce_project_admission(
                 ctx.output_path, operation="apply"
             )

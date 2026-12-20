@@ -297,6 +297,7 @@ def _preview_and_save_added_config(
     expected_link: _config_write._LinkBinding | None = None,
     expect_absent: bool = False,
     required_module_reasons: dict[str, str] | None = None,
+    desired_config_path: Path | None = None,
 ) -> None:
     """Preview and save the updated configuration for add mode."""
     click.echo("\n" + "=" * 50)
@@ -317,7 +318,7 @@ def _preview_and_save_added_config(
         non_interactive=non_interactive,
     )
 
-    config_path = project_path / "quickscale.yml"
+    config_path = desired_config_path or project_path / "quickscale.yml"
     _config_write._write_desired_config(
         config_path,
         yaml_content,
@@ -346,6 +347,7 @@ def _handle_add_modules(
     expected_link: _config_write._LinkBinding | None = None,
     inspected_desired: _theme_validation.InspectedDesiredSource | None = None,
     expect_absent: bool = False,
+    desired_config_path: Path | None = None,
 ) -> None:
     """Handle --add flag: add modules to existing project
 
@@ -432,4 +434,5 @@ def _handle_add_modules(
         expected_identity=expected_identity,
         expected_link=expected_link,
         expect_absent=expect_absent,
+        desired_config_path=desired_config_path,
     )
