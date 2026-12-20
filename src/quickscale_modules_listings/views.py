@@ -43,7 +43,7 @@ from .exceptions import (
     ListingPublishValidationError,
 )
 from .filters import get_listing_filter
-from .models import Listing
+from .models import Listing, _ROUTABLE_SLUG_PATTERN
 from .services import create_published_listing_from_payload
 
 
@@ -199,7 +199,10 @@ class ListingListView(PublicCacheMixin, ListingsPublicReadMixin, ListView):
         via ``org_scope()``, so the default tenant-scoped manager automatically
         filters to the correct organization.
         """
-        queryset = self.model.objects.filter(status=self.model.Status.PUBLISHED)
+        queryset = self.model.objects.filter(
+            status=self.model.Status.PUBLISHED,
+            slug__regex=_ROUTABLE_SLUG_PATTERN,
+        )
         filterset_class = self.get_filterset_class()
         self.filterset = filterset_class(
             data=self.request.GET or None,
@@ -300,7 +303,10 @@ class ListingDetailView(PublicCacheMixin, ListingsPublicReadMixin, DetailView):
 
         renamed = self.model.objects.filter(slug_history__contains=[slug])
         published = (
-            renamed.filter(status=self.model.Status.PUBLISHED)
+            renamed.filter(
+                status=self.model.Status.PUBLISHED,
+                slug__regex=_ROUTABLE_SLUG_PATTERN,
+            )
             .only("pk", "slug")
             .order_by("-updated_at", "-pk")
             .first()
