@@ -249,7 +249,7 @@ Track 1: — ► QST18 → QST37 … QST71 ► QST72
 Track 2: — ► QST44 → QST45 … QST61 ► QST74
 Track 3: — ► QST38 → QST40 … QST52 ► QST73
 Track 4: — ► QST57 → QST56 … QST19 ► QST29
-Next ready work: QST44 (Track 2)
+Next ready work: QST44 (Track 2), QST57 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
@@ -257,7 +257,7 @@ Next ready work: QST44 (Track 2)
 | 1 | QST18 | in progress; parked at 300ffd715 | resume after root and state handoff; 2026-12-18 triage kept F-009 only; last cycle | task + vintage + rollback review | clean review of b3b445a38..HEAD in queue | — |
 | 2 | QST44 | yes: no open dependency | — | task + Blog views, sitemap and feed query tests | clean review in queue | — |
 | 3 | QST38 | in progress in `quickscale-wt-track3` (dirty tree) | yes: triaged 2026-12-20; one final cycle, only closure criteria (1)–(3) block | task + DR CLI text, JSON and saved-report tests | after a clean review of 6df6803a0..HEAD, serialized queue | — |
-| 4 | QST57 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + CLI docs parity and URL resolution tests | clean review in queue | — |
+| 4 | QST57 | yes: no open dependency | — | task + CLI docs parity and URL resolution tests | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track. Restart its review from the merged prerequisite changes before resuming.
