@@ -16,7 +16,7 @@ from typing import Any
 import click
 
 
-from quickscale_core.manifest import ModuleManifest, parse_version_tuple
+from quickscale_core.manifest import ModuleManifest
 
 # Core step bodies shared with the apply executor.
 from quickscale_cli.commands._types import ApplyContext, _APPLY_RECOVERY_FILENAME
@@ -548,7 +548,11 @@ def _regenerate_and_record_adoption(
         ctx.output_path
     ).load_state()
     if automatic:
-        record_automatic_contract_adoption(current_state, ctx.output_path)
+        record_automatic_contract_adoption(
+            current_state,
+            ctx.output_path,
+            acknowledged=_context_acknowledges_contract_vintage(ctx),
+        )
         # A plain run may defer a manual check to this write; if the write
         # could not satisfy it, stop before the destructive phase.  The
         # operator's one-invocation acknowledgement explicitly permits the
@@ -684,30 +688,15 @@ def _context_has_stale_kit_styles(ctx: Any) -> bool:
 
 
 def _context_has_pending_vintage_completion(ctx: Any) -> bool:
-    """Return whether every active id is recorded but the vintage lags behind.
-
-    A repaired package proof after an earlier refusal leaves nothing
-    pending to record, yet the declared vintage is still unadvanced:
-    only the automatic adoption pass can advance it, so a plain no-delta
-    retry must take the adoption path to complete it.
-    """
+    """Return whether every active step is credited but completion lags."""
     existing_state = getattr(ctx, "existing_state", None)
-    if not isinstance(existing_state, _state_schema.QuickScaleState):
+    output_path = getattr(ctx, "output_path", None)
+    if not isinstance(existing_state, _state_schema.QuickScaleState) or not isinstance(
+        output_path, Path
+    ):
         return False
-    steps = _contract_vintage_support.active_contract_steps(
-        _contract_vintage_support.load_declared_project_steps(),
-        existing_state.project.project_contract,
-        _contract_vintage_support.load_direct_upgrade_floor(),
-    )
-    if not steps:
-        return False
-    adopted = set(existing_state.project.adopted_contract_steps or ())
-    if any(step.id not in adopted for step in steps):
-        return False
-    declared = _contract_vintage_support.declared_project_vintage(steps)
-    current = existing_state.project.project_contract
-    return current is None or parse_version_tuple(declared) > parse_version_tuple(
-        current
+    return _contract_vintage_support.vintage_completion_pending(
+        existing_state, output_path
     )
 
 

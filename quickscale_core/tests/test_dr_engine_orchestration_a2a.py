@@ -1352,6 +1352,12 @@ class TestMediaSyncOrchestration:
             "planned_count": 2,
             "copied_count": 0,
             "missing_paths": ["missing.jpg"],
+            "target_destination": {
+                "backend": "railway",
+                "bucket_name": "",
+                "endpoint_url": None,
+                "location": "",
+            },
         }
         copier.assert_not_called()
 
@@ -1403,6 +1409,112 @@ class TestMediaSyncOrchestration:
             call(relative_path="a", source_runtime=source, target_runtime=target),
             call(relative_path="b", source_runtime=source, target_runtime=target),
         ]
+
+    def test_target_destination_never_emits_credential_bearing_endpoint(self) -> None:
+        """A query-bearing reported endpoint proves no destination."""
+        storage = SimpleNamespace(
+            location="media",
+            connection=SimpleNamespace(
+                meta=SimpleNamespace(
+                    client=SimpleNamespace(
+                        meta=SimpleNamespace(
+                            endpoint_url="https://storage.example.com/?sig=sentinel"
+                        )
+                    )
+                )
+            ),
+        )
+        destination = _media._media_target_destination(
+            {
+                "backend": "s3",
+                "use_s3_compatible": True,
+                "storage": storage,
+                "bucket_name": "bucket-a",
+            }
+        )
+
+        assert destination["endpoint_url"] is None
+        assert "sentinel" not in str(destination)
+
+        password_only_storage = SimpleNamespace(
+            location="media",
+            connection=SimpleNamespace(
+                meta=SimpleNamespace(
+                    client=SimpleNamespace(
+                        meta=SimpleNamespace(
+                            endpoint_url="https://:sentinel@storage.example.com"
+                        )
+                    )
+                )
+            ),
+        )
+        password_only = _media._media_target_destination(
+            {
+                "backend": "s3",
+                "use_s3_compatible": True,
+                "storage": password_only_storage,
+                "bucket_name": "bucket-a",
+            }
+        )
+        assert password_only["endpoint_url"] is None
+        assert "sentinel" not in str(password_only)
+
+    def test_target_destination_reports_the_transfer_location_prefix(self) -> None:
+        """The reported location is the prefix transfer keys actually use."""
+
+        def storage_at(location: object) -> SimpleNamespace:
+            return SimpleNamespace(
+                location=location,
+                connection=SimpleNamespace(
+                    meta=SimpleNamespace(
+                        client=SimpleNamespace(
+                            meta=SimpleNamespace(
+                                endpoint_url="https://storage.example.com"
+                            )
+                        )
+                    )
+                ),
+            )
+
+        def destination_at(location: object) -> dict:
+            return _media._media_target_destination(
+                {
+                    "backend": "s3",
+                    "use_s3_compatible": True,
+                    "storage": storage_at(location),
+                    "bucket_name": "bucket-a",
+                }
+            )
+
+        # Equivalent spellings report one prefix, the same prefix the
+        # object-key builder applies to the same storage.
+        for spelling in (" /uploads/ ", "/uploads", "uploads/"):
+            storage = storage_at(spelling)
+            assert destination_at(spelling)["location"] == "uploads"
+            assert _media._storage_object_key(storage, "a/b.jpg") == ("uploads/a/b.jpg")
+        # Whitespace beside a slash survives the single transfer rule, so
+        # the reported prefix stays distinct from the plain prefix.
+        spaced = storage_at("uploads /")
+        assert destination_at("uploads /")["location"] == "uploads "
+        assert _media._storage_object_key(spaced, "a/b.jpg") == "uploads /a/b.jpg"
+        # A non-string location proves nothing and reports no prefix.
+        assert destination_at(object())["location"] == ""
+        # An endpoint scheme the S3 client cannot resolve proves no
+        # endpoint, while the reported location still follows the rule.
+        unsupported_scheme_storage = storage_at(" /uploads/ ")
+        unsupported_scheme_storage.connection.meta.client.meta.endpoint_url = (
+            "s3://storage.example.com"
+        )
+        unsupported_scheme = _media._media_target_destination(
+            {
+                "backend": "s3",
+                "use_s3_compatible": True,
+                "storage": unsupported_scheme_storage,
+                "bucket_name": "bucket-a",
+            }
+        )
+        assert unsupported_scheme["endpoint_url"] is None
+        assert unsupported_scheme["location"] == "uploads"
 
     def test_sync_rejects_an_unsafe_inventory_path(self, tmp_path: Path) -> None:
         with (

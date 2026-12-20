@@ -837,6 +837,88 @@ class TestRailwayCommand:
         link_database.assert_not_called()
         batch_write.assert_not_called()
 
+    def test_railway_refuses_sealed_settings_before_remote_mutation(self):
+        """A sealed required setting refuses before any remote write step."""
+        runner = CliRunner()
+        sealed = {"SECRET_KEY": None}
+        with ExitStack() as stack:
+            stack.enter_context(mock_preflight_checks())
+            stack.enter_context(
+                patch(
+                    "quickscale_cli.commands._deploy_service_config._existing_service_variables",
+                    return_value=sealed,
+                )
+            )
+            stack.enter_context(
+                patch(
+                    "quickscale_cli.commands.deployment_commands._module_update_journal._update_journal_path",
+                    return_value=Path("/tmp/quickscale-test/update.json"),
+                )
+            )
+            state_manager = stack.enter_context(
+                patch(
+                    "quickscale_cli.commands.deployment_commands._project_state_manager.ProjectStateManager"
+                )
+            )
+            state_manager.return_value.load_state.return_value = None
+            stack.enter_context(
+                patch(
+                    "quickscale_cli.commands.deployment_commands._contract_vintage.enforce_shipped_contract_vintage"
+                )
+            )
+            for step in (
+                "_check_uncommitted_changes_step",
+                "_verify_railway_files_step",
+                "_verify_dependencies_step",
+                "_check_poetry_lock_step",
+                "_ensure_railway_cli_step",
+                "_ensure_railway_auth_step",
+                "_init_railway_project_step",
+            ):
+                stack.enter_context(
+                    patch(
+                        f"quickscale_cli.commands._deploy_steps.{step}",
+                        return_value=None,
+                    )
+                )
+            stack.enter_context(
+                patch(
+                    "quickscale_cli.commands._deploy_steps._app_service_exists_step",
+                    return_value=True,
+                )
+            )
+            setup_postgres = stack.enter_context(
+                patch(
+                    "quickscale_cli.commands._deploy_steps._setup_postgres_step",
+                    return_value="Postgres",
+                )
+            )
+            link_database = stack.enter_context(
+                patch(
+                    "quickscale_cli.commands._deploy_steps._link_database_step",
+                    return_value=True,
+                )
+            )
+            generate_domain = stack.enter_context(
+                patch(
+                    "quickscale_cli.commands._deploy_steps._generate_domain_step",
+                    return_value="myapp.up.railway.app",
+                )
+            )
+            batch_write = stack.enter_context(
+                patch("quickscale_cli.utils._railway_cli.set_railway_variables_batch")
+            )
+
+            result = runner.invoke(railway)
+
+        assert result.exit_code != 0
+        assert "sealed" in result.output
+        assert "SECRET_KEY" in result.output
+        setup_postgres.assert_not_called()
+        link_database.assert_not_called()
+        generate_domain.assert_not_called()
+        batch_write.assert_not_called()
+
     def test_railway_deployment_failure(self):
         """Test railway command when deployment fails."""
         runner = CliRunner()

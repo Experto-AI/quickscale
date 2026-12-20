@@ -214,6 +214,13 @@ def _set_rollback_pin(
     )
 
 
+_TARGET_RUNTIME_DB_URL_ENV_VARS = (
+    "QS_BACKUPS_DB_URL",
+    "DATABASE_PUBLIC_URL",
+    "DATABASE_URL",
+)
+
+
 def _run_media_sync(
     context: DisasterRecoveryContext,
     *,
@@ -222,6 +229,59 @@ def _run_media_sync(
 ) -> dict[str, Any]:
     """Run media sync via the adapter, carrying route kind for Railway-target guard."""
     target_settings = dict(context.target_runtime_variables)
+    # Follow the engine resolver's selector order: the first applicable
+    # (present, nonempty) target DB URL wins. A sealed value (None) on
+    # that first applicable selector reads back as absent to the engine,
+    # which would silently fall back to a lower-priority URL or the
+    # source database for purge history and the lifecycle lock. Refuse
+    # before any transfer when the first applicable selector is sealed.
+    for db_name in _TARGET_RUNTIME_DB_URL_ENV_VARS:
+        if db_name not in target_settings:
+            continue
+        db_value = target_settings[db_name]
+        if db_value is None:
+            raise click.ClickException(
+                "Cannot run media sync because the target database URL "
+                f"({db_name}) is sealed and unreadable, so the target "
+                "database cannot be resolved. Unseal the variable or set "
+                "a readable target database URL, then retry."
+            )
+        if isinstance(db_value, str) and db_value.strip():
+            break
+
+    # Sealed storage selectors forward as JSON null, which the storage
+    # selection would stringify into literal "None" credentials, bucket
+    # or endpoint. Refuse by name before constructing a client; absent
+    # selectors keep the engine's own refusal, readable ones proceed.
+    def _sealed_setting(name: str) -> bool:
+        return name in target_settings and target_settings[name] is None
+
+    storage_backend = str(target_settings.get("QS_STORAGE_BACKEND") or "")
+    storage_backend = storage_backend.strip().lower()
+    if storage_backend in {"filesystem", "file"}:
+        storage_backend = "local"
+    required_storage_settings: tuple[str, ...] = ()
+    if storage_backend in {"s3", "r2"}:
+        required_storage_settings = (
+            "AWS_STORAGE_BUCKET_NAME",
+            "AWS_S3_ENDPOINT_URL",
+            "AWS_S3_REGION_NAME",
+            "AWS_ACCESS_KEY_ID",
+            "AWS_SECRET_ACCESS_KEY",
+        )
+    elif storage_backend == "local":
+        required_storage_settings = ("MEDIA_ROOT",)
+    sealed_storage_settings = [
+        name
+        for name in ("QS_STORAGE_BACKEND", *required_storage_settings)
+        if _sealed_setting(name)
+    ]
+    if sealed_storage_settings:
+        raise click.ClickException(
+            "Cannot run media sync because required target storage "
+            f"setting(s) {', '.join(sealed_storage_settings)} are sealed "
+            "and unreadable. Unseal them or set readable values, then retry."
+        )
     target_settings["ROUTE_KIND"] = context.route.target_kind
     return _call_adapter(
         "sync_media",
@@ -256,7 +316,9 @@ def _execute_database_restore(
     )
 
 
-def _load_source_live_variables(context: DisasterRecoveryContext) -> dict[str, str]:
+def _load_source_live_variables(
+    context: DisasterRecoveryContext,
+) -> dict[str, str | None]:
     if context.route.source_kind == "railway":
         return context.source_runtime_variables
 
@@ -281,7 +343,7 @@ def _load_source_live_variables(context: DisasterRecoveryContext) -> dict[str, s
         raise click.ClickException(
             f"Unable to read source environment variables: {error}"
         )
-    environment: dict[str, str] = {}
+    environment: dict[str, str | None] = {}
     for line in result.stdout.splitlines():
         if "=" not in line:
             continue
