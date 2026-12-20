@@ -247,15 +247,15 @@ Track 1: — ► QST37 → QST61 … QST71 ► QST72
 Track 2: — ► QST44 → QST45 … QST60 ► QST74
 Track 3: — ► QST40 → QST39 … QST52 ► QST73
 Track 4: — ► QST57 → QST56 … QST19 ► QST29
-Next ready work: QST37 (Track 1)
+Next ready work: QST37 (Track 1), QST40 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST37 | yes: no open dependency | yes: no open dependency | task + cross-command target matrix | clean review in queue | — |
 | 2 | QST44 | in progress in `quickscale-wt-track2` (dirty tree) | — | task + Blog views, sitemap and feed query tests | clean review in queue | — |
-| 3 | QST40 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + restore admission and bridge tests | clean review in queue | — |
-| 4 | QST57 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + CLI docs parity and URL resolution tests | clean review in queue | — |
+| 3 | QST40 | yes: no open dependency | — | task + restore admission and bridge tests | clean review in queue | — |
+| 4 | QST57 | in progress in `quickscale-wt-track4` (2 commits ahead) | — | task + CLI docs parity and URL resolution tests | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track. Restart its review from the merged prerequisite changes before resuming.
