@@ -418,7 +418,10 @@ header.
 
 Islands call `islandFailed(element, error)` from their mount helper when mounting throws; the
 element gets `data-state="error"` and a visible kit alert. htmx failures replace the page with
-the server's error page on a 5xx and show the alert on any other failure.
+the server's error page only when a page-targeted request answers HTML 5xx; a
+fragment-targeted HTML 5xx keeps the page and shows the alert in place, and any other
+failure shows the alert. A request whose element an overlapping swap detaches before its
+failure arrives still reports through a listener armed on that element at request time.
 
 #### Islands (reference example)
 
@@ -644,9 +647,11 @@ HTML is the page".
   completing submit; fragments for inline actions; messages out-of-band into `#qs-messages` via
   middleware, held back on an `HX-Redirect` or a bodyless response; a login redirect on an htmx
   request becomes `HX-Redirect` to login with `?next=` from `HX-Current-URL`, refused with 400
-  when that header is missing; 403 sends `HX-Reswap: none` and an
-  out-of-band permission message; invalid forms re-render with 422; 5xx replaces the body; other
-  4xx show the visible error message. A fresh generated project declares `django-htmx`, installs
+  when that header is missing; 403 sends `HX-Reswap: none` and `HX-Push-Url: false` with an
+  out-of-band permission message, and the kit response table ignores a 403 response's title
+  so a denial never replaces the page title or pushes its URL; invalid forms re-render with
+  422; a page-targeted HTML 5xx replaces the body while a fragment-targeted HTML 5xx keeps
+  the page and shows the visible error message, as other 4xx do. A fresh generated project declares `django-htmx`, installs
   `HtmxMiddleware` followed by the kit middleware after the session, authentication and messages
   middleware, and renders the shell's single `#qs-messages` region.
 - ✅ Same-page fragments use the page URL and a `{% partialdef %}`; shared or lazy fragments get

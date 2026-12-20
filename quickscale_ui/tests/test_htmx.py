@@ -178,7 +178,7 @@ def test_kit_script_declares_the_response_handling_table() -> None:
         "{ code: '204', swap: false }",
         "{ code: '[23]..', swap: true }",
         "{ code: '422', swap: true }",
-        "{ code: '403', swap: true }",
+        "{ code: '403', swap: true, ignoreTitle: true }",
         "{ code: '[45]..', swap: false, error: true }",
     ):
         assert entry in source

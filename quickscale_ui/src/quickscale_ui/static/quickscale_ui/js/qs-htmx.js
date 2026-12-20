@@ -12,7 +12,7 @@ export const QS_RESPONSE_HANDLING = [
   { code: '204', swap: false },
   { code: '[23]..', swap: true },
   { code: '422', swap: true },
-  { code: '403', swap: true },
+  { code: '403', swap: true, ignoreTitle: true },
   { code: '[45]..', swap: false, error: true },
 ];
 
@@ -23,7 +23,9 @@ export function configureQuickScaleHtmx(htmx) {
 /*
  * A same-page htmx swap cannot update the document head, so a fragment that
  * carries a `data-qs-head` template (title, canonical, noindex state) makes
- * the enhanced page match a direct load of the pushed URL: after a swap or a
+ * the enhanced page match a direct load of the pushed URL. A 403 never
+ * merges its response title (`ignoreTitle`), so a denial page's title cannot
+ * overwrite the current page's head. After a swap or a
  * history restore the marker's state replaces the head's title, canonical
  * link and robots meta and applies its filter values to the named form, so a
  * successful Clear (or history restore) realigns the controls while a failed

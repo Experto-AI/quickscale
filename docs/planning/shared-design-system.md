@@ -907,19 +907,26 @@ Decisions not described elsewhere:
      Kit middleware turns that redirect on an htmx request into `HX-Redirect` to login with
      `?next=` from the `HX-Current-URL` header (the page URL, never the fragment URL); a request
      without that header is refused. 403: the
-     response sends `HX-Reswap: none` and carries an out-of-band "You don't have permission"
-     message for `#qs-messages`, so nothing swaps into the target. A logged-in user is never
+     response sends `HX-Reswap: none` and `HX-Push-Url: false` and carries an out-of-band
+     "You don't have permission" message for `#qs-messages`, so nothing swaps into the target,
+     the denied URL is not pushed, and the kit response table ignores the denial page's
+     title so the current page title stays unchanged. A logged-in user is never
      redirected to login.
   4. *Invalid form.* Re-render the form fragment with HTTP 422. The kit's htmx setup script sets
      `htmx.config.responseHandling = [{code: "204", swap: false}, {code: "[23]..", swap: true},
-     {code: "422", swap: true}, {code: "403", swap: true}, {code: "[45]..", swap: false,
-     error: true}]`; the 403 entry lets its out-of-band message apply (rule 3). The P10 JS-on
+     {code: "422", swap: true}, {code: "403", swap: true, ignoreTitle: true},
+     {code: "[45]..", swap: false, error: true}]`; the 403 entry lets its out-of-band message
+     apply without merging the denial page's title or pushing its URL (rule 3). The P10 JS-on
      Playwright test covers "submit an invalid form → errors render".
-  5. *Errors.* 5xx replaces the whole body with the error page and reports the error. Any other
+  5. *Errors.* A page-targeted HTML 5xx replaces the whole body with the error page and
+     reports the error; a fragment-targeted HTML 5xx keeps the page and its current results
+     and shows the visible error message in place. Any other
      4xx on an htmx request shows the visible error message and reports it. A network
      failure (`htmx:sendError`) shows the visible "Something went wrong, reload" message and
      reports the error. All three go through the one global htmx error handler (P10); never a silent
-     no-op.
+     no-op. The handler also arms a once-only listener directly on the requesting element
+     at `htmx:beforeRequest` time, so a failure that arrives after an overlapping swap
+     detached that element is still reported and announced instead of being lost with it.
   6. *Serving fragments.* A fragment of the same page uses the same URL: a kit helper renders the
      `{% partialdef %}` partial when `request.htmx` is set and it is not a history-restore request
      (`request.htmx.history_restore_request`), and the full page otherwise. A history-restore

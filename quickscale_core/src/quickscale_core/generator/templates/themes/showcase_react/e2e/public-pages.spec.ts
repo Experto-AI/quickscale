@@ -688,12 +688,14 @@ test.describe('listings filters and gallery', () => {
       const deniedResultsBefore = await direct
         .locator('#listing-results')
         .innerText()
+      const deniedHeadBefore = await readPageHead(direct)
       await direct.locator('#listing-filter-location').fill('Unsent edit')
       await direct.route('**/listings/', async (route) => {
         await route.fulfill({
           status: 403,
+          contentType: 'text/html',
           headers: { 'HX-Reswap': 'none', 'HX-Push-Url': 'false' },
-          body: '<div id="qs-messages" hx-swap-oob="innerHTML">permission denied</div>',
+          body: '<!doctype html><html><head><title>403 Forbidden</title></head><body><div id="qs-messages" hx-swap-oob="innerHTML">permission denied</div></body></html>',
         })
       })
       const deniedClear = direct.waitForResponse(
@@ -722,10 +724,12 @@ test.describe('listings filters and gallery', () => {
           'a denied Clear leaves the results untouched',
         )
         .toBe(deniedResultsBefore)
-      expect(
-        (await readPageHead(direct)).robots,
-        'a denied Clear leaves the filtered head untouched',
-      ).toBe('noindex')
+      await expect
+        .poll(
+          () => readPageHead(direct),
+          'a denied Clear leaves the filtered head untouched, title included',
+        )
+        .toEqual(deniedHeadBefore)
       await expect(direct).toHaveURL(/[?&]location=Boston/)
       await expect(direct.locator('#listing-filter-location')).toHaveValue(
         'Unsent edit',
@@ -742,11 +746,13 @@ test.describe('listings filters and gallery', () => {
         ;(window as unknown as { __qsHeadDirectSeen?: boolean })
           .__qsHeadDirectSeen = true
       })
+      const deniedEmptyHeadBefore = await readPageHead(direct)
       await direct.route('**/listings/**', async (route) => {
         await route.fulfill({
           status: 403,
+          contentType: 'text/html',
           headers: { 'HX-Reswap': 'none', 'HX-Push-Url': 'false' },
-          body: '<div id="qs-messages" hx-swap-oob="innerHTML">permission denied</div>',
+          body: '<!doctype html><html><head><title>403 Forbidden</title></head><body><div id="qs-messages" hx-swap-oob="innerHTML">permission denied</div></body></html>',
         })
       })
       const deniedEmptyClear = direct.waitForResponse(
@@ -761,6 +767,12 @@ test.describe('listings filters and gallery', () => {
       await expect
         .poll(() => direct.locator('#qs-messages').innerText())
         .toContain('permission denied')
+      await expect
+        .poll(
+          () => readPageHead(direct),
+          'a denied empty-results Clear leaves the head untouched, title included',
+        )
+        .toEqual(deniedEmptyHeadBefore)
       await expect(direct).toHaveURL(/[?&]location=NowhereHead/)
       await expect(direct.locator('#listing-filter-location')).toHaveValue(
         'NowhereHead',
@@ -828,6 +840,77 @@ test.describe('listings filters and gallery', () => {
       await expect
         .poll(() => direct.locator('#listing-filter-location').inputValue())
         .toBe('')
+      await direct.unroute('**/listings/**')
+
+      // An HTML 503 for the empty-results Clear is still announced when an
+      // overlapping Apply completes first and detaches that Clear link
+      // before the failure arrives: the failure reports in place without
+      // changing Apply's results, URL, form or head.
+      await direct.goto('/listings/?location=NowhereOverlap', {
+        waitUntil: 'networkidle',
+      })
+      let releaseFailedClear: (() => void) | null = null
+      await direct.route('**/listings/**', async (route) => {
+        if (route.request().url().includes('location=Chicago')) {
+          await route.continue()
+          return
+        }
+        await new Promise<void>((resolve) => {
+          releaseFailedClear = resolve
+        })
+        await route.fulfill({
+          status: 503,
+          contentType: 'text/html',
+          body: '<!doctype html><html><head><title>Maintenance</title></head><body><main>Service unavailable</main></body></html>',
+        })
+      })
+      await direct
+        .locator('#listing-results a.qs-btn-primary')
+        .first()
+        .click()
+      await direct.locator('#listing-filter-location').fill('Chicago')
+      await direct.getByRole('button', { name: 'Apply filters' }).click()
+      await direct.waitForURL(/[?&]location=Chicago/)
+      await expect(direct.locator('#listing-filter-location')).toHaveValue(
+        'Chicago',
+      )
+      const overlapResultsBefore = await direct
+        .locator('#listing-results')
+        .innerText()
+      const overlapHeadBefore = await readPageHead(direct)
+      const failureReports: string[] = []
+      direct.on('request', (request) => {
+        if (request.url().includes('/csp-report/')) {
+          failureReports.push(request.url())
+        }
+      })
+      releaseFailedClear?.()
+      await expect(
+        direct.locator('#qs-failure'),
+        'the detached Clear failure must still be announced',
+      ).toBeVisible()
+      await expect
+        .poll(
+          () => failureReports.length,
+          'the detached Clear failure must still be reported',
+        )
+        .toBeGreaterThan(0)
+      await expect(direct).toHaveURL(/[?&]location=Chicago/)
+      await expect(direct.locator('#listing-filter-location')).toHaveValue(
+        'Chicago',
+      )
+      await expect
+        .poll(
+          () => direct.locator('#listing-results').innerText(),
+          'the failed detached Clear leaves Apply results intact',
+        )
+        .toBe(overlapResultsBefore)
+      await expect
+        .poll(
+          () => readPageHead(direct),
+          'the failed detached Clear leaves the full head intact',
+        )
+        .toEqual(overlapHeadBefore)
       await direct.unroute('**/listings/**')
     } finally {
       await context.close()
