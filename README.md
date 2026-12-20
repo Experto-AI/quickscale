@@ -12,7 +12,8 @@ data-driven admin interface — no code changes required to add or modify forms.
   initial migration.
 - A public schema and submit API, and a member-role submission-management API.
 - Honeypot spam protection, an optional signed time token, and per-IP rate limiting.
-- Tenant-scoped: submissions belong to an organization through orgs' `TenantModel`.
+- Tenant-scoped: submissions belong to an organization through orgs' `TenantModel`; `orgs`
+  is required alongside `forms`.
 
 ## Configuration
 
@@ -396,7 +397,12 @@ quickscale plan --add --configure-modules
 quickscale apply
 ```
 
-Select `forms` at the picker. Forms requires the analytics module, enabled with a
+Select `forms` at the picker. Installing forms also installs auth through orgs, so the
+Auth fresh-database prerequisite applies: a project that already applied migrations
+against Django's stock user model keeps that history only through a reviewed
+migration-history reconciliation before adding forms (apply does not convert it, and
+adopting Auth then can require a destructive reset); a fresh project embeds Auth before
+its first migration. Forms requires the analytics module, enabled with a
 configured host. When the configurator prompts for it, supply
 `modules.analytics.posthog_host` (for example `https://eu.i.posthog.com`). If
 `quickscale.yml` already has an analytics block without `posthog_host` (or with
@@ -405,17 +411,28 @@ validates the existing configuration before configuring and refuses a hostless o
 disabled block before any prompt opens. Analytics cannot be disabled while Forms
 is installed.
 
-A manual installation adds `rest_framework`, `django_filters`, `quickscale_modules_analytics`
-and `quickscale_modules_notifications` (forms requires both), `quickscale_ui` (the lockstep
-`quickscale-ui` package's app, which supplies the `qs_ui` tag library and partials the public form
-page renders through), and `quickscale_modules_forms` to `INSTALLED_APPS`, defines their declared
-settings (including `QS_FORMS_*`,
-`QS_ANALYTICS_*`, and `QS_NOTIFICATIONS_*`), mounts the module's
-URLs, composes `REST_FRAMEWORK` through
-`quickscale_core.runtime.settings.compose_rest_framework` (the shared error handler and core's
-default throttle classes) with the `quickscale_forms_submit` rate from
-`QS_FORMS_RATE_LIMIT` contributed under `DEFAULT_THROTTLE_RATES`, and runs
-`python manage.py migrate`. A fresh
+A manual installation requires an already configured orgs baseline first:
+`quickscale_modules_orgs` installed with the `quickscale_modules_auth` and
+`quickscale_modules_notifications` apps it requires, installed with the complete wiring
+`quickscale apply` writes for them and for orgs — `MODULE_SETTINGS_SCHEMA` plus every
+declared and projected setting, including every `QS_ORGS_*` setting and the projected
+`QS_NOTIFICATIONS_WEBHOOK_SECRET` supplied and valid while notifications is enabled;
+Module Conventions rule 3 — together with its middleware and its `orgs/` mount.
+On top of that baseline it adds
+`rest_framework`,
+`django_filters` and `quickscale_modules_analytics` (forms requires analytics alongside
+the baseline's orgs and notifications), `quickscale_ui`
+(the lockstep `quickscale-ui` package's app, which supplies the
+`qs_ui` tag library and partials the public form page renders through), and
+`quickscale_modules_forms` to `INSTALLED_APPS`, extends `MODULE_SETTINGS_SCHEMA` with the
+analytics and forms entries and completes the wiring `quickscale apply` writes for both
+(every declared and projected setting, including the projected `QS_ANALYTICS_POSTHOG_API_KEY`), and defines their declared settings (including
+`QS_FORMS_*`, `QS_ANALYTICS_*`, and `QS_NOTIFICATIONS_*`), mounts the module's URLs,
+composes `REST_FRAMEWORK` through `quickscale_core.runtime.settings.compose_rest_framework`
+(the shared error handler and core's default throttle classes) with the
+`quickscale_forms_submit` rate from `QS_FORMS_RATE_LIMIT` contributed under
+`DEFAULT_THROTTLE_RATES` alongside every baseline-contributed throttle rate, and runs the migrations through the schema-role launcher:
+`QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" python manage.py migrate`. A fresh
 `migrate` on a clean database creates the four built-in presets as part of the initial data
 migration — no separate seed step is needed on first install. Run
 `python manage.py quickscale_forms_seed_presets` to re-create a preset that was manually
