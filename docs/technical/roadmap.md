@@ -244,7 +244,7 @@ Next ready work: QST42 (Track 3)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST48 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task + vintage + staged apply recovery | clean review in queue | — |
+| 1 | QST48 | in progress in `quickscale-wt-track1` (1 commits ahead) | no: user triage of the open findings | task + vintage + staged apply recovery | after a clean review of ecf316ecd..HEAD, serialized queue | — |
 | 2 | QST45 | in progress in `quickscale-wt-track2` (1 commits ahead) | — | task + Listings views, sitemap and public-pages browser spec | clean review in queue | — |
 | 3 | QST42 | yes: no open dependency | — | task + capture fault injection and retention tests | clean review in queue | — |
 | 4 | QST62 | no: QST50 | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | QST50 |
@@ -353,6 +353,9 @@ policy. The default threat model in Rules applies throughout.
   **Dependencies** Independent.
   **Sizing** Discover residual callers after checkpoint integration.
   **Gate** Task + vintage + staged apply recovery.
+  **Progress** Checkpoint `550953e7ed139cfbbb56e3d4bf0311d9d04b21c9` on `wt-track1`, not merged, green (focused suites pass; full gate not run; two pre-existing base failures proven identical on `v91`): ledger adoption flags, under-lock vintage recheck, recorder-semantics recorded-evidence gates, deferred ledger clear.
+  **Closure criteria** The missing-declaration lockstep deferral applies only when this invocation's installed modules declare the missing dependency and the sync-added declaration satisfies the recorder proof against the existing core pin; regress repairable (shipped Blog fixture through real sync, post-write passes, legacy token unchanged) and unrepairable (no declarer; added spec disjoint) missing pins.
+  **Resume** Read `git log -1 550953e7ed139cfbbb56e3d4bf0311d9d04b21c9` first. The next delivery reviews `ecf316ecd..HEAD` as one delta, checkpoint included.
   why → arch `upgrade-path-manual-ledger`, arch `project-target-identity-unbound`
 
 - [ ] **QST49 — Finish update adoption and reject stale finalization. Tier 2-full, Track 1.**
@@ -721,6 +724,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 | Storage-backed snapshot history | 3 | Optional if a concrete deployment needs a shorter recovery window and existing captures do not meet it. First add backward-compatible sidecar metadata and round-trip controls (Tier 2-full). Then validate same-source storage evidence and compare it in an empty-target drill (Tier 2-full). Review provenance, retention and legacy artifacts before relying on that evidence. |
 | Independent per-purge record | 3 | Promote discovery when a real erasure obligation requires protection between captures. Inventory backup-store access, delivery failure policy and retention (Tier 2-full, read-only). Prove idempotent immutable writes and reads against isolated storage (Tier 2-full). Production authority, purge completion and restore cutover require a separate decision with recovery evidence. |
 | Core subject-destruction ledger (arch `recovery-lifecycle-protocol-unowned` option 1) | 3 | A recorded account-erasure obligation, or a second purge consumer (former SA457). One core-owned dump-excluded ledger for org purges and account erasure; modules declare tables, subject key and re-apply as data. Lands with MIG so its schema migrates once. Revisit the former SA483 subject-level reporting proposal only if there is a concrete account recovery or erasure obligation. |
+| Project-target cross-command chain fixture (`project-target-identity-unbound` remainder) | 1 | Root selection and package identity have landed (QST37) and apply adoption under the selected lock is advanced under QST48; the finding stays open until one isolated fixture chains plan → status → apply → update → remove → deploy against the resolved root with a package-only edit, a pending parent journal and standalone YAML under the arch Finding 3 guard. Promote when a lifecycle command next changes root, journal or package selection. |
 | Operator authority seam (arch `operator-authority-multi-path` option 1) | 2 | A support, agency or client staff requirement (anyone besides the platform owner in `/admin`), or the orgs extension migration. One `operator_scope(actor, org, mode, reason)` for admin, VIEW-AS, non-member superuser pages and `operator_access`, one org-precedence resolver, one audit record per entry. Any delegated role needs an approved replacement for the owner-only check and isolated membership, authority and audit tests. |
 | Durable background work (arch `async-work-has-no-owner` options 1–2) | 3 | A second web replica, an observed lost or duplicated notification, or a second module with deferred external effects. Adopt Django 6 Tasks with the database backend and an optional `db_worker` service; DR operations and notifications enqueue. |
 | Privilege-mode serving boundary residual (arch `privilege-mode-multi-decider`) | 1 | SA485 removes the inherited superuser URLs from the serving process and moves role provisioning to predeploy; recheck each migrated site's image and environment (bap-web, experto-ai-web, carau-web) so no superuser URL remains in a serving-visible file or on the serving service, and keep maintenance work in a separate operator job. Promote to a task if a site cannot. |
@@ -854,6 +858,9 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The generated-project ruff format and lint controls and the release smoke plan fail on the
   current tree at the PostHog host requirement; the same failures reproduce outside this
   delivery. (found in QST56)
+- The missing-lockstep-declaration deferral regression admits at the locked gate without
+  running the real dependency sync; a sync that fails to add the declaration is caught only
+  by the post-write backstop. (found in QST48)
 
 **Additional activation watches.** Automated restore fencing, concurrent retention and
 unattended multi-surface DR retry stay out of scope under Operating Scale (see the operator
