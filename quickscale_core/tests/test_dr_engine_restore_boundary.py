@@ -1260,6 +1260,45 @@ def test_pending_snapshot_without_dump_raises_the_not_linked_refusal() -> None:
             _restore._resolve_authoritative_snapshot_dump("snap-pending")
 
     assert isinstance(exc_info.value, BackupRestoreBlocked)
-    assert "does not have an authoritative database dump artifact" in str(
-        exc_info.value
+    message = str(exc_info.value)
+    assert "does not have an authoritative database dump artifact" in message
+    assert "saved-report route does not apply" in message
+    assert "quickscale_orgs_reconcile_restore" in message
+    assert "without it: keep deployment blocked and escalate" in message
+    assert "does not prove this catalog can admit the source" in message
+
+
+def test_rollback_pin_on_unlinked_snapshot_names_reconciliation() -> None:
+    """The production pin step surfaces the same actionable refusal."""
+    from contextlib import nullcontext
+
+    from quickscale_core.dr_engine import _report_pins
+    from quickscale_core.dr_engine._safe_failures import safe_backup_failure_message
+
+    pending = SimpleNamespace(
+        snapshot_id="snap-pending",
+        status="pending",
+        authoritative_dump=None,
     )
+    with (
+        patch.object(_report_pins, "_refuse_enclosing_transaction", lambda _a: None),
+        patch.object(
+            _report_pins._lock,
+            "catalog_maintenance_lease",
+            return_value=nullcontext(),
+        ),
+        patch.object(_report_pins._state, "get_backup_snapshot", return_value=pending),
+    ):
+        with pytest.raises(BackupRestoreBlocked) as exc_info:
+            _report_pins.set_backup_snapshot_rollback_pin(
+                "snap-pending", ttl_hours=24, reason="cutover"
+            )
+
+    message = str(exc_info.value)
+    assert "does not have an authoritative dump" in message
+    assert "saved-report route does not apply" in message
+    assert "quickscale_orgs_reconcile_restore" in message
+    assert "without it: keep deployment blocked and escalate" in message
+    assert "does not prove this catalog can admit the source" in message
+    # The bridge preserves this authored refusal instead of withholding it.
+    assert safe_backup_failure_message(exc_info.value) == message

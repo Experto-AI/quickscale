@@ -1690,6 +1690,215 @@ def test_execute_receipt_failure_returns_failure() -> None:
     assert "receipt unavailable" in result.output
 
 
+@pytest.mark.parametrize(
+    ("record_failure", "signal", "unconfirmed"),
+    [
+        (
+            click.ClickException(
+                "Cannot record verification for snapshot 'snap-123' because "
+                "its capture has not produced a database dump yet"
+            ),
+            "Verification record was not stored",
+            False,
+        ),
+        (
+            click.ClickException("verification append unavailable"),
+            "Verification record outcome is unconfirmed",
+            True,
+        ),
+        (
+            OSError(24, "Too many open files"),
+            "Verification record outcome is unconfirmed",
+            True,
+        ),
+        (
+            click.ClickException(
+                "missing variable QS_EXAMPLE: selector does not have an "
+                "authoritative dump configured"
+            ),
+            "Verification record outcome is unconfirmed",
+            True,
+        ),
+    ],
+    ids=[
+        "proved-not-stored",
+        "unconfirmed-append-failure",
+        "unconfirmed-transport",
+        "crafted-phrase-text",
+    ],
+)
+def test_execute_surface_failure_signals_verification_outcome(
+    record_failure: BaseException, signal: str, unconfirmed: bool
+) -> None:
+    """A failed verification append is signalled without masking the refusal.
+
+    A present-but-unlinked snapshot refuses verification recording for
+    the same reason it refused the restore; the routed output must
+    still show the restore refusal and its manual next step, and must
+    distinguish a record proved not stored from an outcome that is
+    merely unconfirmed (a failed publication or a transport failure).
+    """
+    runner = CliRunner()
+    context = _context()
+    snapshot_report = {"snapshot_id": "snap-123", "sidecar_payloads": {}}
+    primary_error = (
+        "Restore blocked because the requested snapshot does not have an "
+        "authoritative database dump artifact. The snapshot row is "
+        "present in this catalog, so the saved-report route does not "
+        "apply: reconcile with `quickscale_orgs_reconcile_restore` "
+        "before retrying."
+    )
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore",
+            side_effect=click.ClickException(primary_error),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification",
+            side_effect=record_failure,
+        ) as mocked_record,
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-develop",
+                "--database",
+            ],
+        )
+        json_result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-develop",
+                "--database",
+                "--json",
+            ],
+        )
+
+    assert result.exit_code == 1
+    assert "does not have an authoritative database dump artifact" in result.output
+    assert "quickscale_orgs_reconcile_restore" in result.output
+    assert signal in result.output
+    assert "[Errno 24]" not in result.output
+    assert json_result.exit_code == 1
+    json_payload = json.loads(json_result.output)
+    assert json_payload["database"]["error"] == primary_error
+    assert "verification_record_error" in json_payload
+    assert json_payload.get("verification_record_unconfirmed", False) is unconfirmed
+    if unconfirmed and not isinstance(record_failure, OSError):
+        assert json_payload["verification_record_error"] == str(record_failure)
+    if unconfirmed and isinstance(record_failure, OSError):
+        assert json_payload["verification_record_error"] == (
+            "verification transport failed"
+        )
+    payload = mocked_record.call_args.kwargs["payload"]
+    assert payload["database"]["error"] == primary_error
+    assert payload.get("verification_record_unconfirmed", False) is unconfirmed
+
+
+def test_execute_production_pin_refusal_surfaces_unlinked_guidance() -> None:
+    """The production pin step preserves the actionable unlinked refusal.
+
+    The pin requirement still stops the run before any surface runs;
+    its refusal names the catalog state and the reconciliation step
+    instead of a generic backup failure.
+    """
+    runner = CliRunner()
+    context = replace(
+        _context(route="railway-develop-to-railway-production"),
+        target_service="myapp-production",
+    )
+    snapshot_report = {"snapshot_id": "snap-123", "sidecar_payloads": {}}
+    pin_error = (
+        "Backup snapshot 'snap-123' does not have an authoritative dump. "
+        "The snapshot row is present in this catalog, so the saved-report "
+        "route does not apply: reconcile with "
+        "`quickscale_orgs_reconcile_restore` before retrying."
+    )
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._set_rollback_pin",
+            side_effect=click.ClickException(pin_error),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore"
+        ) as mocked_db,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "railway-develop-to-railway-production",
+                "--snapshot-id",
+                "snap-123",
+                "--source-service",
+                "myapp-develop",
+                "--target-service",
+                "myapp-production",
+                "--database",
+                "--rollback-pin-hours",
+                "24",
+                "--rollback-pin-reason",
+                "pre-production cutover",
+            ],
+        )
+
+    assert result.exit_code == 1
+    assert "does not have an authoritative dump" in result.output
+    assert "quickscale_orgs_reconcile_restore" in result.output
+    mocked_db.assert_not_called()
+    mocked_record.assert_not_called()
+
+
 def test_execute_resume_skips_completed_surfaces_and_retries_remaining() -> None:
     runner = CliRunner()
     context = _context()
