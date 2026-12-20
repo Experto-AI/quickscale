@@ -2,7 +2,9 @@
 
 from typing import Any
 
+from django import forms
 from django.contrib import admin
+from django.core.exceptions import ValidationError
 from django.db.models import Count, QuerySet
 from django.http import HttpRequest
 
@@ -16,12 +18,91 @@ from quickscale_modules_forms.models import (
 )
 
 
+class FormFieldInlineForm(forms.ModelForm):
+    """Stock-editor form for one form field.
+
+    The stock page renders a hidden field's value empty, and this editor
+    offers no value source for it, so an active required hidden field
+    could never be answered there.  The stock editor therefore refuses
+    creating one, newly making one active and required, or renaming one
+    while it stays active and required; hosts that
+    supply the value through a template override or the submit API
+    define such fields through those surfaces instead, where the model
+    accepts them.  An already-active required hidden row left unchanged
+    saves as-is, so repairing other fields on the same form never
+    forces its host-supplied definition out.  Choice answerability
+    (usable options) is model validation and runs here through the
+    form's model cleaning.
+    """
+
+    class Meta:
+        model = FormField
+        fields = [
+            "field_type",
+            "label",
+            "name",
+            "options",
+            "required",
+            "order",
+            "is_active",
+        ]
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.fields["options"].help_text = (
+            "For select, radio and option-backed checkbox fields: a JSON "
+            'list like [{"value": "low", "label": "Low"}]. Every option '
+            "needs a non-blank value."
+        )
+
+    def clean(self) -> dict[str, Any]:
+        cleaned_data = super().clean() or {}
+        # A blank Options textarea cleans to None, but the column is
+        # non-nullable: blank means no options declared, i.e. the
+        # model default empty list.
+        if cleaned_data.get("options") is None:
+            cleaned_data["options"] = []
+        if (
+            cleaned_data.get("field_type") == FormField.FieldType.HIDDEN
+            and cleaned_data.get("required")
+            and cleaned_data.get("is_active")
+            and (
+                self.instance.pk is None
+                or {"field_type", "required", "is_active", "name"}
+                & set(self.changed_data)
+            )
+        ):
+            raise ValidationError(
+                {
+                    "required": (
+                        "An active required hidden field has no value "
+                        "source on the stock form page: the stock editor "
+                        "cannot supply its value. Make the field optional "
+                        "or inactive here, rename it only together with "
+                        "its host client through the host-owned path, or "
+                        "supply the value through a host template "
+                        "override or the submit API."
+                    )
+                }
+            )
+        return cleaned_data
+
+
 class FormFieldInline(admin.TabularInline):
     """Inline editor for form fields within the Form admin"""
 
     model = FormField
+    form = FormFieldInlineForm
     extra = 1
-    fields = ["field_type", "label", "name", "required", "order", "is_active"]
+    fields = [
+        "field_type",
+        "label",
+        "name",
+        "options",
+        "required",
+        "order",
+        "is_active",
+    ]
 
 
 class OrganizationListFilter(admin.SimpleListFilter):

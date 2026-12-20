@@ -2,7 +2,7 @@
 
 Audited: `7e89c9ce834b9793c0c585ed185c174fb369e0d9` (v91) · 2026-12-18 · working tree dirty · visibility unknown · prompt: deep-coherence-audit v5 · passes: 4 · stopping reason: source census, comparative probes, independent counterchecks and reconciliation reached the evidence and review budget · run: partial
 
-**19 confirmed items need work.** Manual staging byte verification and the manual-release test environment are resolved (QST34, 2026-12-19), as are both Railway outcome items (QST35) and the required-browser item (QST55); the remaining items are ranked below. [Ranked summary](#summary) · [Evidence](#evidence) · [Remaining work](#remaining) · [Reconciliation](#log)
+**17 confirmed items need work.** Manual staging byte verification and the manual-release test environment are resolved (QST34, 2026-12-19), as are both Railway outcome items (QST35), the required-browser item (QST55) and both Forms items (QST43); the remaining items are ranked below. [Ranked summary](#summary) · [Evidence](#evidence) · [Remaining work](#remaining) · [Reconciliation](#log)
 
 ## 1. Orientation and coverage
 
@@ -158,8 +158,8 @@ JSON subset of YAML. Item checks describe the recommended guard for active items
     {"id": "command-failure-exit-contract", "kind": "rule-violation", "status": "open", "verification": "confirmed", "aspect": "J", "population": "django-commands", "cost": ["defect", "ambiguity"], "members_affected": ["quickscale_backups_sync_media"], "rule_ref": "Module Conventions 17, user_manual.md 719", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-11-04", "last_verified": "2026-12-18", "confidence": "high", "gap": 82, "regressed": true},
     {"id": "orgs-manual-route-mount", "kind": "rule-violation", "status": "decided", "verification": "confirmed", "aspect": "O", "population": "modules", "cost": ["collision", "defect"], "members_affected": ["auth README"], "rule_ref": "Module Conventions 7, lines 192–200", "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 83},
     {"id": "blog-taxonomy-linkability", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "P", "population": "ui", "cost": ["defect"], "members_affected": ["blog detail", "blog sitemap"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 84},
-    {"id": "forms-answerable-definitions", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "P", "population": "ui", "cost": ["defect"], "members_affected": ["forms required select", "forms required radio", "forms required hidden"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 85},
-    {"id": "forms-number-step", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "P", "population": "ui", "cost": ["defect", "ambiguity"], "members_affected": ["forms number"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 86},
+    {"id": "forms-answerable-definitions", "kind": "drift", "status": "resolved", "verification": "confirmed", "aspect": "P", "population": "ui", "cost": ["defect"], "members_affected": ["forms required select", "forms required radio", "forms required hidden"], "rule_ref": null, "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-20", "verification_basis": "QST43 makes every active required field admit an answer on the stock page: the inline edits options, model validation refuses an active required select/radio (and a checkbox declaring option values) with no non-blank option value, and the stock editor refuses an active required hidden field while drafts, optional fields, boolean false and host-supplied hidden values stay valid; controls in test_admin.py TestFormFieldInlineAnswerability and test_scalar_field_contract.py TestAnswerableDefinitions/TestStockPageAnswerableTypes", "confidence": "high", "gap": 85},
+    {"id": "forms-number-step", "kind": "drift", "status": "resolved", "verification": "confirmed", "aspect": "P", "population": "ui", "cost": ["defect", "ambiguity"], "members_affected": ["forms number"], "rule_ref": null, "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-20", "verification_basis": "QST43 renders Forms number inputs with step=\"any\" only, leaving the Listings currency steps unchanged, so Chromium submits -3.5 and 2 from blank with no step mismatch and out-of-range fractions still fail the service bounds; controls in test_scalar_field_contract.py TestNumberStepRendering/TestBrowserNumberSubmission", "confidence": "high", "gap": 86},
     {"id": "railway-link-discovery", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "D", "population": "cli", "cost": ["defect", "ambiguity"], "members_affected": ["apply"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 87},
     {"id": "module-plan-add-examples", "kind": "drift", "status": "open", "verification": "confirmed", "aspect": "O", "population": "modules", "cost": ["defect", "ambiguity"], "members_affected": ["auth", "blog", "listings", "crm"], "rule_ref": null, "check": {"kind": "conformance", "state": "proposed", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-18", "confidence": "high", "gap": 88},
     {"id": "manual-release-test-environment", "kind": "rule-violation", "status": "resolved", "verification": "confirmed", "aspect": "U", "population": "release", "cost": ["defect", "ambiguity"], "members_affected": ["quickscale_core", "quickscale_cli"], "rule_ref": "Root environment policy and workspace_packages.py 231–246", "check": {"kind": "conformance", "state": "observed-in-source", "model": "contract-based"}, "handoff": ["technical"], "first_seen": "2026-12-18", "last_verified": "2026-12-19", "confidence": "medium", "gap": 89},
@@ -329,8 +329,8 @@ JSON subset of YAML. Item checks describe the recommended guard for active items
     {"id": 82, "state": "open", "linked_item": "command-failure-exit-contract", "title": "Propagate a partial media copy to the command exit", "evidence": "observed-in-source", "remedy": "proposed"},
     {"id": 83, "state": "open", "linked_item": "orgs-manual-route-mount", "title": "Keep the project home reachable in the Auth example", "evidence": "observed-in-source", "remedy": "proposed"},
     {"id": 84, "state": "open", "linked_item": "blog-taxonomy-linkability", "title": "Handle labels without a routable slug consistently", "evidence": "observed-in-source", "remedy": "proposed"},
-    {"id": 85, "state": "open", "linked_item": "forms-answerable-definitions", "title": "Require a usable answer for each required field", "evidence": "observed-in-source", "remedy": "proposed"},
-    {"id": 86, "state": "open", "linked_item": "forms-number-step", "title": "Allow valid fractional answers through the browser", "evidence": "observed-in-source", "remedy": "proposed"},
+    {"id": 85, "state": "closed", "linked_item": "forms-answerable-definitions", "title": "Require a usable answer for each required field", "evidence": "observed-in-source", "remedy": "implemented", "note": "QST43 refuses unanswerable active required definitions at model and stock-editor level while preserving drafts, optional fields, boolean false and host-supplied hidden values"},
+    {"id": 86, "state": "closed", "linked_item": "forms-number-step", "title": "Allow valid fractional answers through the browser", "evidence": "observed-in-source", "remedy": "implemented", "note": "QST43 renders Forms number inputs with step=\"any\" only, so fractional and integer answers submit in Chromium while out-of-range values fail at the service and Listings currency steps stay unchanged"},
     {"id": 87, "state": "open", "linked_item": "railway-link-discovery", "title": "Use the same project link evidence for apply and deploy", "evidence": "observed-in-source", "remedy": "proposed"},
     {"id": 88, "state": "open", "linked_item": "module-plan-add-examples", "title": "Make the add command select the intended module", "evidence": "observed-in-source", "remedy": "proposed"},
     {"id": 89, "state": "closed", "linked_item": "manual-release-test-environment", "title": "Use the workspace test environment in fresh manual builds", "evidence": "observed-in-source"},
@@ -348,7 +348,7 @@ JSON subset of YAML. Item checks describe the recommended guard for active items
     {"id": 101, "state": "open", "linked_item": "hosted-harness-repeat", "title": "Avoid repeating the same three script suites", "evidence": "observed-in-source", "remedy": "proposed"},
     {"id": 102, "state": "open", "linked_item": "gate-suite-reproduction", "title": "Publish the actual suite invocation", "evidence": "observed-in-source", "remedy": "proposed"}
   ],
-  "counts": {"unique_confirmed_needing_work": 19, "cost_classes": {"defect": 10, "ambiguity": 12, "collision": 1, "tax": 9}, "prior_ids": 114, "prior_unverified": 48, "open_enforcement_gaps": 20, "coverage": {"complete": 6, "partial": 40, "blocked": 1, "inert": 3}}
+  "counts": {"unique_confirmed_needing_work": 17, "cost_classes": {"defect": 8, "ambiguity": 11, "collision": 1, "tax": 9}, "prior_ids": 114, "prior_unverified": 48, "open_enforcement_gaps": 18, "coverage": {"complete": 6, "partial": 40, "blocked": 1, "inert": 3}}
 }
 ```
 
@@ -356,15 +356,13 @@ JSON subset of YAML. Item checks describe the recommended guard for active items
 
 ## 3. Summary table
 
-**19 unique confirmed items** · 10 defect · 12 ambiguity · 1 collision · 9 tax. Costs overlap. 48 prior IDs retain unverified status. No unjudged item is included. 20 distinct open guard gaps include one without a current violation.
+**17 unique confirmed items** · 8 defect · 11 ambiguity · 1 collision · 9 tax. Costs overlap. 48 prior IDs retain unverified status. No unjudged item is included. 18 distinct open guard gaps include one without a current violation.
 
 | Rank and ID | Kind | Aspect / population | Cost | Affected / applicable | Status | Verification |
 |---|---|---|---|---|---|---|
 | 3 · [`command-failure-exit-contract`](#command-failure-exit-contract) | rule-violation | [django-commands / J](#django-commands-j) | defect, ambiguity | 1/2 operator entry points | open | confirmed / high |
 | 4 · [`orgs-manual-route-mount`](#orgs-manual-route-mount) | rule-violation | [modules / O](#modules-o) | collision, defect | 1/2 manual includes | decided | confirmed / high |
 | 5 · [`blog-taxonomy-linkability`](#blog-taxonomy-linkability) | drift | [ui / P](#ui-p) | defect | 2/3 taxonomy consumers | open | confirmed / high |
-| 6 · [`forms-answerable-definitions`](#forms-answerable-definitions) | drift | [ui / P](#ui-p) | defect | 3/11 default field kinds | open | confirmed / high |
-| 7 · [`forms-number-step`](#forms-number-step) | drift | [ui / P](#ui-p) | defect, ambiguity | 1/3 numeric kit sites | open | confirmed / high |
 | 8 · [`railway-link-discovery`](#railway-link-discovery) | drift | [cli / D](#cli-d) | defect, ambiguity | 1/2 Railway submitters | open | confirmed / high |
 | 9 · [`module-plan-add-examples`](#module-plan-add-examples) | drift | [modules / O](#modules-o) | defect, ambiguity | 4/7 README recipes | open | confirmed / high |
 | 11 · [`adoption-embedded-source-checks`](#adoption-embedded-source-checks) | rule-violation | [adoption / R](#adoption-r) | tax, ambiguity | 16/18 new manual steps | decided | confirmed / high |
@@ -741,7 +739,7 @@ There are no region-class declarations. The 0.90.0 floor retires 79 project step
 
 | Source coverage | Already consistent or scoped comparison | Drift / rule violations | Unknowns and exceptions |
 |---|---|---|---|
-| partial | 83 module templates. The shell owns main and banner (Theme/templates/base.html.j2 47,59–63). Three select calls have labels or aria-label. Seven SEO families and eleven field kinds detailed below. Billing dashboard.html 105–110 now connects both actions to views.py 510–612. Profile links use effective reversals (C/runtime/urls.py 143–200). | [`blog-taxonomy-linkability`](#blog-taxonomy-linkability), [`forms-answerable-definitions`](#forms-answerable-definitions), [`forms-number-step`](#forms-number-step), [`listings-filter-stale-head`](#listings-filter-stale-head), [`listings-filter-domain`](#listings-filter-domain) | Complete assistive navigation, custom clients, stale responses and host templates. |
+| partial | 83 module templates. The shell owns main and banner (Theme/templates/base.html.j2 47,59–63). Three select calls have labels or aria-label. Seven SEO families and eleven field kinds detailed below. Billing dashboard.html 105–110 now connects both actions to views.py 510–612. Profile links use effective reversals (C/runtime/urls.py 143–200). | [`blog-taxonomy-linkability`](#blog-taxonomy-linkability), [`listings-filter-stale-head`](#listings-filter-stale-head), [`listings-filter-domain`](#listings-filter-domain) | Complete assistive navigation, custom clients, stale responses and host templates. |
 
 <a id="deployment-p"></a>
 
@@ -990,7 +988,7 @@ Blog _post_card.html 12–25 renders text if reversal fails. post_detail.html 16
 
 ### Item 6 — Require a usable answer for each required field
 
-`forms-answerable-definitions` · drift · open · [ui / P](#ui-p) · 3/11 default field kinds · defect · high confidence · technical hand-off
+`forms-answerable-definitions` · drift · resolved · [ui / P](#ui-p) · 3/11 default field kinds at audit; 0/11 remain · defect · high confidence · technical hand-off
 
 Forms models.py 191–276 and admin.py 20–24 permit required active fields with empty options and no initial value. form_page.html 29–77 offers no usable answer for an empty select or radio or an unpopulated hidden control. services.py 583–607,695–715 requires a value. Seven editable scalar types and the boolean checkbox can submit from these defaults.
 
@@ -998,17 +996,21 @@ Forms models.py 191–276 and admin.py 20–24 permit required active fields wit
 
 **Guard 85 and migration.** Check editor and model admission plus stock submission for all eleven types. Reject impossible active definitions, allow a populated choice and optional hidden. Either provide configuration in the inline or refuse activation until configured elsewhere. Review existing forms before enforcing this, preserve submitted snapshots and document API-only exceptions.
 
+**Resolution.** QST43 provides the options configuration in the inline and refuses activation elsewhere until configured: model validation refuses an active required select/radio — and a checkbox that declares option values — with no non-blank option value, the stock editor refuses an active required hidden field, and drafts, optional fields, boolean `false` and host-supplied hidden values stay valid, with the Forms README recording detection and repair for existing definitions and all eleven types exercised on the stock page. Gap 85 is closed.
+
 <a id="forms-number-step"></a>
 
 ### Item 7 — Allow valid fractional answers through the browser
 
-`forms-number-step` · drift · open · [ui / P](#ui-p) · 1/3 numeric kit sites · defect, ambiguity · high confidence · technical hand-off
+`forms-number-step` · drift · resolved · [ui / P](#ui-p) · 1/3 numeric kit sites at audit; 0/3 remain in Forms (Listings currency steps unchanged) · defect, ambiguity · high confidence · technical hand-off
 
 Listings listing_list.html 31,35 declares hundredths on both prices. Forms views.py 431–436,503 and form_page.html 77 pass no step. U/templatetags/_controls.py 207–248 and U/templates/qs_ui/input.html 1 omit it. From an empty input the browser defaults to an integer step while Forms services.py 633–654 accepts fractions. A direct POST test (Forms tests/test_scalar_field_contract.py 426) misses that difference.
 
 **Proposed rule** A numeric control must allow the precision accepted by its field contract. Use an unrestricted step for unquantized answers and keep explicit currency increments.
 
 **Guard 86 and migration.** Discover numeric kit calls including dynamic field types. Check a blank-start fractional answer through native submission and direct POST, reject out-of-range values at the service. Update Forms and copied overrides only. An integer-only service would change accepted answers.
+
+**Resolution.** QST43 renders `step="any"` on Forms number rows only, leaving the two Listings currency controls at their explicit hundredths step: Chromium submits `-3.5` and `2` from blank with no step mismatch, direct POST stores both verbatim, and out-of-range fractions reach the service and fail its bounds; the Forms README tells override owners to carry the same `step="any"`. Gap 86 is closed.
 
 <a id="railway-link-discovery"></a>
 
@@ -1239,8 +1241,6 @@ S/README.md 48,132 and validation_policy.md 331–336 omit the worker and distri
 These are the unsettled decisions only. Items with an existing authority call for compliance, including reopened findings.
 
 - [`blog-taxonomy-linkability`](#blog-taxonomy-linkability) · When a taxonomy label has no reversible public URL, display its text and omit its sitemap location. Retain all valid links.
-- [`forms-answerable-definitions`](#forms-answerable-definitions) · An active required field offered on the stock page must admit an answer. Choice fields need usable options and required hidden fields need a supplied value. Preserve boolean false.
-- [`forms-number-step`](#forms-number-step) · A numeric control must allow the precision accepted by its field contract. Use an unrestricted step for unquantized answers and keep explicit currency increments.
 - [`railway-link-discovery`](#railway-link-discovery) · When deployment is requested, determine link state from the active provider project and environment. Distinguish confirmed absence from unknown and never equate a directory with approval.
 - [`module-plan-add-examples`](#module-plan-add-examples) · Published add examples must select the module through the supported interface. Show a new slug with the new-project wizard or run plan --add inside an existing project and name the picker choice in prose.
 - [`listings-filter-stale-head`](#listings-filter-stale-head) · A list that changes the browser URL must expose the same head policy as a direct load, including back and forward. Preserve the required same-page filter interaction.
@@ -1252,7 +1252,7 @@ These are the unsettled decisions only. Items with an existing authority call fo
 
 ## 7. Enforcement gaps
 
-**20 distinct gaps.** Each ranked item has one separately numbered proposed contract check with accepting and rejecting cases in §5. Gap 52 reopens for ordinary readers. Gap 77 is the one additional guard gap. Gaps 80 and 89 closed with QST34 (2026-12-19); gaps 81 and 95 closed with QST35; gap 91 closed with QST55. Numbers reference the index, independent of rank. Existing mechanisms below are observed-in-source. None was run by this audit.
+**18 distinct gaps.** Each ranked item has one separately numbered proposed contract check with accepting and rejecting cases in §5. Gap 52 reopens for ordinary readers. Gap 77 is the one additional guard gap. Gaps 80 and 89 closed with QST34 (2026-12-19); gaps 81 and 95 closed with QST35; gap 91 closed with QST55; gaps 85 and 86 closed with QST43 (2026-12-20). Numbers reference the index, independent of rank. Existing mechanisms below are observed-in-source. None was run by this audit.
 
 | Gap IDs | Observed check and reach | What remains |
 |---|---|---|
@@ -1260,7 +1260,7 @@ These are the unsettled decisions only. Items with an existing authority call fo
 | 77 | MC/_routes_http_api_rules.py 624–722 checks class-based get/list handlers. CT/test_collection_ordering_contract.py also reaches two nested actions. | Ordering does not prove response shape. Discover router GET actions, reject an unpaged one-list envelope, accept both current CRM actions and a composite Orgs document. |
 | 82, 87 | KT/commands/test_deployment_commands.py timeout, refusal, acknowledged-then-incomplete lifecycle and no-domain transcript controls, plus the extended summary and core finalize-step controls, now assert effect, exit and final message together for gaps 81 and 95 (closed by QST35). Backups test_dr_management_commands.py 95–120,322–404 exercises selected outcomes. | For the remaining gaps, assert effect, exit and final message together. Raised errors alone miss returned partial states. |
 | 83, 88, 96, 97 | MC/_routes_urls.py and KT/test_docs_command_parity.py scan code and current docs respectively. The latter is open-world for arguments and excludes module READMEs. | Include the installed-module guides. Human review must distinguish manual host assumptions and the scope of linked prerequisites. |
-| 84–86, 92–93 | Blog test_views.py 1207–1238 covers the card. Forms test_scalar_field_contract.py checks submissions. Listings test_views.py 74–130 and Theme browser checks cover selected values and swaps. | Discover field types and public options. Compare rendering consumers and direct loads. Successful service calls cannot prove native browser validity. |
+| 84, 92–93 | Blog test_views.py 1207–1238 covers the card. Forms test_scalar_field_contract.py checks submissions. Listings test_views.py 74–130 and Theme browser checks cover selected values and swaps. Forms field-type, rendered-submission and Chromium controls now cover gaps 85 and 86 (closed by QST43). | Discover field types and public options. Compare rendering consumers and direct loads. Successful service calls cannot prove native browser validity. |
 | 90, 94 | The vintage check requires module-scoped evidence. S/contract_step_zones.py 18–44,246–329 is advisory. C/contracts/_adoption_contains.py 86–134 accepts substrings. Staged pre-commit and local stage 6 apply. | Separate embedded-source and project-policy checks. Review whether a named integration actually proves delivery. Keep pre-decision history and versioned supersession. |
 | 98, 100–102 | S/_gate_registry_schema.py 436–454 validates context membership. S/test_ci_github.py maps jobs to local lanes. S/_sync_ci_gate_docs.py generates only the marked table. | Check count consumers, unmarked guidance, duplicate suite membership and recipe expansion. No branch setting inferred. |
 
@@ -1368,7 +1368,7 @@ No new aspect. Four passes covered inventory and delta, sibling and failure comp
 
 ## 12. Reconciliation log
 
-The incoming summary reported 76 IDs. Its actual index contains 114. All 114 are reconciled below. Three return to open under the regression rule, including two earlier overbroad closures where recurrence does not establish a newly introduced code change. The old 49 unknowns fall to 48 after recovery of the original transaction rule. The current index has 135 IDs including 21 new ones. Of 106 resolved lifecycles at the December 18 baseline, 58 retain confirmed source and prior acceptance and 48 have unknown verification; the QST34 closures on 2026-12-19 brought the index to 108 resolved, 60 confirmed and 48 unknown, and the QST35 and QST55 closures bring the current index to 111 resolved, 63 confirmed and 48 unknown. Two accepted and three superseded dispositions are separate. No closure relies on an unrun proposed test.
+The incoming summary reported 76 IDs. Its actual index contains 114. All 114 are reconciled below. Three return to open under the regression rule, including two earlier overbroad closures where recurrence does not establish a newly introduced code change. The old 49 unknowns fall to 48 after recovery of the original transaction rule. The current index has 135 IDs including 21 new ones. Of 106 resolved lifecycles at the December 18 baseline, 58 retain confirmed source and prior acceptance and 48 have unknown verification; the QST34 closures on 2026-12-19 brought the index to 108 resolved, 60 confirmed and 48 unknown, the QST35 and QST55 closures brought the index to 111 resolved, 63 confirmed and 48 unknown, and the QST43 closures bring the current index to 113 resolved, 65 confirmed and 48 unknown. Two accepted and three superseded dispositions are separate. No closure relies on an unrun proposed test.
 
 For retained closures the dated prior line or indexed evidence is the original acceptance record. This pass rechecks source only. The previous report at `7e89c9ce:docs/others/coherence-audit.md` preserves the full supporting narrative and historical indices. Older undated or unbound proof stays unknown. The archived log below preserves earlier dispositions.
 
@@ -1430,6 +1430,8 @@ For retained closures the dated prior line or indexed evidence is the original a
 | 2026-12-18 · `manifest-declared-surface` | unverified · resolved retained | Original acceptance or named review unavailable. Last verified 2026-11-17. |
 | 2026-12-19 · `manual-testpypi-candidate` | resolved (QST34) | Manual `test`/`full` staging reconciles the pinned candidate against TestPyPI before success or the production prompt; fake-index controls reject absent/changed bytes and accept identical retries. |
 | 2026-12-19 · `manual-release-test-environment` | resolved (QST34) | Fresh manual builds capture the root Poetry interpreter before entering members; the recording-interpreter control traces Core, UI and CLI and refuses ambient resolution. |
+| 2026-12-20 · `forms-answerable-definitions` | resolved (QST43) | The inline edits options; model validation refuses an active required select/radio (and option-declaring checkbox) with no non-blank option value and the stock editor refuses an active required hidden field, while drafts, optional fields, boolean `false` and host-supplied hidden values stay valid. Controls in `TestFormFieldInlineAnswerability`, `TestAnswerableDefinitions` and `TestStockPageAnswerableTypes`. Gap 85 is closed. |
+| 2026-12-20 · `forms-number-step` | resolved (QST43) | Forms number rows render `step="any"` only (Listings currency steps unchanged); Chromium submits `-3.5` and `2` from blank with no step mismatch and out-of-range fractions fail at the service. Controls in `TestNumberStepRendering` and `TestBrowserNumberSubmission`. Gap 86 is closed. |
 | 2026-12-18 · `spa-retirement-residue` | resolved | frontend.md 26–28 and the 0.90.0 retirement declarations. Older host copies excluded. |
 | 2026-12-18 · `notifications-template-extension-answer` | resolved | Notifications README 142–153 and MC rule 52. |
 | 2026-12-18 · `deploy-cancellation-exit-code` | resolved | K/interaction.py 45–103, KT/test_cli_terminal_cancellation.py 404–592. |
