@@ -79,7 +79,7 @@ import quickscale_cli.commands._plan_reconfigure as _plan_reconfigure
     "--add",
     "add_modules",
     is_flag=True,
-    help="Add modules to existing project",
+    help="Add the positional-named module to an existing project, or pick modules when no name is given",
 )
 @click.option(
     "--reconfigure",
@@ -124,16 +124,37 @@ def plan(
 
     \b
     Existing project modes:
-      --add          Add new modules to existing configuration
+      --add          Add the positional module name, or pick modules when omitted
       --reconfigure  Modify Docker options and add modules
     """
-    # Handle --add or --reconfigure flags
+    if add_modules and reconfigure:
+        raise click.UsageError(
+            "--add and --reconfigure cannot be used together: pass "
+            "'quickscale plan --add <module>' to add a module, "
+            "'quickscale plan --add' to pick modules, or "
+            "'quickscale plan --reconfigure' to reconfigure."
+        )
+
+    # A positional beside --reconfigure would otherwise be silently ignored:
+    # the slug belongs to the new-project wizard, and with --add the same
+    # positional instead names the one module to add.
+    if reconfigure and project_slug is not None:
+        raise click.UsageError(
+            "PROJECT_SLUG conflicts with --reconfigure: run inside the existing "
+            "project as 'quickscale plan --reconfigure'; a slug is only for "
+            "new projects, e.g. 'quickscale plan myapp'."
+        )
+
+    # Handle --add or --reconfigure flags.  Bare --add keeps the picker; a
+    # positional with --add binds one module name, and an explicit empty
+    # name reaches the resolver to fail as invalid.
     if _plan_reconfigure._handle_existing_project_mode(
         add_modules,
         reconfigure,
         include_experimental=include_experimental,
         configure_modules=configure_modules,
         non_interactive=non_interactive,
+        add_module_name=project_slug if add_modules else None,
     ):
         return
 

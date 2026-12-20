@@ -80,6 +80,7 @@ EXAMPLES: dict[str, str] = {
         "quickscale plan my-app\n"
         "quickscale plan my-app --package my_app\n"
         "quickscale plan --add\n"
+        "quickscale plan --add blog\n"
         "quickscale plan --reconfigure"
     ),
     "quickscale ps": "quickscale ps",
@@ -114,7 +115,10 @@ ARGUMENT_HELP: dict[str, dict[str, str]] = {
         ),
     },
     "quickscale plan": {
-        "project_slug": "Project slug to configure; omit it with --add or --reconfigure.",
+        "project_slug": (
+            "Project slug to configure; with --add it is the one module name "
+            "to add (omit it for the picker), and it is omitted with --reconfigure."
+        ),
     },
     "quickscale remove": {
         "module_name": (
