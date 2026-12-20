@@ -67,6 +67,7 @@ from quickscale_cli.commands._contract_vintage_tokens import (
     contract_token_credit,
     credited_step_ids,
     declared_module_vintage_entries,
+    automatic_completion_advances,
     automatic_recorded_ids as automatic_recorded_ids,
     module_ids_credited_by as module_ids_credited_by,
     shipped_declaration_vintage_entries,
@@ -812,3 +813,36 @@ def _package_failure_outstanding(
         if step.id not in adopted_set or step.id in failing_ids
     )
     return failures, outstanding
+
+
+def vintage_completion_pending(state: QuickScaleState, output_path: Path) -> bool:
+    """Return whether every active step is credited but completion lags.
+
+    A repaired package proof after an earlier refusal leaves nothing
+    pending to record, yet the declared vintage or completion scalar is
+    still behind: only the automatic adoption pass can advance it, so a
+    plain no-delta retry must take the adoption path to complete it.
+    """
+    full_steps = load_declared_project_steps()
+    floor = load_direct_upgrade_floor()
+    steps = active_contract_steps(
+        full_steps,
+        state.project.project_contract,
+        floor,
+    )
+    if not steps:
+        return False
+    credit = contract_token_credit(
+        state.project.adopted_contract_steps,
+        full_steps,
+        shipped_declaration_vintage_entries(),
+    )
+    credited = credited_step_ids(steps, credit)
+    if any(step.id not in credited for step in steps):
+        return False
+    declared = declared_project_vintage(steps)
+    if contract_completion_recorded(state, declared):
+        return False
+    return automatic_completion_advances(
+        state, full_steps, steps, output_path, credited, floor
+    )

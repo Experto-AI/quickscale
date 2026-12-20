@@ -230,50 +230,6 @@ def _fresh_adoption_tokens(
     )
 
 
-def _stamp_first_install_adoptions(
-    new_state: QuickScaleState,
-    existing_state: QuickScaleState,
-    embedded_modules: list[str],
-    qs_config: QuickScaleConfig,
-    verified_commit_shas: dict[str, str] | None,
-    output_path: Path,
-) -> None:
-    """Record first-install contract adoptions on an existing-state snapshot.
-
-    A first embedded module records its vintage version key at install; an
-    already-installed module is never stamped by this snapshot.
-    Verified interrupted first installs were already stamped onto
-    the in-memory state at locked admission (see
-    ``capture_first_install_modules``), so the caller's deepcopy carries
-    them into every write this invocation makes.  Modules this run
-    actually embedded stamp directly; modules merely carried from
-    checkpoint evidence stamp only when their checkpoint carries this
-    operation's token (a historical carry from another operation is not
-    this operation's first install).
-    """
-    embedded_candidates = [
-        name for name in embedded_modules if name in qs_config.modules
-    ]
-    carried = set(verified_commit_shas or {})
-    stamp_candidates = [name for name in embedded_candidates if name not in carried]
-    if carried & set(embedded_candidates):
-        stamp_candidates += sorted(
-            _apply_evidence.token_verified_modules(
-                output_path, carried & set(embedded_candidates)
-            )
-        )
-    stamp_ids = _apply_evidence.first_install_adoption_step_ids(
-        existing_state,
-        stamp_candidates,
-    )
-    if stamp_ids:
-        adopted = list(new_state.project.adopted_contract_steps or ())
-        for step_id in stamp_ids:
-            if step_id not in adopted:
-                adopted.append(step_id)
-        new_state.project.adopted_contract_steps = adopted
-
-
 def _build_project_state_snapshot(
     output_path: Path,
     qs_config: QuickScaleConfig,
@@ -315,7 +271,7 @@ def _build_project_state_snapshot(
     else:
         new_state = copy.deepcopy(existing_state)
         new_state.project.last_applied = timestamp
-        _stamp_first_install_adoptions(
+        _apply_evidence.stamp_first_install_adoptions(
             new_state,
             existing_state,
             embedded_modules,
