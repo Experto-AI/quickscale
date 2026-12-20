@@ -208,6 +208,25 @@ class TestListingListView:
         assert 'id="listing-filter-form"' in html
         assert 'data-qs-form="#listing-filter-form"' in html
 
+    def test_clear_filters_render_on_an_apostrophe_mount(
+        self, client, published_listing
+    ):
+        """A mount path containing an apostrophe still renders both controls."""
+        response = client.get(reverse("apostrophe_listing_list"))
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert 'hx-get="/owner&#x27;s-properties/"' in html
+        assert html.count('hx-push-url="true"') == 2
+
+        fragment = htmx_request(
+            client,
+            "get",
+            reverse("apostrophe_listing_list") + "?location=NoSuchPlace",
+            current_url=reverse("apostrophe_listing_list"),
+        )
+        assert fragment.status_code == 200
+        assert 'hx-get="/owner&#x27;s-properties/"' in fragment.content.decode()
+
     def test_combined_filters(self, client, listing_factory):
         """Test multiple filters combined"""
         listing_factory(
