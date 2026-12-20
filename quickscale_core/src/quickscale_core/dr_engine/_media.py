@@ -25,6 +25,7 @@ from quickscale_core.dr_engine._media_transfer import (
     _build_s3_storage_from_selection as _build_s3_storage_from_selection,
     _copy_media_item as _copy_media_item,
     _resolve_media_runtime as _resolve_media_runtime,
+    _storage_location_prefix as _storage_location_prefix,
     _storage_object_key as _storage_object_key,
 )
 import quickscale_core.dr_engine._types as _types
@@ -461,17 +462,24 @@ def _media_sync_source(
 def _media_target_destination(target_runtime: dict[str, Any]) -> dict[str, Any]:
     """Report the effective destination the transfer writes media to.
 
-    The endpoint and object-key location come from the constructed
-    storage client itself, so defaults the storage library supplies are
-    reported exactly as the transfer resolves them.
+    The endpoint comes from the constructed storage client itself, so
+    defaults the storage library supplies are reported exactly as the
+    transfer resolves them. The location is the same prefix the transfer
+    applies to object keys, so a reported destination compares verbatim
+    against a later run's reported destination.
     """
     if target_runtime.get("use_s3_compatible"):
         endpoint_url: Any = None
         location: Any = ""
-        storage = target_runtime.get("storage")
+        storage: Any = target_runtime.get("storage")
         try:
             endpoint_url = storage.connection.meta.client.meta.endpoint_url
-            location = storage.location
+            raw_location = storage.location
+            location = (
+                _storage_location_prefix(storage)
+                if isinstance(raw_location, str)
+                else ""
+            )
         except Exception:  # noqa: BLE001 - destination proof stays unprovable
             endpoint_url = None
             location = ""
@@ -489,6 +497,7 @@ def _media_target_destination(target_runtime: dict[str, Any]) -> dict[str, Any]:
                     or parsed.fragment
                     or parsed.username is not None
                     or parsed.password is not None
+                    or (parsed.scheme or "https").lower() not in {"http", "https"}
                 ):
                     endpoint_url = None
             except ValueError:

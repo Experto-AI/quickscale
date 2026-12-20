@@ -38,9 +38,12 @@ def _build_plan_payload(
 ) -> dict[str, Any]:
     # A missing destination proof is as unprovable as an invalid one: a
     # pre-change backend that reports no destination cannot make the
-    # plan ready.
-    media_destination_unprovable = "target_destination" not in media_plan
-    if "target_destination" in media_plan:
+    # plan ready. The two cases stay distinct so the plan can name the
+    # one it found.
+    if "target_destination" not in media_plan:
+        media_destination_unprovable_reason = "missing"
+        media_plan = {**media_plan, "target_destination": None}
+    else:
         # Plan receipts persist the media surface too: store only the
         # normalized nonsecret destination proof there as well. A media
         # destination the transfer cannot resolve (normalizes to None)
@@ -49,11 +52,14 @@ def _build_plan_payload(
         normalized_destination = _normalize_media_destination(
             media_plan.get("target_destination")
         )
-        media_destination_unprovable = normalized_destination is None
+        media_destination_unprovable_reason = (
+            "unresolvable" if normalized_destination is None else ""
+        )
         media_plan = {
             **media_plan,
             "target_destination": normalized_destination,
         }
+    media_destination_unprovable = bool(media_destination_unprovable_reason)
     sidecar_payloads = snapshot_report.get("sidecar_payloads") or {}
     release_metadata = sidecar_payloads.get(_primitives._RELEASE_METADATA_FILENAME, {})
     manual_actions = [
@@ -83,6 +89,33 @@ def _build_plan_payload(
         status = "partial"
     else:
         status = "ready"
+
+    if media_destination_unprovable:
+        # The aggregate status above keeps its precedence, but the media
+        # surface itself must not read ready without destination proof:
+        # mark it partial (unless it already failed harder) and carry a
+        # nonsecret warning naming the case that was found. The warning
+        # rides the payload, so text, JSON and the stored record agree.
+        media_status = str(media_plan.get("status") or "").strip()
+        if media_status not in {"failed", "partial", "unavailable"}:
+            media_plan = {**media_plan, "status": "partial"}
+        existing_warnings = media_plan.get("warnings")
+        media_plan = {
+            **media_plan,
+            "warnings": [
+                *(existing_warnings if isinstance(existing_warnings, list) else []),
+                {
+                    "code": "media_destination_unprovable",
+                    "message": (
+                        "Media destination proof is missing from the dry-run "
+                        "result, so the media surface is not ready."
+                        if media_destination_unprovable_reason == "missing"
+                        else "Media destination proof cannot be resolved from "
+                        "the dry-run result, so the media surface is not ready."
+                    ),
+                },
+            ],
+        }
 
     return {
         "status": status,
@@ -197,8 +230,11 @@ def _normalize_media_destination(raw: Any) -> dict[str, str] | None:
     (endpoint and key location as the constructed client reports them),
     never from settings re-derived here. The endpoint is reduced to
     scheme, host, port and path; a reported endpoint carrying userinfo,
-    a query or a fragment proves no destination at all, because the
-    transfer cannot resolve that form.
+    a query or a fragment, or a scheme other than http/https, proves no
+    destination at all, because the transfer cannot resolve that form.
+    The location passes through
+    exactly as reported: core owns the object-key prefix rule, so this
+    reduction never re-normalizes it.
     """
     if not isinstance(raw, dict):
         return None
@@ -233,6 +269,10 @@ def _normalize_media_destination(raw: Any) -> dict[str, str] | None:
     if not hostname:
         return None
     scheme = (parsed.scheme or "https").lower()
+    if scheme not in {"http", "https"}:
+        # The S3 client resolves http/https endpoints only; any other
+        # scheme proves no destination the transfer can write to.
+        return None
     port_part = f":{port}" if port else ""
     path_part = parsed.path.rstrip("/")
     host_part = f"[{hostname.lower()}]" if ":" in hostname else hostname.lower()
@@ -240,30 +280,42 @@ def _normalize_media_destination(raw: Any) -> dict[str, str] | None:
         "backend": backend,
         "bucket_name": bucket_name,
         "endpoint_url": f"{scheme}://{host_part}{port_part}{path_part}",
-        "location": str(raw.get("location") or "").strip().strip("/"),
+        "location": str(raw.get("location") or ""),
     }
 
 
 def _media_destination_from_surface(media_payload: Any) -> dict[str, str] | None:
-    """Return the normalized destination a media surface result reported."""
+    """Return the destination a media surface result recorded, verbatim.
+
+    Recorded destinations were reduced once when their receipt was
+    written; comparing them verbatim keeps the core-reported prefix the
+    single normalization the value ever receives.
+    """
     if not isinstance(media_payload, dict):
         return None
-    return _normalize_media_destination(media_payload.get("target_destination"))
+    destination = media_payload.get("target_destination")
+    return dict(destination) if isinstance(destination, dict) else None
 
 
 def _endpoint_form_unresolvable(configured_endpoint: object) -> bool:
     """Whether a configured endpoint has a form the S3 client cannot resolve.
 
-    Query, fragment and userinfo components make the transfer's endpoint
-    resolution fail, even though a dry run that never uploads can report
-    ready. Such a configuration proves no destination for resume.
+    Query, fragment and userinfo components, and any scheme other than
+    http/https, make the transfer's endpoint resolution fail, even
+    though a dry run that never uploads can report ready. Such a
+    configuration proves no destination for resume.
     """
     if not isinstance(configured_endpoint, str) or not configured_endpoint.strip():
         return False
     try:
         parsed = urlparse(configured_endpoint.strip())
+        scheme = (parsed.scheme or "https").lower()
         return bool(
-            parsed.query or parsed.fragment or parsed.username or parsed.password
+            parsed.query
+            or parsed.fragment
+            or parsed.username
+            or parsed.password
+            or scheme not in {"http", "https"}
         )
     except ValueError:
         return True
@@ -278,6 +330,8 @@ def _require_media_destination_match(
     ``current_destination_raw`` is the destination a fresh dry-run media
     sync just resolved through the transfer's own storage selection, so
     both sides of the comparison are observed by the transfer itself.
+    The recorded side compares verbatim as stored; only the fresh side
+    is reduced, once, from what the dry run just reported.
     """
     payload = latest_execute_record.get("payload")
     recorded = (

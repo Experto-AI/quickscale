@@ -173,9 +173,14 @@ def _resolve_media_runtime(
     }
 
 
+def _storage_location_prefix(storage: Any) -> str:
+    """Return the object-key location prefix exactly as transfer keys apply it."""
+    return str(getattr(storage, "location", "") or "").strip().strip("/")
+
+
 def _storage_object_key(storage: Any, relative_path: str) -> str:
     """Build the provider object key for one media item."""
-    location_prefix = str(getattr(storage, "location", "") or "").strip().strip("/")
+    location_prefix = _storage_location_prefix(storage)
     relative_segment = relative_path.lstrip("/")
     if location_prefix:
         return f"{location_prefix}/{relative_segment}"

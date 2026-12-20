@@ -2,6 +2,7 @@
 
 import json
 import quickscale_cli.commands._dr_adapter as _dr_adapter
+import quickscale_core.dr_engine._media as _core_media
 import quickscale_cli.utils._railway_cli as _railway_cli
 import quickscale_cli.commands._dr_report as _dr_report
 import quickscale_cli.commands._dr_context as _dr_context
@@ -757,6 +758,143 @@ def test_plan_unavailable_env_never_reports_ready_text_json_and_saved_record() -
     assert payload["env_vars"]["status"] == "unavailable"
     assert mocked_record.call_args_list[-1].kwargs["status"] == "unavailable"
     assert payload == mocked_record.call_args_list[-1].kwargs["payload"]
+
+
+@pytest.mark.parametrize(
+    "media_return,expected_message_fragment",
+    [
+        (
+            {"status": "ready", "planned_count": 1},
+            "is missing from the dry-run result",
+        ),
+        (
+            {
+                "status": "ready",
+                "planned_count": 1,
+                "target_destination": {
+                    "backend": "s3",
+                    "bucket_name": "bucket-a",
+                    "endpoint_url": "https://example.invalid/?sig=sentinel",
+                    "location": "",
+                },
+            },
+            "cannot be resolved from the dry-run result",
+        ),
+        (
+            {
+                "status": "ready",
+                "planned_count": 1,
+                "target_destination": {
+                    "backend": "s3",
+                    "bucket_name": "bucket-a",
+                    "endpoint_url": "ftp://example.invalid",
+                    "location": "",
+                },
+            },
+            "cannot be resolved from the dry-run result",
+        ),
+    ],
+    ids=["missing-proof", "unresolvable-proof", "unsupported-scheme-proof"],
+)
+def test_plan_unprovable_media_destination_text_json_and_saved_record_agree(
+    media_return: dict, expected_message_fragment: str
+) -> None:
+    runner = CliRunner()
+    context = _context()
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value={
+                "snapshot_id": "snap-123",
+                "sidecar_payloads": {
+                    "release-metadata.json": {"git_sha": "abc123"},
+                },
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._build_database_plan",
+            return_value={"status": "ready"},
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._run_media_sync",
+            return_value=media_return,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "status": "ready",
+                "portable_candidates": [],
+                "portable_conflicts": [],
+                "portable_existing": [],
+                "manual_requirements": [],
+                "ignored_count": 0,
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        text_result = runner.invoke(
+            dr,
+            [
+                "plan",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+            ],
+        )
+        json_result = runner.invoke(
+            dr,
+            [
+                "plan",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+                "--json",
+            ],
+        )
+
+    assert text_result.exit_code == 0
+    assert "Plan status: partial" in text_result.output
+    assert "Plan status: ready" not in text_result.output
+    assert "Media: partial" in text_result.output
+    assert "Warning [media_destination_unprovable]:" in text_result.output
+    assert expected_message_fragment in text_result.output
+    assert "sentinel" not in text_result.output
+    assert json_result.exit_code == 0
+    assert "sentinel" not in json_result.output
+    payload = json.loads(json_result.output)
+    assert payload["status"] == "partial"
+    assert payload["media"]["status"] == "partial"
+    assert payload["media"]["warnings"][0]["code"] == ("media_destination_unprovable")
+    assert expected_message_fragment in payload["media"]["warnings"][0]["message"]
+    # Each invocation (text, then JSON) records its own entry; both
+    # stored entries agree with the printed status and warning.
+    assert mocked_record.call_count == 2
+    for record_call in mocked_record.call_args_list:
+        assert record_call.kwargs["status"] == "partial"
+        recorded_payload = record_call.kwargs["payload"]
+        assert recorded_payload["status"] == "partial"
+        assert recorded_payload["media"]["status"] == "partial"
+        assert recorded_payload["media"]["warnings"][0]["code"] == (
+            "media_destination_unprovable"
+        )
+        assert (
+            expected_message_fragment
+            in recorded_payload["media"]["warnings"][0]["message"]
+        )
+    assert mocked_record.call_args_list[-1].kwargs["payload"] == payload
 
 
 def test_execute_runs_selected_surfaces_and_records_report() -> None:
@@ -2020,6 +2158,20 @@ def test_normalize_media_destination_redacts_and_rejects_unprovable() -> None:
         "endpoint_url": "http://[::1]:9000",
         "location": "media",
     }
+    # Unsupported endpoint schemes prove no destination the transfer
+    # can resolve.
+    assert (
+        _dr_report._normalize_media_destination(
+            {**raw, "endpoint_url": "s3://storage.example.com"}
+        )
+        is None
+    )
+    assert (
+        _dr_report._normalize_media_destination(
+            {**raw, "endpoint_url": "ftp://storage.example.com"}
+        )
+        is None
+    )
     # Unparseable and incomplete reports prove no destination.
     assert (
         _dr_report._normalize_media_destination({**raw, "endpoint_url": "https://[::1"})
@@ -2035,8 +2187,9 @@ def test_normalize_media_destination_redacts_and_rejects_unprovable() -> None:
     assert _dr_report._normalize_media_destination(
         {"backend": "local", "media_root": "/srv/media"}
     ) == {"backend": "local", "media_root": "/srv/media"}
-    # The effective key prefix strips surrounding slashes, as the
-    # transfer's object-key builder does.
+    # The location passes through exactly as reported: core owns the
+    # object-key prefix rule, so the CLI reduction never re-normalizes
+    # it and stored/current destinations compare verbatim.
     assert (
         _dr_report._normalize_media_destination(
             {
@@ -2045,7 +2198,7 @@ def test_normalize_media_destination_redacts_and_rejects_unprovable() -> None:
                 "location": " uploads/ ",
             }
         )["location"]
-        == "uploads"
+        == " uploads/ "
     )
 
 
@@ -3986,7 +4139,10 @@ def test_build_plan_payload_unprovable_media_destination_is_never_ready() -> Non
     )
 
     assert payload["status"] == "partial"
+    assert payload["media"]["status"] == "partial"
     assert payload["media"]["target_destination"] is None
+    assert payload["media"]["warnings"][0]["code"] == ("media_destination_unprovable")
+    assert "cannot be resolved" in payload["media"]["warnings"][0]["message"]
     assert "sentinel" not in str(payload)
 
     missing_proof = _dr_report._build_plan_payload(
@@ -4004,6 +4160,12 @@ def test_build_plan_payload_unprovable_media_destination_is_never_ready() -> Non
         },
     )
     assert missing_proof["status"] == "partial"
+    assert missing_proof["media"]["status"] == "partial"
+    assert missing_proof["media"]["target_destination"] is None
+    assert missing_proof["media"]["warnings"][0]["code"] == (
+        "media_destination_unprovable"
+    )
+    assert "is missing" in missing_proof["media"]["warnings"][0]["message"]
 
 
 def test_execute_resume_carries_media_for_unchanged_ipv6_destination() -> None:
@@ -4038,6 +4200,256 @@ def test_execute_resume_carries_media_for_unchanged_ipv6_destination() -> None:
     recorded = mocked_record.call_args.kwargs["payload"]
     assert recorded["status"] == "completed"
     assert recorded["media"]["status"] == "completed"
+
+
+def _run_initial_execute_receipt(destination: dict) -> dict:
+    """Run a real media execute and return the receipt payload it records.
+
+    ``destination`` is the core-reported destination for the storage
+    spelling under test (core owns the prefix rule; see the core sync
+    controls), passed through the adapter result exactly as the
+    transfer would report it.
+    """
+    context = _context()
+    runner = CliRunner()
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value={"snapshot_id": "snap-123", "sidecar_payloads": {}},
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch.object(
+            _dr_adapter,
+            "_run_media_sync",
+            return_value={
+                "status": "completed",
+                "copied_count": 3,
+                "target_destination": dict(destination),
+            },
+        ) as mocked_execute_media,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_execute_record,
+    ):
+        execute_result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+                "--media",
+                "--json",
+            ],
+        )
+
+    assert execute_result.exit_code == 0, execute_result.output
+    mocked_execute_media.assert_called_once_with(
+        context, snapshot_id="snap-123", dry_run=False
+    )
+    return mocked_execute_record.call_args.kwargs["payload"]
+
+
+def test_execute_resume_carries_media_for_canonical_prefix_location() -> None:
+    # Core reports every equivalent storage spelling (" /uploads/ ",
+    # "/uploads", "uploads/") as the one canonical prefix "uploads"
+    # (covered at the core destination control). Feed the receipt a
+    # real initial execute recorded for that prefix into resume.
+    destination = {**_DEFAULT_MEDIA_DESTINATION, "location": "uploads"}
+    context = _context()
+    executed_payload = _run_initial_execute_receipt(destination)
+    assert executed_payload["media"]["target_destination"] == destination
+    assert executed_payload["media_destination"] == destination
+    result, mocked_media, mocked_record = _run_resume_against_prior(
+        executed_payload,
+        context,
+        media_return={
+            "status": "ready",
+            "dry_run": True,
+            "target_destination": dict(destination),
+        },
+    )
+
+    assert result.exit_code == 0, result.output
+    mocked_media.assert_called_once_with(context, snapshot_id="snap-123", dry_run=True)
+    recorded = mocked_record.call_args.kwargs["payload"]
+    assert recorded["status"] == "completed"
+    assert recorded["media"]["status"] == "completed"
+    assert recorded["media"]["target_destination"] == destination
+    assert recorded["media_destination"] == destination
+
+
+@pytest.mark.parametrize(
+    "stored_location,current_location",
+    [
+        ("uploads ", "uploads"),
+        ("uploads", "uploads "),
+        ("uploads ", "other"),
+    ],
+    ids=[
+        "plain-fresh-after-spaced-stored",
+        "spaced-fresh-after-plain-stored",
+        "different-prefix",
+    ],
+)
+def test_execute_resume_rejects_carried_media_for_different_prefix(
+    stored_location: str, current_location: str
+) -> None:
+    # The stored receipt comes from a real initial execute whose media
+    # result carries the core-reported prefix for its storage spelling:
+    # "uploads " for storage "uploads /" (the transfer rule keeps the
+    # trailing space beside the slash) or plain "uploads". Trimming at
+    # the receipt writer would persist the wrong prefix, and trimming
+    # at either resume comparison boundary would collapse the spaced
+    # side the same way; either false carry fails here, at the
+    # persisted-prefix assertion or at the refusal.
+    executed_payload = _run_initial_execute_receipt(
+        {**_DEFAULT_MEDIA_DESTINATION, "location": stored_location}
+    )
+    assert executed_payload["media"]["target_destination"]["location"] == (
+        stored_location
+    )
+    assert executed_payload["media_destination"]["location"] == stored_location
+    result, mocked_media, mocked_record = _run_resume_against_prior(
+        executed_payload,
+        _context(),
+        media_return={
+            "status": "ready",
+            "dry_run": True,
+            "target_destination": {
+                **_DEFAULT_MEDIA_DESTINATION,
+                "location": current_location,
+            },
+        },
+    )
+
+    assert result.exit_code == 1
+    assert "media_destination does not match this run" in result.output
+    mocked_media.assert_called_once()
+    assert mocked_media.call_args.kwargs["dry_run"] is True
+    mocked_record.assert_not_called()
+
+
+def _core_dry_run_destination(location: str, tmp_path) -> dict:
+    """Return the destination an actual core dry-run sync reports.
+
+    ``location`` is the raw storage spelling; the result is the real
+    ``sync_backup_snapshot_media`` target destination for it.
+    """
+    storage = SimpleNamespace(
+        location=location,
+        connection=SimpleNamespace(
+            meta=SimpleNamespace(
+                client=SimpleNamespace(
+                    meta=SimpleNamespace(endpoint_url="https://storage.example.com")
+                )
+            )
+        ),
+    )
+    target_runtime = {
+        "backend": "s3",
+        "use_s3_compatible": True,
+        "storage": storage,
+        "bucket_name": "bucket-a",
+    }
+    source_runtime = {
+        "backend": "local",
+        "use_s3_compatible": False,
+        "media_root": tmp_path,
+    }
+    snapshot = SimpleNamespace(
+        snapshot_id="snap-123",
+        local_root_path=str(tmp_path),
+        status="ready",
+        child_descriptors_json={},
+        authoritative_dump=None,
+    )
+    with (
+        patch(
+            "quickscale_core.dr_engine._state.get_backup_snapshot",
+            return_value=snapshot,
+        ),
+        patch(
+            "quickscale_core.dr_engine._sidecar._load_snapshot_sidecar_payload",
+            return_value={
+                "manifest_version": 1,
+                "status": "ready",
+                "inventory": [],
+            },
+        ),
+        patch(
+            "quickscale_core.dr_engine._media._resolve_media_runtime",
+            side_effect=[target_runtime, source_runtime],
+        ),
+    ):
+        result = _core_media.sync_backup_snapshot_media(
+            "snap-123",
+            dry_run=True,
+            target_runtime_settings={"ROUTE_KIND": "other"},
+        )
+    return result["target_destination"]
+
+
+def test_execute_resume_uses_core_sync_result_prefixes(tmp_path, monkeypatch) -> None:
+    # The core dry-run sync is maintenance-scope work: isolate it from
+    # an ambient serving privilege mode (restored after this test).
+    monkeypatch.delenv("QS_SERVING_PROCESS", raising=False)
+    # Distinct raw storage spellings go through the actual core sync
+    # result into CLI execute and resume: equivalent spellings report
+    # one destination and carry, while a fresh spelling whose
+    # core-reported prefix keeps the significant trailing space
+    # refuses without another receipt.
+    executed_destination = _core_dry_run_destination(" /uploads/ ", tmp_path)
+    assert executed_destination["location"] == "uploads"
+    executed_payload = _run_initial_execute_receipt(executed_destination)
+    assert executed_payload["media_destination"] == executed_destination
+    context = _context()
+    fresh_destination = _core_dry_run_destination("/uploads", tmp_path)
+    assert fresh_destination == executed_destination
+    result, mocked_media, mocked_record = _run_resume_against_prior(
+        executed_payload,
+        context,
+        media_return={
+            "status": "ready",
+            "dry_run": True,
+            "target_destination": fresh_destination,
+        },
+    )
+    assert result.exit_code == 0, result.output
+    mocked_media.assert_called_once_with(context, snapshot_id="snap-123", dry_run=True)
+    assert mocked_record.call_args.kwargs["payload"]["media_destination"] == (
+        executed_destination
+    )
+    spaced_destination = _core_dry_run_destination("uploads /", tmp_path)
+    assert spaced_destination["location"] == "uploads "
+    refused_result, refused_media, refused_record = _run_resume_against_prior(
+        executed_payload,
+        context,
+        media_return={
+            "status": "ready",
+            "dry_run": True,
+            "target_destination": spaced_destination,
+        },
+    )
+    assert refused_result.exit_code == 1
+    assert "media_destination does not match this run" in refused_result.output
+    refused_media.assert_called_once()
+    assert refused_media.call_args.kwargs["dry_run"] is True
+    refused_record.assert_not_called()
 
 
 def test_run_media_sync_refuses_sealed_storage_credentials() -> None:

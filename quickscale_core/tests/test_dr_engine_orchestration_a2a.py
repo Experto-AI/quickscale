@@ -1459,6 +1459,63 @@ class TestMediaSyncOrchestration:
         assert password_only["endpoint_url"] is None
         assert "sentinel" not in str(password_only)
 
+    def test_target_destination_reports_the_transfer_location_prefix(self) -> None:
+        """The reported location is the prefix transfer keys actually use."""
+
+        def storage_at(location: object) -> SimpleNamespace:
+            return SimpleNamespace(
+                location=location,
+                connection=SimpleNamespace(
+                    meta=SimpleNamespace(
+                        client=SimpleNamespace(
+                            meta=SimpleNamespace(
+                                endpoint_url="https://storage.example.com"
+                            )
+                        )
+                    )
+                ),
+            )
+
+        def destination_at(location: object) -> dict:
+            return _media._media_target_destination(
+                {
+                    "backend": "s3",
+                    "use_s3_compatible": True,
+                    "storage": storage_at(location),
+                    "bucket_name": "bucket-a",
+                }
+            )
+
+        # Equivalent spellings report one prefix, the same prefix the
+        # object-key builder applies to the same storage.
+        for spelling in (" /uploads/ ", "/uploads", "uploads/"):
+            storage = storage_at(spelling)
+            assert destination_at(spelling)["location"] == "uploads"
+            assert _media._storage_object_key(storage, "a/b.jpg") == ("uploads/a/b.jpg")
+        # Whitespace beside a slash survives the single transfer rule, so
+        # the reported prefix stays distinct from the plain prefix.
+        spaced = storage_at("uploads /")
+        assert destination_at("uploads /")["location"] == "uploads "
+        assert _media._storage_object_key(spaced, "a/b.jpg") == "uploads /a/b.jpg"
+        # A non-string location proves nothing and reports no prefix.
+        assert destination_at(object())["location"] == ""
+        # An endpoint scheme the S3 client cannot resolve proves no
+        # endpoint, while the reported location still follows the rule.
+        unsupported_scheme_storage = storage_at(" /uploads/ ")
+        unsupported_scheme_storage.connection.meta.client.meta.endpoint_url = (
+            "s3://storage.example.com"
+        )
+        unsupported_scheme = _media._media_target_destination(
+            {
+                "backend": "s3",
+                "use_s3_compatible": True,
+                "storage": unsupported_scheme_storage,
+                "bucket_name": "bucket-a",
+            }
+        )
+        assert unsupported_scheme["endpoint_url"] is None
+        assert unsupported_scheme["location"] == "uploads"
+
     def test_sync_rejects_an_unsafe_inventory_path(self, tmp_path: Path) -> None:
         with (
             patch(
