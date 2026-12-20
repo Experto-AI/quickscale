@@ -494,7 +494,21 @@ environment.
 
 Prepare:
 
-1. Disable the platform's auto-deploy on every service before any push. An existing service
+1. Before disabling auto-deploy — the first remote preparation mutation — reuse the
+   standing baseline for every service that already has one on a restart; capture
+   the same-target recovery baseline for every service only when a record does not
+   exist yet for it and no mutation has happened on that target (otherwise stop and
+   name the recovery step instead of recapturing — record the current state as a
+   labelled verification snapshot and reconstruct the baseline from the
+   dashboard/records before relying on it for rollback). A captured baseline
+   carries the live settings readback fields,
+   a SHA-256 digest per variable never the value, volume mounts, source and stored
+   Config File path states, auto-deploy trigger state, and generated-domain
+   state. Prove every existing value about to be overwritten or removed exactly
+   restorable from a secured source, and inventory variable names and mounts
+   against the expected set; stop on any unexpected or unproved entry or
+   unprovable restore. Then disable the platform's auto-deploy on every service
+   before any push. An existing service
    keeps its stored start, pre-deploy and healthcheck settings until `quickscale deploy railway`
    runs, and an auto-deployed push skips that command.
 2. From `~/code/<site>`, push `migrate/v<version>` and open a PR. Its diff carries the intended
@@ -502,7 +516,17 @@ Prepare:
 3. On **every** service, develop included, first link and prove that environment's intended
    target as in step 9 below (the `isLinked: true` entry of
    `railway environment list --json`, with the project, environment and service IDs
-   recorded) — never write one environment's values while linked to another — then set,
+   recorded). Before the first write in this step, the step 1 baseline stands for
+   this target; capture a record only when none exists yet for it and no
+   mutation has happened on that target (otherwise stop and name the recovery
+   step — record the current state as a labelled verification snapshot and
+   reconstruct the baseline from the dashboard/records before relying on it
+   for rollback; live settings
+   readback fields, a SHA-256 digest per variable never the value, volume mounts,
+   source and stored Config File path states, trigger and domain states), prove
+   every value about to be overwritten exactly restorable from a secured source,
+   and inventory the variable names and mounts against the expected set; stop on
+   any unexpected or unproved entry or unprovable restore. Never write one environment's values while linked to another — then set,
    pinned to those proved IDs, every write with `--skip-deploys` so no preparatory write
    deploys before the rehearsal and IaC gate: the runtime role password and URL, every
    enabled module's vendor credentials (including a required module's key even when its
@@ -537,12 +561,26 @@ Deploy:
    not prove which environment is linked), `.railway/railway.py` exists, and no
    `.railway/railway.ts` sits beside it (the CLI discovers TypeScript first). Record the
    project ID (`railway status --json`), that linked environment's ID, and the app service ID.
-   Only the clear that follows is conditional: when the service still carries a stored Config
+   The recovery record and inventory from Prepare step 3 stand recorded for this
+   target (settings readback fields, per-variable digests never values, volume
+   mounts, source and stored Config File path states), captured before that step's
+   first write. That first record per target stays unchanged as the rollback
+   baseline; any later snapshot is labelled a verification snapshot with its
+   capture point and never replaces it — capture a first record only when no
+   mutation has happened on that target; otherwise stop and name the recovery
+   step instead of treating a later snapshot as the baseline, and stop when
+   live state differs from the baseline without a recorded reconciliation.
+   Stop on any unexpected or unproved entry. Within
+   Deploy, any clear or detachment runs before the deploy invocation, whose
+   domain generation and variable writes precede its IaC apply, so the record
+   precedes all of them. Only the clear that follows is conditional: when the service still carries a stored Config
    File path, record that path from the service settings, then — only after the deployment
    guide's inheritance-scope check proves every affected environment and the
    migration/handoff record contains recorded authorization for the selected
    environment and every affected inheritor (stop if any inheriting environment is
-   unidentified or that recorded authorization is missing from the record) — run
+   unidentified or that recorded authorization is missing from the record), with
+   every affected target's baseline captured or verified before confirming and
+   verified again after any undo — run
    `railway config migrate cutover --service <app-service-name>` from the linked project directory
    and retain the `.railway/.cac-migration.json` snapshot it writes (the cutover prints names
    and paths, not the IDs). Archive each snapshot outside that fixed path
@@ -554,7 +592,11 @@ Deploy:
    deploy refuses a plan that would clear it.
    `railway config plan` refuses a service whose path is set, so the deploy refuses at the
    plan step until the path is cleared; deleting the root files does not clear the stored path.
-10. From a clean checkout of the merged revision, run `quickscale deploy railway`. It names
+10. Before invoking `quickscale deploy railway` from a clean checkout of the merged
+    revision, pass the service-settings guide's preview gate (Existing Services
+    step 5): stop when the preview failed, is destructive or out of contract, or the
+    target cannot be proved — the deploy's internal plan refusal runs after its
+    variable writes. Then run it. It names
     every gap before the upload. Check that the printed project/environment/service IDs from
     its config step are the intended environment. Every existing service's first deploy goes
     through this command.
@@ -603,6 +645,13 @@ On a branch of the project:
    the deploy environment — `quickscale update` and plain `quickscale apply` refuse the
    pending manual step before pulling, so this local adoption belongs in the same pre-update
    commit (the remote Config File clear stays operator-gated at deploy time, Phase 5 step 9).
+   Record the offline parity comparison (measured declared values against the
+   contract and the last recorded live readback, declaration-only fields recorded as
+   such, with the competing-config inventory) in the project's
+   `CUTOVER.md`; the recorded step's import-marker check MUST NOT stand in for that
+   comparison. The comparison, its blockers and the patch rollback split live in the
+   deployment guide's
+   [offline rehearsal](../deployment/railway-config-as-code.md#offline-rehearsal-for-an-existing-service).
    Also adopt every applicable PostHog frontend prerequisite: the `posthog-js` SDK refresh applies to every project: raise the floor
    in `frontend/package.json` to `^1.458.9`, run `pnpm update posthog-js` in
    `frontend/`, leaving `frontend/pnpm-lock.yaml` for the same clean-tree commit
@@ -648,15 +697,26 @@ On a branch of the project:
    (there are no client-side module files to look for).
 4. Set any new module environment variables
    ([below](#module-environment-variables)): for each environment, first link and prove
-   that environment's intended target as in step 5 below, then write that environment's
+   that environment's intended target as in step 5 below, capture the same-target
+   recovery record and inventory variable names and mounts before the first write
+   (the Phase 5 Prepare step 3 gate), stopping on any unexpected or unproved entry,
+   then write that environment's
    values pinned to its proved project, environment and service IDs, every write with
    `--skip-deploys`. STOP before any variable removal: Railway 5.78 `variable delete`
    accepts no `--skip-deploys` and triggers a deployment of that environment, so a removal
    is a separately gated operator action taken only when that triggered deployment is safe.
-5. Merge, then deploy through the operator gate: first link and prove the intended
-   project/environment/service as in Phase 5 step 9 (the `isLinked` environment entry, its ID
-   and the app service ID recorded; a stored Config File path cleared only when one is set),
-   then deploy.
+5. Prove and retain the baseline before the merge can deploy, then deploy through
+   the operator gate: first link and prove the intended project/environment/
+   service for every affected target as in Phase 5 step 9 (the `isLinked`
+   environment entry, its ID and the app service ID recorded); capture the
+   immutable baseline record and inventory stop here for every affected target
+   with no standing baseline (step 4 capture covers only the targets it wrote;
+   reuse standing records, and stop when a target has no pre-mutation record —
+   the first record per target, before any clear or deploy write; later
+   snapshots never replace it); disable auto-deploy on every affected target;
+   then merge; a stored Config File path cleared only when one is set; pass the
+   preview gate (Phase 5 step 10) stopping on a failed, destructive,
+   out-of-contract or unproved preview; then deploy.
 
 ## 4. Slicing, review and tickets
 
@@ -887,13 +947,15 @@ Swap
 
 Phase 5 — Deploy (operator)
 [ ] Rollback rehearsed on a non-production environment
+[ ] Same-target recovery baseline captured before the first remote mutation (auto-deploy disable included): settings fields, per-variable digests never values, mounts, source/path states, trigger state, domain state; every overwritten value proven restorable from a secured source; variable-name/volume inventory stopping on unexpected or unproved entries; reuse the standing baseline on a restart for a target that already has one, capture a new record only when no mutation has happened on that target, and otherwise stop for the named recovery instead of recapturing
 [ ] Auto-deploy disabled on every service before any push; PR reviewed and approved
 [ ] Every service (develop included) has runtime role vars, every enabled module's vendor credential (incl. required modules), storage — every variable write pinned to the proved IDs with --skip-deploys; STOP before any variable removal (retired names included): Railway 5.78 variable delete accepts no --skip-deploys and triggers a deployment, so removal is a separately gated operator action taken only when that deployment is safe
 [ ] Live email delivery configured
 [ ] Every deployed database (develop too) dumped, django_migrations apps listed, predeploy.sh rehearsed on a copy; upgraded schema == fresh install's
 [ ] Serving-preflight launcher step adopted; CLI with pre-upload credential refusal
 [ ] make prod-local green before each attempt
-[ ] Intended environment linked and proved active before any deployment via the `isLinked: true` entry of `railway environment list --json` (with `.railway/railway.py` present and no `.railway/railway.ts` beside it); `railway-sdk` installed; project/environment/service IDs recorded beforehand; stored Config File path cleared with `railway config migrate cutover --service <app-service-name>` (exact declared name, not ID) only when set and after the inheritance-scope check proves every affected environment and the migration/handoff record contains recorded authorization for the selected environment and each affected inheritor, stopping if scope or that recorded authorization is missing from the record (stored path recorded first); each `.railway/.cac-migration.json` snapshot archived as `<environment-id>-<app-service-id>.cac-migration.json` before the next cutover
+[ ] Intended environment linked and proved active before any deployment via the `isLinked: true` entry of `railway environment list --json` (with `.railway/railway.py` present and no `.railway/railway.ts` beside it); `railway-sdk` installed; project/environment/service IDs recorded beforehand; every affected inheritor's immutable baseline captured or verified before confirming the clear and verified again after any undo; stored Config File path cleared with `railway config migrate cutover --service <app-service-name>` (exact declared name, not ID) only when set and after the inheritance-scope check proves every affected environment and the migration/handoff record contains recorded authorization for the selected environment and each affected inheritor, stopping if scope or that recorded authorization is missing from the record (stored path recorded first); each `.railway/.cac-migration.json` snapshot archived as `<environment-id>-<app-service-id>.cac-migration.json` before the next cutover; same-target recovery record and variable-name/volume inventory captured before the first variable write, stopping on unexpected or unproved entries (separate from the inheritance proof in the same item and from the plan refusal)
+[ ] Preview gate passed before invoking deploy: same-target structured (`--json`) `railway config plan` preview successful, non-destructive and in-contract, target proved — stop otherwise (the CLI's internal plan refusal runs after its variable writes; this item is separate from the post-apply evidence recorded below)
 [ ] First deploy per service via quickscale deploy railway; printed environment ID checked
 [ ] Same-target live settings readback on verified project/environment/service IDs matched against the contract recorded as the settings proof; config plan (no destroy) and apply output recorded as apply evidence only
 [ ] django_site domain set on a fresh database; service restarted
@@ -909,7 +971,7 @@ Phase 7 — Close
 
 ```
 [ ] Branch created
-[ ] Railway IaC file adopted locally (`.railway/railway.py` present) and `railway-sdk` installed in the deploy environment, before any update/apply
+[ ] Railway IaC file adopted locally (`.railway/railway.py` present) and `railway-sdk` installed in the deploy environment, before any update/apply; offline parity recorded in `CUTOVER.md` (measured declared values match the contract, last recorded readback quoted with exact differences recorded, declaration-only fields recorded as such; no competing root or `.ts` config; same-target variable-name and volume inventory and independent inheritance proof before any clear or apply, with the plan refusal as a separate gate)
 [ ] `posthog-js` SDK refresh adopted (raised floor and updated lockfile)
 [ ] Analytics cutover adopted where Analytics is installed or being added
     (`posthog_host` required when enabled, settings composition, browser reader
@@ -926,7 +988,7 @@ Phase 7 — Close
 [ ] quickscale manage migrate
 [ ] Module pages and routes resolve through Django templates
 [ ] pytest and pnpm test pass
-[ ] Env vars set in Railway for new modules after per-environment target proof (Phase 5 step 9 proof per environment), pinned to the proved IDs with --skip-deploys on every write; STOP before any variable removal — Railway 5.78 variable delete accepts no --skip-deploys and triggers a deployment, so removal is a separately gated operator action taken only when that deployment is safe
-[ ] Merged; intended environment linked and proved active before deploy (Phase 5 step 9); Railway deployment confirmed; served analytics block and capture verified
+[ ] Env vars set in Railway for new modules after per-environment target proof (Phase 5 step 9 proof per environment), with the same-target recovery record captured and variable-name/volume inventory stopped-on-unexpected before the first write, pinned to the proved IDs with --skip-deploys on every write; STOP before any variable removal — Railway 5.78 variable delete accepts no --skip-deploys and triggers a deployment, so removal is a separately gated operator action taken only when that deployment is safe
+[ ] Intended environment linked and proved active and baseline record and inventory captured before the merge can deploy, even when no new module variables were set (Phase 5 step 9 proof per affected target); auto-deploy disabled on affected targets; then merged; preview gate passed before invoking; Railway deployment confirmed; served analytics block and capture verified
     (enabled analytics only; disabled analytics: no origins and a disabled payload)
 ```
