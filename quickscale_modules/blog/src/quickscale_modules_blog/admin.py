@@ -7,7 +7,14 @@ from markdownx.admin import MarkdownxModelAdmin
 
 from quickscale_modules_orgs.admin import OrgAwareAdminMixin, TenantModelAdmin
 
-from .models import AuthorProfile, BlogMediaAsset, Category, Post, Tag
+from .models import (
+    _ROUTABLE_SLUG_PATTERN,
+    AuthorProfile,
+    BlogMediaAsset,
+    Category,
+    Post,
+    Tag,
+)
 
 
 class PostAdminForm(forms.ModelForm):
@@ -77,6 +84,23 @@ class BlogMediaAssetAdmin(OrgAwareAdminMixin, TenantModelAdmin):
     readonly_fields = ["width", "height", "created_at"]
 
 
+class MissingSlugFilter(admin.SimpleListFilter):
+    """List posts whose slug cannot route, so operators can repair them."""
+
+    title = "slug"
+    parameter_name = "unroutable_slug"
+
+    def lookups(self, request, model_admin):  # type: ignore[no-untyped-def]
+        """Offer the one repair-list view: posts without a routable slug."""
+        return [("unroutable", "Posts without a routable slug")]
+
+    def queryset(self, request, queryset):  # type: ignore[no-untyped-def]
+        """Restrict the changelist to unroutable-slug posts when selected."""
+        if self.value() == "unroutable":
+            return queryset.exclude(slug__regex=_ROUTABLE_SLUG_PATTERN)
+        return queryset
+
+
 @admin.register(Post)
 class PostAdmin(OrgAwareAdminMixin, TenantModelAdmin, MarkdownxModelAdmin):
     """Admin for blog posts with Markdown support"""
@@ -86,6 +110,7 @@ class PostAdmin(OrgAwareAdminMixin, TenantModelAdmin, MarkdownxModelAdmin):
 
     list_display = [
         "title",
+        "slug",
         "author",
         "status",
         "category",
@@ -93,8 +118,15 @@ class PostAdmin(OrgAwareAdminMixin, TenantModelAdmin, MarkdownxModelAdmin):
         "published_at",
         "created_at",
     ]
-    list_filter = ["organization", "status", "category", "created_at", "published_at"]
-    search_fields = ["title", "content", "author__username"]
+    list_filter = [
+        "organization",
+        "status",
+        MissingSlugFilter,
+        "category",
+        "created_at",
+        "published_at",
+    ]
+    search_fields = ["title", "slug", "content", "author__username"]
     prepopulated_fields = {"slug": ("title",)}
     filter_horizontal = ["tags"]
     date_hierarchy = "published_at"

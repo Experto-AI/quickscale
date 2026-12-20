@@ -36,7 +36,7 @@ from .exceptions import (
     BlogPublishError,
     BlogPublishValidationError,
 )
-from .models import Category, Post, Tag
+from .models import _ROUTABLE_SLUG_PATTERN, Category, Post, Tag
 from .services import (
     create_blog_media_asset_from_request,
     create_published_post_from_payload,
@@ -349,9 +349,9 @@ class PostListView(
         return settings.QS_BLOG_POSTS_PER_PAGE
 
     def get_queryset(self):  # type: ignore[no-untyped-def]
-        """Return only published posts, ordered by publish date"""
+        """Return published posts with a routable slug, by publish date"""
         return (
-            Post.objects.filter(status="published")
+            Post.objects.filter(status="published", slug__regex=_ROUTABLE_SLUG_PATTERN)
             .select_related("author", "category")
             .prefetch_related("tags")
         )
@@ -409,7 +409,9 @@ class PostDetailView(PublicCacheMixin, BlogPublicReadMixin, DetailView):
 
         renamed = Post.objects.filter(slug_history__contains=[slug])
         published = (
-            renamed.filter(status=Post.Status.PUBLISHED)
+            renamed.filter(
+                status=Post.Status.PUBLISHED, slug__regex=_ROUTABLE_SLUG_PATTERN
+            )
             .only("pk", "slug")
             .order_by("-updated_at", "-pk")
             .first()
@@ -460,7 +462,11 @@ class CategoryListView(
             slug=self.kwargs["slug"],
         )
         return (
-            Post.objects.filter(status="published", category=self.category)
+            Post.objects.filter(
+                status="published",
+                category=self.category,
+                slug__regex=_ROUTABLE_SLUG_PATTERN,
+            )
             .select_related("author", "category")
             .prefetch_related("tags")
         )
@@ -497,7 +503,11 @@ class TagListView(
             slug=self.kwargs["slug"],
         )
         return (
-            Post.objects.filter(status="published", tags=self.tag)
+            Post.objects.filter(
+                status="published",
+                tags=self.tag,
+                slug__regex=_ROUTABLE_SLUG_PATTERN,
+            )
             .select_related("author", "category")
             .prefetch_related("tags")
         )

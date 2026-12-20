@@ -9,7 +9,9 @@ from uuid import uuid4
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.utils.text import slugify
 from PIL import Image
 
 from quickscale_modules_blog import _storage
@@ -529,6 +531,515 @@ class TestPost:
             post.status = "published"
             post.save()
         assert post.published_at is not None
+
+    def test_published_post_with_unslugifiable_title_is_rejected(
+        self, author_user, org, blog_org_scope
+    ):
+        """Publishing with neither a usable slug nor a derivable one fails."""
+        with blog_org_scope(org):
+            with pytest.raises(ValidationError) as excinfo:
+                Post.objects.create(
+                    title="!!!",
+                    author=author_user,
+                    content="Content",
+                    status="published",
+                    organization=org,
+                )
+
+        assert "slug" in excinfo.value.message_dict
+        with blog_org_scope(org):
+            assert not Post.objects.filter(title="!!!").exists()
+
+    def test_draft_post_with_unslugifiable_title_keeps_blank_slug(
+        self, author_user, org, blog_org_scope
+    ):
+        """A draft may hold the blank slug its title cannot derive."""
+        with blog_org_scope(org):
+            post = Post.objects.create(
+                title="東京",
+                author=author_user,
+                content="Content",
+                status="draft",
+                organization=org,
+            )
+            post.clean()
+
+        assert post.slug == ""
+        assert post.status == "draft"
+
+    def test_publishing_transition_rejects_unslugifiable_title(
+        self, author_user, org, blog_org_scope
+    ):
+        """Flipping a blank-slug draft to published is refused without effects."""
+        with blog_org_scope(org):
+            post = Post.objects.create(
+                title="!!!",
+                author=author_user,
+                content="Content",
+                status="draft",
+                organization=org,
+            )
+            post.status = "published"
+
+            with pytest.raises(ValidationError):
+                post.save()
+
+            post.refresh_from_db()
+
+        assert post.status == "draft"
+        assert post.published_at is None
+
+    def test_status_only_publish_rejects_legacy_blank_slug(
+        self, author_user, org, blog_org_scope
+    ):
+        """A status-only publish of an unslugifiable legacy row is refused."""
+        with blog_org_scope(org):
+            post = Post.objects.create(
+                title="!!!",
+                author=author_user,
+                content="Content",
+                status="draft",
+                organization=org,
+            )
+            post.status = "published"
+
+            with pytest.raises(ValidationError):
+                post.save(update_fields=["status"])
+
+            post.refresh_from_db()
+
+        assert post.status == "draft"
+        assert post.published_at is None
+
+    def test_status_only_publish_derives_slug_from_persisted_title(
+        self, author_user, org, blog_org_scope
+    ):
+        """A status-only publish derives the slug the persisted title yields."""
+        with blog_org_scope(org):
+            post = Post.objects.create(
+                title="Legacy Title",
+                author=author_user,
+                content="Content",
+                status="draft",
+                organization=org,
+            )
+            Post.objects.filter(pk=post.pk).update(slug="")
+            post.refresh_from_db()
+            post.status = "published"
+            post.save(update_fields=["status"])
+            post.refresh_from_db()
+
+        assert post.status == "published"
+        assert post.slug == "legacy-title"
+        assert post.published_at is not None
+
+    def test_partial_publish_cannot_derive_slug_from_unsaved_title(
+        self, author_user, org, blog_org_scope
+    ):
+        """A slug-only partial publish derives from the persisted title, not memory."""
+        with blog_org_scope(org):
+            post = Post.objects.create(
+                title="東京",
+                author=author_user,
+                content="Content",
+                status="draft",
+                organization=org,
+            )
+            assert post.slug == ""
+            post.title = "Unsaved English title"
+            post.status = "published"
+
+            with pytest.raises(ValidationError):
+                post.save(update_fields=["status", "slug"])
+
+            post.refresh_from_db()
+
+        assert post.status == "draft"
+        assert post.title == "東京"
+        assert post.slug == ""
+
+    def test_partial_edit_with_staged_title_keeps_legacy_blank_slug(
+        self, author_user, org, blog_org_scope
+    ):
+        """A partial edit ignores a staged title for the legacy slug exemption."""
+        with blog_org_scope(org):
+            Post.objects.create(
+                title="Repair Title",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=org,
+            )
+            post = Post.objects.create(
+                title="Repair Title",
+                slug="legacy-slug",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=org,
+            )
+            Post.objects.filter(pk=post.pk).update(slug="")
+            post.refresh_from_db()
+            post.title = "Staged Title"
+            post.excerpt = "Edited excerpt"
+
+            post.save(update_fields=["status", "slug", "excerpt"])
+            post.refresh_from_db()
+
+        assert post.title == "Repair Title"
+        assert post.slug == ""
+        assert post.excerpt == "Edited excerpt"
+        assert post.status == "published"
+
+    def test_explicit_unusable_slug_is_replaced_by_derived_on_publish(
+        self, author_user, org, blog_org_scope
+    ):
+        """Publishing replaces an unusable explicit slug with the derived one."""
+        with blog_org_scope(org):
+            post = Post.objects.create(
+                title="Good Title",
+                slug="!!!",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=org,
+            )
+
+        assert post.slug == "good-title"
+
+    def test_published_clean_rejects_unslugifiable_title(
+        self, author_user, org, blog_org_scope
+    ):
+        """Form validation refuses a published post with no usable slug."""
+        with blog_org_scope(org):
+            post = Post(
+                title="!!!",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=org,
+            )
+
+            with pytest.raises(ValidationError) as excinfo:
+                post.clean()
+
+            Post(
+                title="Good Title",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=org,
+            ).clean()
+
+        assert "slug" in excinfo.value.message_dict
+
+    def test_already_published_blank_slug_partial_edit_saves(
+        self, author_user, org, blog_org_scope
+    ):
+        """An unrelated partial edit of a legacy blank-slug row is not blocked."""
+        with blog_org_scope(org):
+            post = Post.objects.create(
+                title="Legacy Edit",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=org,
+            )
+            Post.objects.filter(pk=post.pk).update(slug="")
+            post.refresh_from_db()
+            post.excerpt = "Edited excerpt"
+            post.save(update_fields=["excerpt"])
+            post.refresh_from_db()
+
+        assert post.slug == ""
+        assert post.excerpt == "Edited excerpt"
+
+    def test_published_clean_allows_unrelated_edit_of_legacy_blank_slug(
+        self, author_user, org, blog_org_scope
+    ):
+        """Form validation leaves an unchanged legacy blank slug editable."""
+        with blog_org_scope(org):
+            post = Post.objects.create(
+                title="東京",
+                slug="legacy-slug",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=org,
+            )
+            Post.objects.filter(pk=post.pk).update(slug="")
+            post.refresh_from_db()
+            post.excerpt = "Edited excerpt"
+
+            post.clean()
+            post.save(update_fields=["excerpt"])
+            post.refresh_from_db()
+
+        assert post.slug == ""
+        assert post.excerpt == "Edited excerpt"
+
+    def test_published_clean_rejects_derived_slug_collision(
+        self, author_user, org, blog_org_scope
+    ):
+        """Form validation refuses a derived slug another post already owns."""
+        with blog_org_scope(org):
+            Post.objects.create(
+                title="Repair Title",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=org,
+            )
+            candidate = Post(
+                title="Repair Title",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=org,
+            )
+
+            with pytest.raises(ValidationError) as excinfo:
+                candidate.clean()
+
+            Post(
+                title="Available Title",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=org,
+            ).clean()
+
+        assert "slug" in excinfo.value.message_dict
+
+    def test_published_clean_collision_leaves_the_instance_retryable(
+        self, author_user, org, blog_org_scope
+    ):
+        """A rejected derived slug is not assigned, so fixing the title retries cleanly."""
+        with blog_org_scope(org):
+            Post.objects.create(
+                title="Taken Title",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=org,
+            )
+            candidate = Post(
+                title="Taken Title",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=org,
+            )
+
+            with pytest.raises(ValidationError):
+                candidate.clean()
+
+            assert candidate.slug == ""
+            candidate.title = "Free Title"
+            candidate.clean()
+
+        assert candidate.slug == "free-title"
+
+    def test_publishing_transition_rejects_derived_slug_collision(
+        self, author_user, org, blog_org_scope
+    ):
+        """Publishing with a colliding derived slug fails without effects."""
+        with blog_org_scope(org):
+            Post.objects.create(
+                title="Repair Title",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=org,
+            )
+            post = Post.objects.create(
+                title="Legacy Post",
+                author=author_user,
+                content="Content",
+                status="draft",
+                organization=org,
+            )
+            Post.objects.filter(pk=post.pk).update(slug="")
+            post.refresh_from_db()
+            post.title = "Repair Title"
+            post.status = "published"
+
+            with pytest.raises(ValidationError) as excinfo:
+                post.save()
+
+            post.refresh_from_db()
+
+        assert "slug" in excinfo.value.message_dict
+        assert post.status == "draft"
+
+    def test_published_full_save_with_taken_derived_slug_keeps_blank_slug(
+        self, author_user, org, blog_org_scope
+    ):
+        """An unrelated full save of a legacy row never rewrites its blank slug."""
+        with blog_org_scope(org):
+            Post.objects.create(
+                title="Repair Title",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=org,
+            )
+            post = Post.objects.create(
+                title="Repair Title",
+                slug="legacy-slug",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=org,
+            )
+            Post.objects.filter(pk=post.pk).update(slug="")
+            post.refresh_from_db()
+            post.excerpt = "Edited excerpt"
+
+            post.clean()
+            post.save()
+            post.refresh_from_db()
+
+        assert post.slug == ""
+        assert post.excerpt == "Edited excerpt"
+        assert post.status == "published"
+
+    def test_draft_save_rejects_colliding_derived_slug(
+        self, author_user, org, blog_org_scope
+    ):
+        """A draft whose derived slug is taken fails as a slug error, not a 500."""
+        with blog_org_scope(org):
+            Post.objects.create(
+                title="Repair Title",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=org,
+            )
+            post = Post.objects.create(
+                title="Legacy Post",
+                slug="legacy-slug",
+                author=author_user,
+                content="Content",
+                status="draft",
+                organization=org,
+            )
+            Post.objects.filter(pk=post.pk).update(slug="")
+            post.refresh_from_db()
+            post.title = "Repair Title"
+
+            with pytest.raises(ValidationError) as excinfo:
+                post.save()
+
+            post.refresh_from_db()
+
+        assert "slug" in excinfo.value.message_dict
+        assert post.slug == ""
+        assert post.title == "Legacy Post"
+        assert post.status == "draft"
+
+    def test_draft_save_derives_available_slug_without_publishing(
+        self, author_user, org, blog_org_scope
+    ):
+        """A draft repair derives an available slug and stays a draft."""
+        with blog_org_scope(org):
+            post = Post.objects.create(
+                title="Legacy Post",
+                slug="legacy-slug",
+                author=author_user,
+                content="Content",
+                status="draft",
+                organization=org,
+            )
+            Post.objects.filter(pk=post.pk).update(slug="")
+            post.refresh_from_db()
+            post.title = "Available Title"
+            post.save()
+            post.refresh_from_db()
+
+        assert post.slug == "available-title"
+        assert post.status == "draft"
+        assert post.published_at is None
+
+    def test_published_clean_assigns_the_derived_slug_it_will_write(
+        self, author_user, org, blog_org_scope
+    ):
+        """Validation normalizes a blank slug to the derived slug persistence uses."""
+        with blog_org_scope(org):
+            post = Post(
+                title="New public article",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=org,
+            )
+
+            post.clean()
+
+        assert post.slug == "new-public-article"
+
+    def test_published_clean_rejects_overlong_derived_slug(
+        self, author_user, org, blog_org_scope
+    ):
+        """A derived slug past the field bound is a slug error, not a database crash."""
+        title = "ﬃ" * 67
+        assert len(slugify(title)) == 201
+        with blog_org_scope(org):
+            post = Post(
+                title=title,
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=org,
+            )
+
+            with pytest.raises(ValidationError) as excinfo:
+                post.clean()
+
+        assert "slug" in excinfo.value.message_dict
+
+    def test_draft_save_rejects_overlong_derived_slug(
+        self, author_user, org, blog_org_scope
+    ):
+        """Derivation refuses an overlong slug on draft saves too."""
+        title = "ﬃ" * 67
+        with blog_org_scope(org):
+            with pytest.raises(ValidationError) as excinfo:
+                Post.objects.create(
+                    title=title,
+                    author=author_user,
+                    content="Content",
+                    status="draft",
+                    organization=org,
+                )
+
+        assert "slug" in excinfo.value.message_dict
+        with blog_org_scope(org):
+            assert not Post.objects.filter(title=title).exists()
+
+    def test_overlong_derived_slug_error_leaves_the_instance_retryable(
+        self, author_user, org, blog_org_scope
+    ):
+        """Shortening the title after an overlong error lets the same instance save."""
+        with blog_org_scope(org):
+            post = Post(
+                title="ﬃ" * 67,
+                slug="!!!",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=org,
+            )
+
+            with pytest.raises(ValidationError):
+                post.save()
+
+            assert post.slug == "!!!"
+            post.title = "Good Title"
+            post.save()
+
+        assert post.slug == "good-title"
+        assert post.status == "published"
 
     def test_post_with_category_and_tags(self, author_user, org, blog_org_scope):
         """Test post with category and tags"""

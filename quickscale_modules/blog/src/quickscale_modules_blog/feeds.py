@@ -6,7 +6,7 @@ The single RSS feed scopes to System-org content (D2).
 from django.contrib.syndication.views import Feed
 from django.utils.feedgenerator import Rss201rev2Feed
 
-from .models import Post
+from .models import _ROUTABLE_SLUG_PATTERN, Post
 
 
 class LatestPostsFeed(Feed):
@@ -41,9 +41,16 @@ class LatestPostsFeed(Feed):
         """Return the 20 most recent published System-org posts."""
         from quickscale_modules_orgs.models import Organization
 
-        return Post.all_objects.filter(
-            status="published", organization=Organization.objects.get_system_org()
-        ).order_by("-published_at")[:20]
+        return (
+            Post.all_objects.filter(
+                status="published",
+                organization=Organization.objects.get_system_org(),
+                slug__regex=_ROUTABLE_SLUG_PATTERN,
+            )
+            .select_related("author", "category")
+            .prefetch_related("tags")
+            .order_by("-published_at")[:20]
+        )
 
     def item_title(self, item: Post) -> str:
         """Return post title"""
