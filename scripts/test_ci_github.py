@@ -61,8 +61,6 @@ COMMAND_COVERAGE: dict[str, tuple[str, str]] = {
     "make release-check-module-seals": (LANE, "module-seals"),
     "make ui-snapshots": (LANE, "ui-snapshots"),
     "make lint": STATIC,
-    "make test-integration-worker-pool": STATIC,  # check-gate-suites runs pytest scripts/
-    "make test-ci-local-parallel": STATIC,  # check-gate-suites runs pytest scripts/
     "make typecheck": STATIC,
     "make test-unit": (LANE, "unit"),
     "./scripts/test_integration.sh": DATABASE,
@@ -209,6 +207,31 @@ def test_every_hosted_command_is_covered_locally() -> None:
     coverage = _command_coverage()
     assert sorted(commands - set(coverage)) == [], "hosted commands with no local counterpart"
     assert sorted(set(coverage) - commands) == [], "mapped commands verify.yml no longer runs"
+
+
+def test_hosted_harness_suites_run_once_through_check_gate_suites() -> None:
+    """
+    The scripts harness suites expand through the needs dependency only.
+
+    ``check-gate-suites`` collects every scripts suite once and the ``test``
+    job already needs it, so no hosted step may re-run a focused harness
+    target for a suite that aggregate already collects. The focused Make
+    targets remain for standalone use.
+    """
+    needs = _workflow()["jobs"]["test"].get("needs") or []
+    if isinstance(needs, str):
+        needs = [needs]
+    assert "check-gate-suites" in needs
+    hosted_commands = _hosted_commands()
+    for target in ("make test-integration-worker-pool", "make test-ci-local-parallel"):
+        assert target not in hosted_commands, target
+    aggregate_owners = [
+        job_name
+        for job_name, job in _workflow()["jobs"].items()
+        for step in job.get("steps", [])
+        if _normalize(step.get("run", "")) == "make check-gate-suites"
+    ]
+    assert aggregate_owners == ["check-gate-suites"]
 
 
 def test_every_named_lane_exists_and_every_lane_is_used() -> None:

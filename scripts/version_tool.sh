@@ -41,10 +41,35 @@ _load_module_inventory() {
   fi
 
   MODULE_NAMES=()
-  while IFS= read -r module_name; do
-    [[ -n "$module_name" ]] || continue
-    MODULE_NAMES+=("$module_name")
+  local previous="" item
+  declare -A seen=()
+  while IFS= read -r item; do
+    if [[ -z "$item" ]]; then
+      echo "ERROR: authoritative module inventory contains an empty entry" >&2
+      return 1
+    fi
+    if [[ ! "$item" =~ ^[a-z][a-z0-9_]*$ || ${#item} -gt 63 ]]; then
+      echo "ERROR: authoritative module inventory contains an unsafe module name: $item" >&2
+      return 1
+    fi
+    if [[ -n "${seen[$item]+present}" ]]; then
+      echo "ERROR: authoritative module inventory contains duplicate: $item" >&2
+      return 1
+    fi
+    seen["$item"]=1
+    if [[ -n "$previous" && ! "$previous" < "$item" ]]; then
+      echo "ERROR: authoritative module inventory is not sorted" >&2
+      return 1
+    fi
+    previous="$item"
+    MODULE_NAMES+=("$item")
   done <<< "$output"
+  # The discovery shim's bundled fallback describes an installed tree, not
+  # this checkout; refuse a missing workspace before any stamping.
+  if [[ ! -d "$ROOT/quickscale_modules" ]]; then
+    echo "ERROR: authoritative module workspace is absent: $ROOT/quickscale_modules" >&2
+    return 1
+  fi
   if [[ "${#MODULE_NAMES[@]}" -eq 0 ]]; then
     echo "ERROR: authoritative module inventory is empty" >&2
     return 1
@@ -344,6 +369,9 @@ cmd_check() {
 }
 
 cmd_update() {
+  # Validate the inventory before any write, so a malformed roster cannot
+  # leave non-module files stamped while module files stay behind.
+  _load_module_inventory || return 1
   local version; version=$(read_version)
   echo "Updating all files to version ${version}..."
 
@@ -364,7 +392,7 @@ cmd_update() {
 
   # Update authoritative module packages and sync snapshots.
   echo ""
-  cmd_update_modules
+  cmd_update_modules || return 1
 
   echo ""
   echo "✅ All files updated to version ${version}"

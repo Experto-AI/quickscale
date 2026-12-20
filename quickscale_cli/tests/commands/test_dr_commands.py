@@ -1394,6 +1394,256 @@ def test_execute_partial_surface_result_returns_failure() -> None:
     mocked_db.assert_called_once()
 
 
+def test_execute_partial_media_result_returns_failure_with_one_json_report() -> None:
+    """The same missing-live-file media result the Django command receives
+    fails CLI execute: one parseable JSON report, no completed status."""
+    runner = CliRunner()
+    context = _context()
+    media_result = {
+        "snapshot_id": "snap-123",
+        "status": "partial",
+        "dry_run": False,
+        "source": "live",
+        "strategy": "local_to_s3",
+        "source_backend": "local",
+        "target_backend": "s3",
+        "planned_count": 3,
+        "copied_count": 2,
+        "missing_paths": ["media/missing-live.jpg"],
+        "target_destination": {
+            "backend": "s3",
+            "bucket_name": "bucket-a",
+            "endpoint_url": "https://s3.eu-west-1.amazonaws.com",
+            "location": "",
+        },
+    }
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value={"snapshot_id": "snap-123", "sidecar_payloads": {}},
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch.object(
+            _dr_adapter, "_run_media_sync", return_value=media_result
+        ) as mocked_media,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+                "--media",
+                "--json",
+            ],
+        )
+        text_result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+                "--media",
+            ],
+        )
+
+    assert result.exit_code == 1, result.output
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "partial"
+    assert payload["media"] == media_result
+    assert payload["media_destination"] == media_result["target_destination"]
+    assert payload == mocked_record.call_args_list[0].kwargs["payload"]
+    assert result.stderr.startswith("Media was partial: ")
+    assert "Inspect the already copied files in bucket bucket-a" in result.stderr
+    assert (
+        "python manage.py quickscale_backups_report snap-123 "
+        "--sidecar-payload media-sync-manifest.json --json"
+    ) in result.stderr
+    assert "completed" not in result.stderr
+    assert "success" not in result.stderr.lower()
+    assert "trimming surrounding whitespace" in result.stderr
+    assert "removing leading slashes" in result.stderr
+    assert "collapsing repeated slashes" in result.stderr
+    assert result.stderr.count("\n") == 1
+    assert text_result.exit_code == 1, text_result.output
+    assert "Media was partial" in text_result.output
+    assert "media/missing-live.jpg" in text_result.output
+    assert "Inspect the already copied files in bucket bucket-a" in text_result.output
+    assert (
+        "python manage.py quickscale_backups_report snap-123 "
+        "--sidecar-payload media-sync-manifest.json --json"
+    ) in text_result.output
+    assert "Execution status: completed" not in text_result.output
+    assert "success" not in text_result.output.lower()
+    assert mocked_media.call_count == 2
+    mocked_media.assert_called_with(context, snapshot_id="snap-123", dry_run=False)
+
+
+def test_execute_resume_env_only_labels_carried_partial_media_as_historical() -> None:
+    """A carried partial media result is labelled historical, not retried."""
+    runner = CliRunner()
+    context = _context()
+    carried_media = {
+        "snapshot_id": "snap-123",
+        "status": "partial",
+        "dry_run": False,
+        "source": "live",
+        "strategy": "local_to_s3",
+        "source_backend": "local",
+        "target_backend": "s3",
+        "planned_count": 3,
+        "copied_count": 2,
+        "missing_paths": ["media/missing-live.jpg"],
+        "target_destination": dict(_DEFAULT_MEDIA_DESTINATION),
+    }
+    prior_payload = _matching_execute_payload(
+        {
+            "env_vars": {
+                "status": "manual_required",
+                "copied": [],
+                "failed": [],
+                "manual_requirements": [{"name": "DATABASE_URL"}],
+                "portable_conflicts": [],
+            },
+            "database": {"status": "skipped"},
+            "media": carried_media,
+        }
+    )
+    snapshot_report = {
+        "snapshot_id": "snap-123",
+        "sidecar_payloads": {
+            "promotion-verification.json": {
+                "reports": [
+                    {
+                        "route": "local-to-railway-develop",
+                        "phase": "execute",
+                        "status": "partial",
+                        "recorded_at": "2026-04-06T12:30:00+00:00",
+                        "payload": prior_payload,
+                    }
+                ]
+            }
+        },
+    }
+    env_result = {
+        "status": "completed",
+        "copied": ["DEBUG"],
+        "failed": [],
+        "manual_requirements": [],
+        "portable_conflicts": [],
+    }
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": ["DEBUG"],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._execute_portable_env_sync",
+            return_value=env_result,
+        ) as mocked_env,
+        patch("quickscale_cli.commands._dr_adapter._run_media_sync") as mocked_media,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        json_result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+                "--resume",
+                "--env-vars",
+                "--json",
+            ],
+        )
+        text_result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+                "--resume",
+                "--env-vars",
+            ],
+        )
+
+    assert json_result.exit_code == 0, json_result.output
+    payload = json.loads(json_result.stdout)
+    assert payload["media"] == carried_media
+    assert "was not retried in this run" in json_result.stderr
+    assert "before retrying" not in json_result.stderr
+    assert text_result.exit_code == 0, text_result.output
+    assert "was not retried in this run" in text_result.output
+    assert "files that earlier copy already placed" in text_result.output
+    mocked_env.assert_called()
+    mocked_media.assert_not_called()
+    assert mocked_record.call_count == 2
+
+
+def test_partial_media_guidance_quotes_spaced_prefix_verbatim() -> None:
+    guidance = _dr_output._partial_media_guidance(
+        {
+            "status": "partial",
+            "planned_count": 3,
+            "copied_count": 2,
+            "missing_paths": ["media/missing-live.jpg"],
+            "target_destination": {
+                "backend": "s3",
+                "bucket_name": "bucket-a",
+                "endpoint_url": "https://s3.eu-west-1.amazonaws.com",
+                "location": "uploads ",
+            },
+        }
+    )
+
+    assert "under the 'uploads ' object-key prefix" in guidance
+
+
 def test_execute_unavailable_env_surface_returns_failure() -> None:
     runner = CliRunner()
     context = _context()
@@ -1688,6 +1938,215 @@ def test_execute_receipt_failure_returns_failure() -> None:
 
     assert result.exit_code == 1
     assert "receipt unavailable" in result.output
+
+
+@pytest.mark.parametrize(
+    ("record_failure", "signal", "unconfirmed"),
+    [
+        (
+            click.ClickException(
+                "Cannot record verification for snapshot 'snap-123' because "
+                "its capture has not produced a database dump yet"
+            ),
+            "Verification record was not stored",
+            False,
+        ),
+        (
+            click.ClickException("verification append unavailable"),
+            "Verification record outcome is unconfirmed",
+            True,
+        ),
+        (
+            OSError(24, "Too many open files"),
+            "Verification record outcome is unconfirmed",
+            True,
+        ),
+        (
+            click.ClickException(
+                "missing variable QS_EXAMPLE: selector does not have an "
+                "authoritative dump configured"
+            ),
+            "Verification record outcome is unconfirmed",
+            True,
+        ),
+    ],
+    ids=[
+        "proved-not-stored",
+        "unconfirmed-append-failure",
+        "unconfirmed-transport",
+        "crafted-phrase-text",
+    ],
+)
+def test_execute_surface_failure_signals_verification_outcome(
+    record_failure: BaseException, signal: str, unconfirmed: bool
+) -> None:
+    """A failed verification append is signalled without masking the refusal.
+
+    A present-but-unlinked snapshot refuses verification recording for
+    the same reason it refused the restore; the routed output must
+    still show the restore refusal and its manual next step, and must
+    distinguish a record proved not stored from an outcome that is
+    merely unconfirmed (a failed publication or a transport failure).
+    """
+    runner = CliRunner()
+    context = _context()
+    snapshot_report = {"snapshot_id": "snap-123", "sidecar_payloads": {}}
+    primary_error = (
+        "Restore blocked because the requested snapshot does not have an "
+        "authoritative database dump artifact. The snapshot row is "
+        "present in this catalog, so the saved-report route does not "
+        "apply: reconcile with `quickscale_orgs_reconcile_restore` "
+        "before retrying."
+    )
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore",
+            side_effect=click.ClickException(primary_error),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification",
+            side_effect=record_failure,
+        ) as mocked_record,
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-develop",
+                "--database",
+            ],
+        )
+        json_result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-develop",
+                "--database",
+                "--json",
+            ],
+        )
+
+    assert result.exit_code == 1
+    assert "does not have an authoritative database dump artifact" in result.output
+    assert "quickscale_orgs_reconcile_restore" in result.output
+    assert signal in result.output
+    assert "[Errno 24]" not in result.output
+    assert json_result.exit_code == 1
+    json_payload = json.loads(json_result.output)
+    assert json_payload["database"]["error"] == primary_error
+    assert "verification_record_error" in json_payload
+    assert json_payload.get("verification_record_unconfirmed", False) is unconfirmed
+    if unconfirmed and not isinstance(record_failure, OSError):
+        assert json_payload["verification_record_error"] == str(record_failure)
+    if unconfirmed and isinstance(record_failure, OSError):
+        assert json_payload["verification_record_error"] == (
+            "verification transport failed"
+        )
+    payload = mocked_record.call_args.kwargs["payload"]
+    assert payload["database"]["error"] == primary_error
+    assert payload.get("verification_record_unconfirmed", False) is unconfirmed
+
+
+def test_execute_production_pin_refusal_surfaces_unlinked_guidance() -> None:
+    """The production pin step preserves the actionable unlinked refusal.
+
+    The pin requirement still stops the run before any surface runs;
+    its refusal names the catalog state and the reconciliation step
+    instead of a generic backup failure.
+    """
+    runner = CliRunner()
+    context = replace(
+        _context(route="railway-develop-to-railway-production"),
+        target_service="myapp-production",
+    )
+    snapshot_report = {"snapshot_id": "snap-123", "sidecar_payloads": {}}
+    pin_error = (
+        "Backup snapshot 'snap-123' does not have an authoritative dump. "
+        "The snapshot row is present in this catalog, so the saved-report "
+        "route does not apply: reconcile with "
+        "`quickscale_orgs_reconcile_restore` before retrying."
+    )
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._set_rollback_pin",
+            side_effect=click.ClickException(pin_error),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore"
+        ) as mocked_db,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "railway-develop-to-railway-production",
+                "--snapshot-id",
+                "snap-123",
+                "--source-service",
+                "myapp-develop",
+                "--target-service",
+                "myapp-production",
+                "--database",
+                "--rollback-pin-hours",
+                "24",
+                "--rollback-pin-reason",
+                "pre-production cutover",
+            ],
+        )
+
+    assert result.exit_code == 1
+    assert "does not have an authoritative dump" in result.output
+    assert "quickscale_orgs_reconcile_restore" in result.output
+    mocked_db.assert_not_called()
+    mocked_record.assert_not_called()
 
 
 def test_execute_resume_skips_completed_surfaces_and_retries_remaining() -> None:

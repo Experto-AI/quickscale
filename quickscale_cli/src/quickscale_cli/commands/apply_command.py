@@ -447,6 +447,7 @@ def apply(
             has_pending_provenance_repair=has_pending_provenance_repair,
             has_pending_normalization=has_pending_normalization,
             non_interactive=non_interactive,
+            config_path=config_path,
         )
     except _interaction.NoChangesRequired:
         _interaction.exit_success()

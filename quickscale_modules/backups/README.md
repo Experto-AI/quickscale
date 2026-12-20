@@ -264,7 +264,14 @@ This module ships no URLs.
   captured media falls back to the live source and reports `"source": "live"`. `--dry-run`
   validates the captured files and checksums without copying objects; `--target-runtime-json`
   carries the target runtime settings as a JSON object, and `--json` emits the structured
-  sync report.
+  sync report. A real sync that copies only part of the planned files fails after printing
+  its one report, names the missing paths and the target destination where the already
+  copied files can be inspected before retrying; complete copies and `--dry-run` previews
+  succeed. Through the `quickscale manage` wrapper a failed command's captured output is
+  replayed on stderr, so automation that needs the parseable report on stdout invokes the
+  command directly instead (for example `docker compose exec -T backend python manage.py
+  quickscale_backups_sync_media <snapshot_id> --json`, with `-T` disabling TTY allocation),
+  which keeps the one JSON report on stdout and the failure message on stderr.
 - `quickscale_backups_validate` — validate checksum and local availability for a backup
   artifact by its positional `artifact_id`.
 

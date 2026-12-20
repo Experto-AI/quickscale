@@ -143,6 +143,7 @@ def _run_locked_apply_gates(
         has_pending_adoption=needs_adoption,
         has_pending_normalization=_config._normalization_pending(ctx),
         non_interactive=non_interactive,
+        config_path=getattr(ctx, "config_path", None),
     )
 
     # The desired YAML was read and normalized in memory before the lock.

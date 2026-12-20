@@ -606,17 +606,82 @@ def execute(
         execute_payload.get("media")
     )
 
-    _dr_adapter._record_verification(
-        context,
-        snapshot_id=snapshot_id,
-        phase="execute",
-        status=execute_payload["status"],
-        payload=execute_payload,
+    record_error: str | None = None
+    record_unconfirmed = False
+    try:
+        _dr_adapter._record_verification(
+            context,
+            snapshot_id=snapshot_id,
+            phase="execute",
+            status=execute_payload["status"],
+            payload=execute_payload,
+        )
+    except (click.ClickException, OSError) as exc:
+        if not surface_failure:
+            raise
+        # The primary surface refusal is already recorded in the payload
+        # (for example a present-but-unlinked snapshot another restore
+        # rewound, whose verification append refuses for the same
+        # reason).  Echo the payload below so that refusal and its
+        # manual next step stay visible instead of being masked by the
+        # record failure.  Only the classified unlinked-snapshot
+        # refusal proves nothing was stored; any other failure (a
+        # publication error after the local write, or a transport
+        # launch error whose request may never have arrived) leaves
+        # storage unconfirmed and is signalled as such.
+        # Proved non-storage is only the identifiable pre-write refusals
+        # (verification append, restore admission, rollback pin), whose
+        # authored messages lead the classified bridge frame.  Incidental
+        # diagnostic text carrying the same phrases stays unconfirmed.
+        _record_text = str(exc) if isinstance(exc, click.ClickException) else ""
+        _core_text = (
+            _record_text.split(" failed: ", 1)[-1]
+            if _record_text.startswith("DR adapter '")
+            else _record_text
+        )
+        _proved_prefixes = (
+            "Cannot record verification for snapshot '",
+            "Restore blocked because the requested snapshot does not have "
+            "an authoritative database dump artifact",
+            "Backup snapshot '",
+        )
+        if _core_text.startswith(_proved_prefixes) and (
+            "has not produced a database dump yet" in _core_text
+            or "does not have an authoritative dump" in _core_text
+            or "does not have an authoritative database dump" in _core_text
+        ):
+            record_error = str(exc)
+        elif isinstance(exc, click.ClickException):
+            record_error = str(exc)
+            record_unconfirmed = True
+        else:
+            record_error = "verification transport failed"
+            record_unconfirmed = True
+        execute_payload["verification_record_error"] = record_error
+        if record_unconfirmed:
+            execute_payload["verification_record_unconfirmed"] = True
+    media_historical = _dr_output._media_guidance_is_historical(
+        resume=resume,
+        selected_surfaces=selected_surfaces,
+        media_payload=execute_payload.get("media"),
     )
     if as_json:
         _dr_report._echo_json(execute_payload)
+        # Guidance rides stderr so stdout stays the one parseable report.
+        _dr_output._echo_partial_media_json_guidance(
+            execute_payload.get("media"), historical=media_historical
+        )
     else:
-        _dr_output._echo_execute_summary(execute_payload)
+        _dr_output._echo_execute_summary(
+            execute_payload, media_historical=media_historical
+        )
+        if record_error:
+            if record_unconfirmed:
+                click.echo(
+                    f"Verification record outcome is unconfirmed: {record_error}"
+                )
+            else:
+                click.echo(f"Verification record was not stored: {record_error}")
     if surface_failure:
         raise click.exceptions.Exit(1)
 

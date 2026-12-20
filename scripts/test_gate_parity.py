@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import _gate_registry_schema as schema
+import _sync_ci_gate_docs as gate_docs_module
 import check_gate_parity as check_gate_parity_module
 import pytest
 import sync_ci_gate_jobs as sync_ci_gate_jobs_module
@@ -1678,6 +1679,60 @@ class TestGeneratedWiringCurrency:
         assert text.count(sync_ci_gate_jobs_module.DOCS_TABLE_BEGIN) == 1
         assert text.count(sync_ci_gate_jobs_module.DOCS_TABLE_END) == 1
         assert "| Gate | Make target | Contexts | Local stage | Hosted job |" in text
+
+    def test_guide_prose_derives_membership_from_registry(self) -> None:
+        """Both guides link membership and reproduction to their registry/Make owners."""
+        gates = sync_ci_gate_jobs_module._parse_registry(DEFAULT_REGISTRY)
+        guides = (DEFAULT_DOCS, REPO_ROOT / "scripts" / "README.md")
+        for guide in guides:
+            text = guide.read_text(encoding="utf-8")
+            assert gate_docs_module._guide_prose_violations(text, gates) == []
+            assert "`make check-gate-suites`" in text
+
+    def test_guide_prose_rejects_hosted_vintage_claims(self) -> None:
+        """A hosted or unqualified-CI claim for the local-only vintage gate is rejected."""
+        gates = sync_ci_gate_jobs_module._parse_registry(DEFAULT_REGISTRY)
+        for prose in (
+            "It currently binds twenty-one hosted jobs, including the "
+            "generated-project contract vintage gate.",
+            "`check-project-contract-vintage`; CI checks the pull-request "
+            "range from a full-history checkout.",
+            "CI checks `make check-project-contract-vintage` on pull requests.",
+        ):
+            violations = gate_docs_module._guide_prose_violations(prose, gates)
+            assert any("vintage" in violation for violation in violations), prose
+        accepted = (
+            "`make check-project-contract-vintage` is bound to the local "
+            "contexts only; the generated roster lists it without a hosted job."
+        )
+        assert gate_docs_module._guide_prose_violations(accepted, gates) == []
+        local_ci = "Local CI checks `make check-project-contract-vintage`."
+        assert gate_docs_module._guide_prose_violations(local_ci, gates) == []
+
+    def test_guide_prose_rejects_stated_job_totals(self) -> None:
+        """A restated hosted/verify job total is rejected in favor of the roster."""
+        gates = sync_ci_gate_jobs_module._parse_registry(DEFAULT_REGISTRY)
+        prose = "The hosted set contains twenty-one hosted jobs, for thirty-two jobs total."
+        violations = gate_docs_module._guide_prose_violations(prose, gates)
+        assert any("total" in violation for violation in violations)
+
+    def test_guide_prose_rejects_serial_suite_expansions(self) -> None:
+        """A serial scripts-suite expansion needs workers/loadfile or the Make target."""
+        gates = sync_ci_gate_jobs_module._parse_registry(DEFAULT_REGISTRY)
+        serial = (
+            "`make check-gate-suites` runs exactly "
+            "`pytest scripts/ -p no:cacheprovider --no-cov -q`"
+        )
+        violations = gate_docs_module._guide_prose_violations(serial, gates)
+        assert any("serial" in violation for violation in violations)
+        zero_workers = "`pytest scripts/ -p no:cacheprovider --no-cov -q -n 0 --dist loadfile`"
+        violations = gate_docs_module._guide_prose_violations(zero_workers, gates)
+        assert any("serial" in violation for violation in violations)
+        for prose in (
+            "Run `make check-gate-suites` for reproduction.",
+            "`pytest scripts/ -p no:cacheprovider --no-cov -q -n auto --dist loadfile`",
+        ):
+            assert gate_docs_module._guide_prose_violations(prose, gates) == [], prose
 
     def test_docs_stage_change_reports_docs_only_drift(self, tmp_path: Path) -> None:
         """A registry stage edit drifts the docs table and nothing else."""

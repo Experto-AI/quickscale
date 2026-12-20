@@ -99,7 +99,25 @@ def _resolve_project_package(
     qs_config: QuickScaleConfig | None,
     state: QuickScaleState | None,
 ) -> str:
-    """Resolve the generated project package from strict preflight inputs."""
+    """Resolve the generated project package from strict preflight inputs.
+
+    When both desired and recorded identities exist they must agree: a
+    package-only edit in ``quickscale.yml`` is a rename this command does
+    not support, so it refuses before any removal write instead of
+    silently preferring the desired package over the recorded one.
+    """
+    if qs_config is not None and state is not None:
+        if qs_config.project.package != state.project.package:
+            raise click.ClickException(
+                "quickscale.yml names project package "
+                f"'{qs_config.project.package}', but .quickscale/state.yml "
+                f"records '{state.project.package}'. Package renames are "
+                "not supported after generation; reconcile quickscale.yml "
+                "with the recorded package (or restore the recorded "
+                "state) and re-run the command. No files were changed."
+            )
+        return qs_config.project.package
+
     if qs_config is not None:
         return qs_config.project.package
 

@@ -387,6 +387,144 @@ def test_backups_sync_media_command_renders_summary(
     assert stdout.getvalue() == expected_output
 
 
+def _partial_media_result() -> dict[str, object]:
+    return {
+        "snapshot_id": "snap-123",
+        "status": "partial",
+        "dry_run": False,
+        "source": "live",
+        "strategy": "local_to_s3",
+        "source_backend": "local",
+        "target_backend": "s3",
+        "planned_count": 3,
+        "copied_count": 2,
+        "missing_paths": ["media/missing-live.jpg"],
+        "target_destination": {
+            "backend": "s3",
+            "bucket_name": "bucket-a",
+            "endpoint_url": "https://s3.eu-west-1.amazonaws.com",
+            "location": "",
+        },
+    }
+
+
+def test_backups_sync_media_command_json_partial_copy_fails_with_one_report() -> None:
+    stdout = StringIO()
+    result_payload = _partial_media_result()
+    mock_sync = MagicMock(return_value=result_payload)
+
+    with patch.dict(
+        "quickscale_core.runtime.ADAPTER_FUNCTIONS",
+        {"sync_media": mock_sync},
+    ):
+        with pytest.raises(CommandError, match="Partial media sync") as excinfo:
+            call_command(
+                "quickscale_backups_sync_media",
+                "snap-123",
+                "--json",
+                stdout=stdout,
+                stderr=StringIO(),
+            )
+
+    assert excinfo.value.returncode == 1
+    assert json.loads(stdout.getvalue()) == result_payload
+    assert "Synced media" not in stdout.getvalue()
+    assert "media/missing-live.jpg" in str(excinfo.value)
+    assert "in bucket bucket-a" in str(excinfo.value)
+    assert "Inspect the already copied files" in str(excinfo.value)
+    assert (
+        "python manage.py quickscale_backups_report snap-123 "
+        "--sidecar-payload media-sync-manifest.json --json"
+    ) in str(excinfo.value)
+    assert "trimming surrounding whitespace" in str(excinfo.value)
+    assert "removing leading slashes" in str(excinfo.value)
+    assert "collapsing repeated slashes" in str(excinfo.value)
+
+
+def test_backups_sync_media_command_human_partial_copy_fails_without_success() -> None:
+    stdout = StringIO()
+    mock_sync = MagicMock(return_value=_partial_media_result())
+
+    with patch.dict(
+        "quickscale_core.runtime.ADAPTER_FUNCTIONS",
+        {"sync_media": mock_sync},
+    ):
+        with pytest.raises(CommandError, match="Partial media sync") as excinfo:
+            call_command(
+                "quickscale_backups_sync_media",
+                "snap-123",
+                stdout=stdout,
+                stderr=StringIO(),
+            )
+
+    assert excinfo.value.returncode == 1
+    assert stdout.getvalue() == (
+        "Status: partial\n"
+        "Strategy: local_to_s3\n"
+        "Planned count: 3\n"
+        "Copied count: 2\n"
+        "Missing paths: 1\n"
+    )
+    assert "Synced media" not in stdout.getvalue()
+    assert "in bucket bucket-a" in str(excinfo.value)
+    assert "Inspect the already copied files" in str(excinfo.value)
+    assert (
+        "python manage.py quickscale_backups_report snap-123 "
+        "--sidecar-payload media-sync-manifest.json --json"
+    ) in str(excinfo.value)
+    assert "trimming surrounding whitespace" in str(excinfo.value)
+    assert "removing leading slashes" in str(excinfo.value)
+    assert "collapsing repeated slashes" in str(excinfo.value)
+
+
+def test_backups_sync_media_command_partial_guidance_quotes_spaced_prefix() -> None:
+    stdout = StringIO()
+    result_payload = _partial_media_result()
+    destination = dict(result_payload["target_destination"])  # type: ignore[arg-type]
+    destination["location"] = "uploads "
+    result_payload["target_destination"] = destination
+    mock_sync = MagicMock(return_value=result_payload)
+
+    with patch.dict(
+        "quickscale_core.runtime.ADAPTER_FUNCTIONS",
+        {"sync_media": mock_sync},
+    ):
+        with pytest.raises(CommandError, match="Partial media sync") as excinfo:
+            call_command(
+                "quickscale_backups_sync_media",
+                "snap-123",
+                stdout=stdout,
+                stderr=StringIO(),
+            )
+
+    assert "under the 'uploads ' object-key prefix" in str(excinfo.value)
+
+
+def test_backups_sync_media_command_dry_run_partial_preview_still_succeeds() -> None:
+    stdout = StringIO()
+    result_payload = {
+        **_partial_media_result(),
+        "dry_run": True,
+        "copied_count": 0,
+    }
+    mock_sync = MagicMock(return_value=result_payload)
+
+    with patch.dict(
+        "quickscale_core.runtime.ADAPTER_FUNCTIONS",
+        {"sync_media": mock_sync},
+    ):
+        call_command(
+            "quickscale_backups_sync_media",
+            "snap-123",
+            "--dry-run",
+            "--json",
+            stdout=stdout,
+            stderr=StringIO(),
+        )
+
+    assert json.loads(stdout.getvalue()) == result_payload
+
+
 def test_backups_sync_media_command_wraps_service_errors() -> None:
     mock_sync = MagicMock(side_effect=BackupError("media sync exploded"))
     with patch.dict(
