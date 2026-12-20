@@ -242,7 +242,7 @@ Track 1: — ► QST61 → QST48 … QST71 ► QST72
 Track 2: — ► QST45 → QST47 … QST60 ► QST74
 Track 3: — ► QST39 → QST42 … QST52 ► QST73
 Track 4: — ► QST68 → QST62 … QST19 ► QST29
-Next ready work: none ready
+Next ready work: QST68 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
@@ -250,7 +250,7 @@ Next ready work: none ready
 | 1 | QST61 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task + HTTP convention and collection tests | clean review in queue | — |
 | 2 | QST45 | in progress in `quickscale-wt-track2` (dirty tree) | — | task + Listings views, sitemap and public-pages browser spec | clean review in queue | — |
 | 3 | QST39 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + Django and CLI media command tests | clean review in queue | — |
-| 4 | QST68 | in progress in `quickscale-wt-track4` (dirty tree) | — | release + gate parity and provisioning harnesses | clean review in queue | — |
+| 4 | QST68 | yes: no open dependency | — | release + gate parity and provisioning harnesses | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track. Restart its review from the merged prerequisite changes before resuming.
