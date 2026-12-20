@@ -244,7 +244,7 @@ Next ready work: QST42 (Track 3)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST48 | in progress in `quickscale-wt-track1` (1 commits ahead) | no: user triage of the open findings | task + vintage + staged apply recovery | after a clean review of ecf316ecd..HEAD, serialized queue | — |
+| 1 | QST48 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: resume note 550953e7e | task + vintage + staged apply recovery | after a clean review of ecf316ecd..HEAD, serialized queue | — |
 | 2 | QST45 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes: resume note 4ee359cb5 | task + Listings views, sitemap and public-pages browser spec | after a clean review of 262988c2a..HEAD, serialized queue | — |
 | 3 | QST42 | yes: no open dependency | — | task + capture fault injection and retention tests | clean review in queue | — |
 | 4 | QST62 | no: QST50 | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | QST50 |
@@ -355,6 +355,7 @@ policy. The default threat model in Rules applies throughout.
   **Gate** Task + vintage + staged apply recovery.
   **Progress** Checkpoint `550953e7ed139cfbbb56e3d4bf0311d9d04b21c9` on `wt-track1`, not merged, green (focused suites pass; full gate not run; two pre-existing base failures proven identical on `v91`): ledger adoption flags, under-lock vintage recheck, recorder-semantics recorded-evidence gates, deferred ledger clear.
   **Closure criteria** The missing-declaration lockstep deferral applies only when this invocation's installed modules declare the missing dependency and the sync-added declaration satisfies the recorder proof against the existing core pin; regress repairable (shipped Blog fixture through real sync, post-write passes, legacy token unchanged) and unrepairable (no declarer; added spec disjoint) missing pins.
+  **Triage (2026-12-20, user approved)** Keep the missing-declaration lockstep deferral, narrowed: defer only when this invocation's installed modules declare the missing dependency and the sync-added declaration satisfies the recorder proof against the existing core pin; refuse every other missing pin at the locked gate, before any write. Keep the real-sync regressions for the repairable (shipped Blog fixture) and unrepairable (no declarer; added spec disjoint) cases, and the full task + vintage gate. This authorizes one further review cycle, limited to concrete, reproducible defects within QST48's scope and acceptance; do not retry wheelhouse per-pin deferral, removing all deferral, diagnostic readers or digest-bound flags. If the cycle ends unclean, stop for user triage again.
   **Resume** Read `git log -1 550953e7ed139cfbbb56e3d4bf0311d9d04b21c9` first. The next delivery reviews `ecf316ecd..HEAD` as one delta, checkpoint included.
   why → arch `upgrade-path-manual-ledger`, arch `project-target-identity-unbound`
 
