@@ -60,6 +60,12 @@ from quickscale_cli.utils.railway_utils import (
 from quickscale_cli.commands._deploy_service_config import (
     runtime_database_url as runtime_database_url,
 )
+from quickscale_cli.commands._deploy_package import (
+    _deploy_settings_package as _deploy_settings_package,
+    _refuse_snapshot_package_disagreement as _refuse_snapshot_package_disagreement,
+    _snapshot_desired_package as _snapshot_desired_package,
+    _stateless_deploy_package as _stateless_deploy_package,
+)
 import quickscale_cli.commands.contract_vintage as _contract_vintage
 import quickscale_cli.commands._module_update_journal as _module_update_journal
 import quickscale_cli.commands._operation_admission as _operation_admission
@@ -252,6 +258,7 @@ def _admit_project_snapshot(
                 "The project state changed while deployment admission read it. "
                 f"Re-run 'quickscale deploy railway'. Changed: {relative}"
             )
+    _refuse_snapshot_package_disagreement(state, snapshot)
     # A known pre-floor project stops here with the intermediate-path
     # instruction on every deploy, confirming or not, before any
     # declared-check witness is read into the snapshot: a repurposed
@@ -275,6 +282,10 @@ def _admit_project_snapshot(
             raise click.Abort()
     admitted_inputs = list(snapshot)
     package = state.project.package if state is not None else None
+    if package is None:
+        # No recorded state: admitted YAML/Dockerfile evidence binds the
+        # selection instead of guessing from the service name.
+        package = _stateless_deploy_package(snapshot)
     admitted_inputs.extend(
         _contract_vintage.declared_check_target_paths(
             package, recorded_contract, state=state
@@ -365,6 +376,15 @@ def railway(
         raise click.ClickException(
             "An interrupted module update is pending. Run 'quickscale update' "
             "to restore the recorded module set before deploying."
+        )
+    # A stateless package conflict refuses before the lock creates
+    # .quickscale/; admission re-proves it from the snapshot under lock.
+    if _read_snapshot_file(project_path, ".quickscale/state.yml") is None:
+        _stateless_deploy_package(
+            {
+                "quickscale.yml": _read_snapshot_file(project_path, "quickscale.yml"),
+                "Dockerfile": _read_snapshot_file(project_path, "Dockerfile"),
+            }
         )
     # One admission acquisition covers the local adoption write and the remote
     # phase: a journal or recovery ledger another command left after the
@@ -630,7 +650,7 @@ def railway(
             domain_name,
             postgres_service,
             existing_vars,
-            settings_package=state.project.package if state is not None else None,
+            settings_package=_deploy_settings_package(state, snapshot),
             verify=_verify_admission,
         )
 

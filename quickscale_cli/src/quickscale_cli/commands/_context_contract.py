@@ -249,6 +249,16 @@ def _enforce_apply_contract_vintage_preflight(
     module_names.update(configured_modules)
     module_names.update(_required_modules.resolve_required_modules(configured_modules))
     delta = _delta.compute_delta(preflight_config, existing_state)
+    if getattr(delta, "package_changed", False) is True:
+        raise click.ClickException(
+            f"{config_path} names project package "
+            f"'{delta.new_package}', but the recorded state records "
+            f"'{delta.old_package}'. Package renames are not supported "
+            f"after generation; reconcile {config_path} with the recorded "
+            "package (or restore the recorded state) and re-run your "
+            "original 'quickscale apply' invocation. "
+            "No project files were changed."
+        )
     shipped_manifests = load_shipped_contract_manifests(module_names)
     pending_dependencies = apply_pending_dependencies(
         output_path,

@@ -164,6 +164,38 @@ def _effective_recorded_slug(
     return recorded[0] if recorded is not None else None
 
 
+def _effective_recorded_package(
+    project_path: Path | None, state: QuickScaleState | None
+) -> str | None:
+    """Return the package apply would read as recorded identity, if any.
+
+    Authoritative state wins; a legacy recovery snapshot supplies the
+    package when ``state.yml`` is absent, matching the precedence apply
+    validates for the slug.
+    """
+    if state is not None:
+        return state.project.package
+    if project_path is None:
+        return None
+    try:
+        legacy_state = _generation_target._state._load_legacy_ledger_state(project_path)
+    except _generation_target.LedgerError, OSError, UnicodeError:
+        return None
+    return legacy_state.project.package if legacy_state is not None else None
+
+
+def _effective_package_conflict(
+    project_path: Path | None,
+    state: QuickScaleState | None,
+    config: QuickScaleConfig,
+) -> tuple[str | None, bool]:
+    """Return the effective recorded package and whether desired disagrees."""
+    recorded_package = _effective_recorded_package(project_path, state)
+    return recorded_package, (
+        recorded_package is not None and config.project.package != recorded_package
+    )
+
+
 def _pending_stranded_swap_backup(project_path: Path | None) -> Path | None:
     """Return the stranded swap backup apply would refuse on, if any."""
     if project_path is None:
@@ -218,6 +250,7 @@ def _display_missing_state_guidance(
     slug_conflict: bool = False,
     ambiguous_roots: tuple[Path, Path] | None = None,
     symlinked_target: bool = False,
+    package_conflict: bool = False,
 ) -> None:
     """Display the missing-state heading and its one correct next step."""
     click.secho("\n⚠️  No state file found (.quickscale/state.yml)", fg="yellow")
@@ -232,6 +265,13 @@ def _display_missing_state_guidance(
             fg="yellow",
         )
         return
+    if package_conflict:
+        click.secho(
+            "   Project package differs; reconcile quickscale.yml or the "
+            "recorded state before apply — apply refuses a package disagreement",
+            fg="yellow",
+        )
+        return
     if not slug_conflict:
         click.echo("   Run 'quickscale apply' to initialize the project state.")
 
@@ -243,6 +283,7 @@ def _contract_vintage_no_state_message(
     slug_conflict: bool,
     ambiguous_roots: tuple[Path, Path] | None = None,
     symlinked_target: bool = False,
+    package_conflict: bool = False,
 ) -> str:
     """Return the Contract Vintage message when no contract is recorded.
 
@@ -272,6 +313,11 @@ def _contract_vintage_no_state_message(
             "   Project contract: unknown (no state yet — reconcile the "
             "recorded project slug before apply)"
         )
+    if package_conflict:
+        return (
+            "   Project contract: unknown (no state yet — reconcile the "
+            "recorded project package before apply)"
+        )
     return "   Project contract: unknown (no state yet — run 'quickscale apply')"
 
 
@@ -280,6 +326,7 @@ def _apply_refusal_prefix(
     slug_conflict: bool,
     ambiguous_roots: tuple[Path, Path] | None = None,
     symlinked_target: bool = False,
+    package_conflict: bool = False,
 ) -> str:
     """Return the prerequisite clause before any apply advice, if any."""
     if stranded_backup:
@@ -296,11 +343,16 @@ def _apply_refusal_prefix(
         )
     if slug_conflict:
         return "First reconcile the recorded project slug (apply refuses it); then "
+    if package_conflict:
+        return "First reconcile the recorded project package (apply refuses it); then "
     return ""
 
 
 def _package_proof_footer(
-    stranded_backup: bool, slug_conflict: bool, symlinked_target: bool = False
+    stranded_backup: bool,
+    slug_conflict: bool,
+    symlinked_target: bool = False,
+    package_conflict: bool = False,
 ) -> str:
     """Return package-proof guidance naming every apply prerequisite."""
     clauses = []
@@ -314,6 +366,8 @@ def _package_proof_footer(
         )
     if slug_conflict:
         clauses.append("reconcile the recorded project slug (apply refuses it)")
+    if package_conflict:
+        clauses.append("reconcile the recorded project package (apply refuses it)")
     restore = (
         "restore the declared lockstep bounds, lock resolution, and "
         "installed quickscale-core/quickscale-ui versions so they agree, "
@@ -331,6 +385,7 @@ def _managed_file_drift_advice(
     slug_conflict: bool,
     ambiguous_roots: tuple[Path, Path] | None = None,
     symlinked_target: bool = False,
+    package_conflict: bool = False,
 ) -> str:
     """Return managed-file drift guidance naming every apply prerequisite."""
     base = "   These managed files were modified after the last 'quickscale apply'. "
@@ -355,6 +410,11 @@ def _managed_file_drift_advice(
             base + "Reconcile the recorded project slug first — apply refuses it — "
             "or commit your edits if they are intentional."
         )
+    if package_conflict:
+        return (
+            base + "Reconcile the recorded project package first — apply refuses it — "
+            "or commit your edits if they are intentional."
+        )
     return (
         base
         + "Re-run apply to restore them, or commit your edits if they are intentional."
@@ -366,6 +426,7 @@ def _version_drift_advice(
     slug_conflict: bool,
     ambiguous_roots: tuple[Path, Path] | None = None,
     symlinked_target: bool = False,
+    package_conflict: bool = False,
 ) -> str:
     """Return version-drift guidance naming every apply prerequisite."""
     if stranded_backup:
@@ -389,6 +450,12 @@ def _version_drift_advice(
     if slug_conflict:
         return (
             "   Reconcile the recorded project slug first — apply refuses "
+            "it; a later apply reconciles .quickscale/config.yml to the "
+            "canonical state version."
+        )
+    if package_conflict:
+        return (
+            "   Reconcile the recorded project package first — apply refuses "
             "it; a later apply reconciles .quickscale/config.yml to the "
             "canonical state version."
         )
@@ -475,6 +542,9 @@ def _pending_changes_guidance(
     """Return whether pending changes show, and the apply advice for them."""
     recorded_slug = _effective_recorded_slug(project_path, state)
     slug_conflict = recorded_slug is not None and config.project.slug != recorded_slug
+    recorded_package, package_conflict = _effective_package_conflict(
+        project_path, state, config
+    )
     ambiguous_roots = _ambiguous_project_roots(project_path, config.project.slug)
     symlinked_target = (
         _symlinked_project_target(project_path, config.project.slug) is not None
@@ -486,9 +556,18 @@ def _pending_changes_guidance(
         config.project.slug,
         recorded_slug,
         symlinked_target=symlinked_target,
+        package_conflict=package_conflict,
+        config_package=config.project.package,
+        recorded_package=recorded_package,
     )
     return (
-        bool(has_changes or slug_conflict or ambiguous_roots or symlinked_target),
+        bool(
+            has_changes
+            or slug_conflict
+            or package_conflict
+            or ambiguous_roots
+            or symlinked_target
+        ),
         advice,
     )
 
@@ -500,12 +579,21 @@ def _pending_apply_advice(
     config_slug: str,
     recorded_slug: str | None,
     symlinked_target: bool = False,
+    package_conflict: bool = False,
+    config_package: str | None = None,
+    recorded_package: str | None = None,
 ) -> str:
     """Return pending-changes guidance naming every apply prerequisite."""
     if slug_conflict:
         return (
             f"   • Project slug differs: configuration names '{config_slug}' "
             f"but applied state records '{recorded_slug}'\n"
+            "💡 Reconcile quickscale.yml or the recorded state before apply"
+        )
+    if package_conflict:
+        return (
+            f"   • Project package differs: configuration names '{config_package}' "
+            f"but applied state records '{recorded_package}'\n"
             "💡 Reconcile quickscale.yml or the recorded state before apply"
         )
     if ambiguous_roots is not None:
@@ -521,6 +609,7 @@ def _adoption_prerequisite(
     stranded_backup: bool,
     ambiguous_roots: tuple[Path, Path] | None,
     symlinked_target: bool = False,
+    package_conflict: bool = False,
 ) -> str:
     """Return the Contract Vintage adoption prerequisite line, if any."""
     if stranded_backup:
@@ -536,6 +625,11 @@ def _adoption_prerequisite(
     if symlinked_target:
         return (
             "   First reconcile the symbolic-link project target above "
+            "(apply refuses it); complete the adoption guidance below only after that."
+        )
+    if package_conflict:
+        return (
+            "   First reconcile the recorded project package above "
             "(apply refuses it); complete the adoption guidance below only after that."
         )
     return ""

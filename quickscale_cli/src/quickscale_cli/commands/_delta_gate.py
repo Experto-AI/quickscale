@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import click
 
 from quickscale_core.schema.delta import ConfigDelta
@@ -21,6 +23,7 @@ def _handle_delta_and_existing_state(
     has_pending_adoption: bool = False,
     has_pending_normalization: bool = False,
     non_interactive: bool = False,
+    config_path: Path | None = None,
 ) -> None:
     """Handle delta display and abort conditions for existing state.
 
@@ -32,6 +35,22 @@ def _handle_delta_and_existing_state(
 
     click.echo("\n📊 Change Detection:")
     click.echo(_delta.format_delta(delta))
+
+    if getattr(delta, "package_changed", False) is True:
+        config_label = str(config_path) if config_path is not None else "quickscale.yml"
+        retry = (
+            "re-run your original 'quickscale apply' invocation"
+            if config_path is not None
+            else "re-run 'quickscale apply'"
+        )
+        raise click.ClickException(
+            f"{config_label} names project package "
+            f"'{delta.new_package}', but the recorded state records "
+            f"'{delta.old_package}'. Package renames are not supported "
+            f"after generation; reconcile {config_label} with the recorded "
+            f"package (or restore the recorded state) and {retry}. "
+            "No project files were changed."
+        )
 
     if not delta.has_changes:
         if has_pending_post_embed_recovery:

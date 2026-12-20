@@ -57,8 +57,18 @@ def set_backup_snapshot_rollback_pin(
                 f"Backup snapshot '{snapshot.snapshot_id}' has already been deleted"
             )
         if snapshot.authoritative_dump is None:
-            raise _primitives.BackupError(
-                f"Backup snapshot '{snapshot.snapshot_id}' does not have an authoritative dump"
+            raise BackupRestoreBlocked(
+                f"Backup snapshot '{snapshot.snapshot_id}' does not have an "
+                "authoritative dump. The snapshot row is present in this "
+                "catalog, so the saved-report route does not apply: if a "
+                "restore already replaced the database, keep deployment "
+                "blocked and follow the interrupted-restore runbook "
+                "(with the orgs module: reconcile with `quickscale_orgs_reconcile_restore`; without it: keep deployment blocked and escalate to the rollback owner) to "
+                "decide the manual next step before retrying; otherwise "
+                "capture a fresh recovery point. A reconciliation retry "
+                "instruction does not prove this catalog can admit the "
+                "source; if the retry refuses the same way, stop and "
+                "escalate instead of retrying again."
             )
         if _restore_boundary.artifact_storage_owner_is_foreign(
             snapshot.authoritative_dump

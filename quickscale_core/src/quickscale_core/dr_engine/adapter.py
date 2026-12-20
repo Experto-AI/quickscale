@@ -23,6 +23,14 @@ from quickscale_core.dr_engine._adapter_post_restore import (
     _run_post_restore_migration,  # noqa: F401
     _safe_object_label,  # noqa: F401
 )
+from quickscale_core.dr_engine._adapter_restore import (
+    _CatalogRestoreSource,  # noqa: F401 - re-exported for adapter callers/tests
+    _RestoreSource,  # noqa: F401
+    _SavedReportRestoreSource,  # noqa: F401
+    _recorded_source_metadata_from_report,  # noqa: F401
+    _run_catalog_admission_restore,  # noqa: F401
+    _target_snapshot_is_tombstoned,  # noqa: F401
+)
 from quickscale_core.dr_engine.primitives import (
     BackupConfigurationError,
     BackupLookupError,
@@ -184,63 +192,6 @@ def set_rollback_pin(
 # ---------------------------------------------------------------------------
 
 
-def _recorded_source_metadata_from_report(
-    snapshot_report: dict[str, Any],
-) -> dict[str, Any] | None:
-    """Return the dump's capture-time source identity, history and start.
-
-    The snapshot report carries the artifact capture-metadata contract for a
-    restore that has no artifact row.  The dump's capture start is read
-    separately from its row creation time, so a resumed dump's own report is
-    compared with retained reports on the same capture-time basis.  A report
-    that records neither capture key returns ``None`` so a pre-feature artifact
-    keeps the in-place behavior.
-    """
-    authoritative_dump = snapshot_report.get("authoritative_dump")
-    if not isinstance(authoritative_dump, dict):
-        return None
-    from quickscale_core.dr_engine.recovery import BackupRestoreBlocked
-
-    metadata: dict[str, Any] = {}
-    identity = authoritative_dump.get("source_database_identity")
-    if identity is not None:
-        if not isinstance(identity, dict):
-            raise BackupRestoreBlocked(
-                "Restore blocked because the snapshot report records a "
-                "malformed source database identity."
-            )
-        metadata["source_database_identity"] = identity
-    history = authoritative_dump.get("source_purge_history")
-    if history is not None:
-        if not isinstance(history, list):
-            raise BackupRestoreBlocked(
-                "Restore blocked because the snapshot report records a "
-                "malformed captured purge history."
-            )
-        metadata["source_purge_history"] = history
-    capture_started_at = authoritative_dump.get("capture_started_at")
-    if capture_started_at is not None:
-        parsed_capture_start: datetime | None = None
-        if isinstance(capture_started_at, str) and capture_started_at.strip():
-            try:
-                parsed_capture_start = datetime.fromisoformat(
-                    capture_started_at.strip()
-                )
-            except ValueError:
-                parsed_capture_start = None
-        if (
-            parsed_capture_start is None
-            or parsed_capture_start.tzinfo is None
-            or parsed_capture_start.utcoffset() is None
-        ):
-            raise BackupRestoreBlocked(
-                "Restore blocked because the snapshot report records a "
-                "malformed capture start time."
-            )
-        metadata["created_at"] = capture_started_at
-    return metadata or None
-
-
 def _recorded_migration_hashes_from_report(
     snapshot_report: dict[str, Any],
 ) -> dict[str, dict[str, str]]:
@@ -395,28 +346,6 @@ def build_database_plan(
 # ---------------------------------------------------------------------------
 
 
-def _with_lock_release_warning(result: Any, exc: Any) -> Any:
-    """Keep the completed restore result and report the release-only failure."""
-    from dataclasses import replace
-
-    from quickscale_core.dr_engine.recovery import RestoreWarning
-
-    return replace(
-        result,
-        warnings=(
-            *result.warnings,
-            RestoreWarning(
-                code="lifecycle_lock_release_failed",
-                message=(
-                    "The restore completed and the database was "
-                    f"replaced, but its lifecycle lock could not be "
-                    f"released: {exc} Do not re-run the restore."
-                ),
-            ),
-        ),
-    )
-
-
 def _run_post_restore_check_reported(
     restore_result: Any,
     *,
@@ -455,93 +384,6 @@ def _run_post_restore_check_reported(
         return enriched_result, "Post-restore system check failed; see warnings."
 
 
-def _target_snapshot_is_tombstoned(snapshot_id: str) -> bool:
-    """Return whether the catalog snapshot row is now tombstoned.
-
-    A snapshot absent from this catalog, or a catalog with no persistence
-    provider configured, is the genuine no-catalog saved-report mode and
-    returns ``False``; the fallback admission's owning-catalog liveness
-    proof remains the gate in that mode.
-    """
-    from quickscale_core.dr_engine import _state
-
-    try:
-        snapshot = _state.get_backup_snapshot(snapshot_id)
-    except BackupLookupError, BackupConfigurationError:
-        return False
-    return str(getattr(snapshot, "status", "")) == "deleted"
-
-
-def _run_catalog_admission_restore(
-    *,
-    snapshot_report: dict[str, Any],
-    source_lost_confirmation: str | None,
-    run_restore: Any,
-) -> Any:
-    """Run one routed restore under catalog admission when a row exists.
-
-    A live routed report references a catalog row; re-resolve it under
-    admission so a prune tombstone committed after the report was
-    fetched refuses before archive access.  A snapshot absent from this
-    catalog is the genuine no-catalog saved-report mode: carry the
-    report's point locators into admission so the owning catalog's
-    liveness proof still runs under its lease before archive access.
-    """
-    from quickscale_core.dr_engine._lock import BackupLockReleaseError
-    from quickscale_core.dr_engine._restore import _SnapshotDumpNotLinkedError
-    from quickscale_core.dr_engine.orchestration import restore_admission
-    from quickscale_core.dr_engine.recovery import BackupRestoreBlocked
-
-    catalog_snapshot_id = str(snapshot_report.get("snapshot_id") or "").strip() or None
-    if not catalog_snapshot_id:
-        return run_restore()
-    restore_result: Any = None
-    admitted_catalog = False
-    try:
-        with restore_admission(
-            snapshot_id=catalog_snapshot_id,
-            dry_run=False,
-            source_lost_confirmation=source_lost_confirmation,
-        ):
-            admitted_catalog = True
-            restore_result = run_restore()
-    except BackupLockReleaseError as exc:
-        if restore_result is None:
-            raise
-        restore_result = _with_lock_release_warning(restore_result, exc)
-    except (
-        BackupLookupError,
-        BackupConfigurationError,
-        _SnapshotDumpNotLinkedError,
-    ):
-        if admitted_catalog:
-            raise
-        dump_locators = snapshot_report.get("authoritative_dump") or {}
-        try:
-            with restore_admission(
-                owner_snapshot_id=catalog_snapshot_id,
-                owner_filename=str(dump_locators.get("filename") or "") or None,
-                owner_checksum_sha256=str(dump_locators.get("checksum_sha256") or "")
-                or None,
-                recorded_source_metadata=_recorded_source_metadata_from_report(
-                    snapshot_report
-                ),
-                source_lost_confirmation=source_lost_confirmation,
-                dry_run=False,
-            ):
-                if _target_snapshot_is_tombstoned(catalog_snapshot_id):
-                    raise BackupRestoreBlocked(
-                        f"Restore blocked because snapshot '{catalog_snapshot_id}' "
-                        "has been deleted or pruned."
-                    )
-                restore_result = run_restore()
-        except BackupLockReleaseError as exc:
-            if restore_result is None:
-                raise
-            restore_result = _with_lock_release_warning(restore_result, exc)
-    return restore_result
-
-
 @_register
 def execute_database_restore(
     snapshot_report: dict[str, Any],
@@ -564,6 +406,12 @@ def execute_database_restore(
     *source_lost_confirmation* is the typed acknowledgement of the recorded
     source database's name when that database is permanently lost; it is never
     implied by another flag.
+
+    A snapshot present in this catalog restores from the artifact its
+    admission resolved, after that artifact's identity is proved against
+    this report.  A snapshot absent from this catalog restores as an
+    explicit saved report by file path under the owning catalog's
+    admission.  The modes never fall back into each other.
     """
     from quickscale_core.dr_engine.orchestration import restore_backup_source
 
@@ -571,6 +419,27 @@ def execute_database_restore(
     restore_file = str(authoritative_dump.get("local_path") or "").strip()
     confirmation_value = str(snapshot_report.get("confirmation_value") or "").strip()
     if not restore_file or not confirmation_value:
+        catalog_snapshot_id = (
+            str(snapshot_report.get("snapshot_id") or "").strip() or None
+        )
+        if catalog_snapshot_id:
+            # A fresh report for a snapshot present without a linked dump
+            # carries no file metadata; surface that catalog state's
+            # refusal (with its manual next step) instead of the generic
+            # missing-metadata refusal.  An absent snapshot keeps the
+            # missing-metadata refusal: a saved report without a dump is
+            # unusable in either mode.
+            from quickscale_core.dr_engine._restore import (
+                _SnapshotDumpNotLinkedError,
+                _resolve_authoritative_snapshot_dump,
+            )
+
+            try:
+                _resolve_authoritative_snapshot_dump(catalog_snapshot_id)
+            except _SnapshotDumpNotLinkedError:
+                raise
+            except BackupLookupError, BackupConfigurationError:
+                pass
         raise BackupConfigurationError(
             "Snapshot report is missing its authoritative restore file metadata."
         )
@@ -592,32 +461,34 @@ def execute_database_restore(
             target_identity=target_identity,
         )
 
-    def _run_catalog_restore() -> Any:
-        return restore_backup_source(
-            file_path=restore_file,
-            confirmation=confirmation_value,
-            dry_run=False,
-            allow_production=allow_production,
-            allow_restore=allow_restore,
-            recorded_migration_hashes=_recorded_migration_hashes_from_report(
+    def _run_restore(source: _RestoreSource) -> Any:
+        shared_kwargs: dict[str, Any] = {
+            "confirmation": confirmation_value,
+            "dry_run": False,
+            "allow_production": allow_production,
+            "allow_restore": allow_restore,
+            "recorded_migration_hashes": _recorded_migration_hashes_from_report(
                 snapshot_report
             ),
-            recorded_manifest_version=recorded_manifest_version,
-            recorded_project_migration_hashes=recorded_project_migration_hashes,
-            recorded_source_metadata=_recorded_source_metadata_from_report(
+            "recorded_manifest_version": recorded_manifest_version,
+            "recorded_project_migration_hashes": recorded_project_migration_hashes,
+            "recorded_source_metadata": _recorded_source_metadata_from_report(
                 snapshot_report
             ),
-            recovery_point=_recovery_point_from_report(snapshot_report),
-            allow_forward=True,
-            source_lost_confirmation=source_lost_confirmation,
-            guarded_connection_observer=guarded_connections.append,
-            post_restore=_advance_restored_schema,
-        )
+            "recovery_point": _recovery_point_from_report(snapshot_report),
+            "allow_forward": True,
+            "source_lost_confirmation": source_lost_confirmation,
+            "guarded_connection_observer": guarded_connections.append,
+            "post_restore": _advance_restored_schema,
+        }
+        if isinstance(source, _CatalogRestoreSource):
+            return restore_backup_source(artifact=source.artifact, **shared_kwargs)
+        return restore_backup_source(file_path=restore_file, **shared_kwargs)
 
     restore_result = _run_catalog_admission_restore(
         snapshot_report=snapshot_report,
         source_lost_confirmation=source_lost_confirmation,
-        run_restore=_run_catalog_restore,
+        run_restore=_run_restore,
     )
 
     # The forward migration already ran inside the restore, so purge replay and

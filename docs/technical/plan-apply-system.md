@@ -314,6 +314,7 @@ When `quickscale apply` runs:
 | Scheduled module prefix | Reuse a verified completed embed and carry its exact ref; refuse an existing path that cannot be proven (dirty, partially cleaned, or tracked but missing from the worktree) |
 | Changed intent with `--discard-recovery` and a generated scaffold or an unresolved module prefix | Refuse before the recovery pointer changes; re-run with the original intent, or reconcile and remove the scaffold or prefix. Omitting a module from the desired YAML does not reconcile its interrupted prefix. |
 | Immutable config changed | Error + suggest remove/re-embed |
+| Project package changed | Error + reconcile the selected configuration with the recorded package (or restore the recorded state) and re-run the original invocation; package renames are not supported after generation (see [Plan/Apply Contract Summary](implementation_contract.md#planapply-architecture)) |
 | Legacy or non-canonical auth keys in `quickscale.yml` | Error + show the canonical auth desired-config contract before sanitization |
 | `notifications` targets live Resend delivery with the placeholder sender or a missing API-key env-var reference | Error + refuse apply rather than silently keep production on the console backend |
 | Git has uncommitted changes | Warning + ask to continue |

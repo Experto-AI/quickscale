@@ -35,6 +35,7 @@ import quickscale_cli.commands._module_update_seal as _module_update_seal
 import quickscale_core.manifest.loader_errors as _loader_errors
 import quickscale_core.schema.state_schema as _state_schema
 import quickscale_core.utils.git_errors as _git_errors
+from quickscale_core.utils.regular_file import ProjectInputError, read_regular_bytes
 from quickscale_core.generator.project_blocks import managed_region_paths
 
 
@@ -764,16 +765,25 @@ def _journal_baseline_package(
             return package
 
     desired = project_path / "quickscale.yml"
-    if desired.exists():
-        try:
-            document = yaml.safe_load(desired.read_text()) or {}
-        except yaml.YAMLError:
-            document = {}
-        package = (
-            document.get("project", {}).get("package")
-            if isinstance(document, dict)
-            else None
-        )
-        if isinstance(package, str) and package:
-            return package
+    try:
+        payload = read_regular_bytes(desired)
+    except ProjectInputError as error:
+        raise _module_update_journal._UpdateJournalError(
+            f"Cannot read the desired project package: {error}. "
+            f"Fix or replace {desired} and re-run 'quickscale update' "
+            "to resume the recorded set. No recovery step was run."
+        ) from error
+    if payload is None:
+        return None
+    try:
+        document = yaml.safe_load(payload.decode("utf-8")) or {}
+    except UnicodeDecodeError, yaml.YAMLError:
+        document = {}
+    package = (
+        document.get("project", {}).get("package")
+        if isinstance(document, dict)
+        else None
+    )
+    if isinstance(package, str) and package:
+        return package
     return None

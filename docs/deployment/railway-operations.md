@@ -94,9 +94,20 @@ PostgreSQL lock session. If that backend dies before the finalization commits, t
 attempt evidence remain unchanged and E005 still blocks deployment. This does not fence
 `pg_restore` or replay effects on other connections; that remains the open
 `dr-advisory-lock-loss-unfenced` watch. A committed restore
-can replace the catalog row an artifact-ID retry looks up. When that
-row is gone, restore the dump through the saved report as described under
-[Restoring without a catalog row](#restoring-without-a-catalog-row). Keep the dump and its JSON
+can replace the catalog row an artifact-ID retry looks up, or rewind it to the row the dump
+contains — a snapshot row with no authoritative dump linked. When the snapshot row is absent
+from the target catalog, restore the dump through the saved report as described under
+[Restoring without a catalog row](#restoring-without-a-catalog-row). When the snapshot row is
+present but its dump is not linked, the saved-report route does not apply: keep deployment
+blocked, run `quickscale_orgs_reconcile_restore` where the orgs module is installed (on a
+Backups-only deployment there is no such command — keep deployment blocked and escalate to
+the rollback owner instead), and follow the manual next step its report names before any
+retry. A clean replay report does not prove the catalog relinked: when the
+marker is already clear but the snapshot remains unlinked, reconciliation names no next step —
+stop, keep deployment blocked, and escalate to the rollback owner instead of retrying from
+that report. Reconciliation retry advice covers the replay marker and attempt chain only; it
+does not prove this catalog can admit the selected source, so a retry that refuses with the
+same unlinked-dump refusal stops there — escalate instead of retrying again. Keep the dump and its JSON
 snapshot report outside the database. Do not delete the marker or the history row by hand.
 
 The lifecycle lease that holds the marker, the re-application and the clearance is the target
@@ -281,7 +292,19 @@ history, not restore authorization; run it through the direct guarded bridge
 (`quickscale_backups_dr_adapter_call execute_database_restore`), which supplies the
 destructive-restore permission from the module's operator gate. The routed `quickscale dr
 execute` needs the snapshot report to resolve from the target catalog, so it is not the
-no-catalog path.
+no-catalog path. This route applies only when the snapshot row is absent from the target
+catalog. A snapshot row that survives without its authoritative dump linked is a different
+state with two causes, and the refusal's own guidance separates them. If the capture never
+finished linking and no restore ran, capture a fresh recovery point — there is no marker
+to reconcile and nothing to escalate. If a restore already replaced the database and
+rewound the catalog, the saved report does not bypass the refusal: keep deployment blocked
+until `quickscale_orgs_reconcile_restore` names the next step (on a Backups-only deployment
+without the orgs module there is no such command — keep deployment blocked and escalate to
+the rollback owner); when it names none because the replay marker already cleared, a clean
+replay report does not prove a relink — stop and
+escalate to the rollback owner. A retry instruction from reconciliation does not prove this
+catalog can admit the source; a retry refusing the same way stops and escalates instead of
+looping.
 
 - **Same database.** The report's recorded source is the restoring target: pass no
   `source_lost_confirmation`; the engine treats it as an in-place restore, applies the report's
@@ -357,7 +380,7 @@ quickscale dr execute \
 - Media sync is source-side and follows the stored media manifest rather than turning media into a second restore path; a routed media sync takes its lifecycle lock on the target service's database URL when the target variables provide one, so a private-only target database refuses the sync instead of locking the source database
 - Environment-variable sync is conservative: only portable variables are copied automatically, while provider-owned, target-owned, and sensitive keys are reported as manual actions
 - `quickscale dr execute --resume` uses the latest stored execute record for the same snapshot, route, source and target to skip completed work and retry only incomplete, failed, partial, or manual-required surfaces; a receipt whose snapshot, route, source or target does not match the current run refuses the resume before any effect; an env surface recorded `completed` while still listing unresolved conflicts or manual requirements counts as manual-required follow-up instead of completed work
-- `quickscale dr execute` stores and prints the same aggregated report in both output modes and reports failure when a selected surface ends `failed` or `partial`; completed surfaces and intentional skips keep their success status, except a completed database surface carrying a `post_restore_check_failed` warning, which fails the initial run (aggregate `partial`, nonzero exit) while staying `completed` for resume; on resume the carried warning keeps the aggregate `partial` but the resume exits `0` when its retried surfaces succeed, because no new check ran; and a `manual_required` surface remains a reported follow-up; a receipt error reports failure without printing the aggregated report, and the [CLI command contract](../technical/implementation_contract.md#cli-command-matrix) owns this exit behavior
+- `quickscale dr execute` stores and prints the same aggregated report in both output modes and reports failure when a selected surface ends `failed` or `partial`; completed surfaces and intentional skips keep their success status, except a completed database surface carrying a `post_restore_check_failed` warning, which fails the initial run (aggregate `partial`, nonzero exit) while staying `completed` for resume; on resume the carried warning keeps the aggregate `partial` but the resume exits `0` when its retried surfaces succeed, because no new check ran; and a `manual_required` surface remains a reported follow-up; a receipt error with no surface failure reports failure without printing the aggregated report, while a receipt error after a surface failure still prints the aggregated report with the surface refusal visible and signals whether the verification record was proved not stored (`verification_record_error`) or its outcome is unconfirmed (`verification_record_unconfirmed`), and the [CLI command contract](../technical/implementation_contract.md#cli-command-matrix) owns this exit behavior
 - Verification reports for `plan` and `execute` are stored per snapshot and can be reviewed with `quickscale dr report`
 
 ### Media and env-var expectations
@@ -618,7 +641,18 @@ missing grantee, grantor or `FOR ROLE` target fails and rolls back `pg_restore`.
 **Saved-report restore (no catalog row).** This is the path for a preserved dump and report
 after a restore replaced the catalog, or for a replacement target. The routed `dr plan` and
 `dr execute --snapshot-id` commands need a catalog-backed report; use the direct bridge below
-when only the preserved JSON report and dump exist.
+when only the preserved JSON report and dump exist. If the refusal says the snapshot row is
+present without a linked dump, stop — that is not this path. When no restore ran because
+the capture never finished linking, capture a fresh recovery point instead; there is no
+marker to reconcile. When a restore already replaced the database, reconcile with
+`quickscale_orgs_reconcile_restore` where the orgs module is installed (on a Backups-only
+deployment there is no such command — keep deployment blocked and escalate to the rollback
+owner instead), keep deployment blocked, and follow the manual next
+step its report names; when the report names none (the replay marker already cleared), do
+not treat the clean replay state as a proved relink or a retry authorization — escalate to
+the rollback owner. Even when reconciliation advises a retry, that advice does not prove
+this catalog can admit the selected source; a retry refusing with the unlinked-dump refusal
+stops and escalates instead of looping back to reconciliation.
 
 1. Prepare and authenticate the staged inputs and a replacement target before any command. A
    replacement target must carry the matching project schema and the restricted runtime login:
@@ -715,7 +749,9 @@ acknowledgement — `--source-lost` for the row-backed command, or the
 
 ### Refuse a retry until the earlier writer is stopped
 
-A non-zero exit is not permission to retry. Run the read-only report first:
+A non-zero exit is not permission to retry. Run the read-only report first (where the orgs
+module is installed; on a Backups-only deployment there is no such command — keep deployment
+blocked and escalate to the rollback owner instead):
 
 ```bash
 python manage.py quickscale_orgs_reconcile_restore

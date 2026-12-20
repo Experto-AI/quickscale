@@ -15,7 +15,11 @@ import click
 import yaml
 
 from quickscale_cli.cli_help import QuickScaleCommand
-from quickscale_cli.commands._module_update_helpers import _UpdateOutcome
+from quickscale_cli.commands._module_update_helpers import (
+    _UpdateOutcome,
+    _journal_baseline_package,
+)
+from quickscale_core.utils.regular_file import ProjectInputError, read_regular_bytes
 from quickscale_cli.commands._module_update_journal import _UpdateJournalError
 
 import quickscale_core.advisory_lock as _advisory_lock
@@ -111,6 +115,9 @@ def _load_update_state(project_path: Path) -> Any:
         )
         raise click.Abort() from error
 
+    if state is not None:
+        _refuse_package_disagreement(state, project_path)
+
     if state is None or not state.modules:
         click.secho("✅ No modules installed. Nothing to update.", fg="green")
         click.echo("\n💡 Tip: Add modules with 'quickscale plan --add'")
@@ -118,10 +125,116 @@ def _load_update_state(project_path: Path) -> Any:
     return state
 
 
+def _desired_package_from_config(project_path: Path) -> str | None:
+    """Return ``project.package`` positively read from ``quickscale.yml``.
+
+    Only a mapping with a non-empty string package yields a value.  An
+    absent config or unparseable regular-file contents return ``None``:
+    legacy and materialized projects whose recorded state is the sole
+    identity source keep their current behavior, and no disagreement can
+    be proved from a config that does not positively name a package.
+    A rejected file (non-regular or unreadable) raises
+    :class:`_UpdateJournalError` instead of being treated as absent.
+    """
+    config_path = project_path / "quickscale.yml"
+    try:
+        payload = read_regular_bytes(config_path)
+    except ProjectInputError as error:
+        raise _UpdateJournalError(
+            f"Cannot read the desired project package: {error}. "
+            f"Fix or replace {config_path} and re-run 'quickscale update'. "
+            "No files were changed."
+        ) from error
+    if payload is None:
+        return None
+    try:
+        document = yaml.safe_load(payload.decode("utf-8"))
+    except UnicodeDecodeError, yaml.YAMLError:
+        return None
+    if not isinstance(document, dict):
+        return None
+    project = document.get("project")
+    if not isinstance(project, dict):
+        return None
+    package = project.get("package")
+    return package if isinstance(package, str) and package else None
+
+
+def _refuse_package_disagreement(state: Any, project_path: Path) -> None:
+    """Refuse when desired package positively differs from recorded package.
+
+    Update otherwise selects the recorded package only.  A package-only
+    edit in ``quickscale.yml`` is a rename this command does not support,
+    so it refuses here, before any guard, seal, journal, or pull.
+    """
+    desired_package = _desired_package_from_config(project_path)
+    if desired_package is None:
+        return
+    recorded_package = getattr(getattr(state, "project", None), "package", None)
+    if not isinstance(recorded_package, str) or not recorded_package:
+        return
+    if desired_package != recorded_package:
+        raise click.ClickException(
+            "quickscale.yml names project package "
+            f"'{desired_package}', but .quickscale/state.yml records "
+            f"'{recorded_package}'. Package renames are not supported "
+            "after generation; reconcile quickscale.yml with the recorded "
+            "package (or restore the recorded state) and re-run "
+            "'quickscale update'. No files were changed."
+        )
+
+
+def _refuse_resume_package_disagreement(
+    project_path: Path, pre_update_head: str
+) -> None:
+    """Refuse a journaled resume whose package identity no longer agrees.
+
+    The journal's baseline package selects the resumed transaction.  A
+    positively read desired or recorded package that differs from it
+    refuses before any recovery mutation; an unresolvable baseline keeps
+    the resume path's existing refusal.
+    """
+    baseline_package = _journal_baseline_package(project_path, pre_update_head)
+    if baseline_package is None:
+        return
+    desired_package = _desired_package_from_config(project_path)
+    if desired_package is not None and desired_package != baseline_package:
+        raise _UpdateJournalError(
+            "quickscale.yml names project package "
+            f"'{desired_package}', but the interrupted update's baseline "
+            f"records '{baseline_package}'. Package renames are not "
+            "supported after generation; reconcile quickscale.yml with "
+            "the recorded package (or restore the recorded state), then "
+            "re-run 'quickscale update' to resume the recorded set. "
+            "No recovery step was run."
+        )
+    try:
+        live_state = _project_state_manager.ProjectStateManager(
+            project_path
+        ).load_state()
+    except Exception:  # noqa: BLE001 - absent live state leaves the baseline check
+        live_state = None
+    recorded_package = getattr(getattr(live_state, "project", None), "package", None)
+    if (
+        isinstance(recorded_package, str)
+        and recorded_package
+        and recorded_package != baseline_package
+    ):
+        raise _UpdateJournalError(
+            ".quickscale/state.yml names project package "
+            f"'{recorded_package}', but the interrupted update's baseline "
+            f"records '{baseline_package}'. Package renames are not "
+            "supported after generation; reconcile the recorded state "
+            "with the baseline, then re-run 'quickscale update' to "
+            "resume the recorded set. No recovery step was run."
+        )
+
+
 def _validate_update_preconditions(
     state: Any, project_path: Path, *, acknowledged: bool, confirming: bool
 ) -> None:
     """Enforce contract vintage, warn on drift, and validate module readiness."""
+    _refuse_package_disagreement(state, project_path)
     shipped_manifests = load_shipped_contract_manifests(state.modules)
     enforce_shipped_contract_vintage(
         state,

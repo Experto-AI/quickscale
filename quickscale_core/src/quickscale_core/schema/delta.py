@@ -69,6 +69,9 @@ class ConfigDelta:
     new_theme: str | None = None
     # v0.71.0: Config mutability tracking
     config_deltas: dict[str, ModuleConfigDelta] = field(default_factory=dict)
+    package_changed: bool = False
+    old_package: str | None = None
+    new_package: str | None = None
 
     @property
     def has_mutable_config_changes(self) -> bool:
@@ -232,6 +235,12 @@ def compute_delta(
     # Check for theme changes
     theme_changed = desired.project.theme != applied.project.theme
 
+    # Check for project package changes. A package-only edit is a real
+    # difference from the recorded identity, never a match: package renames
+    # are not supported after generation, so consumers of this delta refuse
+    # rather than regenerating under the new name.
+    package_changed = desired.project.package != applied.project.package
+
     # v0.71.0: Compute config changes for unchanged modules
     config_deltas = _compute_config_deltas(
         modules_unchanged, desired, applied, manifests
@@ -240,7 +249,11 @@ def compute_delta(
     # Determine if there are any changes
     has_config_changes = bool(config_deltas)
     has_changes = bool(
-        modules_to_add or modules_to_remove or theme_changed or has_config_changes
+        modules_to_add
+        or modules_to_remove
+        or theme_changed
+        or package_changed
+        or has_config_changes
     )
 
     return ConfigDelta(
@@ -251,6 +264,9 @@ def compute_delta(
         theme_changed=theme_changed,
         old_theme=applied.project.theme if theme_changed else None,
         new_theme=desired.project.theme if theme_changed else None,
+        package_changed=package_changed,
+        old_package=applied.project.package if package_changed else None,
+        new_package=desired.project.package if package_changed else None,
         config_deltas=config_deltas,
     )
 
@@ -262,6 +278,16 @@ def _format_theme_change(delta: ConfigDelta) -> list[str]:
     return [
         f"  ~ Theme: {delta.old_theme} → {delta.new_theme} "
         "(WARNING: Theme changes are not supported after initial generation)"
+    ]
+
+
+def _format_package_change(delta: ConfigDelta) -> list[str]:
+    """Format package change section"""
+    if getattr(delta, "package_changed", False) is not True:
+        return []
+    return [
+        f"  ~ Package: {delta.old_package} → {delta.new_package} "
+        "(WARNING: Package changes are not supported after initial generation)"
     ]
 
 
@@ -328,6 +354,7 @@ def format_delta(delta: ConfigDelta) -> str:
     lines = ["Changes to apply:"]
 
     lines.extend(_format_theme_change(delta))
+    lines.extend(_format_package_change(delta))
     lines.extend(_format_module_list(delta.modules_to_add, "Modules to add", "+"))
     lines.extend(_format_module_list(delta.modules_to_remove, "Modules to remove", "-"))
 
