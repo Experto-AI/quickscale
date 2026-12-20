@@ -85,6 +85,17 @@ class TestPlanCommandBasic:
         assert "--add" in result.output
         assert "--reconfigure" in result.output
 
+    def test_plan_help_shows_named_add_form(self):
+        """Help names the one-module --add form beside the bare picker."""
+        from quickscale_cli.main import cli
+
+        runner = CliRunner()
+        result = runner.invoke(cli, ["plan", "--help"], prog_name="quickscale")
+
+        assert result.exit_code == 0
+        assert "one module name" in " ".join(result.output.split())
+        assert "quickscale plan --add blog" in result.output
+
     def test_plan_creates_directory_structure(self):
         """Test that plan creates the project directory with quickscale.yml"""
         runner = CliRunner()
