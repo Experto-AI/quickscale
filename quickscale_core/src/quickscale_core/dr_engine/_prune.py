@@ -315,6 +315,27 @@ def _is_actively_restoring_artifact(artifact: Any) -> bool:
     return str(getattr(artifact, "status", "")) == "restoring"
 
 
+def _is_failed_preparation_capture_with_root(snapshot: Any) -> bool:
+    """Return whether a failed preparation capture left a retained root.
+
+    The root can hold a readable dump retained without a catalog row
+    after a metadata recording failure.  It carries no cataloged
+    storage for prune to delete, and admitting it would let the
+    storage-owner preflight refuse the whole pass; the retained bytes
+    stay until the operator removes them manually.  A preparation
+    failure whose root is already gone stays eligible, so its
+    metadata-only row is still tombstone-cleaned.
+    """
+    return (
+        getattr(snapshot, "authoritative_dump", None) is None
+        and str(getattr(snapshot, "status", "") or "") == "failed"
+        and str(getattr(snapshot, "failure_note", "") or "").startswith(
+            "snapshot preparation failed"
+        )
+        and _local_path_still_exists(getattr(snapshot, "local_root_path", ""))
+    )
+
+
 def _eligible_expired_snapshots(
     cutoff: datetime,
     prune_started_at: datetime,
@@ -327,12 +348,17 @@ def _eligible_expired_snapshots(
     no longer be cleared once the snapshot is deleted). Retention is
     computed and applied by the caller after this read, so a status
     transition between the two reads can only exclude a point from this
-    pass, never newly admit one.
+    pass, never newly admit one. A failed preparation capture with no
+    linked dump whose root still exists is never a candidate: the root
+    can hold a retained uncataloged dump that only manual cleanup
+    removes, so prune skips the row and still cleans unrelated
+    eligible backups.
     """
     return [
         snapshot
         for snapshot in _persistence.iter_expired_snapshots(cutoff)
-        if not _restore_boundary.artifact_storage_owner_is_foreign(
+        if not _is_failed_preparation_capture_with_root(snapshot)
+        and not _restore_boundary.artifact_storage_owner_is_foreign(
             getattr(snapshot, "authoritative_dump", None)
         )
         and (
