@@ -243,8 +243,8 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST48 | in progress in `quickscale-wt-track1` (1 commits ahead) | no: user triage of the open findings | task + vintage + staged apply recovery | after a clean review of ecf316ecd..HEAD, serialized queue | — |
-| 2 | QST45 | in progress in `quickscale-wt-track2` (1 commits ahead) | — | task + Listings views, sitemap and public-pages browser spec | clean review in queue | — |
+| 1 | QST48 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: resume note 550953e7e | task + vintage + staged apply recovery | after a clean review of ecf316ecd..HEAD, serialized queue | — |
+| 2 | QST45 | in progress in `quickscale-wt-track2` (dirty tree) | yes: resume note 4ee359cb5 | task + Listings views, sitemap and public-pages browser spec | after a clean review of 262988c2a..HEAD, serialized queue | — |
 | 3 | QST41 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + isolated Backups PostgreSQL drill and CLI resume tests | clean review in queue | — |
 | 4 | QST62 | no: QST50 | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | QST50 |
 
@@ -353,6 +353,7 @@ policy. The default threat model in Rules applies throughout.
   **Gate** Task + vintage + staged apply recovery.
   **Progress** Checkpoint `550953e7ed139cfbbb56e3d4bf0311d9d04b21c9` on `wt-track1`, not merged, green (focused suites pass; full gate not run; two pre-existing base failures proven identical on `v91`): ledger adoption flags, under-lock vintage recheck, recorder-semantics recorded-evidence gates, deferred ledger clear.
   **Closure criteria** The missing-declaration lockstep deferral applies only when this invocation's installed modules declare the missing dependency and the sync-added declaration satisfies the recorder proof against the existing core pin; regress repairable (shipped Blog fixture through real sync, post-write passes, legacy token unchanged) and unrepairable (no declarer; added spec disjoint) missing pins.
+  **Triage (2026-12-20, user approved)** Keep the missing-declaration lockstep deferral, narrowed: defer only when this invocation's installed modules declare the missing dependency and the sync-added declaration satisfies the recorder proof against the existing core pin; refuse every other missing pin at the locked gate, before any write. Keep the real-sync regressions for the repairable (shipped Blog fixture) and unrepairable (no declarer; added spec disjoint) cases, and the full task + vintage gate. This authorizes one further review cycle, limited to concrete, reproducible defects within QST48's scope and acceptance; do not retry wheelhouse per-pin deferral, removing all deferral, diagnostic readers or digest-bound flags. If the cycle ends unclean, stop for user triage again.
   **Resume** Read `git log -1 550953e7ed139cfbbb56e3d4bf0311d9d04b21c9` first. The next delivery reviews `ecf316ecd..HEAD` as one delta, checkpoint included.
   why → arch `upgrade-path-manual-ledger`, arch `project-target-identity-unbound`
 
@@ -454,8 +455,9 @@ policy. The default threat model in Rules applies throughout.
   **Dependencies** Independent.
   **Sizing** Remaining work fits one Tier 2-full dispatch: re-review of the checkpoint delta, the generated browser lane, `make check-task`, and the bookkeeping redo; no split, as the parts share the same discovery and lane.
   **Gate** Task + Listings views, sitemap and public-pages browser spec.
-  **Progress** Checkpoint `4ee359cb5` on `wt-track2`, not merged, green: listings suite (264 passed), manifest parity and legacy acceptance, vintage. The ticket ended two Adaptive cycles without a clean round, so the next dispatch is user triage of each closure criterion below before any new review cycle (see Review convergence).
+  **Progress** Checkpoint `4ee359cb5` on `wt-track2`, not merged, green: listings suite (264 passed), manifest parity and legacy acceptance, vintage. The ticket ended two Adaptive cycles without a clean round; user triage on 2026-12-20 authorizes one further review cycle (see Review convergence).
   **Closure criteria** (1) A fresh full review of the trailer fixes stops clean: denied-Clear push suppression in the kit middleware (`HX-Push-Url: false` on htmx 403), the fragment-scoped HTML-5xx guard in the kit error script, and the 403/HTML-503/overlapping-Apply browser controls. (2) The generated-project browser lane passes the public-pages head and form controls. (3) `make check-task` passes on the reviewed tree. On clean, redo the held bookkeeping (CHANGELOG bullet, audit reconciliation for the five findings and gaps 92–93, this ticket's close).
+  **Triage (2026-12-20, user approved)** Keep denied-Clear URL/history suppression (403), fragment-local error handling that preserves the page and filter inputs (503), and consistent results, URL and form state for overlapping Apply/Clear. Keep generated-project browser validation and the full task gate. Limit the next review cycle to concrete, reproducible defects within QST45’s original scope and acceptance; defer speculative expansion of the shared filtering system. If the cycle ends unclean, stop for user triage again.
   **Resume** Read `git log -1 4ee359cb5` first. The next delivery reviews `262988c2a..HEAD` as one delta, checkpoint included.
   why → tech `empty-content-slug-breaks-index`, tech `listings-sold-filter`, tech `listings-filter-stale-head`, coherence `listings-filter-stale-head`, coherence `listings-filter-domain` · guard 92, 93
 
