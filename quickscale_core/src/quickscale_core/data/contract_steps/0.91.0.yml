@@ -991,3 +991,18 @@ steps:
     title: "Adopt the report-endpoint-aware public-page browser controls"
     adoption_steps:
       - "Compare and optionally copy the current frontend/e2e/public-pages.spec.ts: the detached-failure control resolves the failure-report endpoint from the document's configured report URL (or the kit default) and requires the matching htmx-error report payload, so a project with a custom report mount keeps a passing suite. Test-only: no project runtime behavior changes."
+
+  - id: listings-clear-controls-kit-rendered
+    order: 258
+    class: manual
+    content_check:
+      requires_modules: [listings]
+      targets:
+        - path: "modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/listing_list.html"
+          contains: "{% qs_button variant=\"link\" href=request.path attrs="
+        - path: "modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/listing_list.html"
+          contains: "{% qs_button href=request.path attrs="
+    minimum: "0.91.0"
+    title: "Adopt the kit-rendered Listings Clear controls"
+    adoption_steps:
+      - "Update the embedded listings module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: both Clear filters controls render through the UI kit button tag carrying their htmx attributes, producing the same enhanced clear behavior the routable-listings adoption step describes. Projects overriding `templates/quickscale_listings/listing_list.html` must render both Clear controls through the kit tag with the same hx-get, hx-target, hx-swap and hx-push-url attributes, or adopt the shipped template. The check reads the shipped template's Clear controls, so a stale embedded copy leaves the step outstanding. No data migration runs."
