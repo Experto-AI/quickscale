@@ -125,18 +125,59 @@ def _parse_add_module_selection(
     return selected
 
 
+def _resolve_named_add_module(
+    name: str, available: list[ModuleCatalogEntry]
+) -> list[str]:
+    """Resolve one named --add module against the available list.
+
+    Uses the picker parser so named and picker choices share the same
+    unknown, already-installed and readiness checks.  A name is exactly
+    one module: picker numbers and comma-separated lists are picker-only
+    syntax and fail here as usage errors before any write.
+    """
+    candidate = name.strip()
+    guidance = (
+        "Name exactly one available module, e.g. 'quickscale plan --add blog', "
+        "or run 'quickscale plan --add' to pick modules interactively."
+    )
+    if not candidate:
+        raise click.UsageError(
+            f"Invalid module name {name!r}: no module was named. {guidance}"
+        )
+    if "," in candidate:
+        raise click.UsageError(
+            f"Invalid module name {candidate!r}: --add takes exactly one "
+            f"module name. {guidance}"
+        )
+    if candidate.isdigit():
+        raise click.UsageError(
+            f"Invalid module name {candidate!r}: picker numbers are not "
+            f"module names. {guidance}"
+        )
+    try:
+        return _parse_add_module_selection(candidate, available)
+    except ValueError as error:
+        raise click.UsageError(
+            f"Invalid module name {candidate!r}: {error}. {guidance}"
+        ) from error
+
+
 def _select_modules_to_add(
     existing_modules: list[str],
     *,
     include_experimental: bool = False,
     non_interactive: bool = False,
+    named_module: str | None = None,
 ) -> list[str]:
-    """Interactive module selection for adding to existing project
+    """Select modules to add to an existing project.
 
-    Shows which modules are already installed and lets user select new ones.
+    Shows which modules are already installed.  With *named_module* the
+    single named module is resolved without prompting; otherwise the user
+    picks interactively.
 
     Args:
         existing_modules: List of module names already applied
+        named_module: One module named on the command line, or None to pick
 
     Returns:
         List of newly selected module names
@@ -152,9 +193,14 @@ def _select_modules_to_add(
     if not available:
         click.echo("\n📦 Available Modules to Add:")
         click.echo("   All modules are already installed!")
+        if named_module is not None:
+            return _resolve_named_add_module(named_module, available)
         return []
 
     _display_available_modules(available)
+
+    if named_module is not None:
+        return _resolve_named_add_module(named_module, available)
 
     click.echo(
         "\n  Enter numbers separated by commas (e.g., 1,3), or press Enter to skip"
@@ -342,6 +388,7 @@ def _handle_add_modules(
     include_experimental: bool = False,
     configure_modules: bool = False,
     non_interactive: bool = False,
+    add_module_name: str | None = None,
     expected_source: str | None = None,
     expected_identity: tuple[int, int] | None = None,
     expected_link: _config_write._LinkBinding | None = None,
@@ -390,6 +437,7 @@ def _handle_add_modules(
         all_existing,
         include_experimental=include_experimental,
         non_interactive=non_interactive,
+        named_module=add_module_name,
     )
 
     if not new_modules:

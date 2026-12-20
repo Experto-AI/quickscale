@@ -248,6 +248,7 @@ def _handle_existing_project_mode(
     include_experimental: bool = False,
     configure_modules: bool = False,
     non_interactive: bool = False,
+    add_module_name: str | None = None,
 ) -> bool:
     """Handle --add and --reconfigure flags for existing projects.
 
@@ -256,6 +257,14 @@ def _handle_existing_project_mode(
     """
     if not add_modules and not reconfigure:
         return False
+
+    if add_modules and reconfigure:
+        raise click.UsageError(
+            "--add and --reconfigure cannot be used together: pass "
+            "'quickscale plan --add <module>' to add a module, "
+            "'quickscale plan --add' to pick modules, or "
+            "'quickscale plan --reconfigure' to reconfigure."
+        )
 
     source_snapshot = _plan_shared._snapshot_config_source(
         _pathlib.Path.cwd() / "quickscale.yml"
@@ -293,6 +302,7 @@ def _handle_existing_project_mode(
             include_experimental=include_experimental,
             configure_modules=configure_modules,
             non_interactive=non_interactive,
+            add_module_name=add_module_name,
             expected_source=source_snapshot.source,
             expected_identity=source_snapshot.identity,
             expected_link=source_snapshot.link,
