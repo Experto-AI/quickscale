@@ -197,7 +197,6 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST48 | Finish apply adoption under the selected lock | 1 | QST18, QST37 | Required |
 | QST45 | Protect Listings routes and synchronize filter metadata | 2 | — | Required |
 | QST40 | Preserve admitted restore source identity | 3 | — | Required |
-| QST57 | Correct module installation and migration recipes | 4 | — | Required |
 | QST49 | Finish update adoption and reject stale finalization | 1 | QST48 | Required |
 | QST47 | Guard ordinary settings reads in Blog and Billing | 2 | QST44 | Required |
 | QST39 | Expose partial media sync to automation | 3 | QST38 | Required |
@@ -223,7 +222,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST60 | Move Storage inventory transaction scope into support | 2 | QST59 | Required |
 | QST67 | Check build integrations at owned boundaries | 1 | QST66 | Required |
 | QST61 | Check nested collection response shape | 2 | — | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST18, QST37, QST38, QST48, QST39, QST49, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST18, QST37, QST38, QST48, QST39, QST49, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -241,23 +240,23 @@ Run shared validation on the merged baseline. Track 1 retains its parked review.
 | 1 | — | QST18 → QST37 → QST48 → QST49 → QST50 → QST31 → QST63 → QST65 → QST66 → QST67 → QST71 | QST72 |
 | 2 | — | QST44 → QST45 → QST47 → QST58 → QST75 → QST59 → QST53 → QST60 → QST61 | QST74 |
 | 3 | — | QST38 → QST40 → QST39 → QST42 → QST41 → QST54 → QST51 → QST52 | QST73 |
-| 4 | — | QST57 → QST56 → QST68 → QST62 → QST64 → QST19 | QST29 |
+| 4 | — | QST56 → QST68 → QST62 → QST64 → QST19 | QST29 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST18 → QST37 … QST71 ► QST72
 Track 2: — ► QST44 → QST45 … QST61 ► QST74
 Track 3: — ► QST38 → QST40 … QST52 ► QST73
-Track 4: — ► QST57 → QST56 … QST19 ► QST29
-Next ready work: QST44 (Track 2), QST57 (Track 4)
+Track 4: — ► QST56 → QST68 … QST19 ► QST29
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST18 | in progress; parked at 300ffd715 | resume after root and state handoff; 2026-12-18 triage kept F-009 only; last cycle | task + vintage + rollback review | clean review of b3b445a38..HEAD in queue | — |
-| 2 | QST44 | yes: no open dependency | — | task + Blog views, sitemap and feed query tests | clean review in queue | — |
+| 2 | QST44 | in progress in `quickscale-wt-track2` (dirty tree) | — | task + Blog views, sitemap and feed query tests | clean review in queue | — |
 | 3 | QST38 | in progress in `quickscale-wt-track3` (dirty tree) | yes: triaged 2026-12-20; one final cycle, only closure criteria (1)–(3) block | task + DR CLI text, JSON and saved-report tests | after a clean review of 6df6803a0..HEAD, serialized queue | — |
-| 4 | QST57 | yes: no open dependency | — | task + CLI docs parity and URL resolution tests | clean review in queue | — |
+| 4 | QST56 | in progress in `quickscale-wt-track4` (dirty tree) | — | release + gate parity and provisioning harnesses | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track. Restart its review from the merged prerequisite changes before resuming.
@@ -273,7 +272,6 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 | QST48 | arch `upgrade-path-manual-ledger`, arch `project-target-identity-unbound` | 2-full | 1 | QST18, QST37 | E |
 | QST45 | tech `empty-content-slug-breaks-index`, tech `listings-sold-filter`, tech `listings-filter-stale-head`, coherence `listings-filter-stale-head`, coherence `listings-filter-domain` · gaps 92, 93 | 2-full | 2 | — | E |
 | QST40 | arch `dr-execute-receipts-after-effects` | 2-full | 3 | — | E |
-| QST57 | coherence `orgs-manual-route-mount`, coherence `module-plan-add-examples`, coherence `module-migration-guidance`, coherence `manual-orgs-prerequisites` · gaps 83, 88, 96, 97 | 2-full | 4 | — | E |
 | QST49 | arch `upgrade-path-manual-ledger` | 2-full | 1 | QST48 | F |
 | QST47 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST44 | F |
 | QST39 | coherence `command-failure-exit-contract` · gaps 82 | 2-fast | 3 | QST38 | F |
@@ -299,7 +297,7 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 | QST60 | coherence `command-off-refusal-and-atomic` · gaps 99 | 2-full | 2 | QST59 | L |
 | QST67 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 1 | QST66 | M |
 | QST61 | coherence `http-api-shape` · gaps 77 | 2-full | 2 | — | M |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST18, QST37, QST38, QST48, QST39, QST49, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67 | N |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST18, QST37, QST38, QST48, QST39, QST49, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67 | N |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | O |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | O |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | O |
@@ -690,14 +688,7 @@ policy. The default threat model in Rules applies throughout.
 
 - [x] **QST69 — Implement explicit module selection alongside the picker. Tier 2-full, Track 4.**
 
-- [ ] **QST57 — Correct module installation and migration recipes. Tier 2-full, Track 4.**
-  Before publication. **Scope** Document named selection and the picker in existing projects. Align decisions.md line 73 and the three slug-form broken recipes (Auth, Blog, Listings). Mount Orgs at `orgs/` in Auth, link CRM and Forms to Orgs prerequisites and use the schema-role launcher for Auth and Blog troubleshooting. Include copied-host remedies.
-  **Files** `quickscale_modules/auth/README.md`, `quickscale_modules/blog/README.md`, `quickscale_modules/listings/README.md`, `quickscale_modules/crm/README.md`, `quickscale_modules/forms/README.md`, `quickscale_cli/tests/test_docs_command_parity.py`, `docs/technical/decisions.md`.
-  **Acceptance** Scan inline and fenced recipes across all shipped guides. Reject ignored slugs, root shadowing, missing prerequisites and bare split-role migrate. Verify named selection, the picker, fresh wizard, both home routes and scoped migration examples.
-  **Dependencies** Independent.
-  **Sizing** Trace command binding and manifest branches across the manuals.
-  **Gate** Task + CLI docs parity and URL resolution tests.
-  why → coherence `orgs-manual-route-mount`, coherence `module-plan-add-examples`, coherence `module-migration-guidance`, coherence `manual-orgs-prerequisites` · guard 83, 88, 96, 97
+- [x] **QST57 — Correct module installation and migration recipes. Tier 2-full, Track 4.**
 
 - [x] **QST55 — Require a working browser in release workflows. Tier 2-full, Track 4.**
 
@@ -953,6 +944,9 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The Railway adoption contract step's preview command omits `--json`, so an operator can accept a
   human-readable preview on a CLI whose structured response the deploy refuses after variable
   writes; point the step at Existing Services step 5's structured preview. (found in QST70)
+- Social's guide never names its orgs prerequisite, and the orgs, analytics and notifications
+  guides carry no install recipe; add the prerequisite sentence and a named-or-picker recipe
+  when those guides are next owned. (found in QST57)
 
 **Additional activation watches.** Automated restore fencing, concurrent retention and
 unattended multi-surface DR retry stay out of scope under Operating Scale (see the operator
