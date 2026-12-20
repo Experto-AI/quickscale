@@ -47,7 +47,7 @@
                 </div>
                 <div class="flex flex-wrap items-center gap-3 sm:col-span-2">
                     {% qs_button type="submit" %}Apply filters{% endqs_button %}
-                    <a class="qs-btn qs-btn-link" href="{{ request.path }}" hx-get="{{ request.path }}" hx-target="#listing-results" hx-swap="innerHTML" hx-push-url="true">Clear filters</a>
+                    {% qs_button variant="link" href=request.path attrs="hx-get="|add:request.path|add:" hx-target=#listing-results hx-swap=innerHTML hx-push-url=true" %}Clear filters{% endqs_button %}
                 </div>
             </form>
         {% endqs_card_content %}
@@ -126,7 +126,7 @@
                     {% endqs_empty_description %}
                     {% if filter_params.price_min or filter_params.price_max or filter_params.location or filter_params.status %}
                         {% qs_empty_actions %}
-                            <a class="qs-btn qs-btn-primary" href="{{ request.path }}" hx-get="{{ request.path }}" hx-target="#listing-results" hx-swap="innerHTML" hx-push-url="true">Clear filters</a>
+                            {% qs_button href=request.path attrs="hx-get="|add:request.path|add:" hx-target=#listing-results hx-swap=innerHTML hx-push-url=true" %}Clear filters{% endqs_button %}
                         {% endqs_empty_actions %}
                     {% endif %}
                 {% endqs_empty %}
