@@ -62,8 +62,131 @@ before the first deploy:
 pip install railway-sdk
 ```
 
-A missing SDK fails the plan with the CLI's own install instruction; install the SDK and re-run
-the deploy.
+A missing SDK fails the plan with the CLI's own install instruction; install the SDK,
+reconcile any remote writes the failed run already made against the baseline, pass a
+fresh same-target preview under step 5 (stop on a failed, destructive,
+out-of-contract or unproved preview), and re-run the deploy retaining the original
+invocation options.
+
+## Offline Rehearsal for an Existing Service
+
+An existing project proves adoption before any live step: the patch is prepared on a
+branch of the project repository, compared offline against the contract, and recorded
+in the project's migration/handoff record. The rehearsal makes no Railway call and
+records no adoption step; the target proof and Config File clear in step 3 below and
+the plan in step 5 stay operator steps at the first deploy.
+
+Record each preflight result in the migration/handoff record:
+
+- Competing config: no root `railway.json` or `railway.toml`, and no
+  `.railway/railway.ts` beside the intended `.railway/railway.py` (the CLI discovers
+  TypeScript first). A present competing file blocks the parity claim until the patch
+  deletes it in the same branch.
+- Declared service: evaluate the patch file with a stub SDK that captures the
+  `service(...)` and `project(...)` calls (the generator's production-contract test
+  uses this shape) and compare every declared value with the candidate checkout's
+  `project_contract.yml` `railway` block. The service name is the project's full slug
+  from `quickscale.yml`; `PARTIAL` follows the bounded rule above; `variables` stays
+  unmanaged; no `builder`, `dockerfilePath` or `source` is declared. Any differing
+  value or name blocks the parity claim.
+- SDK: in the interpreter that will run the first deploy, `railway_sdk` imports
+  cleanly (`python3 -c "import railway_sdk"`). A missing SDK blocks the first plan,
+  not patch preparation; install it in that environment before step 5.
+- Recorded readback: the project's last verified live readback, quoted from its
+  migration/handoff record with the environment it proves. A missing readback blocks
+  the parity claim; the patch may still be prepared.
+
+Record the parity table per site — contract value, value the patch declares, recorded
+live readback, and match or the exact difference — field by field. The measured
+fields are the start command, pre-deploy command, healthcheck path and timeout, HTTP
+healthcheck type, restart policy and retries, and the recorded Config File state.
+Declaration-only fields — unmanaged variables and the omitted `builder`,
+`dockerfilePath` and `source` — are recorded as declaration-only: a readback
+establishes no live counterpart for them, so they never count as a measured match.
+The recorded `railway-python-service-settings` step never substitutes for this
+table: its check proves only that the import marker is present, not parity,
+competing-file absence or remote state.
+
+Offline parity cannot prove the live project, and the plan does not prove it
+either: variables stay unmanaged, so an unexpected live variable survives an empty
+plan untouched, and a volume the file does not declare surfaces only as a
+preservation warning. Before the first apply, inventory the proved service's
+variable names and volumes same-target (names and mounts, never values) against the
+migration record's expected set; stop on any unexpected or unproved entry until it
+is recorded as a deliberate exception or removed behind its own operator gate.
+Capture that inventory as the same-target recovery record before the earliest
+remote mutation — auto-deploy disable, source detachment, Config File clear, or
+variable write, whichever the path runs first. The record carries the live
+settings readback fields, a SHA-256 digest per variable (never the value), the
+volume mounts, the source state, the stored Config File path state, the
+auto-deploy trigger state, and the generated-domain state; rollback depends on
+it. Before any existing value is overwritten or removed, prove its exact prior
+value is restorable from a secured source (record the proof and its digest,
+never the value) and stop when it is not — a digest alone establishes
+difference, not recoverability. The
+first record per target stays unchanged as the rollback baseline; later snapshots
+carry their capture point as labels and never replace it. Inherited Config File scope is
+proved independently before any clear (step 3), never by the plan. The plan's destructive and out-of-contract refusal stays a
+separate gate after that inventory. A parity record states these limits instead of
+claiming remote state.
+
+Rollback of the adoption patch follows the furthest remote effect, and the cases
+differ. The deploy's domain generation and variable writes precede its IaC
+apply, so "no apply" never means "nothing ran remotely":
+
+- Genuinely local only (no remote effect ran — no auto-deploy disable, source
+  detachment, domain generation, Config File clear, variable write, volume
+  change, or apply): reverting the patch commits
+  restores the prior tree exactly, legacy root files included; no live setting has
+  changed.
+- Remote effects begun, no apply (auto-deploy disable, source detachment, a
+  deploy interrupted after its domain generation or variable writes — completed
+  or uncertain — manual variable sets, or volume changes): stop. Reconcile
+  explicitly before any redeploy — undo any Config File clear first (next case);
+  reattach a detached source and restore removed mounts and the recorded trigger
+  state deliberately when those pre-change states are the rollback target; read
+  back the settings same-target, digest-compare every variable against the
+  recovery record (digests, never values), because identical variable names
+  cannot prove an in-place overwrite did not happen; and record any generated
+  domain the interrupted run created, keeping or removing it deliberately. An
+  uncertain overwrite counts as written until the digest proves otherwise.
+  Redeploy only when every effect reconciles to the baseline or to a recorded
+  deliberate exception (values re-set from their secured sources, recorded in the
+  migration/handoff record). Reverting the patch alone leaves these remote
+  effects in place and is never a full rollback.
+- After a Config File clear that is the sole remote effect (no auto-deploy
+  disable, source detachment, domain generation, variable write, volume change,
+  or apply ran): `railway config migrate undo`
+  restores only the Config as Code paths saved by that cutover. Copy the archived
+  `<environment-id>-<app-service-id>.cac-migration.json` snapshot back to
+  `.railway/.cac-migration.json`, run the undo, read the live settings back, and
+  only then revert the patch commits. When no clear ran — the recorded Config File
+  state is already clear — there is no snapshot and nothing to undo. When any
+  other effect also ran, undo-plus-revert is not complete: reconcile every effect
+  under the remote-effects case first.
+- Dispatched apply, outcome unknown (interrupted after `railway config apply`
+  dispatch, before the live readback; the apply journals no dispatch record):
+  treat the apply as applied until same-target evidence proves otherwise, and
+  follow the after-apply route below. Never use a no-apply route on the strength
+  of a missing result.
+- After an apply: undo any preceding clear first (paths only; see the clear-only
+  case above); undo
+  does not restore applied settings, with or without a prior clear, and deleting
+  or reverting `.railway/railway.py` alone never does either. Recovery needs the
+  same-target live readback recorded before the first write: restore those
+  recorded settings deliberately (a manual dashboard settings edit, recorded in
+  the migration/handoff record), then reconcile every earlier effect against
+  that baseline exactly as the remote-effects case requires — per-variable
+  digests, mounts, source state, trigger state, stored path, and generated
+  domain — verify by a same-target readback, and redeploy the previous deployment
+  when the apply-triggered deployment is serving. When that pre-write record is
+  missing or unreadable, stop and name the manual recovery — inspect and record
+  the live settings, digests, mounts, source, trigger and domain states from the
+  Railway dashboard — before any redeploy.
+
+The patch branch and the migration/handoff record keep the base revision and, when
+a clear ran, the snapshot archive name, so every file the patch deletes stays
+recoverable from version control.
 
 ## Existing Services: Cutover
 
@@ -80,7 +203,24 @@ the deploy.
    not prove which environment is linked), `.railway/railway.py` exists, and no
    `.railway/railway.ts` sits beside it (the CLI discovers TypeScript first). Record the
    project ID (`railway status --json`), that linked environment's ID, and the app service
-   ID. Only the clear is conditional: when the service still carries a stored Config File
+   ID. Before the earliest remote mutation on that target (auto-deploy disable,
+   source detachment, Config File clear, or variable write, whichever the path
+   runs first), capture the same-target recovery record in the
+   migration/handoff record — the live service settings readback fields, a
+   SHA-256 digest per variable (never the value), the volume mounts, the source
+   state, the stored Config File path state, the auto-deploy trigger state, and
+   the generated-domain state — prove every existing value about to be
+   overwritten or removed exactly restorable from a secured source (proof and
+   digest recorded, never the value), and inventory those names and mounts
+   against the expected set from the migration record. Stop on any unexpected
+   or unproved entry until it is recorded as a deliberate exception or removed
+   behind its own operator gate. An unprovable restore is not an inventory
+   exception: stop unconditionally until the exact prior value is proven
+   restorable from a secured source, and never record it as a waivable
+   exception; the plan does not catch either (variables stay unmanaged and an
+   undeclared volume surfaces only as a preservation warning). This inventory and recovery record are part
+   of target proof, separately from the inheritance proof below and from the
+   plan refusal in step 5. Only the clear is conditional: when the service still carries a stored Config File
    path, record that path from the service settings. Before confirming the clear,
    independently establish which environments inherit this environment's settings (from
    each environment's fork/inheritance source in Railway; the cutover prompt prints only
@@ -93,6 +233,11 @@ the deploy.
    inheritance relationships cannot be proved or that recorded authorization for the
    selected environment or any affected inheriting environment is missing from the
    migration/handoff record, stop — do not confirm.
+   Before confirming, for the selected environment and every affected inheritor,
+   prove that target (project, environment and service IDs) and capture or verify
+   its immutable pre-clear recovery record (the fields above); stop when any
+   affected target's record is missing, and verify every affected target again
+   after any undo.
    Then clear it with
    `railway config migrate cutover --service <app-service-name>`, and retain the
    `.railway/.cac-migration.json` snapshot it writes — archived outside that fixed path
@@ -112,19 +257,32 @@ the deploy.
    With `.railway/railway.py` present, `quickscale apply` does not submit a Railway
    upload, even on a checkout retaining a legacy link entry; the guarded deploy in
    step 5 is the upload path.
-5. From a clean tree, run `railway config plan --file .railway/railway.py --environment
-   <environment-id>` and read the whole plan, then run `quickscale deploy railway`. Record
-   the printed plan and apply output in the migration/handoff record as apply evidence
-   only.
+5. From a clean tree, run `railway config plan --json --file .railway/railway.py --environment
+   <environment-id>` and read the whole structured plan — the same `--json` response
+   the deploy validates, so an unsupported structured response stops the preview
+   instead of the deploy after its variable writes. Stop before invoking the deploy when
+   the preview failed, is destructive or out of contract, or the target cannot be
+   proved: the deploy's internal plan refusal runs after its variable writes, so
+   this preview gate comes first. Then run `quickscale deploy railway`. Before that
+   command's first variable write, the recovery record and inventory from step 3
+   stand recorded for the same proved target. Record the printed plan and apply output
+   in the migration/handoff record as apply evidence only. A deploy interrupted after
+   its variable writes is reconciled under the Offline Rehearsal rollback cases before
+   any redeploy.
 6. Record the verified settings in the migration/handoff record. The deploy proves them
    by reading the live service settings back on the same recorded project, environment
    and service IDs and matching them against the contract. Plan and apply output does
    not prove the settings are live. A mismatch or unreadable live settings is not
    verified and nothing was uploaded: confirm in the Railway dashboard that any staged
-   patch has applied (or is discarded), then re-run the exact command the refusal
-   printed — retaining any adoption flag that invocation carried
-   (`--acknowledge-contract-vintage` or `--confirm-contract-adoption`) — which
-   re-plans, re-applies and verifies the readback before uploading.
+   patch has applied (or is discarded), reconcile every remote effect that ran
+   (variable digests including uncertain overwrites, mounts, source, trigger
+   state, generated domain) against the original baseline, and pass a fresh
+   same-target preview under step 5 — stop when reconciliation is incomplete or
+   the preview failed, is destructive, or is out of contract. Only then re-run
+   the exact command the refusal printed — retaining any adoption flag that
+   invocation carried (`--acknowledge-contract-vintage` or
+   `--confirm-contract-adoption`) — which re-plans, re-applies and verifies the
+   readback before uploading.
 
 A legacy root file refuses before any settings write or upload.
 
@@ -135,7 +293,12 @@ whether or not a Config File clear is needed — the operator completes the targ
 Existing Services step 3 above (link the intended environment, prove the `isLinked: true`
 entry, and record the project, environment and service IDs and the service name declared
 in `.railway/railway.py`) and stops if that declared name differs, exactly and
-case-sensitively, from the proved app service. The operator also proves the write scope
+case-sensitively, from the proved app service. Before the manual variable writes or
+any IaC apply, the operator captures the same recovery record and inventory step 3
+requires (settings readback fields, per-variable digests never values, volume
+mounts, source and Config File path states) on the proved target and stops on any
+unexpected or unproved entry, including step 3's non-waivable
+restorable-value proof. The operator also proves the write scope
 the automated route refuses on before any manual apply: the proved environment is a
 fork, or the project has no other non-fork environment, ephemeral ones included — stop
 where the automated route would refuse, and stop when that inventory cannot be proved,
@@ -158,7 +321,9 @@ clears it with `railway config migrate cutover --service <app-service-name>`
 — the exact declared service name, not its ID, because the cutover flag matches by name in
 the linked environment — only after step 3 proves the inheritance scope and the
 migration/handoff record contains recorded authorization for the selected environment
-and every affected inheriting environment (stop if any is missing), retaining the
+and every affected inheriting environment (stop if any is missing), with every affected
+target's baseline captured or verified before confirming the clear and verified again
+after any undo, retaining the
 `<environment-id>-<app-service-id>.cac-migration.json` archive (`railway config plan`
 refuses while a path is set), and stops if the clear fails. Before any IaC plan or apply, the operator completes the
 runtime-role setup and the `QS_RUNTIME_DB_URL` write from the deploy guide's manual
