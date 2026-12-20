@@ -220,7 +220,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST66 | Prove the browser actually consumes analytics configuration | 1 | QST65 | Required |
 | QST60 | Move Storage inventory transaction scope into support | 2 | QST59 | Required |
 | QST67 | Check build integrations at owned boundaries | 1 | QST66 | Required |
-| QST61 | Check nested collection response shape | 2 | — | Required |
+| QST61 | Check nested collection response shape | 1 | — | Required |
 | QST71 | Verify the combined v0.91 candidate | 1 | QST37, QST48, QST39, QST49, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
@@ -236,15 +236,15 @@ Run shared validation on the merged baseline.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | QST37 → QST48 → QST49 → QST50 → QST31 → QST63 → QST65 → QST66 → QST67 → QST71 | QST72 |
-| 2 | — | QST44 → QST45 → QST47 → QST58 → QST75 → QST59 → QST53 → QST60 → QST61 | QST74 |
+| 1 | — | QST37 → QST61 → QST48 → QST49 → QST50 → QST31 → QST63 → QST65 → QST66 → QST67 → QST71 | QST72 |
+| 2 | — | QST44 → QST45 → QST47 → QST58 → QST75 → QST59 → QST53 → QST60 | QST74 |
 | 3 | — | QST40 → QST39 → QST42 → QST41 → QST54 → QST51 → QST52 | QST73 |
 | 4 | — | QST57 → QST56 → QST68 → QST62 → QST64 → QST19 | QST29 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► QST37 → QST48 … QST71 ► QST72
-Track 2: — ► QST44 → QST45 … QST61 ► QST74
+Track 1: — ► QST37 → QST61 … QST71 ► QST72
+Track 2: — ► QST44 → QST45 … QST60 ► QST74
 Track 3: — ► QST40 → QST39 … QST52 ► QST73
 Track 4: — ► QST57 → QST56 … QST19 ► QST29
 Next ready work: QST37 (Track 1)
@@ -294,7 +294,7 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 | QST66 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST65 | L |
 | QST60 | coherence `command-off-refusal-and-atomic` · gaps 99 | 2-full | 2 | QST59 | L |
 | QST67 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 1 | QST66 | M |
-| QST61 | coherence `http-api-shape` · gaps 77 | 2-full | 2 | — | M |
+| QST61 | coherence `http-api-shape` · gaps 77 | 2-full | 1 | — | M |
 | QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST37, QST48, QST39, QST49, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67 | N |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | O |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | O |
@@ -366,6 +366,15 @@ policy. The default threat model in Rules applies throughout.
   **Sizing** Resolve differences between config and applied identity without enabling package renames.
   **Gate** Task + cross-command target matrix.
   why → arch `project-target-identity-unbound`
+
+- [ ] **QST61 — Check nested collection response shape. Tier 2-full, Track 1.**
+  Before publication. **Scope** Discover router GET actions and enforce pagination for single-collection envelopes independently of ordering.
+  **Files** `scripts/module_conventions/_routes_http_api_rules.py`, `quickscale_core/tests/test_collection_ordering_contract.py`.
+  **Acceptance** Reject an ordered unpaged list envelope. Accept both current CRM actions and the composite Orgs document. No response format changes.
+  **Dependencies** Independent.
+  **Sizing** Discover router action shapes and distinguish composite documents.
+  **Gate** Task + HTTP convention and collection tests.
+  why → coherence `http-api-shape` · guard 77
 
 - [ ] **QST48 — Finish apply adoption under the selected lock. Tier 2-full, Track 1.**
   Before publication. **Scope** Complete the remaining C3a preflight and record paths. Reuse the C2 completion predicate and carry confirmation through staged recovery retry.
@@ -536,15 +545,6 @@ policy. The default threat model in Rules applies throughout.
   **Sizing** Trace transaction lifetime and command discovery.
   **Gate** Task + Storage inventory and convention controls.
   why → coherence `command-off-refusal-and-atomic` · guard 99
-
-- [ ] **QST61 — Check nested collection response shape. Tier 2-full, Track 2.**
-  Before publication. **Scope** Discover router GET actions and enforce pagination for single-collection envelopes independently of ordering.
-  **Files** `scripts/module_conventions/_routes_http_api_rules.py`, `quickscale_core/tests/test_collection_ordering_contract.py`.
-  **Acceptance** Reject an ordered unpaged list envelope. Accept both current CRM actions and the composite Orgs document. No response format changes.
-  **Dependencies** Independent.
-  **Sizing** Discover router action shapes and distinguish composite documents.
-  **Gate** Task + HTTP convention and collection tests.
-  why → coherence `http-api-shape` · guard 77
 
 - [ ] **QST74 — Continue the coherence audit. Tier 2-full, Track 2.**
   After release. **Scope** Recheck partial population/aspect pairs and prior unverified items. Compare generated output with the installed wheel and record unavailable remote evidence. Use §3c on the units listed under Coverage limits. One bounded continuation pass per dispatch.
