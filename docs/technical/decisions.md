@@ -70,8 +70,10 @@ one-time scaffolding.
 - ✅ Modules are developed on `main` in `quickscale_modules/`, published to mutable
   `splits/{module}-module` branches by the maintainer release tooling, sealed under
   identity-derived immutable version tags, and embedded by git subtree
-- ✅ Users embed via `quickscale plan --add <module>` + `quickscale apply`, and
-  update via `quickscale update`
+- ✅ Users embed in an existing project via `quickscale plan --add [<module>]` —
+  one named available module, or the interactive picker when the name is
+  omitted — followed by a separate `quickscale apply`, and update via
+  `quickscale update`
 - ✅ **The default embed path consumes the immutable
   `splits/<module>-module/<version>` tag — never a moving branch or the
   working tree.** Split branches are producer-side publication artifacts; the

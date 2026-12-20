@@ -12,7 +12,8 @@ tracking, and deal pipeline functionality.
 - **Bulk operations**: update multiple deals at once.
 - **Django admin**: full admin interface with inlines.
 - **Filtering and search**: built-in filtering for all endpoints.
-- Tenant-scoped: the models inherit orgs' `TenantModel`, so each organization sees its own data.
+- Tenant-scoped through orgs' `TenantModel`; `orgs` is required alongside `crm`, so each
+  organization sees only its own data.
 
 ## Configuration
 
@@ -148,10 +149,29 @@ quickscale plan --add crm
 quickscale apply
 ```
 
-A manual installation adds `rest_framework`, `django_filters`, `quickscale_ui` (the lockstep
-`quickscale-ui` package's app, which supplies the `qs_ui` tag library and partials the dashboard
-renders through), and `quickscale_modules_crm` to `INSTALLED_APPS`, mounts the module's URLs, and
-runs `python manage.py migrate quickscale_crm`.
+Bare `quickscale plan --add` opens the picker instead; select `crm` there.
+Selecting crm also selects the required `orgs` module. Installing crm also installs auth
+through orgs, so the Auth fresh-database prerequisite applies: a project that already
+applied migrations against Django's stock user model keeps that history only through a
+reviewed migration-history reconciliation before adding crm (apply does not convert it,
+and adopting Auth then can require a destructive reset); a fresh project embeds Auth
+before its first migration.
+
+A manual installation requires an already configured orgs baseline first:
+`quickscale_modules_orgs` installed with the `quickscale_modules_auth` and
+`quickscale_modules_notifications` apps it requires, installed with the complete wiring
+`quickscale apply` writes for them and for orgs — `MODULE_SETTINGS_SCHEMA` plus every
+declared and projected setting, including every `QS_ORGS_*` setting and the projected
+`QS_NOTIFICATIONS_WEBHOOK_SECRET` supplied and valid while notifications is enabled;
+Module Conventions rule 3 — together with its `TenantMiddleware` and its `orgs/` mount.
+On top of that baseline it adds
+`rest_framework`, `django_filters`, `quickscale_ui` (the lockstep `quickscale-ui`
+package's app, which supplies the
+`qs_ui` tag library and partials the dashboard renders through), and
+`quickscale_modules_crm` to `INSTALLED_APPS`, extends `MODULE_SETTINGS_SCHEMA` with the
+crm entries and supplies every declared `QS_CRM_*` setting, mounts the module's URLs, and runs
+the migrations through the schema-role launcher:
+`QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" python manage.py migrate`.
 The API and dashboard are subject to the active-organization behavior of orgs'
 `TenantMiddleware`: a user without a selected organization is redirected to the org
 selector before the dashboard or API runs.

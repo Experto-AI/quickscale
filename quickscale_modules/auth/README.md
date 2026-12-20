@@ -85,6 +85,10 @@ ACCOUNT_SIGNUP_FORM_CLASS = "quickscale_modules_auth.forms.SignupForm"
 LOGIN_REDIRECT_URL = "/accounts/profile/"
 LOGOUT_REDIRECT_URL = "/"
 QS_ORGS_MODE = "solo"  # or "saas"
+QS_ORGS_ENABLED = True
+QS_ORGS_INVITE_RATE_LIMIT = "20/day"
+QS_ORGS_PENDING_INVITATION_LIMIT = 50
+QS_ORGS_ORGANIZATIONS_PER_PAGE = 50
 ```
 
 `ACCOUNT_LOGIN_METHODS` and `ACCOUNT_SIGNUP_FIELDS` follow `authentication_method`:
@@ -171,16 +175,30 @@ This module ships no management commands.
 
 ## Operations
 
-Add the module through QuickScale:
+Inside an existing project, add the module by name and apply it:
 
 ```bash
-quickscale plan myapp --add auth
-cd myapp
+quickscale plan --add auth
 quickscale apply
 ```
 
-`quickscale apply` embeds the module into `modules/auth/`, configures settings, middleware, and
-URLs, and runs the initial migrations.
+Bare `quickscale plan --add` opens the picker instead; select `auth` there.
+Selecting auth also selects the required `orgs` module. For a new project,
+`quickscale plan myapp` runs the wizard; select auth in its module picker,
+then run `quickscale apply` inside the new project.
+
+Install auth before the project's first migration, in a fresh database. A project that
+already applied migrations against Django's stock user model cannot adopt the custom user
+model through apply alone: the applied admin migration depends on the stock user, so its
+history needs a reviewed migration-history reconciliation before auth is added, and adding
+auth after baseline auth migrations can require a destructive database reset. Neither
+`quickscale apply` nor the scoped migrate remedy below performs that conversion.
+
+`quickscale apply` embeds the module into `modules/auth/` and configures settings,
+middleware, and URLs. A fresh Docker-started install also runs the initial migrations. A
+fresh native install (no Docker) does not migrate — after embedding, run the first
+schema-role migration below before serving; an existing native project instead runs its
+local migrations through Apply after the dependency refresh.
 
 The account pages render through the lockstep `quickscale-ui` package. `quickscale apply` does
 not wire the kit app or the form renderer yet: adding `quickscale_ui` to `INSTALLED_APPS`,
@@ -190,26 +208,38 @@ generated project that installs or upgrades auth.
 
 A manual installation adds `allauth`, `allauth.account`, `django.contrib.sites`,
 `quickscale_ui` (the lockstep `quickscale-ui` package's app, which supplies the `qs_ui` tag
-library and partials the account pages render through), `quickscale_modules_auth`, and
-`quickscale_modules_orgs` to `INSTALLED_APPS`; sets
-`FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"`; adds
+library and partials the account pages render through), `quickscale_modules_auth`,
+`quickscale_modules_notifications`, and `quickscale_modules_orgs` (installing the orgs
+baseline auth requires) to `INSTALLED_APPS`;
+sets `FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"`; adds
 `allauth.account.middleware.AccountMiddleware` and
 `quickscale_modules_orgs.middleware.TenantMiddleware` to `MIDDLEWARE`; applies the settings
-block above; and includes the URLs:
+block above; declares `MODULE_SETTINGS_SCHEMA` covering auth, notifications and orgs
+together with every declared and projected setting `quickscale apply` writes for them
+(including every `QS_ORGS_*` setting and the projected `QS_NOTIFICATIONS_WEBHOOK_SECRET`,
+supplied and valid while notifications is enabled) — the complete managed wiring of
+Module Conventions rule 3, reproduced in full; and adds these includes to its URLconf,
+keeping its home route at the root:
 
 ```python
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("", home_view, name="home"),  # the project home route, kept at the site root
     # Direct allauth owns its account routes; the module URLconf owns the
     # QuickScale profile routes under quickscale_auth and includes no allauth
     # URLconf of its own.
     path("accounts/", include("allauth.urls")),
     path("accounts/", include("quickscale_modules_auth.urls")),
-    # Required alongside auth. In solo mode keep this include before your
-    # home route; in saas mode place it after the home route.
-    path("", include("quickscale_modules_orgs.urls")),
+    # Required alongside auth. Mounted at orgs/ in both modes: solo places
+    # this include before the home route, saas after it; either way the
+    # orgs/ prefix resolves /orgs/ and leaves / to the home route above.
+    path("orgs/", include("quickscale_modules_orgs.urls")),
 ]
 ```
+
+A host that copied an earlier root mount of the orgs URLconf changes its
+prefix to `orgs/`: the project home route then resolves at `/` and the
+organization index at `/orgs/`.
 
 Run migrations through the privileged one-shot command; orgs refuses a superuser or BYPASSRLS
 database connection otherwise:
@@ -220,7 +250,7 @@ QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" python manage.py migrate
 
 Serve under a restricted role (NOSUPERUSER, NOBYPASSRLS). The `QS_ALLOW_BYPASSRLS=1`
 opt-in is for non-serving single-tenant development and tests, never serving; see the
-[Launcher One-Shot Command-Env Contract](../../docs/technical/decisions.md#launcher-one-shot-command-env-contract).
+[Launcher One-Shot Command-Env Contract](https://github.com/Experto-AI/quickscale/blob/main/docs/technical/decisions.md#launcher-one-shot-command-env-contract-launcher-one-shot-command-env-contract).
 
 Optionally create a superuser with `python manage.py createsuperuser`.
 
@@ -234,7 +264,9 @@ styling through the project design layer.
 
 ### Troubleshooting
 
-- **"No such table: quickscale_auth_user"** — run `python manage.py migrate quickscale_auth`.
+- **"No such table: quickscale_auth_user"** — run the scoped migration through
+  the schema-role launcher:
+  `QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" python manage.py migrate quickscale_auth`.
 - **"AUTH_USER_MODEL refers to model that has not been installed"** — add
   `quickscale_modules_auth` to `INSTALLED_APPS` before running migrations.
 - **Login redirects to `/accounts/profile/` but the page does not exist** — set a different
