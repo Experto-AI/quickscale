@@ -237,13 +237,13 @@ Track 1: — ► QST48 → QST49 … QST71 ► QST72
 Track 2: — ► QST47 → QST58 … QST60 ► QST74
 Track 3: — ► QST41 → QST54 … QST52 ► QST73
 Track 4: — ► QST62 → QST64 … QST19 ► QST29
-Next ready work: QST41 (Track 3)
+Next ready work: QST47 (Track 2), QST41 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST48 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: resume note 550953e7e | task + vintage + staged apply recovery | after a clean review of ecf316ecd..HEAD, serialized queue | — |
-| 2 | QST47 | in progress in `quickscale-wt-track2` (dirty tree) | — | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | — |
+| 2 | QST47 | yes: no open dependency | — | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | — |
 | 3 | QST41 | yes: no open dependency | — | task + isolated Backups PostgreSQL drill and CLI resume tests | clean review in queue | — |
 | 4 | QST62 | no: QST50 | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | QST50 |
 
