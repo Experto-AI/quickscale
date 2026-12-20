@@ -121,26 +121,46 @@ This module ships no management commands.
 
 ## Operations
 
-Add the module through QuickScale:
+Inside an existing project, add the module by name and apply it:
 
 ```bash
-quickscale plan myapp --add listings
-cd myapp
+quickscale plan --add listings
 quickscale apply
 ```
+
+Bare `quickscale plan --add` opens the picker instead; select `listings`
+there. Selecting listings also selects the required `orgs` and `storage`
+modules. Installing listings also installs auth through orgs, so the Auth fresh-database
+prerequisite applies: a project that already applied migrations against Django's stock
+user model keeps that history only through a reviewed migration-history reconciliation
+before adding listings (apply does not convert it, and adopting Auth then can require a
+destructive reset); a fresh project embeds Auth before its first migration. For a new project, `quickscale plan myapp` runs the wizard; select
+listings in its module picker, then run `quickscale apply` inside the new
+project.
 
 `quickscale apply` embeds the module into `modules/listings/`, configures settings and URLs, and
 captures the module options in `quickscale.yml`.
 
-A manual installation embeds the orgs baseline first (the models need `quickscale_orgs` and
-`TenantMiddleware`), then adds `rest_framework`, `django_filters`, `markdownx`, storage (the
-required module that mounts the shared staff-guarded Markdownx editor endpoints at `markdownx/`),
+A manual installation embeds the orgs baseline first (the orgs baseline:
+`quickscale_modules_orgs` with the `quickscale_modules_auth` and
+`quickscale_modules_notifications` apps it requires, installed with the complete wiring
+`quickscale apply` writes for them and for orgs — `MODULE_SETTINGS_SCHEMA` plus every
+declared and projected setting, including every `QS_ORGS_*` setting and the projected
+`QS_NOTIFICATIONS_WEBHOOK_SECRET` supplied and valid while notifications is enabled;
+Module Conventions rule 3), and the `TenantMiddleware` its models need), then adds
+`rest_framework`, `django_filters`, `markdownx`,
+`quickscale_modules_storage` (the required module that mounts the shared staff-guarded
+Markdownx editor endpoints at `markdownx/`),
 `quickscale_ui` (the lockstep `quickscale-ui` package's app, which supplies the `qs_ui` tag
 library and partials the listings pages render through), and `quickscale_modules_listings` to
 `INSTALLED_APPS`, mounts the module URLs under `listings/`, composes `REST_FRAMEWORK` through the
 runtime helper so the shared error handler, core's default throttle classes, and the proxy state
-are installed, and runs `python manage.py migrate`. The pages render through the kit's Tailwind
-component classes, so the project's `frontend/src/index.css` must import the kit stylesheet
+are installed, extends `MODULE_SETTINGS_SCHEMA` with the storage and listings entries and completes
+the wiring `quickscale apply` writes for storage and listings (every declared and
+projected setting, including the `AWS_*` settings storage declares), and runs the migrations through the schema-role launcher:
+`QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" python manage.py migrate`.
+The pages render through the kit's Tailwind component classes, so the project's
+`frontend/src/index.css` must import the kit stylesheet
 (`frontend/src/quickscaleUi.css`) and Tailwind must scan the module templates (the managed
 `frontend/src/quickscaleSources.css` `@source` list).
 Pass every module-contributed key — such as this module's
@@ -154,6 +174,8 @@ REST_FRAMEWORK = compose_rest_framework(
     {
         "DEFAULT_THROTTLE_RATES": {
             "quickscale_listings_api": QS_LISTINGS_API_RATE_LIMIT,
+            "quickscale_orgs_invite": QS_ORGS_INVITE_RATE_LIMIT,
+            "quickscale_orgs_invite_organization": QS_ORGS_INVITE_RATE_LIMIT,
         },
     },
     use_x_forwarded_for=USE_X_FORWARDED_FOR,
