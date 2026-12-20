@@ -368,7 +368,9 @@ full window completes, it advances `project_contract` like a legacy ledger.
 `quickscale deploy railway
 --confirm-contract-adoption` records the verified manual steps, the informational steps, and
 any package step the effective pin state proves; deploy
-writes no managed file or region, so those steps stay outstanding for the next apply or update.
+writes no managed file or region, so those steps stay outstanding for the next apply or update,
+except steps below the direct-upgrade floor, which retire from the enforcement window once the
+completion scalar covers it (`quickscale status` still lists them in the all-steps window).
 
 `--confirm-contract-adoption` lets a command proceed for that invocation while a manual check still
 fails: it records only the steps whose check passes, leaves every failing step unrecorded, and names
