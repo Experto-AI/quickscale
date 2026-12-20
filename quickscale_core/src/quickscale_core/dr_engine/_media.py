@@ -25,6 +25,7 @@ from quickscale_core.dr_engine._media_transfer import (
     _build_s3_storage_from_selection as _build_s3_storage_from_selection,
     _copy_media_item as _copy_media_item,
     _resolve_media_runtime as _resolve_media_runtime,
+    _storage_location_prefix as _storage_location_prefix,
     _storage_object_key as _storage_object_key,
 )
 import quickscale_core.dr_engine._types as _types
@@ -458,6 +459,61 @@ def _media_sync_source(
     return _resolve_captured_media_source(snapshot), "snapshot"
 
 
+def _media_target_destination(target_runtime: dict[str, Any]) -> dict[str, Any]:
+    """Report the effective destination the transfer writes media to.
+
+    The endpoint comes from the constructed storage client itself, so
+    defaults the storage library supplies are reported exactly as the
+    transfer resolves them. The location is the same prefix the transfer
+    applies to object keys, so a reported destination compares verbatim
+    against a later run's reported destination.
+    """
+    if target_runtime.get("use_s3_compatible"):
+        endpoint_url: Any = None
+        location: Any = ""
+        storage: Any = target_runtime.get("storage")
+        try:
+            endpoint_url = storage.connection.meta.client.meta.endpoint_url
+            raw_location = storage.location
+            location = (
+                _storage_location_prefix(storage)
+                if isinstance(raw_location, str)
+                else ""
+            )
+        except Exception:  # noqa: BLE001 - destination proof stays unprovable
+            endpoint_url = None
+            location = ""
+        # The sync result is serialized by public and bridge JSON
+        # commands: a credential-bearing endpoint form (userinfo, query
+        # or fragment) must never leave this process, and the transfer
+        # cannot resolve that form anyway, so the proof stays unprovable.
+        if isinstance(endpoint_url, str):
+            try:
+                from urllib.parse import urlparse
+
+                parsed = urlparse(endpoint_url)
+                if (
+                    parsed.query
+                    or parsed.fragment
+                    or parsed.username is not None
+                    or parsed.password is not None
+                    or (parsed.scheme or "https").lower() not in {"http", "https"}
+                ):
+                    endpoint_url = None
+            except ValueError:
+                endpoint_url = None
+        return {
+            "backend": str(target_runtime.get("backend") or ""),
+            "bucket_name": str(target_runtime.get("bucket_name") or ""),
+            "endpoint_url": endpoint_url if isinstance(endpoint_url, str) else None,
+            "location": location if isinstance(location, str) else "",
+        }
+    return {
+        "backend": str(target_runtime.get("backend") or ""),
+        "media_root": str(target_runtime.get("media_root") or ""),
+    }
+
+
 def _media_sync_counts(
     inventory: list[Any],
     *,
@@ -599,6 +655,7 @@ def sync_backup_snapshot_media(
             "planned_count": planned_count,
             "copied_count": copied_count,
             "missing_paths": missing_paths,
+            "target_destination": _media_target_destination(target_runtime),
         }
 
     if dry_run:

@@ -1256,6 +1256,80 @@ class TestRemainingHelpers:
 
         mock_batch.assert_not_called()
 
+    @patch("quickscale_cli.utils._railway_cli.set_railway_variables_batch")
+    @patch("quickscale_cli.utils._railway_project.generate_django_secret_key")
+    def test_configure_env_vars_refuses_sealed_settings_module(
+        self, mock_secret, mock_batch
+    ):
+        """A sealed settings module cannot be preserved, so nothing writes."""
+        mock_secret.return_value = "secret-key"
+        with pytest.raises(click.ClickException, match="sealed"):
+            _configure_env_vars_step(
+                "myapp", None, "Postgres", {"DJANGO_SETTINGS_MODULE": None}
+            )
+        mock_batch.assert_not_called()
+
+    @patch("quickscale_cli.utils._railway_cli.set_railway_variables_batch")
+    @patch("quickscale_cli.utils._railway_project.generate_django_secret_key")
+    def test_configure_env_vars_refuses_sealed_secret_key(
+        self, mock_secret, mock_batch
+    ):
+        """A sealed secret is never silently replaced by a generated one."""
+        mock_secret.return_value = "secret-key"
+        with pytest.raises(click.ClickException, match="SECRET_KEY is set.*sealed"):
+            _configure_env_vars_step("myapp", None, "Postgres", {"SECRET_KEY": None})
+        mock_batch.assert_not_called()
+        mock_secret.assert_not_called()
+
+    @patch("quickscale_cli.utils._railway_cli.set_railway_variables_batch")
+    @patch("quickscale_cli.utils._railway_project.generate_django_secret_key")
+    def test_configure_env_vars_refuses_sealed_runtime_password(
+        self, mock_secret, mock_batch
+    ):
+        """A sealed runtime password is never rotated underneath the live role."""
+        mock_secret.return_value = "secret-key"
+        with pytest.raises(
+            click.ClickException, match="QS_RUNTIME_DB_PASSWORD.*sealed"
+        ):
+            _configure_env_vars_step(
+                "myapp", None, "Postgres", {"QS_RUNTIME_DB_PASSWORD": None}
+            )
+        mock_batch.assert_not_called()
+
+    @patch("quickscale_cli.utils._railway_cli.set_railway_variables_batch")
+    @patch("quickscale_cli.utils._railway_project.generate_django_secret_key")
+    def test_configure_env_vars_refuses_sealed_runtime_url(
+        self, mock_secret, mock_batch
+    ):
+        """A sealed runtime URL is never overwritten by the derived one."""
+        mock_secret.return_value = "secret-key"
+        with pytest.raises(click.ClickException, match="QS_RUNTIME_DB_URL.*sealed"):
+            _configure_env_vars_step(
+                "myapp",
+                None,
+                "Postgres",
+                {
+                    "QS_RUNTIME_DB_URL": None,
+                    "QS_RUNTIME_DB_PASSWORD": "f" * 48,
+                },
+            )
+        mock_batch.assert_not_called()
+
+    @patch("quickscale_cli.utils._railway_project.get_railway_variables")
+    def test_verify_deployment_counts_sealed_values_as_present(self, mock_vars, capsys):
+        """Sealed required values prove presence on the service."""
+        mock_vars.return_value = {
+            "DATABASE_URL": None,
+            "SECRET_KEY": None,
+            "DEBUG": None,
+            "DJANGO_SETTINGS_MODULE": None,
+            "ALLOWED_HOSTS": None,
+        }
+        assert _verify_deployment_step("myapp") is True
+        output = capsys.readouterr().out
+        assert "Environment variables verified" in output
+        assert "DEBUG=<sealed>" in output
+
     def test_bootability_refusal_retry_preserves_the_acknowledge_flag(self):
         """The bootability refusal's retry carries the invocation's adoption flag."""
         link = SimpleNamespace(

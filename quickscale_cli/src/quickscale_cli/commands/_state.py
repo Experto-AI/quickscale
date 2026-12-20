@@ -30,6 +30,8 @@ from quickscale_core.schema.state_schema import (
 from quickscale_core.apply import (
     LedgerManager,
 )
+from quickscale_core.contracts.adoption_verification import merged_contract_version
+from quickscale_core.manifest import load_project_contract_vintage
 from quickscale_core.project_state import (
     VersionDriftWarning,
 )
@@ -55,6 +57,10 @@ import quickscale_core.contracts.module_options as _module_options
 import quickscale_core as _quickscale_core
 from quickscale_cli.commands._contract_vintage_support import (
     active_adoption_step_ids,
+)
+from quickscale_cli.commands._contract_vintage_tokens import (
+    adoption_version_keys,
+    union_recorded_tokens,
 )
 
 
@@ -212,48 +218,16 @@ def _populate_consolidated_tracking_from_legacy(
             module_state.installed_at = module_info.installed_at
 
 
-def _stamp_first_install_adoptions(
-    new_state: QuickScaleState,
-    existing_state: QuickScaleState,
-    embedded_modules: list[str],
-    qs_config: QuickScaleConfig,
-    verified_commit_shas: dict[str, str] | None,
-    output_path: Path,
-) -> None:
-    """Record first-install contract adoptions on an existing-state snapshot.
-
-    A first embedded module records its vintage id at install; an
-    already-installed module is never stamped by this snapshot.
-    Verified interrupted first installs were already stamped onto
-    the in-memory state at locked admission (see
-    ``capture_first_install_modules``), so the caller's deepcopy carries
-    them into every write this invocation makes.  Modules this run
-    actually embedded stamp directly; modules merely carried from
-    checkpoint evidence stamp only when their checkpoint carries this
-    operation's token (a historical carry from another operation is not
-    this operation's first install).
-    """
-    embedded_candidates = [
-        name for name in embedded_modules if name in qs_config.modules
-    ]
-    carried = set(verified_commit_shas or {})
-    stamp_candidates = [name for name in embedded_candidates if name not in carried]
-    if carried & set(embedded_candidates):
-        stamp_candidates += sorted(
-            _apply_evidence.token_verified_modules(
-                output_path, carried & set(embedded_candidates)
-            )
-        )
-    stamp_ids = _apply_evidence.first_install_adoption_step_ids(
-        existing_state,
-        stamp_candidates,
+def _fresh_adoption_tokens(
+    embedded_modules: list[str], project_contract: str
+) -> list[str]:
+    """Return release-keyed adoption tokens for a fresh project ledger."""
+    declaration = load_project_contract_vintage()
+    return adoption_version_keys(
+        active_adoption_step_ids(embedded_modules, project_contract),
+        declaration.steps,
+        [(entry.module or "", entry) for entry in declaration.module_vintages],
     )
-    if stamp_ids:
-        adopted = list(new_state.project.adopted_contract_steps or ())
-        for step_id in stamp_ids:
-            if step_id not in adopted:
-                adopted.append(step_id)
-        new_state.project.adopted_contract_steps = adopted
 
 
 def _build_project_state_snapshot(
@@ -282,10 +256,11 @@ def _build_project_state_snapshot(
                 package=qs_config.project.package,
                 theme=qs_config.project.theme,
                 project_contract=_quickscale_core.__version__,
+                contract_version=_quickscale_core.__version__,
                 # A fresh generation carries the current templates, so it has
                 # adopted every active declared step; retired pre-floor
                 # steps are not stamped on a fresh ledger.
-                adopted_contract_steps=active_adoption_step_ids(
+                adopted_contract_steps=_fresh_adoption_tokens(
                     embedded_modules, _quickscale_core.__version__
                 ),
                 created_at=timestamp,
@@ -296,7 +271,7 @@ def _build_project_state_snapshot(
     else:
         new_state = copy.deepcopy(existing_state)
         new_state.project.last_applied = timestamp
-        _stamp_first_install_adoptions(
+        _apply_evidence.stamp_first_install_adoptions(
             new_state,
             existing_state,
             embedded_modules,
@@ -563,6 +538,15 @@ def _merge_legacy_recovery_state(
             or region_record.applied_at >= current_region.applied_at
         ):
             merged_state.managed_regions[key] = copy.deepcopy(region_record)
+    legacy_tokens = list(legacy_state.project.adopted_contract_steps or ())
+    if legacy_tokens:
+        merged_state.project.adopted_contract_steps = union_recorded_tokens(
+            list(merged_state.project.adopted_contract_steps or ()), legacy_tokens
+        )
+    if legacy_state.project.contract_version is not None:
+        merged_state.project.contract_version = merged_contract_version(
+            merged_state.project.contract_version, legacy_state.project.contract_version
+        )
     return merged_state
 
 

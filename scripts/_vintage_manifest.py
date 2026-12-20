@@ -270,9 +270,10 @@ def _foreign_declared_step_ids(commit: str, path: str) -> frozenset[str]:
     """
     Every step id another source has declared at or before ``commit``.
 
-    Applied state records adopted legacy ids in one namespace, so an id
-    another declaration ever used cannot name a new step: a project that
-    adopted the other step would pass the new one without doing it.
+    Applied state may carry adopted legacy ids from older writers in one
+    namespace, so an id another declaration ever used cannot name a new step:
+    a project that adopted the other step would pass the new one without
+    doing it (new writers record release-keyed version keys).
     """
     from _vintage_module_vintages import _declared_module_names  # noqa: PLC0415
 

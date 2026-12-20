@@ -42,13 +42,16 @@ mount, Module Conventions rule 41), so a blog installation declares none of them
 
 ```python
 # DRF: the shared contract composition (error shape, core's default throttle
-# classes, proxy state) plus the blog API throttle rate
+# classes, proxy state) plus the blog API throttle rate, retaining the orgs
+# baseline's invitation throttle rates
 from quickscale_core.runtime.settings import compose_rest_framework
 
 REST_FRAMEWORK = compose_rest_framework(
     {
         "DEFAULT_THROTTLE_RATES": {
             "quickscale_blog_api": QS_BLOG_API_RATE_LIMIT,
+            "quickscale_orgs_invite": QS_ORGS_INVITE_RATE_LIMIT,
+            "quickscale_orgs_invite_organization": QS_ORGS_INVITE_RATE_LIMIT,
         },
     },
     use_x_forwarded_for=USE_X_FORWARDED_FOR,
@@ -143,13 +146,21 @@ This module ships no management commands.
 
 ## Operations
 
-Add the module through QuickScale:
+Inside an existing project, add the module by name and apply it:
 
 ```bash
-quickscale plan myapp --add blog
-cd myapp
+quickscale plan --add blog
 quickscale apply
 ```
+
+Bare `quickscale plan --add` opens the picker instead; select `blog` there.
+Selecting blog also selects the required `orgs` and `storage` modules. Installing blog also
+installs auth through orgs, so the Auth fresh-database prerequisite applies: a project that
+already applied migrations against Django's stock user model keeps that history only
+through a reviewed migration-history reconciliation before adding blog (apply does not
+convert it, and adopting Auth then can require a destructive reset); a fresh project
+embeds Auth before its first migration. For a new project, `quickscale plan myapp` runs the wizard; select blog in its
+module picker, then run `quickscale apply` inside the new project.
 
 `quickscale apply` embeds the module into `modules/blog/`, configures settings and URLs, and
 captures the module options in `quickscale.yml`.
@@ -159,21 +170,30 @@ The pages render through the kit's `qs_ui` tag library, so the project needs the
 the kit app yet: adding both is a current adoption step for a generated project that installs or
 upgrades the blog.
 
-A manual installation embeds the orgs baseline first, then adds `rest_framework`, `markdownx`,
-`quickscale_modules_orgs`, `quickscale_modules_storage`, `quickscale_ui` (the lockstep
+A manual installation embeds the orgs baseline first (the orgs baseline: `quickscale_modules_orgs`
+with the `quickscale_modules_auth` and `quickscale_modules_notifications` apps it requires,
+installed with the complete wiring `quickscale apply` writes for them and for orgs —
+`MODULE_SETTINGS_SCHEMA` plus every declared and projected setting, including every
+`QS_ORGS_*` setting and the projected `QS_NOTIFICATIONS_WEBHOOK_SECRET` supplied and valid
+while notifications is enabled; Module Conventions rule 3),
+then adds `rest_framework`, `markdownx`, `quickscale_modules_storage`, `quickscale_ui` (the lockstep
 `quickscale-ui` package's app, which supplies the `qs_ui` tag library and partials the blog pages
 render through), `django_vite` (the `django-vite` package's app, which serves the post-detail
 island entry), and `quickscale_modules_blog` to `INSTALLED_APPS`, adds
 `quickscale_modules_orgs.middleware.TenantMiddleware` after the session and authentication
 middleware (the blog pages make no htmx requests, so the `django_htmx` and kit
 htmx middleware pair is project-wide wiring for projects that use kit htmx surfaces, not a blog
-prerequisite), sets the required `MEDIA_URL` (non-trivial), `QS_BLOG_RSS_ENABLED`, and `DJANGO_VITE` settings (the
+prerequisite), extends `MODULE_SETTINGS_SCHEMA` with the storage and blog entries and completes the
+wiring `quickscale apply` writes for storage and blog (every declared and projected
+setting, including the `AWS_*` settings storage declares), and sets the required `MEDIA_URL` (non-trivial), `QS_BLOG_RSS_ENABLED`, and `DJANGO_VITE` settings (the
 `static/frontend/.vite/manifest.json` manifest and the `frontend` static prefix),
 relies on storage's shared staff-guarded Markdownx editor mount, and composes DRF through
 `quickscale_core.runtime.settings.compose_rest_framework` (the shared error handler, core's
 default throttle classes, the proxy state, and the `quickscale_blog_api` throttle rate shown
-under Configuration), mounts the module at `blog/`, and runs `python manage.py migrate
-quickscale_blog`. The pages render through the kit's Tailwind component classes, so the
+under Configuration), mounts the module at `blog/`, and runs the migrations
+through the schema-role launcher:
+`QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" python manage.py migrate`.
+The pages render through the kit's Tailwind component classes, so the
 project's `frontend/src/index.css` must import the kit stylesheet
 (`frontend/src/quickscaleUi.css`) and Tailwind must scan the module templates (the managed
 `frontend/src/quickscaleSources.css` `@source` list).
@@ -225,7 +245,10 @@ component stylesheet. Add project-specific styling through the project design la
 
 Troubleshooting:
 
-- **"No such table: quickscale_blog_post"** — run `python manage.py migrate quickscale_blog`.
+- **"No such table: quickscale_blog_post"** — run the scoped migration through
+  the schema-role launcher:
+  `QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" python manage.py migrate quickscale_blog`
+  (see the [Launcher One-Shot Command-Env Contract](https://github.com/Experto-AI/quickscale/blob/main/docs/technical/decisions.md#launcher-one-shot-command-env-contract-launcher-one-shot-command-env-contract)).
 - **Markdown not rendering** — ensure `markdownx` is in `INSTALLED_APPS` and use
   `{% load markdownx %}` with `{{ post.content|markdownify }}`.
 - **Images not uploading** — check `MEDIA_URL`, `MEDIA_ROOT`, and the development media route.

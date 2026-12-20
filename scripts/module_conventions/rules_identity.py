@@ -252,6 +252,10 @@ RULE_37_ALLOWED_BRANCHES: dict[tuple[str, str, str], str] = {
         "the media-runtime descriptor's own `storage` field carries the resolved "
         "storage handle; the key is not the storage module name"
     ),
+    ("core", "dr_engine/_media.py", "storage"): (
+        "the media-runtime descriptor's own `storage` field carries the resolved "
+        "storage handle; the key is not the storage module name"
+    ),
 }
 
 RULE_37_ALLOWED_CONSTANTS: dict[tuple[str, str, str], str] = {

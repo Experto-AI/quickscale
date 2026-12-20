@@ -490,14 +490,13 @@ def _resume_journaled_update(
     journal: Any,
     *,
     confirm_contract_adoption: bool,
+    acknowledge_contract_vintage: bool = False,
 ) -> _UpdateOutcome:
     """Complete the module set recorded by an interrupted update.
 
     Completed pulls are left in place: re-pulling an already merged split
-    commit would make Git report the target as integrated without reapplying
-    its content.  The transaction's tracking files are restored to the
-    journal's baseline, modules not yet at their target are pulled, and the
-    set is finalized with one state write and one commit.
+    commit would report the target integrated without reapplying content.
+    Remaining modules are pulled, then finalized with one state write.
     """
     if not _module_update_io._commit_exists(project_path, journal.pre_update_head):
         raise _UpdateJournalError(
@@ -654,6 +653,7 @@ def _resume_journaled_update(
         state,
         targets,
         confirm_contract_adoption=confirm_contract_adoption,
+        acknowledge_contract_vintage=acknowledge_contract_vintage,
         transaction_id=journal.transaction_id,
     )
 
@@ -666,13 +666,12 @@ def _run_update_under_lock(
     confirm_contract_adoption: bool,
     allow_local_changes: bool,
     resume_requested: bool = False,
+    acknowledge_contract_vintage: bool = False,
 ) -> _UpdateOutcome:
     """Run the locked journaled update sequence.
 
-    *resume_requested* records that the preflight saw a pending journal and
-    skipped the fresh-update checks.  If that journal disappears while the
-    lock is acquired, the run refuses instead of starting a fresh transaction
-    without those checks.
+    *resume_requested* records the preflight's pending-journal observation; if
+    that journal disappears while the lock is acquired, the run refuses.
     """
     lock = _acquire_update_lock(project_path)
     try:
@@ -686,6 +685,7 @@ def _run_update_under_lock(
                 project_path,
                 journal,
                 confirm_contract_adoption=confirm_contract_adoption,
+                acknowledge_contract_vintage=acknowledge_contract_vintage,
             )
         if resume_requested:
             raise click.ClickException(
@@ -791,6 +791,7 @@ def _run_update_under_lock(
             state,
             updated_modules,
             confirm_contract_adoption=confirm_contract_adoption,
+            acknowledge_contract_vintage=acknowledge_contract_vintage,
             transaction_id=journal.transaction_id,
         )
     finally:

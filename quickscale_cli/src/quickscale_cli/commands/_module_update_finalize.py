@@ -133,7 +133,10 @@ def _finalize_lockfile(project_path: Path, staging_root: Path) -> bool:
 
 
 def _finalize_contract_adoption(
-    project_path: Path, state: Any, confirm_contract_adoption: bool
+    project_path: Path,
+    state: Any,
+    confirm_contract_adoption: bool,
+    acknowledge_contract_vintage: bool = False,
 ) -> Any:
     """Record the managed/region/package/verified steps the finalize proved."""
     if confirm_contract_adoption:
@@ -142,7 +145,11 @@ def _finalize_contract_adoption(
             project_path=project_path,
             mechanical_classes=(applied_mechanical_step_classes(project_path)),
         )
-    return apply_automatic_contract_adoption(state, project_path)
+    return apply_automatic_contract_adoption(
+        state,
+        project_path,
+        acknowledged=acknowledge_contract_vintage,
+    )
 
 
 def _reconcile_required_cutover_options(project_path: Path, state: Any) -> None:
@@ -261,6 +268,7 @@ def _finalize_update_set(
     targets: list[_ModuleUpdateTarget],
     *,
     confirm_contract_adoption: bool,
+    acknowledge_contract_vintage: bool = False,
     transaction_id: str | None = None,
 ) -> _UpdateOutcome:
     """Write the set's state once, commit it once, and clear the journal."""
@@ -301,7 +309,7 @@ def _finalize_update_set(
     _record_update_outputs(project_path, state, targets)
 
     adoption = _finalize_contract_adoption(
-        project_path, state, confirm_contract_adoption
+        project_path, state, confirm_contract_adoption, acknowledge_contract_vintage
     )
     _reconcile_required_cutover_options(project_path, state)
     _finalize_state(project_path, state, journal)

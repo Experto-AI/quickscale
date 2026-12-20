@@ -529,6 +529,10 @@ def railway(
         # or linking any remote resource, so the live runtime-role password is
         # never rotated and the push cannot fail at predeploy.
         _deploy_service_config._refuse_retired_service_variables(existing_vars)
+        # Sealed live settings must refuse here, before PostgreSQL setup,
+        # linking, domain generation or any variable write: redeploy
+        # cannot preserve a value it cannot read.
+        _deploy_service_config._refuse_sealed_deploy_settings(existing_vars)
 
         _verify_admitted_snapshot(project_path, snapshot, lock)
 

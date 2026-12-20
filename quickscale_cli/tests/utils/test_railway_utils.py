@@ -1195,6 +1195,37 @@ class TestGetRailwayVariablesJson:
             result = _get_railway_variables_json(["variables", "--service", "myapp"])
             assert result == {"KEY1": "value1", "KEY2": "value2"}
 
+    def test_sealed_json_null_value_stays_unreadable(self):
+        """A sealed variable (JSON null) is None, never the string "None"."""
+        with patch(
+            "quickscale_cli.utils._railway_cli.run_railway_command",
+        ) as mock_run:
+            mock_run.return_value = Mock(
+                returncode=0, stdout='{"DEBUG": null, "BLOG_THEME": "midnight"}'
+            )
+            from quickscale_cli.utils._railway_project import (
+                _get_railway_variables_json,
+            )
+
+            result = _get_railway_variables_json(["variables", "--service", "myapp"])
+            assert result == {"DEBUG": None, "BLOG_THEME": "midnight"}
+
+    def test_sealed_list_json_null_value_stays_unreadable(self):
+        """List-form sealed entries also stay None rather than "None"."""
+        with patch(
+            "quickscale_cli.utils._railway_cli.run_railway_command",
+        ) as mock_run:
+            mock_run.return_value = Mock(
+                returncode=0,
+                stdout='[{"name": "DEBUG", "value": null}]',
+            )
+            from quickscale_cli.utils._railway_project import (
+                _get_railway_variables_json,
+            )
+
+            result = _get_railway_variables_json(["variables", "--service", "myapp"])
+            assert result == {"DEBUG": None}
+
     def test_non_zero_return_returns_none(self):
         """Test that non-zero returncode returns None (CLI doesn't support --json)."""
         with patch(

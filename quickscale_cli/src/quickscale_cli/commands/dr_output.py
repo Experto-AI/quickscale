@@ -58,6 +58,14 @@ def _echo_plan_summary(plan_payload: dict[str, Any]) -> None:
     _echo_surface_warnings(plan_payload.get("database"))
     _echo_surface_warnings(plan_payload.get("media"))
     _echo_surface_warnings(plan_payload.get("env_vars"))
+    env_vars_payload = plan_payload.get("env_vars")
+    if (
+        isinstance(env_vars_payload, dict)
+        and str(env_vars_payload.get("status") or "").strip() == "unavailable"
+    ):
+        reason = str(env_vars_payload.get("reason") or "").strip()
+        if reason:
+            click.echo(f"Env vars unavailable: {reason}")
     manual_actions = plan_payload.get("manual_actions", [])
     if manual_actions:
         click.echo("Manual actions:")
@@ -82,6 +90,24 @@ def _echo_execute_summary(execute_payload: dict[str, Any]) -> None:
             f"{surface_name.replace('_', ' ').title()}: {surface_payload['status']}"
         )
         _echo_surface_warnings(surface_payload)
+        error_message = surface_payload.get("error")
+        if isinstance(error_message, str) and error_message.strip():
+            click.echo(f"  Error: {error_message.strip()}")
+        if surface_name == "env_vars":
+            unresolved_entries = list(
+                surface_payload.get("manual_requirements") or []
+            ) + list(surface_payload.get("portable_conflicts") or [])
+            unresolved = {
+                str(item["name"])
+                for item in unresolved_entries
+                if isinstance(item, dict) and item.get("name")
+            } | {
+                str(name)
+                for name in (surface_payload.get("failed") or [])
+                if isinstance(name, str) and name
+            }
+            if unresolved:
+                click.echo(f"Unresolved env vars: {', '.join(sorted(unresolved))}")
 
 
 def _echo_report_summary(route_report: dict[str, Any]) -> None:
