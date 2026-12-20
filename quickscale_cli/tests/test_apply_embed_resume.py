@@ -249,6 +249,19 @@ def _orgs_vintage_id() -> str:
     return vintage.id
 
 
+def _orgs_vintage_key() -> str:
+    from quickscale_cli.commands._contract_vintage_tokens import (
+        module_vintage_version_key,
+    )
+    from quickscale_cli.commands._contract_vintage_support import (
+        load_shipped_contract_manifests,
+    )
+
+    vintage = load_shipped_contract_manifests(("orgs",))["orgs"].contract_vintage
+    assert vintage is not None and vintage.id
+    return module_vintage_version_key("orgs", vintage)
+
+
 def _read_through_retry_project(
     tmp_path: Path,
     *,
@@ -563,14 +576,14 @@ class TestScheduledEmbedClassification:
         self,
         tmp_path: Path,
     ) -> None:
-        """A carried first embed records its vintage id in saved state.
+        """A carried first embed records its release-keyed token in saved state.
 
         The interrupted first embed wrote legacy tracking and its
         checkpoint after binding its intent but never reached the state
         snapshot, so legacy read-through supplies orgs to the merged
         state while the raw persisted state lacks it.  Scheduling
         against the merged state excludes orgs; the locked capture
-        stamps its vintage id so the saved state carries it.
+        stamps its module vintage version key so the saved state carries it.
         """
         project, config, merged = _read_through_retry_project(
             tmp_path, first_install=True
@@ -595,7 +608,7 @@ class TestScheduledEmbedClassification:
         saved = StateManager(project).load()
         assert saved is not None
         assert "orgs" in saved.modules
-        assert _orgs_vintage_id() in (saved.project.adopted_contract_steps or ())
+        assert _orgs_vintage_key() in (saved.project.adopted_contract_steps or ())
 
     def test_read_through_historical_checkpoint_is_not_first_install(
         self,
@@ -622,13 +635,14 @@ class TestScheduledEmbedClassification:
         )
         saved = StateManager(project).load()
         assert saved is not None
+        assert _orgs_vintage_key() not in (saved.project.adopted_contract_steps or ())
         assert _orgs_vintage_id() not in (saved.project.adopted_contract_steps or ())
 
     def test_locked_gates_stamp_first_install_at_repair_write(
         self,
         tmp_path: Path,
     ) -> None:
-        """The first authoritative write (repair) carries the vintage id.
+        """The first authoritative write (repair) carries the vintage version key.
 
         An interrupted first orgs embed left legacy tracking and a
         completed checkpoint carrying the pending intent's trailer but
@@ -716,7 +730,7 @@ class TestScheduledEmbedClassification:
         saved = StateManager(project).load()
         assert saved is not None
         assert saved.modules["orgs"].commit_sha is not None
-        assert _orgs_vintage_id() in (saved.project.adopted_contract_steps or ())
+        assert _orgs_vintage_key() in (saved.project.adopted_contract_steps or ())
 
     def test_changed_ref_discard_refuses_read_through_first_install(
         self,
@@ -769,8 +783,8 @@ class TestScheduledEmbedClassification:
             project / ".quickscale" / "apply-recovery.yml"
         ).read_bytes() == ledger_bytes
 
-        # The original intent still resumes and persists the vintage id
-        # with no adoption flag.
+        # The original intent still resumes and persists the vintage version
+        # key with no adoption flag.
         with (
             patch(
                 "quickscale_cli.commands._generation._generate_new_project",
@@ -800,7 +814,7 @@ class TestScheduledEmbedClassification:
         assert retry.exit_code == 0, retry.output
         saved = StateManager(project).load()
         assert saved is not None
-        assert _orgs_vintage_id() in (saved.project.adopted_contract_steps or ())
+        assert _orgs_vintage_key() in (saved.project.adopted_contract_steps or ())
 
     def test_carried_checkpoint_with_operation_token_stamps_vintage_id(
         self,
@@ -862,7 +876,7 @@ class TestScheduledEmbedClassification:
         )
         saved = StateManager(project).load()
         assert saved is not None
-        assert _orgs_vintage_id() in (saved.project.adopted_contract_steps or ())
+        assert _orgs_vintage_key() in (saved.project.adopted_contract_steps or ())
 
     def test_historical_checkpoint_same_intent_refuses_public_retry(
         self,
@@ -995,7 +1009,7 @@ class TestScheduledEmbedClassification:
         assert calls == ["orgs"]
         saved = StateManager(project).load()
         assert saved is not None
-        assert _orgs_vintage_id() in (saved.project.adopted_contract_steps or ())
+        assert _orgs_vintage_key() in (saved.project.adopted_contract_steps or ())
 
     def test_public_first_apply_interrupted_after_marker_retry_persists(
         self,
@@ -1039,7 +1053,7 @@ class TestScheduledEmbedClassification:
         assert calls == ["orgs"]
         saved = StateManager(project).load()
         assert saved is not None
-        assert _orgs_vintage_id() in (saved.project.adopted_contract_steps or ())
+        assert _orgs_vintage_key() in (saved.project.adopted_contract_steps or ())
 
     def test_retry_keeps_completed_sha_when_the_next_embed_fails(
         self,

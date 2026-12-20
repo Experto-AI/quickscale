@@ -190,10 +190,9 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| QST18 | Resume the version-key writer checkpoint (C2) | 1 | — | Required |
-| QST37 | Reject package disagreement across lifecycle commands | 1 | QST18 | Required |
+| QST37 | Reject package disagreement across lifecycle commands | 1 | — | Required |
 | QST44 | Keep Blog URLs and feeds usable with legacy data | 2 | — | Required |
-| QST48 | Finish apply adoption under the selected lock | 1 | QST18, QST37 | Required |
+| QST48 | Finish apply adoption under the selected lock | 1 | QST37 | Required |
 | QST45 | Protect Listings routes and synchronize filter metadata | 2 | — | Required |
 | QST40 | Preserve admitted restore source identity | 3 | — | Required |
 | QST57 | Correct module installation and migration recipes | 4 | — | Required |
@@ -222,7 +221,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST60 | Move Storage inventory transaction scope into support | 2 | QST59 | Required |
 | QST67 | Check build integrations at owned boundaries | 1 | QST66 | Required |
 | QST61 | Check nested collection response shape | 2 | — | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST18, QST37, QST48, QST39, QST49, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST37, QST48, QST39, QST49, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -230,30 +229,30 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 A dash means no open prerequisite. Each wave is a feasible set of concurrent deliveries, with no global barrier.
 Run one delivery per track, skip blocked work only after reordering and syncing, and serialize merges.
-Track 2 proceeds to Blog URLs and feeds while Track 3 proceeds to preserve admitted restore source identity.
-Run shared validation on the merged baseline. Track 1 retains its parked review.
+Track 1 proceeds to reject package disagreement across lifecycle commands while Track 2 proceeds to Blog URLs and feeds and Track 3 proceeds to preserve admitted restore source identity.
+Run shared validation on the merged baseline.
 
 ### Track board
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | QST18 → QST37 → QST48 → QST49 → QST50 → QST31 → QST63 → QST65 → QST66 → QST67 → QST71 | QST72 |
+| 1 | — | QST37 → QST48 → QST49 → QST50 → QST31 → QST63 → QST65 → QST66 → QST67 → QST71 | QST72 |
 | 2 | — | QST44 → QST45 → QST47 → QST58 → QST75 → QST59 → QST53 → QST60 → QST61 | QST74 |
 | 3 | — | QST40 → QST39 → QST42 → QST41 → QST54 → QST51 → QST52 | QST73 |
 | 4 | — | QST57 → QST56 → QST68 → QST62 → QST64 → QST19 | QST29 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► QST18 → QST37 … QST71 ► QST72
+Track 1: — ► QST37 → QST48 … QST71 ► QST72
 Track 2: — ► QST44 → QST45 … QST61 ► QST74
 Track 3: — ► QST40 → QST39 … QST52 ► QST73
 Track 4: — ► QST57 → QST56 … QST19 ► QST29
-Next ready work: none ready
+Next ready work: QST37 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST18 | in progress; parked at 300ffd715 | resume after root and state handoff; 2026-12-18 triage kept F-009 only; last cycle | task + vintage + rollback review | clean review of b3b445a38..HEAD in queue | — |
+| 1 | QST37 | yes: no open dependency | yes: no open dependency | task + cross-command target matrix | clean review in queue | — |
 | 2 | QST44 | in progress in `quickscale-wt-track2` (dirty tree) | — | task + Blog views, sitemap and feed query tests | clean review in queue | — |
 | 3 | QST40 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + restore admission and bridge tests | clean review in queue | — |
 | 4 | QST57 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + CLI docs parity and URL resolution tests | clean review in queue | — |
@@ -265,10 +264,9 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| QST18 | arch `upgrade-path-manual-ledger` | 2-full | 1 | — | C |
-| QST37 | arch `project-target-identity-unbound` | 2-full | 1 | QST18 | D |
+| QST37 | arch `project-target-identity-unbound` | 2-full | 1 | — | D |
 | QST44 | tech `empty-content-slug-breaks-index`, tech `blog-taxonomy-blank-links`, tech `blog-rss-related-queries`, coherence `blog-taxonomy-linkability` · gaps 84 | 2-full | 2 | — | D |
-| QST48 | arch `upgrade-path-manual-ledger`, arch `project-target-identity-unbound` | 2-full | 1 | QST18, QST37 | E |
+| QST48 | arch `upgrade-path-manual-ledger`, arch `project-target-identity-unbound` | 2-full | 1 | QST37 | E |
 | QST45 | tech `empty-content-slug-breaks-index`, tech `listings-sold-filter`, tech `listings-filter-stale-head`, coherence `listings-filter-stale-head`, coherence `listings-filter-domain` · gaps 92, 93 | 2-full | 2 | — | E |
 | QST40 | arch `dr-execute-receipts-after-effects` | 2-full | 3 | — | E |
 | QST57 | coherence `orgs-manual-route-mount`, coherence `module-plan-add-examples`, coherence `module-migration-guidance`, coherence `manual-orgs-prerequisites` · gaps 83, 88, 96, 97 | 2-full | 4 | — | E |
@@ -297,14 +295,14 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 | QST60 | coherence `command-off-refusal-and-atomic` · gaps 99 | 2-full | 2 | QST59 | L |
 | QST67 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 1 | QST66 | M |
 | QST61 | coherence `http-api-shape` · gaps 77 | 2-full | 2 | — | M |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST18, QST37, QST48, QST39, QST49, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67 | N |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST37, QST48, QST39, QST49, QST40, QST50, QST44, QST42, QST31, QST45, QST41, QST62, QST47, QST63, QST58, QST51, QST56, QST54, QST64, QST57, QST75, QST52, QST68, QST59, QST65, QST53, QST19, QST60, QST66, QST61, QST67 | N |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | O |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | O |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | O |
 | QST29 | arch `upgrade-path-manual-ledger` | 2-full | 4 | QST71 | O |
 
-The import and complexity repairs unblock both saved reviews. Resolve the project root before
-integrating the parked writer. Railway submission and project identity then converge on deploy,
+The import and complexity repairs and the project-root resolution have landed. Railway
+submission and project identity converge on deploy,
 while backup retention, DR reporting and public pages use distinct fixtures. Apply, update and
 deploy share the dual reader. The local gate and installed proof meet before enforcing new
 obligations. CI projection changes follow the browser and harness work. QST71 joins every required
@@ -322,7 +320,7 @@ delivery. The optional passes use that fixed candidate. These are the complete t
   Keep publication fixtures separate from Track 4’s hosted workflows. Use QST35’s provider
   outcome rules in QST52.
 - Track 4 owns Railway, module selection and guides, CI and vintage gates, and the optional
-  three-way merge study. Hand off `deployment_commands.py` to Track 1 after QST35. Retain the newer QST18 triage.
+  three-way merge study. Hand off `deployment_commands.py` to Track 1 after QST35.
 - Track N uses `wt-trackN` at `../quickscale-wt-trackN` for N from 1 through 4. Keep databases,
   fake remotes, build output, ports, Compose projects and browser profiles isolated. Never read a
   sibling's mutable output. Use merged fixtures and serialize shared integration checks.
@@ -360,40 +358,11 @@ policy. The default threat model in Rules applies throughout.
 
 ### Track 1 — Identity, upgrade evidence and release verification
 
-- [ ] **QST18 — Resume the version-key writer checkpoint (C2). Tier 2-full, Track 1.**
-  Before publication. **Scope** Resume the existing delta only. A0–C1 landed. Review all checkpoint files, including incidental C3 fixes, against the new root and refactored snapshot. Keep the approved plan in the v91 history at 63d17f3a3, roadmap line 338.
-  **Files** `quickscale_cli/src/quickscale_cli/commands/contract_vintage.py`, `quickscale_cli/src/quickscale_cli/commands/_state.py`, `quickscale_cli/src/quickscale_cli/commands/_apply_evidence.py`, `quickscale_cli/src/quickscale_cli/commands/_contract_vintage_tokens.py`, `quickscale_cli/src/quickscale_cli/commands/_context.py`, `docs/technical/user_manual.md`.
-  **Acceptance** New adoptions use release keys. Preserve legacy union, monotonic contiguous completion and independent floor. A gap, membership change or failed witness cannot receive false credit. Rehearse both migrated shapes, 0.89 refusal, absent floor and interrupted repeat before publishing. Rollback stops at the dual reader.
-  **Checkpoint** C2 `300ffd715` on
-  `wt-track1`, not merged, red: pre-existing `check-split-facade-imports` and `quality`
-  (4 critical complexity functions, `_state._build_project_state_snapshot` 24 unchanged);
-  salvage `refs/salvage/QST18-20261218T1947`. Done: version-key writers, legacy union,
-  monotonic `contract_version` with failed-proof holds, fresh/first-install/legacy-recovery
-  keys, acknowledgement forwarding, dual-read no-delta completion, marker/scalar reporting,
-  docs/regressions (green 142/150/30); Cycle 3 round 4 rollback-wording F-009 fixed in
-  checkpoint, not independently reviewed; remaining C3a, C3b and C4 work is in QST48–QST50.
-  **Closure criteria** (in order) (1) Independent review confirms the user-manual
-  rollback paragraph restricts supported downgrade to the immediately preceding dual-read
-  build and warns `0.90.0` and earlier CLIs cannot read release keys and scalar clearing
-  does not make them. (2) Merge current `v91`, re-review `b3b445a38..HEAD` including
-  the checkpoint, add one CHANGELOG C2 line at delivery, run `make check-task`,
-  `make check-project-contract-vintage` and roadmap checks; merge back only clean.
-  **Triage** (user, 2026-12-18) C2 ended Cycle 3 unclean, so it stopped for triage. Kept: the
-  rollback-wording finding, closure criterion (1). F-011..F-014 were fixed and closed in Cycle 3
-  round 4; nothing is deferred. The resume is the last cycle: merge when its review has no
-  blocking finding; if it ends unclean, stop for triage again.
-  **Resume** Read `git log -1 300ffd715` first. The next delivery reviews
-  `b3b445a38..HEAD` as one delta, checkpoint included.
-  **Dependencies** Independent.
-  **Sizing** One saved writer delta and its existing regression suite. No independent reader rollout.
-  **Gate** Task + vintage + roadmap checks.
-  why → arch `upgrade-path-manual-ledger`
-
 - [ ] **QST37 — Reject package disagreement across lifecycle commands. Tier 2-full, Track 1.**
   Before publication. **Scope** Reuse the resolved root and compare desired, recorded and selected package identity before delta, update, removal or deploy.
   **Files** `quickscale_core/src/quickscale_core/schema/delta.py`, `quickscale_cli/src/quickscale_cli/commands/_context_wiring.py`, `quickscale_cli/src/quickscale_cli/commands/_module_update_flow.py`, `quickscale_cli/src/quickscale_cli/commands/_remove_plan.py`, `quickscale_cli/src/quickscale_cli/commands/deployment_commands.py`.
   **Acceptance** A package-only edit cannot report a match. All commands select the same lock or refuse without effects. Repeat the migration fixture and retain standalone creation and normal plan output.
-  **Dependencies** QST18.
+  **Dependencies** Independent.
   **Sizing** Resolve differences between config and applied identity without enabling package renames.
   **Gate** Task + cross-command target matrix.
   why → arch `project-target-identity-unbound`
@@ -402,7 +371,7 @@ policy. The default threat model in Rules applies throughout.
   Before publication. **Scope** Complete the remaining C3a preflight and record paths. Reuse the C2 completion predicate and carry confirmation through staged recovery retry.
   **Files** `quickscale_cli/src/quickscale_cli/commands/_context_contract.py`, `quickscale_cli/src/quickscale_cli/commands/_context.py`, `quickscale_cli/src/quickscale_cli/commands/_steps_lock.py`, `quickscale_cli/src/quickscale_cli/commands/apply_command.py`, `quickscale_cli/tests/test_contract_adoption_acceptance_probe.py`.
   **Acceptance** Full and partial records agree before and after a resolved patch. Retry retains flags, rechecks applicable evidence and refuses stale intent without changing legacy tokens.
-  **Dependencies** QST18, QST37.
+  **Dependencies** QST37.
   **Sizing** Discover residual callers after checkpoint integration.
   **Gate** Task + vintage + staged apply recovery.
   why → arch `upgrade-path-manual-ledger`, arch `project-target-identity-unbound`
@@ -839,6 +808,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - An absent module paired with a nested `pyproject.toml` target can lose the pin path; the combination is not established as produced by current compensation. (found in SA508)
 - The secret-scanning gate reports a stale `generic-api-key` suppression for `quickscale_cli/tests/commands/test_publication_boundary_regressions.py`; the suppression is already stale on `v91` before this delivery. (found in SA595)
 - Moved recovery and journal helpers are still called through their hub modules' re-exports in untouched caller files outside the removal, admission and update-resume paths; route them through their defining modules when those files are next owned. (found in SA631)
+- The deploy post-lock-repair proof check resolves raw legacy ids in its second pass, so a release-keyed ledger prints each affected step twice while the refusal itself stays correct; classify both token forms with shared credit resolution in QST50. (found in QST18)
 - The coverage policy reports `_purge_authority_events.py`, `_purge_authority_files.py` and `_purge_authority_journal.py` below the per-file floor; the same percentages are present on `v91`. (found in QST7)
 - The module-seal check reports backups, billing, crm, forms and orgs stale against the `0.90.0` tags; the module trees and split inputs are identical on `v91`. (found in QST7)
 - Rerun one migrated-site fixture update against the published 0.91 seals on the canonical remote once the v0.91 publication pushes them; SA573 proves delivery from a locally sealed candidate only. (found in SA573)

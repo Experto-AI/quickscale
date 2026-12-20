@@ -531,6 +531,7 @@ def update(
             confirm_contract_adoption=confirm_contract_adoption,
             allow_local_changes=allow_local_changes,
             resume_requested=pending,
+            acknowledge_contract_vintage=acknowledge_contract_vintage,
         )
         _report_update_outcome(outcome)
 

@@ -160,11 +160,13 @@ class ProjectState:
     the project was generated (or last applied) against.  Absent on legacy
     state files — loaded as ``None`` for backward compatibility.
 
-    ``adopted_contract_steps`` lists the ids of the generated-project
-    contract steps this project has adopted.  A step that declares an id is
-    satisfied only when its id is recorded here, so a project generated
-    before the step existed cannot pass on a shared package version alone.
-    Absent on older state files — loaded as ``None``.
+    ``adopted_contract_steps`` lists the recorded tokens for generated-project
+    contract steps this project has adopted: an obligation's release-keyed
+    version key or its bare legacy id when that id is unique across the
+    declaration.  Displayed step lists keep the legacy ids; a step is credited
+    only while one of its two token forms is recorded here, so a project
+    generated before the step existed cannot pass on a shared package version
+    alone.  Absent on older state files — loaded as ``None``.
 
     ``contract_version`` is the release up to which every applicable
     contract step is recorded.  It is a completion scalar only:

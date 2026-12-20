@@ -43,6 +43,7 @@ from quickscale_cli.commands._contract_vintage_support import (
     load_shipped_contract_manifests,
     pending_mechanical_step_ids,
 )
+from quickscale_cli.commands._contract_vintage_tokens import project_step_version_key
 import quickscale_cli.commands.contract_vintage as _contract_vintage
 from quickscale_cli.commands.contract_vintage import (
     apply_contract_adoption,
@@ -246,7 +247,8 @@ def test_automatic_completion_never_mints_a_missing_retired_id(
 
     assert adoption is not None
     assert adoption.complete
-    assert state.project.adopted_contract_steps == ["current-info-step"]
+    assert state.project.adopted_contract_steps == [project_step_version_key(steps[1])]
+    assert state.project.contract_version == "0.90.0"
 
 
 def test_confirmed_completion_never_mints_but_retains_recorded_retired_ids(
@@ -259,13 +261,14 @@ def test_confirmed_completion_never_mints_but_retains_recorded_retired_ids(
 
     fresh = _state(_FLOOR)
     record_contract_adoption(fresh, tmp_path)
-    assert fresh.project.adopted_contract_steps == ["current-info-step"]
+    assert fresh.project.adopted_contract_steps == [project_step_version_key(steps[1])]
+    assert fresh.project.contract_version == "0.90.0"
 
     retained = _state(_FLOOR, adopted=("retired-0-89-step",))
     record_contract_adoption(retained, tmp_path)
     assert set(retained.project.adopted_contract_steps or ()) == {
         "retired-0-89-step",
-        "current-info-step",
+        project_step_version_key(steps[1]),
     }
 
 
@@ -318,7 +321,7 @@ def test_fresh_adoption_ids_record_active_steps_and_module_vintages_only() -> No
 def test_fresh_snapshot_stamps_active_ids_only_through_production_path(
     tmp_path,
 ) -> None:
-    """The fresh-state writer records active ids, never retired ones."""
+    """The fresh-state writer records active version keys and the scalar."""
     config = SimpleNamespace(
         project=SimpleNamespace(
             slug="example", package="example", theme="showcase_react"
@@ -331,8 +334,11 @@ def test_fresh_snapshot_stamps_active_ids_only_through_production_path(
     declared = load_declared_project_steps()
     adopted = set(snapshot.project.adopted_contract_steps or ())
     assert adopted == {
-        step.id for step in active_contract_steps(declared, _FLOOR, _FLOOR)
+        project_step_version_key(step)
+        for step in active_contract_steps(declared, _FLOOR, _FLOOR)
     }
+    assert snapshot.project.contract_version == "0.91.0"
+    assert snapshot.project.project_contract == "0.91.0"
 
 
 def test_deploy_admission_floor_refusal_precedes_witness_reads(

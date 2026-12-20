@@ -273,13 +273,26 @@ proof those edits were adopted; follow the combined sequence in the
 
 **First module installs.** A module absent from the modules recorded in `.quickscale/state.yml`
 is current by construction when `quickscale apply` installs it: apply records its module
-`contract_vintage` legacy step id in state at install, with no adoption flag — including when a
-completed embed checkpoint from an interrupted first install proves the pending operation
-embedded it. A module already recorded in state whose vintage has no recorded credit token
-blocks a plain run, and the refusal names the missing legacy step id and the release that
+`contract_vintage` release-keyed version key in state at install, with no adoption flag —
+including when a completed embed checkpoint from an interrupted first install proves the pending
+operation embedded it. A module already recorded in state whose vintage has no recorded credit
+token blocks a plain run, and the refusal names the missing legacy step id and the release that
 introduced it; a recorded release-keyed version key or unique legacy alias credits it.
 Adding a module with `quickscale plan --add` lists each pulled-in required module with the
 module that requires it.
+
+**Rolling back the release-keyed writer.** A project written by a version-keyed release keeps
+its release-keyed adoption records readable only on the immediately preceding dual-read build
+(the build before the version-keyed writer). Published CLIs from `0.90.0` or earlier read bare
+legacy ids only and report release-keyed steps as behind; downgrading to them is not supported,
+and the scalar-clearing procedure below does not make them read release keys. On the
+immediately preceding dual-read build, a partial `contract_version` below the declared vintage
+stops confirmation from recording an installed module's legacy vintage alias. To finish
+adoption there, repair any failing witness, confirm `.quickscale/state.lock` is idle, remove
+`contract_version` from the `project` section of `.quickscale/state.yml` (or set it to `null`),
+then run `quickscale deploy railway --confirm-contract-adoption` or `quickscale apply
+--confirm-contract-adoption`; the confirmation records the installed module vintage by legacy
+alias and plain lifecycle commands pass.
 
 **Direct-upgrade floor.** Direct upgrades are supported only from the migrated `0.90.0`
 baseline: a recorded `project_contract` of `0.90.0` with the migrated site's module pins at
@@ -329,25 +342,35 @@ keeps its existing policy.
 the verified manual steps, any package step the effective lockstep pin state proves, and the
 managed/region steps the command wrote — and record `informational` steps without proof:
 that recording acknowledges the guidance and proves no user-owned edit its adoption steps
-name. The plain run advances
+name. New adoptions are recorded by release-keyed version key while tokens already in state
+are preserved by union; each recording write also persists the monotonic `contract_version`
+completion scalar without lowering a stored value, and a fresh project snapshot stamps
+`contract_version` at generation. The plain run advances
 `project_contract` when every active project step is recorded and the state carries no covering
 `contract_version` (a legacy ledger; at or after the floor, the retired pre-floor steps are not
 required for advancement). A state with no recorded `project_contract` whose stored
 `contract_version` has completed the floor window's declared vintage keeps
 `project_contract` unset; the adoption recorder writes no state when a retry records no new
-token, although a full `quickscale apply` run may still publish managed-file hashes. Pending,
+token and the stored `contract_version` already equals the derived completion scalar, although a
+full `quickscale apply` run may still publish managed-file hashes. Pending,
 shared enforcement, apply's post-write content gate and deploy's witness admission use that
 floor window, while read-only diagnostics such as `quickscale status` keep listing the
 all-steps window. A known `project_contract` below the direct-upgrade floor still refuses; a
 known value at or after the floor uses the floor window. When `project_contract` is unknown and
 the stored `contract_version` does not yet cover that vintage, the run uses the all-steps
 window: it records every individually proven step, leaves `project_contract` unset while any
-required obligation remains outstanding, mints no module vintage while the completion scalar
-does not cover the floor window, and reports those outstanding steps; once the full window
-completes, it advances `project_contract` like a legacy ledger. `quickscale deploy railway
+required obligation remains outstanding, and reports those outstanding steps; it mints no
+installed module vintage while the completion scalar sits at or above the floor without
+covering the floor window unless a known `project_contract` advances on that confirmation, and
+a stored scalar below the direct-upgrade floor lets a repaired confirmation that verifies every
+applicable project step record installed module vintage keys and complete the scalar. Once the
+full window completes, it advances `project_contract` like a legacy ledger.
+`quickscale deploy railway
 --confirm-contract-adoption` records the verified manual steps, the informational steps, and
 any package step the effective pin state proves; deploy
-writes no managed file or region, so those steps stay outstanding for the next apply or update.
+writes no managed file or region, so those steps stay outstanding for the next apply or update,
+except steps below the direct-upgrade floor, which retire from the enforcement window once the
+completion scalar covers it (`quickscale status` still lists them in the all-steps window).
 
 `--confirm-contract-adoption` lets a command proceed for that invocation while a manual check still
 fails: it records only the steps whose check passes, leaves every failing step unrecorded, and names

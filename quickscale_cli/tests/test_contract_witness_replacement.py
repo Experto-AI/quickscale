@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from collections.abc import Iterable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -47,6 +48,7 @@ from quickscale_cli.commands.contract_vintage import (
     record_contract_adoption,
     recorded_step_content_failures,
 )
+from quickscale_cli.commands._contract_vintage_tokens import project_step_version_key
 from quickscale_core.apply import LedgerManager, RecoveryLedger, ResumeCheckpoint
 from quickscale_core.manifest import load_project_contract_vintage
 from quickscale_core.project_state import ProjectStateManager
@@ -58,7 +60,25 @@ _BY_ID = {step.id: step for step in _DECLARATION.steps}
 _FINALIZER_STEP = _BY_ID["orgs-restore-finalizer-chain-order"]
 _KIT_STEP = _BY_ID["ui-kit-lockstep-adoption"]
 _NEW_IDS = (_FINALIZER_STEP.id, _KIT_STEP.id)
+_KIT_TOKEN = project_step_version_key(_KIT_STEP)
+_NEW_TOKENS = (project_step_version_key(_FINALIZER_STEP), _KIT_TOKEN)
 _OLD_IDS = (*_FINALIZER_STEP.supersedes, *_KIT_STEP.supersedes)
+
+
+def _assert_kit_absent(adopted: Iterable[str] | None) -> None:
+    """Reject either token form for the kit successor step."""
+    tokens = set(adopted or ())
+    assert _KIT_TOKEN not in tokens
+    assert _KIT_STEP.id not in tokens
+
+
+def _assert_new_absent(adopted: Iterable[str] | None) -> None:
+    """Reject either token form for both successor witnesses."""
+    tokens = set(adopted or ())
+    assert set(_NEW_IDS).isdisjoint(tokens)
+    assert set(_NEW_TOKENS).isdisjoint(tokens)
+
+
 _BASELINE_STEPS = tuple(
     step.id for step in _DECLARATION.steps if step.minimum <= "0.90.0"
 ) + tuple(
@@ -153,7 +173,7 @@ def test_already_adopted_project_records_successors_and_keeps_old_ids(
     assert state.project.project_contract == "0.91.0"
     adopted = set(state.project.adopted_contract_steps or ())
     assert set(_OLD_IDS) <= adopted
-    assert set(_NEW_IDS) <= adopted
+    assert set(_NEW_TOKENS) <= adopted
     state_bytes = (project / ".quickscale" / "state.yml").read_bytes()
 
     recorded_again = record_contract_adoption(state, project)
@@ -236,7 +256,7 @@ def test_stale_finalizer_and_kit_witnesses_stay_outstanding_after_adoption(
     assert set(_NEW_IDS) <= set(adoption.outstanding_steps)
     adopted = set(state.project.adopted_contract_steps or ())
     assert set(_OLD_IDS) <= adopted
-    assert set(_NEW_IDS).isdisjoint(adopted)
+    _assert_new_absent(adopted)
     assert state.project.project_contract == "0.90.0"
 
     # Removing the old v2 comment fails that superseded text check only; the
@@ -273,7 +293,7 @@ def test_kit_successor_rejects_disjoint_declared_pins_and_preserves_old_ids(
     assert stale is not None
     assert not stale.complete
     assert _KIT_STEP.id in {failure.step_id for failure in stale.failed_checks}
-    assert _KIT_STEP.id not in (state.project.adopted_contract_steps or ())
+    _assert_kit_absent(state.project.adopted_contract_steps)
     assert old_adopted <= set(state.project.adopted_contract_steps or ())
     assert state.project.project_contract == "0.90.0"
 
@@ -289,7 +309,7 @@ def test_kit_successor_rejects_disjoint_declared_pins_and_preserves_old_ids(
     assert prior_release is not None
     assert not prior_release.complete
     assert _KIT_STEP.id in {failure.step_id for failure in prior_release.failed_checks}
-    assert _KIT_STEP.id not in (state.project.adopted_contract_steps or ())
+    _assert_kit_absent(state.project.adopted_contract_steps)
     assert old_adopted <= set(state.project.adopted_contract_steps or ())
     assert state.project.project_contract == "0.90.0"
 
@@ -304,7 +324,7 @@ def test_kit_successor_rejects_disjoint_declared_pins_and_preserves_old_ids(
 
     assert matching is not None
     assert matching.complete
-    assert _KIT_STEP.id in (state.project.adopted_contract_steps or ())
+    assert _KIT_TOKEN in (state.project.adopted_contract_steps or ())
     assert old_adopted <= set(state.project.adopted_contract_steps or ())
     assert state.project.project_contract == "0.91.0"
 
@@ -331,8 +351,10 @@ def test_recorded_lockstep_proof_is_rechecked_before_vintage_completion(
     record_contract_adoption(state, project)
 
     assert state.project.project_contract == "0.90.0"
-    assert _KIT_STEP.id in (state.project.adopted_contract_steps or ())
+    assert state.project.contract_version == "0.90.0"
+    assert _KIT_TOKEN in (state.project.adopted_contract_steps or ())
     assert old_adopted <= set(state.project.adopted_contract_steps or ())
+    adopted_before_refusal = list(state.project.adopted_contract_steps or ())
 
     pending_target.write_text(pending_source, encoding="utf-8")
     pyproject_path.write_text(
@@ -346,14 +368,19 @@ def test_recorded_lockstep_proof_is_rechecked_before_vintage_completion(
     with pytest.raises(click.ClickException) as automatic_error:
         record_automatic_contract_adoption(state, project)
     assert "ui-kit-lockstep-adoption" in str(automatic_error.value)
+    assert state.project.contract_version == "0.90.0"
+    assert state.project.adopted_contract_steps == adopted_before_refusal
     with pytest.raises(click.ClickException) as confirmation_error:
         record_contract_adoption(state, project)
     assert "ui-kit-lockstep-adoption" in str(confirmation_error.value)
+    assert state.project.contract_version == "0.90.0"
+    assert state.project.adopted_contract_steps == adopted_before_refusal
 
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
     assert reloaded.project.project_contract == "0.90.0"
-    assert _KIT_STEP.id in (reloaded.project.adopted_contract_steps or ())
+    assert reloaded.project.contract_version == "0.90.0"
+    assert _KIT_TOKEN in (reloaded.project.adopted_contract_steps or ())
     assert old_adopted <= set(reloaded.project.adopted_contract_steps or ())
 
     pyproject_path.write_text(
@@ -366,7 +393,8 @@ def test_recorded_lockstep_proof_is_rechecked_before_vintage_completion(
     record_contract_adoption(state, project)
 
     assert state.project.project_contract == "0.91.0"
-    assert _KIT_STEP.id in (state.project.adopted_contract_steps or ())
+    assert state.project.contract_version == "0.91.0"
+    assert _KIT_TOKEN in (state.project.adopted_contract_steps or ())
     assert old_adopted <= set(state.project.adopted_contract_steps or ())
 
 
@@ -469,7 +497,7 @@ def test_plain_update_defers_a_root_pin_the_pending_sync_supplies(
     assert reloaded.project.project_contract == "0.91.0"
     adopted = set(reloaded.project.adopted_contract_steps or ())
     assert set(_OLD_IDS) <= adopted
-    assert set(_NEW_IDS) <= adopted
+    assert set(_NEW_TOKENS) <= adopted
 
 
 def test_plain_update_does_not_record_successor_when_sync_leaves_pin_missing(
@@ -490,7 +518,7 @@ def test_plain_update_does_not_record_successor_when_sync_leaves_pin_missing(
     assert reloaded is not None
     adopted = set(reloaded.project.adopted_contract_steps or ())
     assert set(_OLD_IDS) <= adopted
-    assert _KIT_STEP.id not in adopted
+    _assert_kit_absent(adopted)
     assert reloaded.project.project_contract == "0.90.0"
 
 
@@ -593,11 +621,11 @@ def test_apply_preflight_defers_pin_when_invocation_installs_a_supplier(
 
     _enforce_apply_contract_vintage_preflight(config_path, project, acknowledged=False)
     apply_automatic_contract_adoption(state, project)
-    assert _KIT_STEP.id not in (state.project.adopted_contract_steps or ())
+    _assert_kit_absent(state.project.adopted_contract_steps)
 
     _add_root_ui_pin(project)
     apply_automatic_contract_adoption(state, project)
-    assert _KIT_STEP.id in (state.project.adopted_contract_steps or ())
+    assert _KIT_TOKEN in (state.project.adopted_contract_steps or ())
     assert state.project.project_contract == "0.91.0"
 
 
@@ -696,7 +724,7 @@ def test_apply_refusing_explicit_wheelhouse_aborts_with_resume_pointer(
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
     assert tuple(reloaded.project.adopted_contract_steps or ()) == adopted_before
-    assert _KIT_STEP.id not in (reloaded.project.adopted_contract_steps or ())
+    _assert_kit_absent(reloaded.project.adopted_contract_steps)
     assert reloaded.project.project_contract == "0.90.0"
     assert (project / ".quickscale" / "state.yml").read_bytes() == state_bytes
 
@@ -783,7 +811,7 @@ def _patch_supplier_apply_entry(
         before = ProjectStateManager(project).load_state()
         assert before is not None
         observed["before_adopted"] = set(before.project.adopted_contract_steps or ())
-        assert _KIT_STEP.id not in observed["before_adopted"]
+        _assert_kit_absent(observed["before_adopted"])
         result = real_sync(output_path, qs_config)
         observed["sync_result"] = result
         return result
@@ -860,13 +888,13 @@ def test_apply_preflight_normalizes_required_modules_before_sync_gate(
     assert result.exit_code == 0, result.output
     assert cast(Mock, observed["prepare"]).call_count == 1
     assert observed["sync_result"] is True
-    assert _KIT_STEP.id not in observed["before_adopted"]
+    _assert_kit_absent(observed["before_adopted"])
     assert 'quickscale-ui = ">=0.91.0,<0.92.0"' in (
         project / "pyproject.toml"
     ).read_text(encoding="utf-8")
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
-    assert _KIT_STEP.id in (reloaded.project.adopted_contract_steps or ())
+    assert _KIT_TOKEN in (reloaded.project.adopted_contract_steps or ())
 
 
 def test_apply_kit_step_records_after_real_sync_with_implicit_wheelhouse(
@@ -895,14 +923,14 @@ def test_apply_kit_step_records_after_real_sync_with_implicit_wheelhouse(
     assert result.exit_code == 0, result.output
     assert cast(Mock, observed["prepare"]).call_count == 1
     assert observed["sync_result"] is True
-    assert _KIT_STEP.id not in observed["before_adopted"]
+    _assert_kit_absent(observed["before_adopted"])
     pyproject_text = (project / "pyproject.toml").read_text(encoding="utf-8")
     assert 'quickscale-ui = ">=0.91.0,<0.92.0"' in pyproject_text
     wheel_cache = project / ".quickscale" / "wheels"
     assert not list(wheel_cache.glob("quickscale_ui-*.whl"))
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
-    assert _KIT_STEP.id in (reloaded.project.adopted_contract_steps or ())
+    assert _KIT_TOKEN in (reloaded.project.adopted_contract_steps or ())
     assert reloaded.project.project_contract == "0.91.0"
 
 
@@ -970,8 +998,8 @@ def test_apply_checkpoint_past_sync_discard_restarts_sync_then_records(
 
     assert result.exit_code == 0, result.output
     assert observed["sync_result"] is True
-    assert _KIT_STEP.id not in observed["before_adopted"]
+    _assert_kit_absent(observed["before_adopted"])
     assert "quickscale-ui =" in (project / "pyproject.toml").read_text(encoding="utf-8")
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
-    assert _KIT_STEP.id in (reloaded.project.adopted_contract_steps or ())
+    assert _KIT_TOKEN in (reloaded.project.adopted_contract_steps or ())

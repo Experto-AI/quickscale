@@ -331,10 +331,10 @@ def _check_legacy_id_uniqueness(
     """Refuse one legacy id shared by any two split obligations.
 
     Project steps and module vintages share the one adopted-step
-    namespace (a recorded bare token credits by legacy id until slice
-    C), so the split loader refuses duplicate legacy names across both
-    entry kinds and across modules, regardless of release or derived
-    version key, through slices A-C.
+    namespace: C writers record release-keyed tokens, but qualifying
+    legacy aliases remain readable through the retained gate, so the
+    split loader refuses duplicate legacy names across both entry kinds
+    and modules, regardless of release or derived version key.
     """
     seen: set[str] = set()
     legacy_ids = [step.id for step in steps] + [
