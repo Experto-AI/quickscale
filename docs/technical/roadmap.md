@@ -248,7 +248,7 @@ Next ready work: QST48 (Track 1)
 | 1 | QST48 | yes: no open dependency | yes: no open dependency | task + vintage + staged apply recovery | clean review in queue | — |
 | 2 | QST45 | in progress in `quickscale-wt-track2` (dirty tree) | — | task + Listings views, sitemap and public-pages browser spec | clean review in queue | — |
 | 3 | QST39 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + Django and CLI media command tests | clean review in queue | — |
-| 4 | QST62 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | QST50 |
+| 4 | QST62 | no: QST50 | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | QST50 |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track. Restart its review from the merged prerequisite changes before resuming.
