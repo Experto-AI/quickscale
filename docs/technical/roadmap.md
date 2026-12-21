@@ -240,8 +240,8 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST49 | in progress in `quickscale-wt-track1` (dirty tree) | — | task + vintage + update journal tests | clean review in queue | — |
-| 2 | QST47 | in progress in `quickscale-wt-track2` (1 commits ahead) | — | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | — |
-| 3 | QST41 | in progress in `quickscale-wt-track3` (1 commits ahead) | no: user triage of the open findings | task + isolated Backups PostgreSQL drill and CLI resume tests | after a clean review of 5660ba89916c623bf305fed1343d7b5d6a25f373..HEAD, serialized queue | — |
+| 2 | QST47 | in progress in `quickscale-wt-track2` (2 commits ahead) | — | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | — |
+| 3 | QST41 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note c3439259c1fd2d5dc06f2fb7eefe75baee067127 | task + isolated Backups PostgreSQL drill and CLI resume tests | after a clean review of 5660ba89916c623bf305fed1343d7b5d6a25f373..HEAD, serialized queue | — |
 | 4 | QST62 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | QST50 |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
@@ -438,8 +438,8 @@ policy. The default threat model in Rules applies throughout.
   **Dependencies** Independent.
   **Sizing** Remaining work (declaration, close-out, re-review of the checkpoint delta) fits one Tier 2-full dispatch.
   **Gate** Task + `make check-module-conventions` and Blog/Billing settings tests.
-  **Progress** Checkpoint `7a343b76c487ea3dc920104a717f19756f3eab91` on `wt-track2`, not merged, red: project-contract-vintage hook — no compliant contract-evidence form exists pre-QST64 (substring and hash targets on embedded source fail the ownership decision; the hash form also rejects CRLF checkouts). Awaiting user triage: hold for QST64 or authorize an exception.
-  **Closure criteria** Ship only with scoped delivery evidence satisfying both the ownership decision and the vintage gate and accepting both Git checkout representations, or land the structured-evidence gate (QST64) first; then close per the done form (body/row/edges retired, sync, CHANGELOG line, audit census to 15 sites in 10 modules).
+  **Progress** Checkpoint `7a343b76c487ea3dc920104a717f19756f3eab91` on `wt-track2`, not merged, red: project-contract-vintage hook — no compliant contract-evidence form exists pre-QST64 (substring and hash targets on embedded source fail the ownership decision; the hash form also rejects CRLF checkouts). User triage (2026-12-21): defer — QST64 names this declaration as its first consumer; QST47 resumes when QST64's structured evidence lands.
+  **Closure criteria** Ship only with scoped delivery evidence satisfying both the ownership decision and the vintage gate and accepting both Git checkout representations, or land the structured-evidence gate (QST64) first (deferred there by user triage 2026-12-21); then close per the done form (body/row/edges retired, sync, CHANGELOG line, audit census to 15 sites in 10 modules).
   **Resume** Read `git log -1 7a343b76c487ea3dc920104a717f19756f3eab91` first. The next delivery reviews `5660ba89916c623bf305fed1343d7b5d6a25f373..HEAD` as one delta, checkpoint included.
   why → coherence `settings-reader-coercion-defaults` · guard 52
 
@@ -516,6 +516,7 @@ policy. The default threat model in Rules applies throughout.
   **Progress** Checkpoint `c3439259c1fd2d5dc06f2fb7eefe75baee067127` on `wt-track3`, not merged, red: blog vintage failure pre-existing on `v91` (focused suites green; the vintage hook requires a new adoption step for the backups persistence change).
   **Closure criteria** Independent review grades the stale-skipped bare-resume aggregate (partial, manual-reconciliation guidance, no dispatch) together with the sequential resume controls; declare the backups adoption step; merge only on a clean round with the task gate.
   **Resume** Read `git log -1 c3439259c1fd2d5dc06f2fb7eefe75baee067127` first. The next delivery reviews `5660ba89916c623bf305fed1343d7b5d6a25f373..HEAD` as one delta, checkpoint included.
+  **Triage (2026-12-21, user approved)** Keep the stale-skipped aggregate correction in the next review's closure criteria: the checkpoint already carries the fix, and only independent grading remains before merge.
   why → arch `dr-execute-receipts-after-effects`
 
 - [ ] **QST51 — Preserve unapplied options after a partial embed. Tier 2-full, Track 3.**
@@ -576,7 +577,7 @@ policy. The default threat model in Rules applies throughout.
 - [ ] **QST64 — Enforce structured evidence for new obligations. Tier 2-full, Track 4.**
   Before publication. **Scope** Teach the gate and reader to distinguish installed evidence, host actions and managed boundaries. Inspect every alternative. Grandfather historical predicates until an explicit successor exists.
   **Files** `scripts/_vintage_classes.py`, `scripts/contract_step_zones.py`, `quickscale_core/src/quickscale_core/contracts/_adoption_contains.py`, `quickscale_core/src/quickscale_core/data/project_contract.yml`, `scripts/test_check_project_contract_vintage.py`.
-  **Acceptance** Reject fresh embedded substring tests, raw settings sequences, commented commands and unmarked policy snippets. Accept scoped seal evidence, a verified kit call or managed region. A changed module without coverage still fails.
+  **Acceptance** Reject fresh embedded substring tests, raw settings sequences, commented commands and unmarked policy snippets. Accept scoped seal evidence, a verified kit call or managed region. A changed module without coverage still fails. QST47's blog/billing declaration steps are this gate's first consumer (deferred by user triage 2026-12-21): when structured evidence lands here, QST47's checkpoint `7a343b76c487ea3dc920104a717f19756f3eab91` on `wt-track2` declares its two steps with it and closes.
   **Dependencies** QST62, QST63.
   **Sizing** Trace declaration validation and reader parity before issuing successors.
   **Gate** Task + vintage + zone and negative declaration fixtures.
