@@ -199,7 +199,6 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST41 | Reconcile routed restore before issuing a receipt | 3 | — | Required |
 | QST63 | Prove installed module delivery before credit | 1 | QST31 | Required |
 | QST54 | Isolate missing Social relations inside tenant transactions | 3 | — | Required |
-| QST53 | Respect persisted publication state on partial saves | 4 | — | Required |
 | QST62 | Replace the local vintage history walk | 4 | QST50 | Required |
 | QST59 | Complete scalar reader enforcement across all modules | 2 | QST75, QST54 | Required |
 | QST51 | Preserve unapplied options after a partial embed | 3 | — | Required |
@@ -210,7 +209,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST66 | Prove the browser actually consumes analytics configuration | 1 | QST65 | Required |
 | QST60 | Move Storage inventory transaction scope into support | 2 | QST59 | Required |
 | QST67 | Check build integrations at owned boundaries | 1 | QST66 | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST49, QST50, QST31, QST41, QST62, QST47, QST63, QST58, QST51, QST54, QST64, QST75, QST52, QST59, QST65, QST53, QST19, QST60, QST66, QST67 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST49, QST50, QST31, QST41, QST62, QST47, QST63, QST58, QST51, QST54, QST64, QST75, QST52, QST59, QST65, QST19, QST60, QST66, QST67 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -218,7 +217,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 A dash means no open prerequisite. Each wave is a feasible set of concurrent deliveries, with no global barrier.
 Run one delivery per track, skip blocked work only after reordering and syncing, and serialize merges.
-Track 1 proceeds to finish update adoption and reject stale finalization, Track 2 proceeds to guard ordinary settings reads in Blog and Billing, Track 3 proceeds to reconcile routed restore before issuing a receipt, and Track 4 proceeds to respect persisted publication state on partial saves.
+Track 1 proceeds to finish update adoption and reject stale finalization, Track 2 proceeds to guard ordinary settings reads in Blog and Billing, Track 3 proceeds to reconcile routed restore before issuing a receipt, and Track 4 proceeds to replace the local vintage history walk.
 Run shared validation on the merged baseline.
 
 ### Track board
@@ -228,23 +227,23 @@ Run shared validation on the merged baseline.
 | 1 | — | QST49 → QST50 → QST31 → QST63 → QST65 → QST66 → QST67 → QST71 | QST72 |
 | 2 | — | QST47 → QST58 → QST75 → QST59 → QST60 | QST74 |
 | 3 | — | QST41 → QST54 → QST51 → QST52 | QST73 |
-| 4 | — | QST53 → QST62 → QST64 → QST19 | QST29 |
+| 4 | — | QST62 → QST64 → QST19 | QST29 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST49 → QST50 … QST71 ► QST72
 Track 2: — ► QST47 → QST58 … QST60 ► QST74
 Track 3: — ► QST41 → QST54 … QST52 ► QST73
-Track 4: — ► QST53 → QST62 … QST19 ► QST29
+Track 4: — ► QST62 → QST64 … QST19 ► QST29
 Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST49 | in progress in `quickscale-wt-track1` (dirty tree) | — | task + vintage + update journal tests | clean review in queue | — |
-| 2 | QST47 | in progress in `quickscale-wt-track2` (dirty tree) | — | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | — |
-| 3 | QST41 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + isolated Backups PostgreSQL drill and CLI resume tests | clean review in queue | — |
-| 4 | QST53 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + Orgs, Blog and Listings model tests | clean review in queue | — |
+| 1 | QST49 | in progress in `quickscale-wt-track1` (dirty tree) | yes: resume note 550953e7e | task + vintage + staged apply recovery | after a clean review of ecf316ecd..HEAD, serialized queue | — |
+| 2 | QST47 | in progress in `quickscale-wt-track2` (1 commits ahead) | — | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | — |
+| 3 | QST41 | in progress in `quickscale-wt-track3` (1 commits ahead) | — | task + isolated Backups PostgreSQL drill and CLI resume tests | clean review in queue | — |
+| 4 | QST62 | no: QST50 | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | QST50 |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track. Restart its review from the merged prerequisite changes before resuming.
@@ -262,7 +261,6 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 | QST41 | arch `dr-execute-receipts-after-effects` | 2-full | 3 | — | H |
 | QST63 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST31 | I |
 | QST54 | tech `social-missing-table-savepoint` | 2-full | 3 | — | I |
-| QST53 | tech `partial-save-publishes-markers` | 2-full | 4 | — | K |
 | QST62 | arch `upgrade-path-manual-ledger` | 2-full | 4 | QST50 | I |
 | QST59 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-fast | 2 | QST75, QST54 | J |
 | QST51 | tech `apply-partial-embed-advances-options` | 2-full | 3 | — | J |
@@ -273,7 +271,7 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 | QST66 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST65 | L |
 | QST60 | coherence `command-off-refusal-and-atomic` · gaps 99 | 2-full | 2 | QST59 | L |
 | QST67 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 1 | QST66 | M |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST49, QST50, QST31, QST41, QST62, QST47, QST63, QST58, QST51, QST54, QST64, QST75, QST52, QST59, QST65, QST53, QST19, QST60, QST66, QST67 | N |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST49, QST50, QST31, QST41, QST62, QST47, QST63, QST58, QST51, QST54, QST64, QST75, QST52, QST59, QST65, QST19, QST60, QST66, QST67 | N |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | O |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | O |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | O |
@@ -440,8 +438,11 @@ policy. The default threat model in Rules applies throughout.
   **Files** `scripts/module_conventions/_settings_reads.py`, `scripts/module_conventions/_settings_snapshots.py`, `quickscale_modules/blog/src/quickscale_modules_blog/services.py`, `quickscale_modules/blog/src/quickscale_modules_blog/checks.py`, `quickscale_modules/billing/src/quickscale_modules_billing/_settings.py`, `quickscale_modules/billing/src/quickscale_modules_billing/apps.py`.
   **Acceptance** Reproduce the 22 sites on the audit basis. Reject wrapped manifest scalars, accept direct values, derived operations and tuple copies. Keep startup rejection, upload limits and service types.
   **Dependencies** Independent.
-  **Sizing** Trace settings declarations and the existing snapshot rules before activation.
+  **Sizing** Remaining work (declaration, close-out, re-review of the checkpoint delta) fits one Tier 2-full dispatch.
   **Gate** Task + `make check-module-conventions` and Blog/Billing settings tests.
+  **Progress** Checkpoint `7a343b76c487ea3dc920104a717f19756f3eab91` on `wt-track2`, not merged, red: project-contract-vintage hook — no compliant contract-evidence form exists pre-QST64 (substring and hash targets on embedded source fail the ownership decision; the hash form also rejects CRLF checkouts). Awaiting user triage: hold for QST64 or authorize an exception.
+  **Closure criteria** Ship only with scoped delivery evidence satisfying both the ownership decision and the vintage gate and accepting both Git checkout representations, or land the structured-evidence gate (QST64) first; then close per the done form (body/row/edges retired, sync, CHANGELOG line, audit census to 15 sites in 10 modules).
+  **Resume** Read `git log -1 7a343b76c487ea3dc920104a717f19756f3eab91` first. The next delivery reviews `5660ba89916c623bf305fed1343d7b5d6a25f373..HEAD` as one delta, checkpoint included.
   why → coherence `settings-reader-coercion-defaults` · guard 52
 
 - [ ] **QST58 — Normalize Analytics, Auth and Backups flags. Tier 2-fast, Track 2.**
@@ -471,14 +472,7 @@ policy. The default threat model in Rules applies throughout.
   **Gate** Task + `make check-module-conventions` and module settings tests.
   why → coherence `settings-reader-coercion-defaults` · guard 52
 
-- [ ] **QST53 — Respect persisted publication state on partial saves. Tier 2-full, Track 4.**
-  Before publication. **Scope** Use persisted publication status when update_fields omits status. Keep real transitions and explicit field selections intact.
-  **Files** `quickscale_modules/orgs/src/quickscale_modules_orgs/models.py`, `quickscale_modules/blog/tests/test_models.py`, `quickscale_modules/listings/tests/test_models.py`.
-  **Acceptance** Price-only and excerpt-only saves with an unsaved status leave drafts without history and returning 404. Full publication and withdrawal still produce expected timestamps and 410.
-  **Dependencies** Independent.
-  **Sizing** Verify both subclasses and partial ORM writes.
-  **Gate** Task + Orgs, Blog and Listings model tests.
-  why → tech `partial-save-publishes-markers`
+- [x] **QST53 — Respect persisted publication state on partial saves. Tier 2-full, Track 4.**
 
 - [ ] **QST60 — Move Storage inventory transaction scope into support. Tier 2-full, Track 2.**
   Before publication. **Scope** Extract the provider-present transaction context into a sibling support module. Scan the entire public command file for inline atomic blocks.

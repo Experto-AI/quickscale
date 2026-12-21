@@ -276,6 +276,33 @@ class TestPostDetailView:
 
         assert response.status_code == 410
 
+    def test_post_detail_excerpt_save_with_unsaved_published_status_stays_404(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """An excerpt-only save with an unsaved status never marks a draft published."""
+        with blog_org_scope(system_org):
+            post = Post.objects.create(
+                title="Staged Publish Post",
+                author=author_user,
+                content="Draft content",
+                status="draft",
+                organization=system_org,
+            )
+            post.status = "published"
+            post.excerpt = "Edited excerpt"
+            post.save(update_fields=["excerpt"])
+            post.refresh_from_db()
+            assert post.status == "draft"
+            assert post.published_at is None
+            assert post.ever_published is False
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=[post.slug])
+            )
+
+        assert response.status_code == 404
+
     def test_post_detail_renamed_slug_redirects_permanently(
         self, client, author_user, system_org, blog_org_scope
     ):
