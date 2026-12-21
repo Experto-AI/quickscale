@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
 from typing import TypeVar, cast
@@ -783,6 +783,74 @@ def test_build_social_embeds_payload_uses_empty_state_for_missing_table(
     assert payload["total_embeds"] == 0
     assert payload["error"] is None
     assert cache.get(SOCIAL_EMBEDS_CACHE_KEY) is None
+
+
+@contextmanager
+def _missing_social_table(
+    model: type[SocialLink] | type[SocialEmbed],
+) -> Iterator[None]:
+    """Hide a Social table so its reads raise a real missing-relation error.
+
+    The rename commits before the caller enters ``org_scope`` and is restored
+    in ``finally`` whatever the caller observes, mirroring a database where
+    the module table was never migrated.
+    """
+    from django.db import connection
+
+    table_name = model._meta.db_table
+    hidden_name = f"{table_name}__hidden"
+    quote = connection.ops.quote_name
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"ALTER TABLE {quote(table_name)} RENAME TO {quote(hidden_name)}"
+        )
+    try:
+        yield
+    finally:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"ALTER TABLE {quote(hidden_name)} RENAME TO {quote(table_name)}"
+            )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_missing_social_link_table_inside_org_scope_returns_empty_and_stays_usable(
+    org,
+) -> None:
+    """A genuinely missing link relation degrades inside org_scope, leaving it usable."""
+    from quickscale_modules_orgs.current_org import org_scope
+    from quickscale_modules_orgs.models import Organization
+
+    cache.delete(SOCIAL_LINKS_CACHE_KEY)
+    cache.delete(_org_cache_key(SOCIAL_LINKS_CACHE_KEY, org.id))
+    with _missing_social_table(SocialLink), org_scope(org):
+        payload = build_social_link_tree_payload()
+
+        assert payload["status"] == SOCIAL_STATUS_EMPTY
+        assert payload["enabled"] is True
+        assert payload["links"] == []
+        assert payload["error"] is None
+        assert Organization.objects.filter(pk=org.pk).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_missing_social_embed_table_inside_org_scope_returns_empty_and_stays_usable(
+    org,
+) -> None:
+    """A genuinely missing embed relation degrades inside org_scope, leaving it usable."""
+    from quickscale_modules_orgs.current_org import org_scope
+    from quickscale_modules_orgs.models import Organization
+
+    cache.delete(SOCIAL_EMBEDS_CACHE_KEY)
+    cache.delete(_org_cache_key(SOCIAL_EMBEDS_CACHE_KEY, org.id))
+    with _missing_social_table(SocialEmbed), org_scope(org):
+        payload = build_social_embeds_payload()
+
+        assert payload["status"] == SOCIAL_STATUS_EMPTY
+        assert payload["enabled"] is True
+        assert payload["embeds"] == []
+        assert payload["error"] is None
+        assert Organization.objects.filter(pk=org.pk).exists()
 
 
 def test_build_social_payloads_report_missing_configuration_explicitly(
