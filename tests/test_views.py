@@ -539,6 +539,26 @@ class TestListingDetailView:
         assert response.status_code == 200
         assert "Second Listing" in response.content.decode()
 
+    def test_listing_detail_price_save_with_unsaved_published_status_stays_404(
+        self, client, listing_factory
+    ):
+        """A price-only save with an unsaved status never marks a draft published."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        listing = listing_factory(title="Staged Publish Listing", status="draft")
+        with org_scope(listing.organization):
+            listing.status = "published"
+            listing.price = Decimal("42.00")
+            listing.save(update_fields=["price"])
+            listing.refresh_from_db()
+            assert listing.status == "draft"
+            assert listing.published_at is None
+            assert listing.ever_published is False
+
+        response = client.get(reverse("concrete_listing_detail", args=[listing.slug]))
+
+        assert response.status_code == 404
+
     def test_listing_detail_partial_publish_keeps_the_410_after_timestamp_clear(
         self, client, listing_factory
     ):
