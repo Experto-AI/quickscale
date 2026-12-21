@@ -1062,6 +1062,8 @@ Orders 230–238, 241, 242, 244, 245 and 247–249 check text in embedded source
 
 **Guard 90 and migration.** Make the local vintage check reject a fresh embedded text target and accept a scoped structured manifest witness that proves the change. Where no such witness exists, extend the proof model before removing existing coverage. Issue successor IDs, preserve legacy credits and test a stale embed versus a sealed update. Do not edit historical predicates in place.
 
+**Progress.** QST63 delivered the sealed-delivery proof at update finalization for Forms: the final installed tree is compared with the re-resolved seal tag tree apart from the module pyproject lockstep-pin images, proven delivery settles the adopted Forms module failures at plain finalization (a confirming run still requires the declared witness), and divergence stays pending with upstream or override guidance; apply, deploy and status keep verifying the declared text witness until successors recast it. Successor steps carrying the proof for the remaining module-only orders stay with QST65; the vintage gate rejection of fresh embedded text targets stays with QST64.
+
 <a id="release-browser-required"></a>
 
 ### Item 12 — Fail a required lifecycle test when Chromium cannot start

@@ -192,7 +192,11 @@ def _read_index_text(project_path: Path, relative: str) -> str | None:
 
 
 def _tree_entry_map(project_path: Path, tree: str) -> dict[str, tuple[str, str]]:
-    """Return ``{path: (mode, object)}`` for a Git tree, excluding bytecode."""
+    """Return ``{path: (mode, object)}`` for a Git tree.
+
+    Tracked bytecode entries are included: callers that treat bytecode
+    as ownership-neutral filter them through their digest-input rule.
+    """
     listing = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
         ["git", "ls-tree", "-r", "-z", tree],  # noqa: S607
         cwd=project_path,
