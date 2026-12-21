@@ -235,15 +235,15 @@ Track 1: — ► QST49 → QST50 … QST71 ► QST72
 Track 2: — ► QST47 → QST58 … QST60 ► QST74
 Track 3: — ► QST41 → QST51 … QST52 ► QST73
 Track 4: — ► QST54 → QST62 … QST19 ► QST29
-Next ready work: QST49 (Track 1), QST54 (Track 4)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST49 | yes: no open dependency | — | task + vintage + update journal tests | clean review in queue | — |
+| 1 | QST49 | in progress in `quickscale-wt-track1` (dirty tree) | — | task + vintage + update journal tests | clean review in queue | — |
 | 2 | QST47 | in progress in `quickscale-wt-track2` (1 commits ahead) | — | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | — |
-| 3 | QST41 | in progress in `quickscale-wt-track3` (1 commits ahead) | no: user triage of the open findings | task + isolated Backups PostgreSQL drill and CLI resume tests | after a clean review of 5660ba89916c623bf305fed1343d7b5d6a25f373..HEAD, serialized queue | — |
-| 4 | QST54 | yes: no open dependency | — | Task + Social PostgreSQL integration | clean review in queue | — |
+| 3 | QST41 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note c3439259c1fd2d5dc06f2fb7eefe75baee067127 | task + isolated Backups PostgreSQL drill and CLI resume tests | after a clean review of 5660ba89916c623bf305fed1343d7b5d6a25f373..HEAD, serialized queue | — |
+| 4 | QST54 | in progress in `quickscale-wt-track4` (dirty tree) | — | Task + Social PostgreSQL integration | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track. Restart its review from the merged prerequisite changes before resuming.
@@ -518,6 +518,7 @@ policy. The default threat model in Rules applies throughout.
   **Progress** Checkpoint `c3439259c1fd2d5dc06f2fb7eefe75baee067127` on `wt-track3`, not merged, red: blog vintage failure pre-existing on `v91` (focused suites green; the vintage hook requires a new adoption step for the backups persistence change).
   **Closure criteria** Independent review grades the stale-skipped bare-resume aggregate (partial, manual-reconciliation guidance, no dispatch) together with the sequential resume controls; declare the backups adoption step; merge only on a clean round with the task gate.
   **Resume** Read `git log -1 c3439259c1fd2d5dc06f2fb7eefe75baee067127` first. The next delivery reviews `5660ba89916c623bf305fed1343d7b5d6a25f373..HEAD` as one delta, checkpoint included.
+  **Triage (2026-12-21, user approved)** Keep the stale-skipped aggregate correction in the next review's closure criteria: the checkpoint already carries the fix, and only independent grading remains before merge.
   why → arch `dr-execute-receipts-after-effects`
 
 - [ ] **QST51 — Preserve unapplied options after a partial embed. Tier 2-full, Track 3.**
