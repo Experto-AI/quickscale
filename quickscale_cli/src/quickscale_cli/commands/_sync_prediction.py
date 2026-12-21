@@ -261,7 +261,7 @@ def _load_embedded_modules(
             ) from error
         if manifest is None:
             raise _loader_errors.ManifestError(
-                f"Manifest file not found: {manifest_path}",
+                f"Embedded module manifest is missing: {manifest_path}",
                 module_name,
             )
         loaded.append((module_name, module_dependencies, manifest))
