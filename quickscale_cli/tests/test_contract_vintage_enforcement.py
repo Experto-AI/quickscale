@@ -1771,7 +1771,7 @@ def test_locked_apply_path_records_confirmation_on_no_delta(
 
     assert handle_delta.call_count == 1
     assert handle_delta.call_args.kwargs["has_pending_adoption"] is True
-    repair.assert_called_once_with(ctx)
+    repair.assert_called_once_with(ctx, defer_save=True)
     assert execute_locked.call_count == 0
     regenerate.assert_called_once_with(ctx, ["orgs"])
     reloaded = ProjectStateManager(tmp_path).load_state()

@@ -1208,10 +1208,111 @@ class TestExecuteDatabaseRestore:
         assert "db.example:5432/appdb" in message
         assert "run the documented read-only checks" in message
         assert "Do not re-run the restore." in message
+        assert "Keep deployment blocked" in message
+        assert "fix the failing" in message
+        assert "post-finalization" in message
         serialized = json.dumps(result, default=str)
         assert "system check output detail" not in serialized
         assert "system check exploded" not in serialized
         assert "secret" not in serialized
+
+    def test_relink_failure_keeps_completed_result_with_warning(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        """A failed checked relink after replacement is do-not-rerun evidence.
+
+        The typed relink error carries the executed result; the adapter
+        reports it completed with a ``restore_relink_failed`` warning so
+        routed resume skips the replacement instead of repeating it, and
+        the system check still runs.
+        """
+        from quickscale_core.dr_engine._restore import _RestoreRelinkFailedError
+
+        mock_orch, _, _ = _mock_orch_and_backups
+
+        def fake_restore(*_args: Any, **kwargs: Any) -> RestoreResult:
+            kwargs["guarded_connection_observer"](self._TARGET)
+            kwargs["post_restore"]()
+            raise _RestoreRelinkFailedError(
+                "The database restore completed and the database was "
+                "replaced, but the checked artifact relink after the "
+                "catalog rewind could not be proved. Keep deployment "
+                "blocked and reconcile by hand. Do not re-run the restore.",
+                result=RestoreResult(executed=True, dry_run=False, message="done"),
+            )
+
+        mock_orch.restore_backup_source.side_effect = fake_restore
+        with (
+            self._patch_target(),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(0, stdout="migrated"),
+            ),
+            patch("django.core.management.call_command") as call_command,
+        ):
+            result = execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
+        assert result["status"] == "completed"
+        assert result["restore_message"] == "done"
+        assert [w["code"] for w in result["warnings"]] == ["restore_relink_failed"]
+        message = result["warnings"][0]["message"]
+        assert "checked artifact relink" in message
+        assert "reconcile" in message
+        assert "Do not re-run the restore." in message
+        call_command.assert_called_once()
+        assert call_command.call_args.args[0] == "check"
+
+    def test_post_replacement_failure_keeps_completed_result_with_warning(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        """A typed post-replacement failure is do-not-rerun evidence.
+
+        The classification comes from the typed core error, not the
+        diagnostic text; the warning carries only the safe detail.
+        The restore did not finalize (the replay marker stays set), so
+        the finalized-only system check does not run and cannot emit
+        post-finalization guidance for an unfinished restore.
+        """
+        from quickscale_core.dr_engine._restore import _RestorePostReplacementError
+
+        mock_orch, _, _ = _mock_orch_and_backups
+
+        def fake_restore(*_args: Any, **kwargs: Any) -> RestoreResult:
+            kwargs["guarded_connection_observer"](self._TARGET)
+            kwargs["post_restore"]()
+            try:
+                raise RuntimeError("sentinel row detail secret@example.com")
+            except RuntimeError as cause:
+                raise _RestorePostReplacementError(
+                    "Post-restore forward migration failed for target "
+                    "db.example:5432/appdb (exit 1); "
+                    "raw diagnostics are withheld.",
+                    result=RestoreResult(executed=True, dry_run=False, message="done"),
+                ) from cause
+
+        mock_orch.restore_backup_source.side_effect = fake_restore
+        with (
+            self._patch_target(),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(0, stdout="migrated"),
+            ),
+            patch("django.core.management.call_command") as call_command,
+        ):
+            result = execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
+        assert result["status"] == "completed"
+        assert [w["code"] for w in result["warnings"]] == [
+            "restore_post_replacement_failed"
+        ]
+        message = result["warnings"][0]["message"]
+        assert "Post-restore forward migration failed" in message
+        assert "db.example:5432/appdb" in message
+        assert "Do not re-run the restore." in message
+        assert "sentinel" not in json.dumps(result, default=str)
+        assert "secret@example.com" not in json.dumps(result, default=str)
+        call_command.assert_not_called()
+        assert "did not finalize" in result["check_message"]
 
     def test_post_restore_target_reuses_the_restore_guarded_connection(self) -> None:
         mock_orch = MagicMock()

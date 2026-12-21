@@ -12,6 +12,7 @@ release-keyed token writing for a new module vintage.
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 
 import click
@@ -31,7 +32,7 @@ from quickscale_cli.commands.contract_vintage import (
     record_confirmed_adoption,
     record_contract_adoption,
 )
-from quickscale_core.manifest import parse_version_tuple
+from quickscale_core.manifest import ProjectContractStep, parse_version_tuple
 from quickscale_core.project_state import ProjectStateManager
 from quickscale_core.schema.state_schema import StateManager
 
@@ -335,8 +336,14 @@ def test_partial_confirmation_keeps_failing_witness_actionable_until_repair(
 
 def test_confirmed_adoption_does_not_mint_module_vintage_on_partial_absent_floor(
     tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Partial absent-floor completion records project steps without minting modules."""
+    """Partial absent-floor completion records project steps without minting modules.
+
+    Once the project marker is recorded, the next explicit confirmation
+    mints the outstanding module independently even though the scalar
+    still lags, and a further confirmation writes nothing.
+    """
     project = tmp_path / "example"
     project.mkdir()
     _write_declared_content_checks(
@@ -364,6 +371,7 @@ def test_confirmed_adoption_does_not_mint_module_vintage_on_partial_absent_floor
     StateManager(project).save(state)
 
     first = record_confirmed_adoption(project, operation="deploy")
+    assert "Outstanding installed modules: billing" in capsys.readouterr().out
     assert first.report == "0.91.0"
     assert first.written_state_bytes is not None
     assert first.state is not None
@@ -385,14 +393,568 @@ def test_confirmed_adoption_does_not_mint_module_vintage_on_partial_absent_floor
         for entry in cast(list[dict[str, object]], diagnostics["modules_behind"])
     ] == ["billing"]
     state_file = project / ".quickscale" / "state.yml"
-    state_bytes = state_file.read_bytes()
+    # The project is now recorded, so this confirmation handles the
+    # outstanding billing vintage independently of the lagging scalar.
     retry = record_confirmed_adoption(project, operation="deploy")
+    assert "Outstanding installed modules:" not in capsys.readouterr().out
     assert retry.report == "0.91.0"
-    assert retry.written_state_bytes is None
+    assert retry.written_state_bytes is not None
     assert retry.state is not None
-    assert billing_vintage_key not in (retry.state.project.adopted_contract_steps or ())
-    assert billing_vintage_id not in (retry.state.project.adopted_contract_steps or ())
+    assert billing_vintage_key in (retry.state.project.adopted_contract_steps or ())
+    assert retry.state.project.contract_version == "0.91.0"
+    assert retry.state.project.project_contract == "0.91.0"
+    diagnostics = check_contract_vintage(
+        retry.state.project.project_contract,
+        load_shipped_contract_manifests(("orgs", "billing")),
+        project_steps=_DECLARATION.steps,
+        adopted_steps=retry.state.project.adopted_contract_steps,
+        direct_upgrade_floor=_FLOOR,
+    )
+    assert diagnostics["modules_behind"] == []
+    minted_bytes = state_file.read_bytes()
+
+    repeat = record_confirmed_adoption(project, operation="deploy")
+    assert repeat.report == "0.91.0"
+    assert repeat.written_state_bytes is None
+    assert repeat.state is not None
+    assert state_file.read_bytes() == minted_bytes
+
+
+def test_confirmed_adoption_scalar_alone_does_not_mint_module_vintage(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A recorded marker and covering scalar never mint without verification.
+
+    Every project step except one failing manual step is recorded and the
+    scalar already covers the declared vintage, yet confirmation refuses
+    the billing credit, names the module with its recovery, and writes
+    nothing.
+    """
+    project = tmp_path / "example"
+    project.mkdir()
+    _write_declared_content_checks(project, package="example", modules=("billing",))
+    blocked = next(
+        step
+        for step in _DECLARATION.steps
+        if step.minimum == "0.91.0"
+        and step.step_class == "manual"
+        and step.content_check is not None
+        and not step.content_check.requires_modules
+    )
+    for content_target in blocked.content_check.targets:
+        target = project / content_target.path.replace("{package}", "example")
+        target.write_text("unproved content\n", encoding="utf-8")
+    vintages = _module_vintages(("billing",))
+    billing_vintage_key = module_vintage_version_key("billing", vintages["billing"])
+    base_tokens = [
+        project_step_version_key(step)
+        for step in _DECLARATION.steps
+        if step.id != blocked.id
+    ]
+    state = _state(
+        "0.91.0",
+        modules=("billing",),
+        adopted_steps=base_tokens,
+        contract_version="0.91.0",
+    )
+    StateManager(project).save(state)
+    state_file = project / ".quickscale" / "state.yml"
+    state_bytes = state_file.read_bytes()
+
+    result = record_confirmed_adoption(project, operation="deploy")
+
+    assert result.report == "0.91.0"
+    assert result.written_state_bytes is None
+    assert result.state is not None
+    adopted = result.state.project.adopted_contract_steps or []
+    assert billing_vintage_key not in adopted
+    assert vintages["billing"].id not in adopted
     assert state_file.read_bytes() == state_bytes
+    output = capsys.readouterr().out
+    assert "Outstanding installed modules: billing" in output
+    assert "Stripe webhook endpoint" in output
+    assert "--confirm-contract-adoption" in output
+    assert "nor the scalar on its own records an installed module" in output
+    diagnostics = check_contract_vintage(
+        result.state.project.project_contract,
+        load_shipped_contract_manifests(("billing",)),
+        project_steps=_DECLARATION.steps,
+        adopted_steps=adopted,
+        direct_upgrade_floor=_FLOOR,
+    )
+    assert [
+        entry["module"]
+        for entry in cast(list[dict[str, object]], diagnostics["modules_behind"])
+    ] == ["billing"]
+
+
+def test_confirmed_adoption_failing_recorded_witness_blocks_module_mint(
+    tmp_path: Path,
+) -> None:
+    """A recorded host witness that no longer verifies refuses the module mint.
+
+    The project marker is already recorded and every step is credited,
+    but one recorded manual target no longer carries its declared
+    change: confirmation refuses before writing the billing token or
+    advancing the scalar. Restoring the target lets the next
+    confirmation mint, and a repeat writes nothing.
+    """
+    project = tmp_path / "example"
+    project.mkdir()
+    _write_declared_content_checks(project, package="example", modules=("billing",))
+    witness = next(
+        step
+        for step in _DECLARATION.steps
+        if step.minimum == "0.91.0"
+        and step.step_class == "manual"
+        and step.content_check is not None
+        and not step.content_check.requires_modules
+        and all(
+            not target.path.startswith("modules/")
+            for target in step.content_check.targets
+        )
+    )
+    originals: dict[Path, str] = {}
+    for content_target in witness.content_check.targets:
+        target = project / content_target.path.replace("{package}", "example")
+        if target not in originals:
+            originals[target] = target.read_text(encoding="utf-8")
+            target.write_text("unproved content\n", encoding="utf-8")
+    vintages = _module_vintages(("billing",))
+    billing_vintage_key = module_vintage_version_key("billing", vintages["billing"])
+    base_tokens = [project_step_version_key(step) for step in _DECLARATION.steps]
+    state = _state(
+        "0.91.0",
+        modules=("billing",),
+        adopted_steps=base_tokens,
+        contract_version="0.90.0",
+    )
+    StateManager(project).save(state)
+    state_file = project / ".quickscale" / "state.yml"
+    state_bytes = state_file.read_bytes()
+
+    with pytest.raises(click.ClickException, match=witness.id) as excinfo:
+        record_confirmed_adoption(project, operation="deploy")
+    refusal = str(excinfo.value)
+    assert "Outstanding installed modules: billing" in refusal
+    assert "Stripe webhook endpoint" in refusal
+    assert state_file.read_bytes() == state_bytes
+    loaded = ProjectStateManager(project).load_state()
+    assert loaded is not None
+    assert billing_vintage_key not in (loaded.project.adopted_contract_steps or ())
+    assert loaded.project.contract_version == "0.90.0"
+
+    for target, text in originals.items():
+        target.write_text(text, encoding="utf-8")
+    repaired = record_confirmed_adoption(project, operation="deploy")
+    assert repaired.written_state_bytes is not None
+    assert repaired.state is not None
+    assert billing_vintage_key in (repaired.state.project.adopted_contract_steps or ())
+    assert repaired.state.project.contract_version == "0.91.0"
+    minted_bytes = state_file.read_bytes()
+
+    repeat = record_confirmed_adoption(project, operation="deploy")
+    assert repeat.written_state_bytes is None
+    assert state_file.read_bytes() == minted_bytes
+
+
+def _billing_recorded_project(tmp_path: Path) -> Path:
+    """Seed a recorded 0.91.0 project with billing installed but uncredited."""
+    project = tmp_path / "example"
+    project.mkdir()
+    _write_declared_content_checks(project, package="example", modules=("billing",))
+    tokens = [project_step_version_key(step) for step in _DECLARATION.steps]
+    state = _state(
+        "0.91.0",
+        modules=("billing",),
+        adopted_steps=tokens,
+        contract_version="0.90.0",
+    )
+    StateManager(project).save(state)
+    return project
+
+
+def _corrupt_step_target(project: Path, step_id: str) -> None:
+    step = next(entry for entry in _DECLARATION.steps if entry.id == step_id)
+    assert step.content_check is not None
+    for content_target in step.content_check.targets:
+        target = project / content_target.path.replace("{package}", "example")
+        target.write_text("stale recorded witness\n", encoding="utf-8")
+
+
+def test_confirmed_adoption_module_witness_refusal_names_module_recovery(
+    tmp_path: Path,
+) -> None:
+    """A failing recorded module witness refuses with the module recovery named."""
+    project = _billing_recorded_project(tmp_path)
+    _corrupt_step_target(project, "billing-webhook-provider-failure-classification")
+    state_file = project / ".quickscale" / "state.yml"
+    state_bytes = state_file.read_bytes()
+
+    with pytest.raises(
+        click.ClickException,
+        match="billing-webhook-provider-failure-classification",
+    ) as excinfo:
+        record_confirmed_adoption(project, operation="deploy")
+
+    refusal = str(excinfo.value)
+    assert "Outstanding installed modules: billing" in refusal
+    assert "Stripe webhook endpoint" in refusal
+    assert state_file.read_bytes() == state_bytes
+
+
+def test_confirming_admission_refusal_names_module_recovery(tmp_path: Path) -> None:
+    """Deploy admission refuses a stale module witness naming the module recovery."""
+    project = _billing_recorded_project(tmp_path)
+    _corrupt_step_target(project, "billing-webhook-provider-failure-classification")
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+
+    with pytest.raises(
+        click.ClickException,
+        match="billing-webhook-provider-failure-classification",
+    ) as excinfo:
+        enforce_contract_vintage(
+            state,
+            load_shipped_contract_manifests(("billing",)),
+            operation="deploy",
+            acknowledged=False,
+            confirming=True,
+            project_path=project,
+        )
+
+    refusal = str(excinfo.value)
+    assert "Outstanding installed modules: billing" in refusal
+    assert "Stripe webhook endpoint" in refusal
+
+
+def test_post_write_gate_refuses_stale_recorded_witness_before_suffix(
+    tmp_path: Path,
+) -> None:
+    """The pre-suffix apply gate refuses the witness the recorder would refuse."""
+    from quickscale_cli.commands import _context
+
+    project = _billing_recorded_project(tmp_path)
+    witness = next(
+        step
+        for step in _DECLARATION.steps
+        if step.minimum == "0.91.0"
+        and step.step_class == "manual"
+        and step.content_check is not None
+        and not step.content_check.requires_modules
+        and all(
+            not target.path.startswith("modules/")
+            for target in step.content_check.targets
+        )
+    )
+    _corrupt_step_target(project, witness.id)
+    ctx = SimpleNamespace(output_path=project, confirm_contract_adoption=True)
+
+    with pytest.raises(click.ClickException, match=witness.id) as excinfo:
+        _context._enforce_post_write_adoption(ctx)
+
+    refusal = str(excinfo.value)
+    assert "Outstanding installed modules: billing" in refusal
+    assert "Stripe webhook endpoint" in refusal
+
+
+def test_confirmed_adoption_lockstep_refusal_names_module_recovery(
+    tmp_path: Path,
+) -> None:
+    """A broken recorded lockstep proof refuses naming the pending module."""
+    project = _billing_recorded_project(tmp_path)
+    pyproject = project / "pyproject.toml"
+    lines = pyproject.read_text(encoding="utf-8").splitlines()
+    pyproject.write_text(
+        "\n".join(
+            'quickscale-ui = ">=0.90.0,<0.91.0"'
+            if line.startswith("quickscale-ui")
+            else line
+            for line in lines
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    state_file = project / ".quickscale" / "state.yml"
+    state_bytes = state_file.read_bytes()
+
+    with pytest.raises(
+        click.ClickException, match="ui-kit-lockstep-adoption"
+    ) as excinfo:
+        record_confirmed_adoption(project, operation="deploy")
+
+    refusal = str(excinfo.value)
+    assert "Outstanding installed modules: billing" in refusal
+    assert "Stripe webhook endpoint" in refusal
+    assert state_file.read_bytes() == state_bytes
+
+
+def _host_witness_step(exclude: str = "") -> ProjectContractStep:
+    return next(
+        step
+        for step in _DECLARATION.steps
+        if step.minimum == "0.91.0"
+        and step.step_class == "manual"
+        and step.content_check is not None
+        and not step.content_check.requires_modules
+        and step.id != exclude
+        and all(
+            not target.path.startswith("modules/")
+            for target in step.content_check.targets
+        )
+    )
+
+
+def test_post_write_gate_partial_confirmation_proceeds_without_mint(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A confirmation that cannot complete keeps its partial path at the gate.
+
+    One unrecorded manual step still fails, so the recorder would leave
+    billing outstanding and proceed; the pre-suffix gate must not abort
+    on the stale recorded witness in that posture.
+    """
+    from quickscale_cli.commands import _context
+
+    project = _billing_recorded_project(tmp_path)
+    recorded_witness = _host_witness_step()
+    _corrupt_step_target(project, recorded_witness.id)
+    unrecorded = _host_witness_step(exclude=recorded_witness.id)
+    _corrupt_step_target(project, unrecorded.id)
+    loaded = ProjectStateManager(project).load_state()
+    assert loaded is not None
+    loaded.project.adopted_contract_steps = [
+        token
+        for token in (loaded.project.adopted_contract_steps or ())
+        if token != project_step_version_key(unrecorded)
+    ]
+    StateManager(project).save(loaded)
+    state_file = project / ".quickscale" / "state.yml"
+    state_bytes = state_file.read_bytes()
+    ctx = SimpleNamespace(output_path=project, confirm_contract_adoption=True)
+
+    _context._enforce_post_write_adoption(ctx)
+
+    result = record_confirmed_adoption(project, operation="deploy")
+    output = capsys.readouterr().out
+    assert "Outstanding installed modules: billing" in output
+    assert result.state is not None
+    billing_key = module_vintage_version_key(
+        "billing", _module_vintages(("billing",))["billing"]
+    )
+    assert billing_key not in (result.state.project.adopted_contract_steps or ())
+    assert state_file.read_bytes() == state_bytes
+
+
+def test_post_write_gate_plain_run_ignores_module_mint_witness_check(
+    tmp_path: Path,
+) -> None:
+    """A plain run cannot mint, so the mint witness check stays off."""
+    from quickscale_cli.commands import _context
+
+    project = _billing_recorded_project(tmp_path)
+    witness = _host_witness_step()
+    _corrupt_step_target(project, witness.id)
+
+    _context._enforce_post_write_adoption(SimpleNamespace(output_path=project))
+
+
+def _break_ui_pin(project: Path) -> None:
+    pyproject = project / "pyproject.toml"
+    lines = pyproject.read_text(encoding="utf-8").splitlines()
+    pyproject.write_text(
+        "\n".join(
+            'quickscale-ui = ">=0.90.0,<0.91.0"'
+            if line.startswith("quickscale-ui")
+            else line
+            for line in lines
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+
+def test_locked_apply_admission_lockstep_refusal_names_module_recovery(
+    tmp_path: Path,
+) -> None:
+    """Locked apply admission names the pending module on its lockstep refusal."""
+    from quickscale_cli.commands._context_contract import (
+        _refuse_unrepaired_recorded_evidence,
+    )
+
+    project = _billing_recorded_project(tmp_path)
+    _break_ui_pin(project)
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+
+    with pytest.raises(
+        click.ClickException, match="ui-kit-lockstep-adoption"
+    ) as excinfo:
+        _refuse_unrepaired_recorded_evidence(
+            state,
+            project,
+            configured_modules=("billing",),
+            install_pending=False,
+            discard_recovery=False,
+            acknowledged=False,
+            confirming=True,
+            dep_sync_pending=False,
+            resume_from_start=True,
+        )
+
+    refusal = str(excinfo.value)
+    assert "Outstanding installed modules: billing" in refusal
+    assert "Stripe webhook endpoint" in refusal
+
+
+def test_lock_repair_package_refusal_names_module_recovery_on_confirmation(
+    tmp_path: Path,
+) -> None:
+    """The approved-lock-repair refusal names the pending module when confirming."""
+    from quickscale_cli.commands.deployment_commands import (
+        _verify_package_proof_after_lock_repair,
+    )
+
+    project = _billing_recorded_project(tmp_path)
+    _break_ui_pin(project)
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+
+    with pytest.raises(click.ClickException) as excinfo:
+        _verify_package_proof_after_lock_repair(
+            state, project, acknowledged=False, confirming=True
+        )
+
+    refusal = str(excinfo.value)
+    assert "Outstanding installed modules: billing" in refusal
+    assert "Stripe webhook endpoint" in refusal
+
+
+def test_adoption_only_refusal_leaves_state_byte_identical(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A refusing adoption-only confirmation publishes no wiring hashes."""
+    from quickscale_cli.commands import _context
+
+    project = _billing_recorded_project(tmp_path)
+    witness = _host_witness_step()
+    _corrupt_step_target(project, witness.id)
+    loaded = ProjectStateManager(project).load_state()
+    assert loaded is not None
+    ctx = SimpleNamespace(
+        output_path=project,
+        existing_state=loaded,
+        confirm_contract_adoption=True,
+        acknowledge_contract_vintage=False,
+    )
+    monkeypatch.setattr(
+        _context,
+        "_regenerate_managed_wiring_for_apply",
+        lambda *_args, **_kwargs: True,
+    )
+    state_file = project / ".quickscale" / "state.yml"
+    state_bytes = state_file.read_bytes()
+
+    with pytest.raises(click.ClickException, match=witness.id) as excinfo:
+        _context._regenerate_and_record_adoption(ctx, automatic=False)
+
+    assert "Stripe webhook endpoint" in str(excinfo.value)
+    assert state_file.read_bytes() == state_bytes
+
+
+def test_update_finalize_gate_routes_mint_refusal_through_journal_recovery(
+    tmp_path: Path,
+) -> None:
+    """A confirming update's mint refusal carries journal-aware recovery."""
+    from quickscale_cli.commands._module_update_finalize import (
+        _enforce_finalize_adoption_gate,
+    )
+
+    project = _billing_recorded_project(tmp_path)
+    witness = _host_witness_step()
+    _corrupt_step_target(project, witness.id)
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+
+    # A plain update never mints, so the gate admits it unchanged.
+    _enforce_finalize_adoption_gate(project, state, confirm_contract_adoption=False)
+
+    with pytest.raises(click.ClickException, match=witness.id) as excinfo:
+        _enforce_finalize_adoption_gate(project, state, confirm_contract_adoption=True)
+
+    refusal = str(excinfo.value)
+    assert "Outstanding installed modules: billing" in refusal
+    assert "Stripe webhook endpoint" in refusal
+    assert "reconcile manually" in refusal
+
+
+def test_deferred_provenance_repair_publishes_only_after_mint_gate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A refusing confirmation publishes neither provenance nor hashes."""
+    from quickscale_cli.commands import _context
+
+    project = _billing_recorded_project(tmp_path)
+    witness = _host_witness_step()
+    originals: dict[Path, str] = {}
+    for content_target in witness.content_check.targets:  # type: ignore[union-attr]
+        target = project / content_target.path.replace("{package}", "example")
+        if target not in originals:
+            originals[target] = target.read_text(encoding="utf-8")
+            target.write_text("stale recorded witness\n", encoding="utf-8")
+    loaded = ProjectStateManager(project).load_state()
+    assert loaded is not None
+    loaded.modules["billing"].commit_sha = None
+    StateManager(project).save(loaded)
+    state_file = project / ".quickscale" / "state.yml"
+    state_bytes = state_file.read_bytes()
+    monkeypatch.setattr(
+        _context._module_provenance,
+        "find_local_module_ref",
+        lambda *_args, **_kwargs: ("b" * 40, ""),
+    )
+    monkeypatch.setattr(
+        _context._loader,
+        "get_manifest_for_module",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        _context._config,
+        "_verify_desired_config_unchanged",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        _context,
+        "_regenerate_managed_wiring_for_apply",
+        lambda *_args, **_kwargs: True,
+    )
+    ctx = SimpleNamespace(
+        output_path=project,
+        existing_state=loaded,
+        delta=SimpleNamespace(has_changes=False),
+        confirm_contract_adoption=True,
+        acknowledge_contract_vintage=False,
+    )
+
+    _context._attempt_provenance_repair_if_needed(ctx, defer_save=True)
+    assert loaded.modules["billing"].commit_sha == "b" * 40
+    assert state_file.read_bytes() == state_bytes
+
+    with pytest.raises(click.ClickException, match=witness.id):
+        _context._regenerate_and_record_adoption(ctx, automatic=False)
+    assert state_file.read_bytes() == state_bytes
+
+    for target, text in originals.items():
+        target.write_text(text, encoding="utf-8")
+    _context._regenerate_and_record_adoption(ctx, automatic=False)
+    saved = ProjectStateManager(project).load_state()
+    assert saved is not None
+    assert saved.modules["billing"].commit_sha == "b" * 40
+    assert saved.modules["billing"].version == loaded.modules["billing"].version
 
 
 def test_covering_completion_scalar_retires_actionable_pre_floor_gap(

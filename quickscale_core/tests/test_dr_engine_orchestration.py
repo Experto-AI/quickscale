@@ -2083,6 +2083,57 @@ class TestReportsAndProvenance:
         assert report["sidecar_payload_errors"] == {"bad.json": "bad json"}
         assert load.call_count == 2
 
+    def test_report_verification_absence_classification(self, tmp_path: Path) -> None:
+        """Genuine verification absence is empty; recorded absence errors."""
+        from quickscale_core.dr_engine._errors import BackupSidecarNotFoundError
+
+        artifact = _artifact(local_path=str(tmp_path / "dump.json"), status="ready")
+        filename = "promotion-verification.json"
+
+        def _build(snapshot: object) -> dict[str, object]:
+            with (
+                patch(
+                    "quickscale_core.dr_engine._report"
+                    "._build_snapshot_full_backup_contract",
+                    return_value={"status": "complete"},
+                ),
+                patch(
+                    "quickscale_core.dr_engine._sidecar._load_snapshot_sidecar_payload",
+                    side_effect=BackupSidecarNotFoundError(
+                        f"Snapshot sidecar not found: {filename}"
+                    ),
+                ),
+            ):
+                return _report.build_backup_snapshot_report(
+                    snapshot,
+                    now=_NOW,
+                    sidecar_payloads=(filename,),
+                )
+
+        absent_snapshot = _snapshot(
+            status="ready",
+            local_root_path=str(tmp_path),
+            authoritative_dump=artifact,
+            child_descriptors_json={"sidecars": {}},
+        )
+        absent = _build(absent_snapshot)
+        assert filename not in absent["sidecar_payloads"]
+        assert filename not in absent["sidecar_payload_errors"]
+
+        recorded_snapshot = _snapshot(
+            status="ready",
+            local_root_path=str(tmp_path),
+            authoritative_dump=artifact,
+            child_descriptors_json={
+                "sidecars": {filename: {"checksum_sha256": "recorded-checksum"}}
+            },
+        )
+        recorded = _build(recorded_snapshot)
+        assert filename not in recorded["sidecar_payloads"]
+        assert (
+            "recorded local generation" in recorded["sidecar_payload_errors"][filename]
+        )
+
     def test_report_wrapper_resolves_snapshot_and_preserves_call_contract(self) -> None:
         snapshot = _snapshot()
         with (

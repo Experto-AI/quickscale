@@ -302,7 +302,9 @@ def _enforce_finalize_adoption_gate(
                 state, project_path, lockstep_only=True
             )
             return
-        _enforce_recorded_adoption_content_for_state(state, project_path)
+        _enforce_recorded_adoption_content_for_state(
+            state, project_path, check_module_mint=confirm_contract_adoption
+        )
     except _RecordedEvidenceError as error:
         reset_restore = (
             "git reset --mixed <pre_update_head> (the commit recorded in "

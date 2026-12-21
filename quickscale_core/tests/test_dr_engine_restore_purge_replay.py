@@ -302,6 +302,46 @@ def test_execute_restore_reapplies_the_recorded_purges_after_pg_restore(
     assert "purge_history_reapplied" in {warning.code for warning in result.warnings}
 
 
+def test_replay_failure_after_replacement_never_claims_reapplied(
+    tmp_path: Path,
+) -> None:
+    """A failed re-applier binds the typed error without success evidence.
+
+    The replacement happened, so the error is the typed
+    post-replacement type; but the replay it describes never
+    succeeded, so no ``purge_history_reapplied`` warning rides the
+    result, and the arbitrary exception text stays on the chain only.
+    """
+    history = (_record(),)
+    reapply = MagicMock(
+        side_effect=ValueError("sentinel row secret@example.com detail")
+    )
+    with (
+        _patched_restore(
+            tmp_path,
+            decisions=[_decision(history), _decision(history)],
+            result=RestoreResult(executed=True, dry_run=False, message="done"),
+            reapply=reapply,
+        ),
+        pytest.raises(_restore._RestorePostReplacementError) as raised,
+    ):
+        _restore._execute_restore_for_resolved_source(
+            _restore_source(tmp_path),
+            confirmation="dump",
+            dry_run=False,
+            allow_production=False,
+            shell_runner=None,
+            recovery_point=NOW,
+        )
+
+    assert "sentinel" not in str(raised.value)
+    assert raised.value.result.executed is True
+    assert "purge_history_reapplied" not in {
+        warning.code for warning in raised.value.result.warnings
+    }
+    assert isinstance(raised.value.__cause__, ValueError)
+
+
 def test_execute_restore_merges_both_history_reads(tmp_path: Path) -> None:
     first = _record()
     second = _record()

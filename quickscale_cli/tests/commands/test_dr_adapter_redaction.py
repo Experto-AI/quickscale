@@ -11,7 +11,11 @@ from unittest.mock import patch
 import click
 import pytest
 
-from quickscale_cli.commands._dr_adapter import _call_adapter
+from quickscale_cli.commands._dr_adapter import (
+    _PostReplacementAdapterFailure,
+    _UnconfirmedAdapterOutcome,
+    _call_adapter,
+)
 from quickscale_core.runtime import SAFE_DR_ERROR_MARKER
 
 
@@ -489,3 +493,144 @@ def test_call_adapter_renders_a_withheld_identity_frame() -> None:
 
     assert "identity withheld" in str(caught.value)
     assert "postgresql://" not in str(caught.value)
+
+
+def test_call_adapter_lost_database_response_is_unconfirmed_outcome() -> None:
+    """An unframed database-restore bridge death reads as a lost outcome.
+
+    The child may have replaced the database and died before its
+    response arrived, so the failure must be distinguishable from a
+    framed pre-effect refusal at the CLI surface.
+    """
+    completed = CompletedProcess(args=[], returncode=-15, stdout="", stderr="Killed")
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_adapter.subprocess.run",
+            return_value=completed,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._project_manager"
+            ".get_backend_container_name",
+            return_value="backend",
+        ),
+    ):
+        with pytest.raises(_UnconfirmedAdapterOutcome):
+            _call_adapter("execute_database_restore")
+        with pytest.raises(click.ClickException) as caught:
+            _call_adapter("capture_snapshot")
+
+    assert not isinstance(caught.value, _UnconfirmedAdapterOutcome)
+    assert "raw diagnostics are withheld" in str(caught.value)
+
+    unreadable = CompletedProcess(
+        args=[], returncode=0, stdout="startup noise\nnot json", stderr=""
+    )
+    with (
+        patch(
+            "quickscale_cli.commands._dr_adapter.subprocess.run",
+            return_value=unreadable,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._project_manager"
+            ".get_backend_container_name",
+            return_value="backend",
+        ),
+    ):
+        with pytest.raises(_UnconfirmedAdapterOutcome):
+            _call_adapter("execute_database_restore")
+        with pytest.raises(click.ClickException) as caught_zero:
+            _call_adapter("capture_snapshot")
+
+    assert not isinstance(caught_zero.value, _UnconfirmedAdapterOutcome)
+    assert "invalid JSON" in str(caught_zero.value)
+
+    empty = CompletedProcess(args=[], returncode=0, stdout="{}", stderr="")
+    with (
+        patch(
+            "quickscale_cli.commands._dr_adapter.subprocess.run",
+            return_value=empty,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._project_manager"
+            ".get_backend_container_name",
+            return_value="backend",
+        ),
+    ):
+        with pytest.raises(_UnconfirmedAdapterOutcome):
+            _call_adapter("execute_database_restore")
+        assert _call_adapter("capture_snapshot") == {}
+
+
+def test_call_adapter_framed_post_replacement_failure_is_unconfirmed() -> None:
+    """A framed post-replacement migration failure carries completed effects.
+
+    The forward migration runs after pg_restore replaced the database,
+    so its authored failure is do-not-rerun evidence, unlike a framed
+    pre-effect refusal which stays an ordinary retryable failure.
+    """
+    raw = "CommandError: " + _frame(
+        "DR adapter 'execute_database_restore' failed: "
+        "Post-restore forward migration failed for target db (exit 1); "
+        "raw diagnostics are withheld."
+    )
+    completed = CompletedProcess(args=[], returncode=1, stdout="", stderr=raw)
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_adapter.subprocess.run",
+            return_value=completed,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._project_manager"
+            ".get_backend_container_name",
+            return_value="backend",
+        ),
+    ):
+        with pytest.raises(_PostReplacementAdapterFailure) as caught:
+            _call_adapter("execute_database_restore")
+
+    assert "Post-restore forward migration failed" in str(caught.value)
+
+
+def test_call_adapter_framed_uncertain_and_pre_effect_classification() -> None:
+    """pg_restore failure is uncertain; a pre-effect refusal stays retryable."""
+    cases = [
+        (
+            "Database restore failed for target db from recovery point snap: "
+            "connection dropped",
+            _UnconfirmedAdapterOutcome,
+        ),
+        (
+            "Unable to launch the post-restore forward migration for target db; "
+            "check the runtime's Python and PostgreSQL tooling.",
+            _PostReplacementAdapterFailure,
+        ),
+        (
+            "Restore blocked because the catalog snapshot is not ready to restore.",
+            click.ClickException,
+        ),
+    ]
+    for core_message, expected_type in cases:
+        raw = "CommandError: " + _frame(
+            f"DR adapter 'execute_database_restore' failed: {core_message}"
+        )
+        completed = CompletedProcess(args=[], returncode=1, stdout="", stderr=raw)
+        with (
+            patch(
+                "quickscale_cli.commands._dr_adapter.subprocess.run",
+                return_value=completed,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._project_manager"
+                ".get_backend_container_name",
+                return_value="backend",
+            ),
+            pytest.raises(expected_type) as caught,
+        ):
+            _call_adapter("execute_database_restore")
+        if expected_type is click.ClickException:
+            assert not isinstance(
+                caught.value,
+                (_UnconfirmedAdapterOutcome, _PostReplacementAdapterFailure),
+            )

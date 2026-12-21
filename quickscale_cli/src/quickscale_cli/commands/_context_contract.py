@@ -23,6 +23,7 @@ import quickscale_core.schema.delta as _delta
 import quickscale_core.schema.state_schema as _state_schema
 from quickscale_cli.commands._contract_vintage_support import (
     _format_adopted_check_failures,
+    _pending_module_recovery_lines,
     adoption_window_steps,
     applied_mechanical_step_classes,
     contract_token_credit,
@@ -531,7 +532,14 @@ def _refuse_unrepaired_recorded_evidence(
         dep_sync_pending=dep_sync_pending,
     )
     if lockstep_failures:
-        raise click.ClickException(_format_adopted_check_failures(lockstep_failures))
+        raise click.ClickException(
+            "\n".join(
+                [
+                    _format_adopted_check_failures(lockstep_failures),
+                    *_pending_module_recovery_lines(credit, state.modules),
+                ]
+            )
+        )
     if acknowledged and not confirming:
         return
     _unadopted_failures, failures = confirmed_content_failures(
@@ -556,13 +564,27 @@ def _refuse_unrepaired_recorded_evidence(
             )
         )
     if failures:
-        raise click.ClickException(_format_adopted_check_failures(failures))
+        raise click.ClickException(
+            "\n".join(
+                [
+                    _format_adopted_check_failures(failures),
+                    *_pending_module_recovery_lines(credit, state.modules),
+                ]
+            )
+        )
     if not install_pending and not lock_absent_by_skip(output_path):
         package_failures = recorded_package_proof_failures(
             window_steps, output_path, adopted_steps=credited
         )
         if package_failures:
-            raise click.ClickException(_format_adopted_check_failures(package_failures))
+            raise click.ClickException(
+                "\n".join(
+                    [
+                        _format_adopted_check_failures(package_failures),
+                        *_pending_module_recovery_lines(credit, state.modules),
+                    ]
+                )
+            )
 
 
 def _enforce_apply_contract_vintage_preflight(
