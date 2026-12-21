@@ -237,7 +237,7 @@ Next ready work: none ready
 | 1 | QST63 | in progress in `quickscale-wt-track1` (dirty tree) | — | task + vintage + sealed Forms update fixtures | clean review in queue | — |
 | 2 | QST47 | in progress in `quickscale-wt-track2` (1 commits ahead) | no: blocked by QST64 (defer whole delivery) | task + `make check-module-conventions` and Blog/Billing settings tests | after a clean review of afec8a10c..HEAD, serialized queue | QST64 |
 | 3 | QST52 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + simulated Railway status matrix | clean review in queue | — |
-| 4 | QST64 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | QST63 |
+| 4 | QST64 | no: QST63 | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | QST63 |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track. Restart its review from the merged prerequisite changes before resuming.
