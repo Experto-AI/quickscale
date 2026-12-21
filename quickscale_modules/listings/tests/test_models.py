@@ -198,6 +198,67 @@ class TestAbstractListingViaConcreteModel:
         assert listing.slug_history == []
         assert listing.price == Decimal("42.00")
 
+    def test_price_only_save_with_unsaved_published_status_keeps_draft_markers(
+        self, listing_factory
+    ):
+        """A price-only save never publishes through a staged status."""
+        listing = listing_factory(title="Staged Publish", status="draft")
+        listing.status = "published"
+        listing.published_at = timezone.now()
+        listing.price = Decimal("42.00")
+
+        listing.save(update_fields=["price"])
+        listing.refresh_from_db()
+
+        assert listing.status == "draft"
+        assert listing.published_at is None
+        assert listing.ever_published is False
+        assert listing.price == Decimal("42.00")
+
+        listing.status = "published"
+        listing.save()
+        listing.refresh_from_db()
+
+        assert listing.status == "published"
+        assert listing.published_at is not None
+        assert listing.ever_published is True
+
+    def test_status_only_republication_keeps_the_stored_published_at(
+        self, listing_factory
+    ):
+        """A status-only republication never restamps the first publication."""
+        listing = listing_factory(title="Republication", status="published")
+        published_at = listing.published_at
+        assert published_at is not None
+        listing.status = "draft"
+        listing.save()
+        listing.published_at = None
+        listing.status = "published"
+        listing.save(update_fields=["status"])
+        listing.refresh_from_db()
+
+        assert listing.status == "published"
+        assert listing.published_at == published_at
+        assert listing.ever_published is True
+
+    def test_price_only_save_with_unsaved_withdrawal_keeps_published_markers(
+        self, listing_factory
+    ):
+        """A price-only save never withdraws through a staged status."""
+        listing = listing_factory(title="Staged Withdrawal", status="published")
+        published_at = listing.published_at
+        assert published_at is not None
+        listing.status = "draft"
+        listing.price = Decimal("42.00")
+
+        listing.save(update_fields=["price"])
+        listing.refresh_from_db()
+
+        assert listing.status == "published"
+        assert listing.published_at == published_at
+        assert listing.ever_published is True
+        assert listing.price == Decimal("42.00")
+
     def test_empty_update_fields_remains_a_noop(self, listing_factory):
         """An empty update_fields keeps Django's no-op and leaves the row alone."""
         listing = listing_factory(title="No Op")

@@ -470,6 +470,91 @@ class TestPost:
         assert post.content == "Original content"
         assert post.excerpt == "Original content"
 
+    def test_excerpt_only_save_with_unsaved_published_status_keeps_draft_markers(
+        self, author_user, org, blog_org_scope
+    ):
+        """An excerpt-only save never publishes through a staged status."""
+        with blog_org_scope(org):
+            post = Post.objects.create(
+                title="Staged Publish",
+                author=author_user,
+                content="Original content",
+                status="draft",
+                organization=org,
+            )
+        post.status = "published"
+        post.published_at = post.created_at
+        post.excerpt = "Edited excerpt"
+
+        with blog_org_scope(org):
+            post.save(update_fields=["excerpt"])
+            post.refresh_from_db()
+
+        assert post.status == "draft"
+        assert post.published_at is None
+        assert post.ever_published is False
+        assert post.excerpt == "Edited excerpt"
+
+        with blog_org_scope(org):
+            post.status = "published"
+            post.save()
+            post.refresh_from_db()
+
+        assert post.status == "published"
+        assert post.published_at is not None
+        assert post.ever_published is True
+
+    def test_status_only_republication_keeps_the_stored_published_at(
+        self, author_user, org, blog_org_scope
+    ):
+        """A status-only republication never restamps the first publication."""
+        with blog_org_scope(org):
+            post = Post.objects.create(
+                title="Republication",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=org,
+            )
+            published_at = post.published_at
+            assert published_at is not None
+            post.status = "draft"
+            post.save()
+            post.published_at = None
+            post.status = "published"
+            post.save(update_fields=["status"])
+            post.refresh_from_db()
+
+        assert post.status == "published"
+        assert post.published_at == published_at
+        assert post.ever_published is True
+
+    def test_excerpt_only_save_with_unsaved_withdrawal_keeps_published_markers(
+        self, author_user, org, blog_org_scope
+    ):
+        """An excerpt-only save never withdraws through a staged status."""
+        with blog_org_scope(org):
+            post = Post.objects.create(
+                title="Staged Withdrawal",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=org,
+            )
+        published_at = post.published_at
+        assert published_at is not None
+        post.status = "draft"
+        post.excerpt = "Edited excerpt"
+
+        with blog_org_scope(org):
+            post.save(update_fields=["excerpt"])
+            post.refresh_from_db()
+
+        assert post.status == "published"
+        assert post.published_at == published_at
+        assert post.ever_published is True
+        assert post.excerpt == "Edited excerpt"
+
     def test_non_slug_partial_save_keeps_an_unsaved_slug(
         self, author_user, org, blog_org_scope
     ):

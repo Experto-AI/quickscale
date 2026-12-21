@@ -1019,3 +1019,34 @@ steps:
     title: "Adopt the quote-safe Listings Clear controls"
     adoption_steps:
       - "Update the embedded listings module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: both Clear filters controls pass their hx-get path as one double-quoted literal attribute value, so a project mount whose path contains an apostrophe keeps rendering and clearing. Projects overriding `templates/quickscale_listings/listing_list.html` must pass the Clear hx-get value the same way, or adopt the shipped template. The check reads the shipped template's quoted hx-get construction, so a stale embedded copy leaves the step outstanding. No data migration runs."
+
+  - id: orgs-partial-save-publication-state
+    order: 260
+    class: manual
+    content_check:
+      requires_modules: [orgs]
+      targets:
+        - path: "modules/orgs/src/quickscale_modules_orgs/_publication_state.py"
+          python_ast_contains: |
+            effective_status = (
+                instance.status if status_written or previous is None else previous_status
+            )
+            effective_published_at = (
+                instance.published_at
+                if published_at_written or previous is None
+                else previous_published_at
+            )
+        - path: "modules/orgs/src/quickscale_modules_orgs/_publication_state.py"
+          python_ast_contains: |
+            if not (
+                update_fields is None
+                or "slug" in update_fields
+                or "status" not in update_fields
+                or "published_at" not in update_fields
+                or not instance.ever_published
+            ):
+                return None
+    minimum: "0.91.0"
+    title: "Adopt persisted publication state on partial saves"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: Blog and Listings partial saves that omit `status` now decide publication from the stored status, so an excerpt-only or price-only save with an unsaved `published` status leaves the row draft with no publication timestamp or history and its detail page answers 404, while a save that writes `status` still stamps the first publication, a status-only republication keeps the stored first-publication timestamp, and a withdrawal retains the markers so the detail page answers 410. The check reads the shipped publication-state helper, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
