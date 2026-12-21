@@ -95,6 +95,15 @@ def _format_adopted_check_failures(failures: Sequence[ContentCheckResult]) -> st
 
 
 @dataclass(frozen=True)
+class _OutstandingModule:
+    """One installed module whose vintage this run did not record."""
+
+    module: str
+    vintage_id: str
+    adoption_steps: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class _ContractAdoption:
     """The in-memory adoption outcome, reported by the caller after its save."""
 
@@ -104,6 +113,7 @@ class _ContractAdoption:
     already_recorded: bool
     automatic: bool = False
     outstanding_steps: tuple[str, ...] = ()
+    outstanding_modules: tuple[_OutstandingModule, ...] = ()
     failed_checks: tuple[ContentCheckResult, ...] = ()
     marker_changed: bool = False
     scalar_changed: bool = False
@@ -230,6 +240,29 @@ def _report_failed_checks(failures: Sequence[ContentCheckResult]) -> None:
         click.echo(f"    - {failure.reason}", err=True)
 
 
+def _outstanding_module_lines(
+    outstanding_modules: Sequence[_OutstandingModule],
+) -> list[str]:
+    """Name each installed module this run did not record, with its recovery."""
+    if not outstanding_modules:
+        return []
+    lines = [
+        "   Outstanding installed modules: "
+        + ", ".join(
+            f"{entry.module} ({entry.vintage_id})" for entry in outstanding_modules
+        )
+    ]
+    for entry in outstanding_modules:
+        for step in entry.adoption_steps:
+            lines.append(f"    - {entry.module}: {step}")
+    lines.append(
+        "   Complete every named step, then re-run with "
+        f"{CONFIRM_CONTRACT_ADOPTION_OPTION}; neither the recorded "
+        "marker nor the scalar on its own records an installed module."
+    )
+    return lines
+
+
 def report_contract_adoption(adoption: _ContractAdoption) -> str | None:
     """Print the outcome of an adoption applied to already-saved state."""
     if adoption.failed_checks:
@@ -238,7 +271,7 @@ def report_contract_adoption(adoption: _ContractAdoption) -> str | None:
     if adoption.already_recorded:
         if adoption.automatic:
             return adoption.target_contract
-        if adoption.complete:
+        if adoption.complete and not adoption.outstanding_modules:
             click.secho(
                 f"✅ Project contract already recorded as {adoption.target_contract}.",
                 fg="green",
@@ -249,7 +282,10 @@ def report_contract_adoption(adoption: _ContractAdoption) -> str | None:
             "is still behind.",
             fg="yellow",
         )
-        click.echo(f"   Outstanding steps: {', '.join(adoption.outstanding_steps)}")
+        if adoption.outstanding_steps:
+            click.echo(f"   Outstanding steps: {', '.join(adoption.outstanding_steps)}")
+        for line in _outstanding_module_lines(adoption.outstanding_modules):
+            click.echo(line)
         return adoption.target_contract
 
     if adoption.recorded_steps:
@@ -279,6 +315,8 @@ def report_contract_adoption(adoption: _ContractAdoption) -> str | None:
             "✅ Recorded the project contract completion.",
             fg="green",
         )
-    if not adoption.complete:
+    if adoption.outstanding_steps:
         click.echo(f"   Outstanding steps: {', '.join(adoption.outstanding_steps)}")
+    for line in _outstanding_module_lines(adoption.outstanding_modules):
+        click.echo(line)
     return adoption.target_contract

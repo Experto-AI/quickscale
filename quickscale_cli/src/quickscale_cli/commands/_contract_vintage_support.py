@@ -53,7 +53,9 @@ from quickscale_cli.commands._contract_vintage_reporting import (
     VARIABLE_REMOVAL_GATE_NOTE as _VARIABLE_REMOVAL_GATE_NOTE,
     _directs_railway_variable_removal as _directs_railway_variable_removal,
     _ContractAdoption as _ContractAdoption,
+    _OutstandingModule as _OutstandingModule,
     _failure_lines as _failure_lines,
+    _outstanding_module_lines as _outstanding_module_lines,
     _format_adopted_check_failures as _format_adopted_check_failures,
     _format_content_check_failures as _format_content_check_failures,
     _print_behind_steps as _print_behind_steps,
@@ -559,6 +561,41 @@ def _filter_automatic_steps(
     return [entry for entry in steps_behind if entry.get("id") not in automatic_steps]
 
 
+def _outstanding_modules(
+    credit: ContractTokenCredit,
+    declaration_vintages: Sequence[tuple[str, ContractVintage]],
+    installed_modules: Iterable[str],
+    minted_ids: Iterable[str] = (),
+) -> tuple[_OutstandingModule, ...]:
+    """Return installed modules no recorded or newly minted token credits."""
+    minted = set(minted_ids)
+    installed = set(installed_modules)
+    return tuple(
+        _OutstandingModule(
+            module=module_name,
+            vintage_id=vintage.id,
+            adoption_steps=tuple(vintage.manual_adoption_steps),
+        )
+        for module_name, vintage in declaration_vintages
+        if module_name in installed
+        and vintage.id
+        and vintage.id not in minted
+        and not credit.credits_vintage(module_name, vintage)
+    )
+
+
+def _pending_module_recovery_lines(
+    credit: ContractTokenCredit,
+    installed_modules: Iterable[str],
+) -> list[str]:
+    """Return recovery lines for installed modules no recorded token credits."""
+    return _outstanding_module_lines(
+        _outstanding_modules(
+            credit, shipped_declaration_vintage_entries(), installed_modules
+        )
+    )
+
+
 def _raise_adopted_check_failures(
     state: QuickScaleState,
     declared_steps: Sequence[ProjectContractStep],
@@ -592,7 +629,14 @@ def _raise_adopted_check_failures(
         failure for failure in failures if failure.step_id in adopted_steps
     )
     if adopted_failures and (confirming or not acknowledged):
-        raise click.ClickException(_format_adopted_check_failures(adopted_failures))
+        raise click.ClickException(
+            "\n".join(
+                [
+                    _format_adopted_check_failures(adopted_failures),
+                    *_pending_module_recovery_lines(credit, state.modules),
+                ]
+            )
+        )
 
 
 def _confirmed_selected_ids(
@@ -780,6 +824,7 @@ def _raise_recorded_manual_lockstep_failures(
     state: QuickScaleState,
     project_path: Path,
     adopted_steps: Iterable[str],
+    credit: ContractTokenCredit | None = None,
 ) -> None:
     """Refuse recording when an adopted manual lockstep proof no longer verifies."""
     failures = _recorded_lockstep_failures(
@@ -790,7 +835,10 @@ def _raise_recorded_manual_lockstep_failures(
         adopted_steps=adopted_steps,
     )
     if failures:
-        raise click.ClickException(_format_adopted_check_failures(failures))
+        lines = _pending_module_recovery_lines(credit, state.modules) if credit else []
+        raise click.ClickException(
+            "\n".join([_format_adopted_check_failures(failures), *lines])
+        )
 
 
 def _package_failure_outstanding(

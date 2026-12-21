@@ -182,12 +182,22 @@ def _verify_package_proof_after_lock_repair(
         lines_by_id[step_id] = f"  \u2022 {step_id}: {'; '.join(problems)}"
     lines = [lines_by_id[step.id] for step in steps if step.id in lines_by_id]
     if lines:
+        recovery = (
+            _contract_vintage._pending_module_recovery_lines(credit, state.modules)
+            if confirming
+            else []
+        )
         raise click.ClickException(
-            "Cannot deploy: a package step's effective pin proof no longer "
-            "holds against the approved lockfile.\n"
-            + "\n".join(lines)
-            + "\nRestore the locked and installed quickscale-core/"
-            "quickscale-ui versions so they agree, then re-run deploy."
+            "\n".join(
+                [
+                    "Cannot deploy: a package step's effective pin proof no longer "
+                    "holds against the approved lockfile.",
+                    *lines,
+                    "Restore the locked and installed quickscale-core/"
+                    "quickscale-ui versions so they agree, then re-run deploy.",
+                    *recovery,
+                ]
+            )
         )
 
 

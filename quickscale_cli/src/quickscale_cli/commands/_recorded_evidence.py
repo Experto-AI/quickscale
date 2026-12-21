@@ -14,7 +14,10 @@ from typing import Any
 import click
 
 import quickscale_cli.commands._contract_vintage_support as _contract_vintage_support
-from quickscale_cli.commands.contract_vintage import lock_absent_by_skip
+from quickscale_cli.commands.contract_vintage import (
+    lock_absent_by_skip,
+    module_mint_refusal,
+)
 from quickscale_core.contracts.adoption_checks import (
     ContentCheckResult,
     recorded_package_proof_failures,
@@ -67,7 +70,7 @@ def _context_acknowledges_contract_vintage(ctx: Any) -> bool:
 
 
 def _enforce_recorded_adoption_content(
-    ctx: Any, *, lockstep_only: bool = False
+    ctx: Any, *, lockstep_only: bool = False, check_module_mint: bool = False
 ) -> None:
     """Refuse recorded evidence the recorder would refuse, on confirming runs.
 
@@ -88,12 +91,25 @@ def _enforce_recorded_adoption_content(
     if state is None:
         return
     _enforce_recorded_adoption_content_for_state(
-        state, output_path, lockstep_only=lockstep_only
+        state,
+        output_path,
+        lockstep_only=lockstep_only,
+        check_module_mint=check_module_mint,
+        mechanical_classes=(
+            _contract_vintage_support.applied_mechanical_step_classes(output_path)
+            if check_module_mint
+            else None
+        ),
     )
 
 
 def _enforce_recorded_adoption_content_for_state(
-    state: Any, project_path: Path, *, lockstep_only: bool = False
+    state: Any,
+    project_path: Path,
+    *,
+    lockstep_only: bool = False,
+    check_module_mint: bool = False,
+    mechanical_classes: frozenset[str] | None = None,
 ) -> None:
     """Refuse recorded evidence *state* no longer proves, for *project_path*.
 
@@ -134,16 +150,36 @@ def _enforce_recorded_adoption_content_for_state(
     # rerun by the content readers above; recheck it here, after the
     # dependency sync had its chance to repair the declared pins.
     failures: tuple[Any, ...] = tuple(adopted_failures) + tuple(lockstep_failures)
+    outstanding = _contract_vintage_support._outstanding_modules(
+        credit,
+        _contract_vintage_support.shipped_declaration_vintage_entries(),
+        state.modules,
+    )
     if not lockstep_only and not lock_absent_by_skip(output_path):
         failures += recorded_package_proof_failures(
             window_steps, output_path, adopted_steps=credited
         )
     if failures:
         raise _RecordedEvidenceError(
-            _contract_vintage_support._format_adopted_check_failures(failures),
+            "\n".join(
+                [
+                    _contract_vintage_support._format_adopted_check_failures(failures),
+                    *_contract_vintage_support._outstanding_module_lines(outstanding),
+                ]
+            ),
             lockstep_failures=tuple(lockstep_failures),
             failures=tuple(failures),
         )
+    if check_module_mint and not lockstep_only:
+        # The recorder's own mint eligibility decides: only a
+        # confirmation that would mint an outstanding module here
+        # stops on recorded witnesses the recorder would refuse, so
+        # partial confirmations and plain runs keep their paths.
+        refusal = module_mint_refusal(
+            state, output_path, mechanical_classes=mechanical_classes
+        )
+        if refusal is not None:
+            raise _RecordedEvidenceError(refusal, lockstep_failures=(), failures=())
 
 
 def _enforce_post_write_adoption(ctx: Any) -> None:
@@ -157,7 +193,7 @@ def _enforce_post_write_adoption(ctx: Any) -> None:
     destructive phase when a deferred check still fails.
     """
     if _context_confirms_contract_adoption(ctx):
-        _enforce_recorded_adoption_content(ctx)
+        _enforce_recorded_adoption_content(ctx, check_module_mint=True)
         return
     if _context_acknowledges_contract_vintage(ctx):
         _enforce_recorded_adoption_content(ctx, lockstep_only=True)

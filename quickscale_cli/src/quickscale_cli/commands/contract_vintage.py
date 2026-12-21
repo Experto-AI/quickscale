@@ -27,6 +27,7 @@ from quickscale_core.advisory_lock import (
 from quickscale_core.contracts.adoption_checks import (
     ContentCheckResult,
     failed_content_checks,
+    recorded_content_check_failures as _recorded_content_check_failures,
     recorded_package_proof_failures as _recorded_package_proof_failures,
     satisfied_package_step_ids as _satisfied_package_step_ids,
 )
@@ -70,7 +71,10 @@ from quickscale_cli.commands._contract_vintage_support import (
     _filter_satisfied_package_steps as _filter_satisfied_package_steps,
     _format_adopted_check_failures as _format_adopted_check_failures,
     _format_content_check_failures as _format_content_check_failures,
+    _outstanding_module_lines as _outstanding_module_lines,
+    _outstanding_modules as _outstanding_modules,
     _package_failure_outstanding as _package_failure_outstanding,
+    _pending_module_recovery_lines as _pending_module_recovery_lines,
     _print_below_direct_upgrade_floor as _print_below_direct_upgrade_floor,
     _print_behind_steps as _print_behind_steps,
     _raise_adopted_check_failures as _raise_adopted_check_failures,
@@ -279,6 +283,99 @@ def _newly_confirmed_recorded_ids(
     return [step_id for step_id in candidate_ids if step_id not in already_credited]
 
 
+def _with_module_recovery(
+    message: str, credit: ContractTokenCredit, state: QuickScaleState
+) -> str:
+    """Return *message* plus recovery lines for uncredited installed modules."""
+    return "\n".join([message, *_pending_module_recovery_lines(credit, state.modules)])
+
+
+def module_mint_refusal(
+    state: QuickScaleState,
+    project_path: Path,
+    *,
+    mechanical_classes: frozenset[str] | None = None,
+) -> str | None:
+    """Return the refusal when recorded witnesses block a module mint.
+
+    This is the recorder's own mint eligibility: a completed
+    confirmation (every applicable project step credited or verified
+    on this run, no failing recorded package proof) whose minting the
+    marker/scalar gate allows, with an uncredited installed module
+    pending. Minting is a new write, so recorded project witnesses
+    must currently verify before it, including host-only targets the
+    confirmation check does not re-verify for adopted steps. Without
+    current proof the module credit is refused with the failed
+    targets and the module's declared recovery named, and no token
+    or scalar advances. Returns ``None`` whenever this run would not
+    mint, so partial confirmations and plain runs keep their paths.
+    """
+    full_steps = tuple(load_declared_project_steps())
+    steps = adoption_window_steps(full_steps, state)
+    if not steps:
+        return None
+    declaration_vintages = _shipped_declaration_vintage_entries()
+    credit = contract_token_credit(
+        state.project.adopted_contract_steps, full_steps, declaration_vintages
+    )
+    credited_ids = credited_step_ids(steps, credit)
+    failed_checks, adopted_failures = _confirmed_failures(
+        steps,
+        _state_with_resolved_adoption(state, credited_ids),
+        project_path,
+    )
+    if adopted_failures:
+        return None
+    applied_mechanical = (
+        mechanical_classes
+        if mechanical_classes is not None
+        else MECHANICAL_CONTRACT_STEP_CLASSES
+    )
+    selected_ids = _confirmed_selected_ids(
+        steps,
+        {failure.step_id for failure in failed_checks},
+        applied_mechanical,
+        project_path,
+    )
+    package_failures = _recorded_package_proof_failures(
+        steps, project_path, adopted_steps=credited_ids
+    )
+    complete = {step.id for step in steps} <= credited_ids | selected_ids and (
+        not package_failures
+    )
+    if not complete:
+        return None
+    candidates = _outstanding_modules(credit, declaration_vintages, state.modules)
+    if not candidates:
+        return None
+    target_contract = _confirmed_target_contract(
+        state.project.project_contract, steps, complete
+    )
+    if not _module_vintage_minting_allowed(
+        state,
+        state.project.project_contract,
+        target_contract,
+        complete,
+        load_direct_upgrade_floor(),
+    ):
+        return None
+    failures = _recorded_content_check_failures(
+        steps,
+        project_path,
+        package=state.project.package,
+        installed_modules=state.modules,
+        adopted_steps=credited_ids,
+    )
+    if not failures:
+        return None
+    return "\n".join(
+        [
+            _format_adopted_check_failures(failures),
+            *_outstanding_module_lines(candidates),
+        ]
+    )
+
+
 def _automatic_adoption(
     steps: Sequence[ProjectContractStep],
     state: QuickScaleState,
@@ -292,10 +389,11 @@ def _automatic_adoption(
     steps = adoption_window_steps(full_steps, state)
     adopted_before = list(state.project.adopted_contract_steps or ())
     current = state.project.project_contract
+    declaration_vintages = _shipped_declaration_vintage_entries()
     credit = contract_token_credit(
         adopted_before,
         full_steps,
-        _shipped_declaration_vintage_entries(),
+        declaration_vintages,
     )
     credited_ids = credited_step_ids(steps, credit)
     adopted_failures: tuple[ContentCheckResult, ...] = ()
@@ -304,7 +402,11 @@ def _automatic_adoption(
             steps, _state_with_resolved_adoption(state, credited_ids), project_path
         )
         if adopted_failures and not acknowledged:
-            raise click.ClickException(_format_adopted_check_failures(adopted_failures))
+            raise click.ClickException(
+                _with_module_recovery(
+                    _format_adopted_check_failures(adopted_failures), credit, state
+                )
+            )
     automatic = (
         _automatic_step_ids(
             steps,
@@ -345,7 +447,7 @@ def _automatic_adoption(
     target_contract = _confirmed_target_contract(current, steps, complete)
     if project_path is not None:
         _raise_recorded_manual_lockstep_failures(
-            steps, state, project_path, recorded_set
+            steps, state, project_path, recorded_set, credit
         )
     completion_recorded = _contract_completion_recorded(state, target_contract)
     advance_contract = (
@@ -371,6 +473,9 @@ def _automatic_adoption(
         already_recorded=already_recorded,
         automatic=True,
         outstanding_steps=outstanding,
+        outstanding_modules=_outstanding_modules(
+            credit, declaration_vintages, state.modules
+        ),
         failed_checks=failed_checks,
         marker_changed=advance_contract,
         scalar_changed=scalar_changed,
@@ -428,7 +533,11 @@ def _confirmed_adoption(
         project_path,
     )
     if adopted_failures:
-        raise click.ClickException(_format_adopted_check_failures(adopted_failures))
+        raise click.ClickException(
+            _with_module_recovery(
+                _format_adopted_check_failures(adopted_failures), credit, state
+            )
+        )
     failed_step_ids = {failure.step_id for failure in failed_checks}
 
     applied_mechanical = (
@@ -468,7 +577,9 @@ def _confirmed_adoption(
     )
     adopted = _union_recorded_tokens(adopted_before, recorded_tokens)
     recorded_set = set(credited_ids) | set(recorded_ids)
-    _raise_recorded_manual_lockstep_failures(steps, state, project_path, recorded_set)
+    _raise_recorded_manual_lockstep_failures(
+        steps, state, project_path, recorded_set, credit
+    )
     outstanding = tuple(
         step.id
         for step in steps
@@ -479,6 +590,11 @@ def _confirmed_adoption(
         and target_contract != current
         and not (_uses_floor_completion_window(state) and not complete)
     )
+    refusal = module_mint_refusal(
+        state, project_path, mechanical_classes=applied_mechanical
+    )
+    if refusal is not None:
+        raise click.ClickException(refusal)
     scalar_changed = _record_contract_version(
         state,
         full_steps,
@@ -499,6 +615,9 @@ def _confirmed_adoption(
         already_recorded=already_recorded,
         automatic=False,
         outstanding_steps=outstanding,
+        outstanding_modules=_outstanding_modules(
+            credit, declaration_vintages, state.modules, recorded_ids
+        ),
         failed_checks=failed_checks,
         marker_changed=advance_contract,
         scalar_changed=scalar_changed,
@@ -585,9 +704,17 @@ def enforce_adoption_content(
         else ()
     )
     if adopted_failures:
-        raise click.ClickException(_format_adopted_check_failures(adopted_failures))
+        raise click.ClickException(
+            _with_module_recovery(
+                _format_adopted_check_failures(adopted_failures), credit, state
+            )
+        )
     if failures:
-        raise click.ClickException(_format_content_check_failures(failures))
+        raise click.ClickException(
+            _with_module_recovery(
+                _format_content_check_failures(failures), credit, state
+            )
+        )
     unrecorded_package_failures = (
         _unrecorded_package_failures(steps, project_path, adopted_steps)
         if has_lock
@@ -595,7 +722,11 @@ def enforce_adoption_content(
     )
     if unrecorded_package_failures:
         raise click.ClickException(
-            _format_content_check_failures(unrecorded_package_failures)
+            _with_module_recovery(
+                _format_content_check_failures(unrecorded_package_failures),
+                credit,
+                state,
+            )
         )
 
 
