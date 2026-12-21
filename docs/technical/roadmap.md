@@ -242,7 +242,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST48 | in progress in `quickscale-wt-track1` (dirty tree) | yes: resume note 550953e7e | task + vintage + staged apply recovery | after a clean review of ecf316ecd..HEAD, serialized queue | — |
-| 2 | QST47 | in progress in `quickscale-wt-track2` (dirty tree) | — | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | — |
+| 2 | QST47 | in progress in `quickscale-wt-track2` (1 commits ahead) | — | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | — |
 | 3 | QST41 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + isolated Backups PostgreSQL drill and CLI resume tests | clean review in queue | — |
 | 4 | QST62 | no: QST50 | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | QST50 |
 
@@ -451,8 +451,11 @@ policy. The default threat model in Rules applies throughout.
   **Files** `scripts/module_conventions/_settings_reads.py`, `scripts/module_conventions/_settings_snapshots.py`, `quickscale_modules/blog/src/quickscale_modules_blog/services.py`, `quickscale_modules/blog/src/quickscale_modules_blog/checks.py`, `quickscale_modules/billing/src/quickscale_modules_billing/_settings.py`, `quickscale_modules/billing/src/quickscale_modules_billing/apps.py`.
   **Acceptance** Reproduce the 22 sites on the audit basis. Reject wrapped manifest scalars, accept direct values, derived operations and tuple copies. Keep startup rejection, upload limits and service types.
   **Dependencies** Independent.
-  **Sizing** Trace settings declarations and the existing snapshot rules before activation.
+  **Sizing** Remaining work (declaration, close-out, re-review of the checkpoint delta) fits one Tier 2-full dispatch.
   **Gate** Task + `make check-module-conventions` and Blog/Billing settings tests.
+  **Progress** Checkpoint `7a343b76c487ea3dc920104a717f19756f3eab91` on `wt-track2`, not merged, red: project-contract-vintage hook — no compliant contract-evidence form exists pre-QST64 (substring and hash targets on embedded source fail the ownership decision; the hash form also rejects CRLF checkouts). Awaiting user triage: hold for QST64 or authorize an exception.
+  **Closure criteria** Ship only with scoped delivery evidence satisfying both the ownership decision and the vintage gate and accepting both Git checkout representations, or land the structured-evidence gate (QST64) first; then close per the done form (body/row/edges retired, sync, CHANGELOG line, audit census to 15 sites in 10 modules).
+  **Resume** Read `git log -1 7a343b76c487ea3dc920104a717f19756f3eab91` first. The next delivery reviews `5660ba89916c623bf305fed1343d7b5d6a25f373..HEAD` as one delta, checkpoint included.
   why → coherence `settings-reader-coercion-defaults` · guard 52
 
 - [ ] **QST58 — Normalize Analytics, Auth and Backups flags. Tier 2-fast, Track 2.**
