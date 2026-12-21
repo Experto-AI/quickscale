@@ -600,7 +600,7 @@ def test_first_adoption_retries_reconcile_and_preview_before_redeploy() -> None:
 def test_readback_diagnostics_reconcile_and_preview_before_rerun() -> None:
     """Emitted readback refusals route through reconciliation and preview."""
     source = (
-        ROOT / "quickscale_cli/src/quickscale_cli/commands/_deploy_service_config.py"
+        ROOT / "quickscale_cli/src/quickscale_cli/commands/_deploy_railway_plan.py"
     ).read_text(encoding="utf-8")
     for marker in (
         "Unable to verify the applied Railway settings",

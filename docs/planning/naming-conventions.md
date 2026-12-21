@@ -83,7 +83,7 @@ It differed by one letter from the `QUICKSCALE_BACKUPS_*` family. It is an optio
 
 ### G4. Unprefixed QuickScale-defined variables (resolved)
 
-SA372(a) renames `RUNTIME_DATABASE_URL`, `RUNTIME_DB_ROLE` and `RUNTIME_DB_PASSWORD` to `QS_RUNTIME_DB_URL`, `QS_RUNTIME_DB_ROLE` and `QS_RUNTIME_DB_PASSWORD`. The CLI's `_deploy_service_config.py` writes the new names and reuses existing values on re-deploy; every deployed environment re-sets them from the per-environment list in `docs/deployment/railway.md`, and rule 6 forbids a fallback read.
+SA372(a) renames `RUNTIME_DATABASE_URL`, `RUNTIME_DB_ROLE` and `RUNTIME_DB_PASSWORD` to `QS_RUNTIME_DB_URL`, `QS_RUNTIME_DB_ROLE` and `QS_RUNTIME_DB_PASSWORD`. The CLI's `_deploy_env_config.py` writes the new names and reuses existing values on re-deploy; every deployed environment re-sets them from the per-environment list in `docs/deployment/railway.md`, and rule 6 forbids a fallback read.
 
 ### G5. CSS classes are not a listed namespace (low to medium)
 

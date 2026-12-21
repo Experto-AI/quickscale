@@ -433,7 +433,7 @@ No new urgent issue was established. The prior flag `unsigned-default-media-urls
 
 ## Coherence hand-offs
 
-- `K/_deploy_service_config.py` outcome language now aligns with apply: both submitters report a lost submission acknowledgement as an unknown outcome with Railway dashboard-history guidance and no automatic retry, without implying a verified deployment (QST35). No alignment work remains.
+- `K/_deploy_execution.py` (current tree; the audited revision named `K/_deploy_service_config.py`) outcome language now aligns with apply: both submitters report a lost submission acknowledgement as an unknown outcome with Railway dashboard-history guidance and no automatic retry, without implying a verified deployment (QST35). No alignment work remains.
 - `U/reporting.py:379–395` and `U/static/quickscale_ui/js/qs-errors.js:37–46` have narrower UUID matching than `C/runtime/_log_redaction.py:40–54`. Reconcile the shared cases.
 - Analytics tests retain a host where the manifest default is blank. Mark intentional overrides separately from mirrored defaults. Review Listings fragment navigation against Blog's full navigation (R:712).
 - The kit's browser lane and ordinary rendered frontend checks cover different behaviors. Preserve keyboard and focus evidence on the next release review.
