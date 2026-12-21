@@ -272,7 +272,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST63 | in progress in `quickscale-wt-track1` (8 commits ahead) | yes: resume note `e6cb190f896d8765df321a9550e6f1a54652fd01` | task + vintage + sealed Forms update fixtures | after a clean review of `e5befc712fd8a8a19f476e783900879d687bc0e5..HEAD`, serialized queue | — |
-| 2 | QST80 | in progress in `quickscale-wt-track2` (1 commits ahead) | no: user triage of the open findings | roadmap controls + reviewed browser plan | clean review in queue | — |
+| 2 | QST80 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes: resume note `ba1b09ad7dface5cbee20e39348c0db561193354` | roadmap controls + reviewed browser plan | clean review in queue | — |
 | 3 | QST52 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note `6a046f449bc4c8c16df1b7f95c3f01197b499823` | task + simulated Railway status matrix | after a clean review of `80edb31eeda52600a07f4286386942ea0a3873c0..HEAD`, serialized queue | — |
 | 4 | QST101 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + Railway plan matrix + `make quality` | clean review in queue | — |
 
@@ -591,7 +591,7 @@ policy. The default threat model in Rules applies throughout.
   **Dependencies** Independent.
   **Sizing** One read-only design cycle with roadmap closeout.
   **Gate** Roadmap controls + review of the Plan block.
-  **Progress** Checkpoint `ba1b09ad7dface5cbee20e39348c0db561193354` on `wt-track2`, not merged, green (hooks + ticket-ID check): browser-evidence plan committed there; slice allocation drafted in salvage snapshot `refs/salvage/QST80-20261221T1856` as QST112/QST113, IDs now taken by Track 3 build slices on this base — renumber to next free IDs on resume and update every reference. Two Adaptive cycles without a clean round; user triage required before another review cycle.
+  **Progress** Checkpoint `ba1b09ad7dface5cbee20e39348c0db561193354` on `wt-track2`, not merged, green (hooks + ticket-ID check): browser-evidence plan committed there; slice allocation drafted in salvage snapshot `refs/salvage/QST80-20261221T1856` as QST112/QST113, IDs now taken by Track 3 build slices on this base — renumber to next free IDs on resume and update every reference. Two Adaptive cycles without a clean round. User triage (2026-12-21): keep both closure criteria — hand-create the overrides file from the shipped template before the first run, and leave a refused shim unrecorded at managed-hash capture until adoption — one further cycle authorized.
   **Closure criteria** (1) First-admission order: name the reachable order with every non-deferable input present at admission (hand-created overrides before the first run, or an admissible coverage form the classifier accepts without blocking regeneration), reconcile orders 203/206/244 and the migration procedure to that one order, and prove it with a literal no-preseed fixture showing first-run completion and intended credits. (2) Managed-hash capture: a refused custom shim stays byte-identical and unrecorded (no managed hash entry, no drift baseline) until adoption, then records on the rerun, with registry parity green.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · guard 94, 90
 
