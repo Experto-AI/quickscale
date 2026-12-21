@@ -191,13 +191,12 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | QST47 | Guard ordinary settings reads in Blog and Billing | 2 | — | Required |
-| QST50 | Finish deploy admission and confirmation | 1 | — | Required |
 | QST58 | Normalize Analytics, Auth and Backups flags | 2 | QST47 | Required |
-| QST31 | Record outstanding installed module vintages | 1 | QST50 | Required |
+| QST31 | Record outstanding installed module vintages | 1 | — | Required |
 | QST75 | Normalize CRM, Forms, Listings and Notifications flags | 2 | QST58 | Required |
 | QST41 | Reconcile routed restore before issuing a receipt | 3 | — | Required |
 | QST63 | Prove installed module delivery before credit | 1 | QST31 | Required |
-| QST62 | Replace the local vintage history walk | 4 | QST50 | Required |
+| QST62 | Replace the local vintage history walk | 4 | — | Required |
 | QST59 | Complete scalar reader enforcement across all modules | 2 | QST75 | Required |
 | QST51 | Preserve unapplied options after a partial embed | 3 | — | Required |
 | QST64 | Enforce structured evidence for new obligations | 4 | QST62, QST63 | Required |
@@ -207,7 +206,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST66 | Prove the browser actually consumes analytics configuration | 1 | QST65 | Required |
 | QST60 | Move Storage inventory transaction scope into support | 2 | QST59 | Required |
 | QST67 | Check build integrations at owned boundaries | 1 | QST66 | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST50, QST31, QST41, QST62, QST47, QST63, QST58, QST51, QST64, QST75, QST52, QST59, QST65, QST19, QST60, QST66, QST67 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST31, QST41, QST62, QST47, QST63, QST58, QST51, QST64, QST75, QST52, QST59, QST65, QST19, QST60, QST66, QST67 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -215,33 +214,33 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 A dash means no open prerequisite. Each wave is a feasible set of concurrent deliveries, with no global barrier.
 Run one delivery per track, skip blocked work only after reordering and syncing, and serialize merges.
-Track 1 proceeds to finish deploy admission and confirmation, Track 2 proceeds to guard ordinary settings reads in Blog and Billing, Track 3 proceeds to reconcile routed restore before issuing a receipt, and Track 4 proceeds to replace the local vintage history walk.
+Track 1 proceeds to record outstanding installed module vintages, Track 2 proceeds to guard ordinary settings reads in Blog and Billing, Track 3 proceeds to reconcile routed restore before issuing a receipt, and Track 4 proceeds to replace the local vintage history walk.
 Run shared validation on the merged baseline.
 
 ### Track board
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | QST50 → QST31 → QST63 → QST65 → QST66 → QST67 → QST71 | QST72 |
+| 1 | — | QST31 → QST63 → QST65 → QST66 → QST67 → QST71 | QST72 |
 | 2 | — | QST47 → QST58 → QST75 → QST59 → QST60 | QST74 |
 | 3 | — | QST41 → QST51 → QST52 | QST73 |
 | 4 | — | QST62 → QST64 → QST19 | QST29 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► QST50 → QST31 … QST71 ► QST72
+Track 1: — ► QST31 → QST63 … QST71 ► QST72
 Track 2: — ► QST47 → QST58 … QST60 ► QST74
 Track 3: — ► QST41 → QST51 … QST52 ► QST73
 Track 4: — ► QST62 → QST64 … QST19 ► QST29
-Next ready work: QST50 (Track 1)
+Next ready work: QST62 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST50 | yes: no open dependency | — | task + vintage + deploy and migrated-shape probes | clean review in queue | — |
+| 1 | QST31 | in progress in `quickscale-wt-track1` (dirty tree) | — | task + vintage + confirmation tests | clean review in queue | — |
 | 2 | QST47 | in progress in `quickscale-wt-track2` (2 commits ahead) | — | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | — |
 | 3 | QST41 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note c3439259c1fd2d5dc06f2fb7eefe75baee067127 | task + isolated Backups PostgreSQL drill and CLI resume tests | after a clean review of 5660ba89916c623bf305fed1343d7b5d6a25f373..HEAD, serialized queue | — |
-| 4 | QST62 | no: QST50 | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | QST50 |
+| 4 | QST62 | yes: no open dependency | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track. Restart its review from the merged prerequisite changes before resuming.
@@ -251,13 +250,12 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
 | QST47 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | — | F |
-| QST50 | arch `upgrade-path-manual-ledger` | 2-full | 1 | — | G |
 | QST58 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-fast | 2 | QST47 | G |
-| QST31 | arch `upgrade-path-manual-ledger` | 2-full | 1 | QST50 | H |
+| QST31 | arch `upgrade-path-manual-ledger` | 2-full | 1 | — | H |
 | QST75 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-fast | 2 | QST58 | H |
 | QST41 | arch `dr-execute-receipts-after-effects` | 2-full | 3 | — | H |
 | QST63 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST31 | I |
-| QST62 | arch `upgrade-path-manual-ledger` | 2-full | 4 | QST50 | I |
+| QST62 | arch `upgrade-path-manual-ledger` | 2-full | 4 | — | I |
 | QST59 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-fast | 2 | QST75 | J |
 | QST51 | tech `apply-partial-embed-advances-options` | 2-full | 3 | — | J |
 | QST64 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | QST62, QST63 | J |
@@ -267,7 +265,7 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 | QST66 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST65 | L |
 | QST60 | coherence `command-off-refusal-and-atomic` · gaps 99 | 2-full | 2 | QST59 | L |
 | QST67 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 1 | QST66 | M |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST50, QST31, QST41, QST62, QST47, QST63, QST58, QST51, QST64, QST75, QST52, QST59, QST65, QST19, QST60, QST66, QST67 | N |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST31, QST41, QST62, QST47, QST63, QST58, QST51, QST64, QST75, QST52, QST59, QST65, QST19, QST60, QST66, QST67 | N |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | O |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | O |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | O |
@@ -338,20 +336,13 @@ policy. The default threat model in Rules applies throughout.
 
 - [x] **QST49 — Finish update adoption and reject stale finalization. Tier 2-full, Track 1.**
 
-- [ ] **QST50 — Finish deploy admission and confirmation. Tier 2-full, Track 1.**
-  Before publication. **Scope** Complete C4 deploy admission, lock repair and confirmation through the dual reader. Close the version-key rollout without repeating the A2 changelog entry.
-  **Files** `quickscale_cli/src/quickscale_cli/commands/deployment_commands.py`, `quickscale_cli/tests/commands/test_deployment_commands.py`, `quickscale_cli/tests/test_contract_adoption_acceptance_probe.py`.
-  **Acceptance** Apply, update, deploy and status agree on ordered pending IDs. Known below-floor refuses before reads. Absent floor retains diagnostics. Two status runs preserve bytes and JSON. Repeat both migrated shapes and pre-floor controls.
-  **Dependencies** Independent.
-  **Sizing** Check final consumer parity after the Railway changes.
-  **Gate** Task + vintage + deploy and migrated-shape probes.
-  why → arch `upgrade-path-manual-ledger`
+- [x] **QST50 — Finish deploy admission and confirmation. Tier 2-full, Track 1.**
 
 - [ ] **QST31 — Record outstanding installed module vintages. Tier 2-full, Track 1.**
   Before publication. **Scope** When the project is already recorded, let explicit confirmation handle the applicable outstanding installed module independently.
   **Files** `quickscale_cli/src/quickscale_cli/commands/_contract_vintage_reporting.py`, `quickscale_core/src/quickscale_core/contracts/adoption_verification.py`, `quickscale_cli/src/quickscale_cli/commands/contract_vintage.py`.
   **Acceptance** An uncredited module can be recorded with evidence or gets a refusal naming recovery. A scalar alone cannot clear it. A repeated confirmation is byte-identical.
-  **Dependencies** QST50.
+  **Dependencies** Independent.
   **Sizing** Trace project and module predicates under the lock.
   **Gate** Task + vintage + confirmation tests.
   why → arch `upgrade-path-manual-ledger`
@@ -560,7 +551,7 @@ policy. The default threat model in Rules applies throughout.
   Before publication. **Scope** Use the base-to-head diff and published tags from 0.90.0. Preserve staged checks, emission/runtime discovery, module coverage, supersession, reviewed prose exceptions and alias ambiguity refusals. Remove redundant history helpers and reconcile exceptions.
   **Files** `scripts/check_project_contract_vintage.py`, `scripts/_vintage_classes.py`, `scripts/_vintage_identity.py`, `scripts/_vintage_staged.py`, `scripts/test_check_project_contract_vintage.py`.
   **Acceptance** Reject released edits, changed emissions without an applicable current step and cross-release false credits. Accept a valid current step. Read nothing before 0.90.0. Measure 0.90.0..v91 under one minute and at least halve gate code.
-  **Dependencies** QST50.
+  **Dependencies** Independent.
   **Sizing** Reconcile history and staged inputs while retaining coverage.
   **Gate** Task + make check-project-contract-vintage and staged/merge fixtures.
   why → arch `upgrade-path-manual-ledger`
@@ -690,7 +681,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - An absent module paired with a nested `pyproject.toml` target can lose the pin path; the combination is not established as produced by current compensation. (found in SA508)
 - The secret-scanning gate reports a stale `generic-api-key` suppression for `quickscale_cli/tests/commands/test_publication_boundary_regressions.py`; the suppression is already stale on `v91` before this delivery. (found in SA595)
 - Moved recovery and journal helpers are still called through their hub modules' re-exports in untouched caller files outside the removal, admission and update-resume paths; route them through their defining modules when those files are next owned. (found in SA631)
-- The deploy post-lock-repair proof check resolves raw legacy ids in its second pass, so a release-keyed ledger prints each affected step twice while the refusal itself stays correct; classify both token forms with shared credit resolution in QST50. (found in QST18)
+- Deploy confirmation with an unrelated step still pending does not refuse a stale recorded package proof when no lock repair runs, while the same proof with nothing pending refuses before any write; refuse stale recorded package proof before confirmation records adoption or Railway setup begins, preserving the plain acknowledgement bypass. (found in QST50)
 - The coverage policy reports `_purge_authority_events.py`, `_purge_authority_files.py` and `_purge_authority_journal.py` below the per-file floor; the same percentages are present on `v91`. (found in QST7)
 - The module-seal check reports backups, billing, crm, forms and orgs stale against the `0.90.0` tags; the module trees and split inputs are identical on `v91`. (found in QST7)
 - Rerun one migrated-site fixture update against the published 0.91 seals on the canonical remote once the v0.91 publication pushes them; SA573 proves delivery from a locally sealed candidate only. (found in SA573)

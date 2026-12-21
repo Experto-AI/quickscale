@@ -24,6 +24,7 @@ from quickscale_core.utils.regular_file import (
 )
 from quickscale_core.contracts.adoption_checks import (
     package_proof_problems_by_id,
+    recorded_package_proof_failures,
 )
 from quickscale_core.generator.runtime_database import (
     QS_RUNTIME_DB_ROLE as QS_RUNTIME_DB_ROLE,
@@ -148,20 +149,28 @@ def _verify_package_proof_after_lock_repair(
     records adoption or Railway setup begins.  An acknowledged plain run
     keeps its one-invocation bypass; a confirmation refuses, exactly as
     over a failing adopted check.  Recorded ids are never discarded.
+    Recorded tokens classify through the shared credit resolution, so a
+    step credited by its release key or its legacy id is reported once,
+    by the pass that owns it.  Both passes judge the same actionable
+    window enforcement uses (the covering-scalar floor window for an
+    absent recorded contract; read-only diagnostics keep the all-steps
+    window), and the refusal lists each failure in declaration order.
     """
     if state is None or (acknowledged and not confirming):
         return
-    adopted = set(state.project.adopted_contract_steps or ())
-    steps = _contract_vintage.active_contract_steps(
-        _contract_vintage.load_declared_project_steps(),
-        state.project.project_contract,
-        _contract_vintage.load_direct_upgrade_floor(),
+    declared = _contract_vintage.load_declared_project_steps()
+    steps = _contract_vintage.adoption_window_steps(declared, state)
+    credit = _contract_vintage.contract_token_credit(
+        state.project.adopted_contract_steps,
+        declared,
+        _contract_vintage._shipped_declaration_vintage_entries(),
     )
-    lines: list[str] = []
-    for failure in _contract_vintage.recorded_step_package_proof_failures(
-        state, project_path
+    adopted = _contract_vintage.credited_step_ids(steps, credit)
+    lines_by_id: dict[str, str] = {}
+    for failure in recorded_package_proof_failures(
+        steps, project_path, adopted_steps=adopted
     ):
-        lines.append(f"  \u2022 {failure.step_id}: {failure.reason}")
+        lines_by_id[failure.step_id] = f"  \u2022 {failure.step_id}: {failure.reason}"
     unrecorded = [
         step
         for step in steps
@@ -170,7 +179,8 @@ def _verify_package_proof_after_lock_repair(
     for step_id, problems in package_proof_problems_by_id(
         unrecorded, project_path
     ).items():
-        lines.append(f"  \u2022 {step_id}: {'; '.join(problems)}")
+        lines_by_id[step_id] = f"  \u2022 {step_id}: {'; '.join(problems)}"
+    lines = [lines_by_id[step.id] for step in steps if step.id in lines_by_id]
     if lines:
         raise click.ClickException(
             "Cannot deploy: a package step's effective pin proof no longer "

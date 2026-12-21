@@ -3171,3 +3171,177 @@ class TestRailwayCommand:
 
         assert retried.exit_code == 0, retried.output
         first_step.assert_called_once()
+
+
+def _lock_repair_refusal_tokens(
+    tmp_path: Path,
+    adopted_steps: tuple[str, ...],
+    *,
+    project_contract: str | None = "0.91.0",
+    contract_version: str | None = None,
+) -> str:
+    """Return the post-lock-repair refusal for a state recording *adopted_steps*."""
+    from test_contract_vintage_enforcement import _state
+
+    from quickscale_cli.commands.deployment_commands import (
+        _verify_package_proof_after_lock_repair,
+    )
+
+    state = _state(project_contract, modules=(), adopted_steps=adopted_steps)
+    if contract_version is not None:
+        state.project.contract_version = contract_version
+    with pytest.raises(click.ClickException) as excinfo:
+        _verify_package_proof_after_lock_repair(
+            state, tmp_path, acknowledged=False, confirming=False
+        )
+    return str(excinfo.value)
+
+
+def _lock_repair_bullet_ids(message: str) -> list[str]:
+    return [
+        line.strip()[2:].split(":", 1)[0]
+        for line in message.splitlines()
+        if line.strip().startswith("\u2022 ")
+    ]
+
+
+def _active_package_steps(project_contract: str | None = "0.91.0") -> list:
+    from quickscale_cli.commands.contract_vintage import (
+        active_contract_steps,
+        load_direct_upgrade_floor,
+    )
+    from quickscale_core.manifest.loader import load_project_contract_vintage
+
+    active = active_contract_steps(
+        load_project_contract_vintage().steps,
+        project_contract,
+        load_direct_upgrade_floor(),
+    )
+    return [step for step in active if step.step_class == "package"]
+
+
+def test_lock_repair_proof_lists_each_package_step_once_for_both_token_forms(
+    tmp_path: Path,
+) -> None:
+    """Release-keyed and legacy tokens credit a package step identically.
+
+    The recorded step with a broken pin proof is listed once, ahead of the
+    unrecorded package steps in declaration order, whichever token form the
+    ledger records; an unrecorded step is listed once in declaration order.
+    """
+    from quickscale_cli.commands._contract_vintage_tokens import (
+        project_step_version_key,
+    )
+
+    package_steps = _active_package_steps()
+    assert package_steps
+    recorded = package_steps[0]
+
+    keyed = _lock_repair_refusal_tokens(tmp_path, (project_step_version_key(recorded),))
+    legacy = _lock_repair_refusal_tokens(tmp_path, (recorded.id,))
+    unrecorded = _lock_repair_refusal_tokens(tmp_path, ())
+
+    expected = [step.id for step in package_steps]
+    assert _lock_repair_bullet_ids(keyed) == expected
+    assert _lock_repair_bullet_ids(legacy) == expected
+    assert keyed == legacy
+    assert _lock_repair_bullet_ids(unrecorded) == expected
+
+
+def test_lock_repair_proof_orders_failures_by_declaration_with_late_recorded_step(
+    tmp_path: Path,
+) -> None:
+    """A recorded last package step does not jump ahead of unrecorded earlier steps."""
+    from quickscale_cli.commands._contract_vintage_tokens import (
+        project_step_version_key,
+    )
+
+    package_steps = _active_package_steps()
+    recorded = package_steps[-1]
+
+    keyed = _lock_repair_refusal_tokens(tmp_path, (project_step_version_key(recorded),))
+
+    assert _lock_repair_bullet_ids(keyed) == [step.id for step in package_steps]
+
+
+@pytest.mark.parametrize(
+    ("contract_version", "retired_expected"),
+    [("0.91.0", False), (None, True)],
+)
+def test_lock_repair_proof_window_for_absent_recorded_contract(
+    tmp_path: Path,
+    contract_version: str | None,
+    retired_expected: bool,
+) -> None:
+    """Absent marker: a covering scalar retires pre-floor steps; without it they stay."""
+    from quickscale_cli.commands._contract_vintage_tokens import (
+        project_step_version_key,
+    )
+
+    windowed_pair = _active_package_steps("0.91.0")
+    all_steps_pair = _active_package_steps(None)
+    retired_ids = {s.id for s in all_steps_pair} - {s.id for s in windowed_pair}
+    assert retired_ids
+    recorded = windowed_pair[0]
+    retired_recorded = next(s for s in all_steps_pair if s.id in retired_ids)
+
+    message = _lock_repair_refusal_tokens(
+        tmp_path,
+        (
+            project_step_version_key(recorded),
+            project_step_version_key(retired_recorded),
+        ),
+        project_contract=None,
+        contract_version=contract_version,
+    )
+    bullets = _lock_repair_bullet_ids(message)
+
+    if retired_expected:
+        assert bullets == [step.id for step in all_steps_pair]
+        assert retired_ids <= set(bullets)
+    else:
+        assert bullets == [step.id for step in windowed_pair]
+        assert not retired_ids & set(bullets)
+
+
+def test_lock_repair_ordering_holds_through_the_deploy_command(tmp_path: Path) -> None:
+    """The deploy command lists lock-repair failures in declaration order.
+
+    The last package step is the recorded one; on the simulated approved
+    repair branch the refusal the command prints names each package step
+    once, in declaration order.
+    """
+    from test_contract_vintage_enforcement import _state
+
+    from quickscale_cli.commands._contract_vintage_tokens import (
+        project_step_version_key,
+    )
+    from quickscale_core.schema.state_schema import StateManager
+
+    project = _isolated_project_path()
+    package_steps = _active_package_steps()
+    recorded = package_steps[-1]
+    StateManager(project).save(
+        _state(
+            "0.91.0",
+            modules=(),
+            adopted_steps=(project_step_version_key(recorded),),
+        )
+    )
+    with (
+        patch("quickscale_cli.commands._deploy_steps._check_uncommitted_changes_step"),
+        patch("quickscale_cli.commands._deploy_steps._verify_railway_files_step"),
+        patch("quickscale_cli.commands._deploy_steps._verify_dependencies_step"),
+        patch(
+            "quickscale_cli.commands._deploy_steps._check_poetry_lock_step",
+            return_value=b"repaired-lock",
+        ),
+        patch.object(Path, "cwd", return_value=project),
+    ):
+        result = CliRunner().invoke(
+            railway, ["--project-name", "myapp", "--confirm-contract-adoption"]
+        )
+
+    assert result.exit_code == 1
+    assert "effective pin proof no longer holds" in result.output
+    assert _lock_repair_bullet_ids(result.output) == [step.id for step in package_steps]
