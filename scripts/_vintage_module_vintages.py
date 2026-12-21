@@ -19,7 +19,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 
-import yaml
 from _vintage_declaration import (
     DECLARATION_PATH,
     DECLARATION_RELEASES_PATH,
@@ -27,26 +26,29 @@ from _vintage_declaration import (
     _declaration_contents_in_index,
     _declaration_paths_at,
     _is_declaration_path,
-    _safe_load,
 )
 from _vintage_git import (
     VintageError,
-    _commits_touching,
     _file_at_commit,
     _file_in_index,
-    _is_ancestor,
     _staged_paths,
 )
 from _vintage_manifest import (
     MODULE_MANIFEST_ROOTS,
     ModuleVintage,
     Violation,
+    _cached,
+    _ever_revisions,
     _is_module_manifest_path,
     _manifest_module_name,
     _manifest_paths_present_at,
     _manifest_vintage_at,
     _module_vintage,
+    _optional_id,
+    _optional_string,
+    _parse_mapping,
     _source_reference_path,
+    _string_steps,
 )
 
 #: Per-revision aggregate caches: a revision's tree never changes, and the
@@ -72,12 +74,7 @@ def _release_module_vintages(content: str, path: str) -> dict[str, tuple[ModuleV
     """
     if not content or path == DECLARATION_PATH:
         return {}
-    try:
-        data = _safe_load(content)
-    except yaml.YAMLError as error:
-        raise VintageError(f"cannot parse {path}: {error}") from None
-    if not isinstance(data, dict):
-        raise VintageError(f"{path} must be a mapping")
+    data = _parse_mapping(content, path)
     raw_entries = data.get("module_steps")
     if raw_entries is None:
         return {}
@@ -97,26 +94,11 @@ def _release_module_vintage(entry: object, path: str) -> tuple[str, ModuleVintag
     module = entry.get("module")
     if not isinstance(module, str) or not module:
         raise VintageError(f"{path} module_steps.module must be a non-empty string")
-    minimum = entry.get("minimum", _release_stem(path))
-    if minimum is not None and not isinstance(minimum, str):
-        raise VintageError(f"{path} module_steps.minimum must be a string")
-    step_id = entry.get("id")
-    if step_id is not None and (not isinstance(step_id, str) or not step_id):
-        raise VintageError(f"{path} module_steps.id must be a non-empty string")
-    return module, ModuleVintage(
-        id=step_id,
-        minimum=minimum,
-        text=_release_module_steps(entry.get("manual_adoption_steps", []), path),
-    )
-
-
-def _release_module_steps(steps_raw: object, path: str) -> tuple[str, ...]:
-    """Return one entry's adoption steps, failing closed on a malformed list."""
-    if steps_raw is None:
-        steps_raw = []
-    if not isinstance(steps_raw, list) or any(not isinstance(step, str) for step in steps_raw):
-        raise VintageError(f"{path} module_steps.manual_adoption_steps must be a list of strings")
-    return tuple(steps_raw)
+    field = f"{path} module_steps"
+    minimum = _optional_string(entry.get("minimum", _release_stem(path)), f"{field}.minimum")
+    step_id = _optional_id(entry.get("id"), f"{field}.id")
+    steps = _string_steps(entry.get("manual_adoption_steps", []), f"{field}.manual_adoption_steps")
+    return module, ModuleVintage(id=step_id, minimum=minimum, text=steps)
 
 
 def _release_stem(path: str) -> str:
@@ -145,31 +127,40 @@ def _aggregate_module_vintages(
     return {module: _sorted_vintages(vintages) for module, vintages in grouped.items() if vintages}
 
 
+def _manifests_by_module(
+    paths: Iterable[str],
+    vintage_for: Callable[[str], ModuleVintage | None],
+) -> dict[str, set[ModuleVintage]]:
+    """Group the vintages ``vintage_for`` reads at ``paths`` by module."""
+    grouped: dict[str, set[ModuleVintage]] = {}
+    for path in paths:
+        vintage = vintage_for(path)
+        if vintage is not None:
+            grouped.setdefault(_manifest_module_name(path), set()).add(vintage)
+    return grouped
+
+
 def _sweep_module_vintages_at(
     sha: str,
 ) -> dict[str, tuple[ModuleVintage, ...]]:
     """Return one revision's module vintages without split-declaration validation."""
-    manifests: dict[str, set[ModuleVintage]] = {}
-    for path in _manifest_paths_present_at(sha):
-        vintage = _manifest_vintage_at(sha, path)
-        if vintage is not None:
-            manifests.setdefault(_manifest_module_name(path), set()).add(vintage)
+    manifests = _manifests_by_module(
+        _manifest_paths_present_at(sha), lambda path: _manifest_vintage_at(sha, path)
+    )
     contents = [(path, _file_at_commit(sha, path)) for path in _declaration_paths_at(sha)]
     return _aggregate_module_vintages(manifests, contents)
 
 
 def _tree_module_vintages_at(commit: str) -> dict[str, tuple[ModuleVintage, ...]]:
     """Every module's logical vintages declared in one revision's tree."""
-    cached = _TREE_MODULE_VINTAGES_AT.get(commit)
-    if cached is None:
-        manifests: dict[str, set[ModuleVintage]] = {}
-        for path in _manifest_paths_present_at(commit):
-            vintage = _manifest_vintage_at(commit, path)
-            if vintage is not None:
-                manifests.setdefault(_manifest_module_name(path), set()).add(vintage)
-        cached = _aggregate_module_vintages(manifests, _declaration_contents_at(commit))
-        _TREE_MODULE_VINTAGES_AT[commit] = cached
-    return cached
+
+    def produce() -> dict[str, tuple[ModuleVintage, ...]]:
+        manifests = _manifests_by_module(
+            _manifest_paths_present_at(commit), lambda path: _manifest_vintage_at(commit, path)
+        )
+        return _aggregate_module_vintages(manifests, _declaration_contents_at(commit))
+
+    return _cached(_TREE_MODULE_VINTAGES_AT, commit, produce)
 
 
 def _index_manifest_paths() -> tuple[str, ...]:
@@ -182,21 +173,20 @@ def _index_manifest_paths() -> tuple[str, ...]:
 
 def _index_module_vintages() -> dict[str, tuple[ModuleVintage, ...]]:
     """Every module's logical vintages declared in the index."""
-    manifests: dict[str, set[ModuleVintage]] = {}
-    for path in _index_manifest_paths():
-        vintage = _module_vintage(_file_in_index(path), f"{path} in the index")
-        if vintage is not None:
-            manifests.setdefault(_manifest_module_name(path), set()).add(vintage)
+    manifests = _manifests_by_module(
+        _index_manifest_paths(),
+        lambda path: _module_vintage(_file_in_index(path), f"{path} in the index"),
+    )
     return _aggregate_module_vintages(manifests, _declaration_contents_in_index())
 
 
 def _release_module_vintages_at(commit: str) -> dict[str, tuple[ModuleVintage, ...]]:
     """One revision's release-file module entries, by module."""
-    cached = _RELEASE_MODULE_VINTAGES_AT.get(commit)
-    if cached is None:
-        cached = _aggregate_module_vintages({}, _declaration_contents_at(commit))
-        _RELEASE_MODULE_VINTAGES_AT[commit] = cached
-    return cached
+    return _cached(
+        _RELEASE_MODULE_VINTAGES_AT,
+        commit,
+        lambda: _aggregate_module_vintages({}, _declaration_contents_at(commit)),
+    )
 
 
 def _ever_module_map(rev: str, start: str | None) -> dict[str, frozenset[str]]:
@@ -207,28 +197,18 @@ def _ever_module_map(rev: str, start: str | None) -> dict[str, frozenset[str]]:
     range, mirroring ``_ever_step_ids`` for project steps, so ids of modules
     retired inside the range stay in the alias namespace.
     """
-    key = (start, rev)
-    cached = _EVER_MODULE_MAP.get(key)
-    if cached is not None:
-        return cached
-    grouped: dict[str, set[str]] = {}
 
-    def absorb(sha: str) -> None:
-        for module, vintages in _sweep_module_vintages_at(sha).items():
-            grouped.setdefault(module, set()).update(
-                vintage.id for vintage in vintages if vintage.id is not None
-            )
+    def produce() -> dict[str, frozenset[str]]:
+        grouped: dict[str, set[str]] = {}
+        paths = (*MODULE_MANIFEST_ROOTS, DECLARATION_RELEASES_PATH)
+        for sha, _is_seed in _ever_revisions(rev, start, paths):
+            for module, vintages in _sweep_module_vintages_at(sha).items():
+                grouped.setdefault(module, set()).update(
+                    vintage.id for vintage in vintages if vintage.id is not None
+                )
+        return {module: frozenset(ids) for module, ids in grouped.items()}
 
-    absorb(rev)
-    if start is not None and start != rev:
-        absorb(start)
-    for sha in _commits_touching(start, rev, (*MODULE_MANIFEST_ROOTS, DECLARATION_RELEASES_PATH)):
-        if start is not None and not _is_ancestor(start, sha):
-            continue
-        absorb(sha)
-    cached = {module: frozenset(ids) for module, ids in grouped.items()}
-    _EVER_MODULE_MAP[key] = cached
-    return cached
+    return _cached(_EVER_MODULE_MAP, (start, rev), produce)
 
 
 def _tree_manifest_modules_at(commit: str) -> set[str]:

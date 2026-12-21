@@ -6364,6 +6364,27 @@ def test_module_vintage_malformed_message_is_exact() -> None:
     assert str(excinfo.value).startswith("cannot parse module manifest probe:")
 
 
+def test_module_vintage_first_diagnostic_is_minimum() -> None:
+    """A manifest with several invalid fields reports the minimum defect first."""
+    with pytest.raises(vintage.VintageError) as excinfo:
+        vintage._module_vintage(
+            "contract_vintage:\n  id: ''\n  minimum: 90\n  manual_adoption_steps: 123\n",
+            "probe",
+        )
+    assert str(excinfo.value) == "module manifest probe contract_vintage.minimum must be a string"
+
+
+def test_release_module_vintage_first_diagnostic_is_minimum() -> None:
+    """A release entry with several invalid fields reports the minimum defect first."""
+    module_vintages = __import__("_vintage_module_vintages")
+    with pytest.raises(vintage.VintageError) as excinfo:
+        module_vintages._release_module_vintages(
+            "module_steps:\n  - module: blog\n    id: ''\n    minimum: 90\n",
+            "0.91.0.yml",
+        )
+    assert str(excinfo.value) == "0.91.0.yml module_steps.minimum must be a string"
+
+
 def test_generator_paths_classification_is_exact() -> None:
     """The generator-path filter keeps its classification."""
     assert vintage._generator_paths(

@@ -194,7 +194,6 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | QST63 | Prove installed module delivery before credit | 1 | — | Required |
-| QST78 | Compact manifest and module-vintage gate readers | 2 | — | Required |
 | QST52 | Use provider link state for requested Apply deploys | 3 | — | Required |
 | QST77 | Plan the structured evidence contract | 4 | — | Required |
 | QST80 | Plan browser analytics and CSP ownership | 1 | QST77 | Required |
@@ -205,12 +204,12 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST19 | Restore hosted and publish vintage verification | 4 | QST64 | Required |
 | QST58 | Normalize Analytics, Auth and Backups flags | 2 | QST47 | Required |
 | QST67 | Check build integrations at owned boundaries | 3 | QST64, QST79 | Required |
-| QST76 | Compact the preserved vintage gate cores | 4 | QST19, QST78 | Required |
+| QST76 | Compact the preserved vintage gate cores | 4 | QST19 | Required |
 | QST75 | Normalize CRM, Forms, Listings and Notifications flags | 2 | QST58 | Required |
 | QST59 | Complete scalar reader enforcement across all modules | 2 | QST75, QST60 | Required |
 | QST65 | Issue module successors without rewriting history | 1 | QST64, QST59 | Required |
 | QST66 | Prove the browser actually consumes analytics configuration | 1 | QST65, QST80 | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST63, QST78, QST52, QST77, QST80, QST79, QST64, QST47, QST60, QST19, QST58, QST67, QST76, QST75, QST59, QST65, QST66 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST63, QST52, QST77, QST80, QST79, QST64, QST47, QST60, QST19, QST58, QST67, QST76, QST75, QST59, QST65, QST66 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -218,8 +217,8 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 A dash means no open prerequisite. Each wave is a feasible set of concurrent deliveries, with no global barrier.
 Run one delivery per track, skip blocked work only after reordering and syncing, and serialize merges.
-Track 1 proceeds with installed module proof, Track 2 compacts the independent vintage readers
-while Blog/Billing delivery waits for structured evidence, Track 3 proceeds with Apply deploy
+Track 1 proceeds with installed module proof, Track 2 has compacted the independent vintage readers
+and its next head (QST47) waits for structured evidence, Track 3 proceeds with Apply deploy
 provider state, and Track 4 plans the structured evidence contract. Each separately scheduled
 planning cycle delivers a reviewed Plan block for its implementation ticket.
 Run shared validation on the merged baseline.
@@ -229,25 +228,25 @@ Run shared validation on the merged baseline.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | QST63 → QST80 → QST65 → QST66 → QST71 | QST72 |
-| 2 | — | QST78 → QST47 → QST58 → QST75 → QST59 | QST74 |
+| 2 | — | QST47 → QST58 → QST75 → QST59 | QST74 |
 | 3 | — | QST52 → QST79 → QST60 → QST67 | QST73 |
 | 4 | — | QST77 → QST64 → QST19 → QST76 | QST29 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST63 → QST80 … QST71 ► QST72
-Track 2: — ► QST78 → QST47 … QST59 ► QST74
+Track 2: — ► QST47 → QST58 … QST59 ► QST74
 Track 3: — ► QST52 → QST79 … QST67 ► QST73
 Track 4: — ► QST77 → QST64 … QST76 ► QST29
-Next ready work: QST78 (Track 2), QST77 (Track 4)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST63 | in progress in `quickscale-wt-track1` (dirty tree) | — | task + vintage + sealed Forms update fixtures | clean review in queue | — |
-| 2 | QST78 | yes: no open dependency | QST47 checkpoint preserved on `archive/QST47-settings` | task + vintage and timed diff/staged controls | clean review in queue | — |
+| 2 | QST47 | in progress in `quickscale-wt-track2` (dirty tree) | QST47 checkpoint preserved on `archive/QST47-settings` | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | QST64 |
 | 3 | QST52 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + simulated Railway status matrix | clean review in queue | — |
-| 4 | QST77 | yes: no open dependency | — | roadmap controls and approved Plan block | clean review in queue | — |
+| 4 | QST77 | in progress in `quickscale-wt-track4` (dirty tree) | — | roadmap controls and approved Plan block | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track until its commits are preserved on an archive branch and the track
@@ -259,7 +258,6 @@ prerequisite changes before resuming it.
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
 | QST63 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | — | A |
-| QST78 | arch `upgrade-path-manual-ledger` | 2-full | 2 | — | A |
 | QST52 | tech `apply-railway-marker-only`, coherence `railway-link-discovery` · gaps 87 | 2-full | 3 | — | A |
 | QST77 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | — | A |
 | QST80 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST77 | B |
@@ -270,12 +268,12 @@ prerequisite changes before resuming it.
 | QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 4 | QST64 | C |
 | QST58 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST47 | D |
 | QST67 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 3 | QST64, QST79 | D |
-| QST76 | arch `upgrade-path-manual-ledger` | 2-full | 4 | QST19, QST78 | D |
+| QST76 | arch `upgrade-path-manual-ledger` | 2-full | 4 | QST19 | D |
 | QST75 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST58 | E |
 | QST59 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-fast | 2 | QST75, QST60 | F |
 | QST65 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST64, QST59 | G |
 | QST66 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST65, QST80 | H |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST63, QST78, QST52, QST77, QST80, QST79, QST64, QST47, QST60, QST19, QST58, QST67, QST76, QST75, QST59, QST65, QST66 | I |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST63, QST52, QST77, QST80, QST79, QST64, QST47, QST60, QST19, QST58, QST67, QST76, QST75, QST59, QST65, QST66 | I |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | J |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | J |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | J |
@@ -287,7 +285,7 @@ deploy share the dual reader. The local gate and installed proof meet before enf
 obligations. The design for structured evidence can be reviewed during the installed proof work;
 implementation waits for that merged proof. Manifest and module-vintage compaction preserves
 existing gate behavior before new obligations are enforced. Hosted binding restoration still
-follows QST64, and the final compaction checks the combined reduction after QST78 and QST19.
+follows QST64, and the final compaction checks the combined reduction after QST19.
 The Storage inventory command fix uses the new scoped delivery proof and precedes the final
 settings sweep so Storage changes are serialized. Build integration uses structured host evidence
 and a reviewed plan. The browser delivery retains its module-successor prerequisite. QST71 joins
@@ -302,8 +300,8 @@ task dependencies.
   QST80 plans QST66 from the reviewed structured evidence design.
 - Track 2 owns baseline repairs, the project resolver, public pages and module conventions.
   Track 1 owns `_context.py`.
-  QST78 owns `_vintage_manifest.py` and `_vintage_module_vintages.py` during the parked QST47
-  interval. Its gate interfaces and semantics stay stable. The final settings sweep feeds QST65.
+  The consolidated readers in `_vintage_manifest.py` and `_vintage_module_vintages.py` keep
+  their gate interfaces and semantics stable after QST78. The final settings sweep feeds QST65.
 - Track 3 owns manual staging, retention, recovery commands and apply retries.
   Keep publication fixtures separate from Track 4’s hosted workflows. Use the shared provider
   outcome rules in QST52. QST60 owns the Storage command/support and command convention
@@ -311,8 +309,8 @@ task dependencies.
   and QST67 owns the build templates and their zone check after QST64.
 - Track 4 owns Railway, module selection and guides, CI and vintage gates, Social
   savepoints, and the optional three-way merge study. Track 1 owns `deployment_commands.py`.
-  QST77 plans QST64. QST76 owns the remaining staged, class and emission cores after QST19
-  and QST78. Plan blocks are distinct roadmap edits serialized at merge.
+  QST77 plans QST64. QST76 owns the remaining staged, class and emission cores after QST19.
+  Plan blocks are distinct roadmap edits serialized at merge.
 - Track N uses `wt-trackN` at `../quickscale-wt-trackN` for N from 1 through 4. Keep databases,
   fake remotes, build output, ports, Compose projects and browser profiles isolated. Never read a
   sibling's mutable output. Use merged fixtures and serialize shared integration checks.
@@ -417,14 +415,7 @@ policy. The default threat model in Rules applies throughout.
 
 ### Track 2 — Project setup, public pages and module conventions
 
-- [ ] **QST78 — Compact manifest and module-vintage gate readers. Tier 2-full, Track 2.**
-  Before publication. **Scope** First independent slice of QST76. Consolidate duplicated manifest and module-vintage parsing, aggregation and revision/index traversal behind their existing interfaces. Preserve the endpoint-diff behavior delivered by QST62.
-  **Files** `scripts/_vintage_manifest.py`, `scripts/_vintage_module_vintages.py`.
-  **Acceptance** Record the before/after production line counts and reduce these readers while preserving declaration identity, aliases, published snapshots, eligibility, staged/merge resolution and the bounded history sweep. Keep the vintage suite and timed 0.90.0..HEAD diff green. The combined halving target remains in QST76.
-  **Dependencies** Independent.
-  **Sizing** Bounded mechanical consolidation of two gate readers; preserve interfaces used by the remaining gate cores and the structured evidence implementation.
-  **Gate** Task + vintage + staged/merge fixtures and timed endpoint diff. Serialize any shared fixture edits with the other vintage deliveries.
-  why → arch `upgrade-path-manual-ledger`
+- [x] **QST78 — Compact manifest and module-vintage gate readers. Tier 2-full, Track 2.**
 
 - [ ] **QST47 — Guard ordinary settings reads in Blog and Billing. Tier 2-full, Track 2.**
   Before publication. **Scope** Reuse snapshot scalar detection in the ordinary-reader guard. Enable it first for Blog and Billing. Remove redundant casts around flags and upload limits.
@@ -433,7 +424,7 @@ policy. The default threat model in Rules applies throughout.
   **Dependencies** QST64 (scoped seal evidence for the Blog/Billing declarations).
   **Sizing** Remaining work (evidence form per triage, declaration, close-out, re-review of `afec8a10c..HEAD`) fits one Tier 2-full dispatch once triage lands.
   **Gate** Task + `make check-module-conventions` and Blog/Billing settings tests.
-  **Progress** Checkpoint `5cee45bc5ad63f82eb1c76e33047485f2b7cda65` created on `wt-track2`, not merged, red: project-contract-vintage staged gate (EXIT=1); focused checks green (`test_settings.py` 30 passed, `make check-module-conventions` pass, Blog/Billing focused settings tests pass). No compliant bounded evidence form exists pre-QST63/QST64: `contains`/`python_ast_contains` on embedded source fail the ownership decision, `sha256` also rejects CRLF checkouts, and manifest/TOML seam modes pass only on unchanged keys (a stale embed satisfies them). User triage (2026-12-21): defer whole delivery until QST64 lands scoped seal evidence; checkpoint stays unmerged and is preserved on `archive/QST47-settings` while Track 2 runs QST78.
+  **Progress** Checkpoint `5cee45bc5ad63f82eb1c76e33047485f2b7cda65` created on `wt-track2`, not merged, red: project-contract-vintage staged gate (EXIT=1); focused checks green (`test_settings.py` 30 passed, `make check-module-conventions` pass, Blog/Billing focused settings tests pass). No compliant bounded evidence form exists pre-QST63/QST64: `contains`/`python_ast_contains` on embedded source fail the ownership decision, `sha256` also rejects CRLF checkouts, and manifest/TOML seam modes pass only on unchanged keys (a stale embed satisfies them). User triage (2026-12-21): defer whole delivery until QST64 lands scoped seal evidence; checkpoint stays unmerged and is preserved on `archive/QST47-settings` after Track 2's QST78 delivery.
   **Closure criteria** Ship only with scoped delivery evidence satisfying both the ownership decision and the vintage gate and accepting both Git checkout representations, or with a recorded user-triage exception naming the accepted evidence form. Preserve the ownership of QST62/QST63/QST64 and recheck all required gates; then close per the done form (body/row/edges retired, sync, CHANGELOG line, audit census to 15 sites in 10 modules).
   **Resume** Read `git log -1 5cee45bc5ad63f82eb1c76e33047485f2b7cda65` first. Restore the checkpoint from `archive/QST47-settings`, merge the current integration baseline and review `afec8a10cd435bd1de522fce2e13deabd3a3408a..HEAD` as one delta, checkpoint included.
   why → coherence `settings-reader-coercion-defaults` · guard 52
@@ -583,7 +574,7 @@ policy. The default threat model in Rules applies throughout.
   Before publication. **Scope** Compact the remaining staged, step-class and emission cores after the QST78 manifest/module-vintage slice toward the total halving stated when the endpoint-diff replacement landed (4,875 production lines at that base; 4,330 after it, entrypoint 746 to 491), without weakening staged checks, class coverage, supersession, prose exceptions, or emission/runtime discovery.
   **Files** `scripts/_vintage_staged.py`, `scripts/_vintage_classes.py`, `scripts/_vintage_emission.py`.
   **Acceptance** Total production gate code (`scripts/check_project_contract_vintage.py` plus `scripts/_vintage_*.py`) at or below half the 4,875-line baseline with the vintage suite, the timed 0.90.0..HEAD diff and the staged fixtures green, or written approval in this ticket to change the measure.
-  **Dependencies** QST19, QST78.
+  **Dependencies** QST19.
   **Sizing** Mechanical consolidation behind the endpoint-diff controls; split the remaining siblings if discovery exceeds one dispatch, preserving the combined line-count target and gate controls.
   **Gate** Task + make check-project-contract-vintage.
   why → arch `upgrade-path-manual-ledger`

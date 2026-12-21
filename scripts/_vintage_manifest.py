@@ -15,7 +15,8 @@ body and semantic digest so a changed evidence body cannot keep its id.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator, MutableMapping
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import yaml
@@ -58,6 +59,47 @@ _DECLARATION_STEPS_AT: dict[str, dict[str, DeclaredStep]] = {}
 _DECLARED_STEP_IDS_AT: dict[str, frozenset[str]] = {}
 _EVER_STEP_IDS: dict[tuple[str | None, str], frozenset[str]] = {}
 _DECLARATION_VALUES_AT: dict[tuple[str, str], object] = {}
+
+
+def _cached[K, T](cache: MutableMapping[K, T], key: K, producer: Callable[[], T]) -> T:
+    """Return ``cache[key]``, computing and storing it on first use (failures stay uncached)."""
+    if key not in cache:
+        cache[key] = producer()
+    return cache[key]
+
+
+def _parse_mapping(content: str, subject: str, load: Callable[[str], object] = _safe_load) -> dict:
+    """Parse YAML ``content`` as a mapping; malformed content fails closed under ``subject``."""
+    try:
+        data = load(content)
+    except yaml.YAMLError as error:
+        raise VintageError(f"cannot parse {subject}: {error}") from None
+    if not isinstance(data, dict):
+        raise VintageError(f"{subject} must be a mapping")
+    return data
+
+
+def _optional_string(value: object, field: str) -> str | None:
+    """Return an optional string field, failing closed on any other type."""
+    if value is not None and not isinstance(value, str):
+        raise VintageError(f"{field} must be a string")
+    return value
+
+
+def _optional_id(value: object, field: str) -> str | None:
+    """Return an optional non-empty id field, failing closed otherwise."""
+    if value is not None and (not isinstance(value, str) or not value):
+        raise VintageError(f"{field} must be a non-empty string")
+    return value
+
+
+def _string_steps(raw: object, field: str) -> tuple[str, ...]:
+    """Return adoption-step strings, failing closed on a malformed list."""
+    if raw is None:
+        raw = []
+    if not isinstance(raw, list) or any(not isinstance(step, str) for step in raw):
+        raise VintageError(f"{field} must be a list of strings")
+    return tuple(raw)
 
 
 @dataclass(frozen=True)
@@ -111,50 +153,28 @@ def _module_vintage(content: str, label: str) -> ModuleVintage | None:
     """Parse a manifest's ``contract_vintage`` block; a malformed block fails closed."""
     if not content:
         return None
-    try:
-        data = yaml.safe_load(content)
-    except yaml.YAMLError as error:
-        raise VintageError(f"cannot parse module manifest {label}: {error}") from None
-    if not isinstance(data, dict):
-        raise VintageError(f"module manifest {label} must be a mapping")
+    subject = f"module manifest {label}"
+    data = _parse_mapping(content, subject, yaml.safe_load)
     raw = data.get("contract_vintage")
     if raw is None:
         return None
     if not isinstance(raw, dict):
-        raise VintageError(f"module manifest {label} contract_vintage must be a mapping")
-    minimum = raw.get("minimum")
-    if minimum is not None and not isinstance(minimum, str):
-        raise VintageError(f"module manifest {label} contract_vintage.minimum must be a string")
-    steps_raw = raw.get("manual_adoption_steps", [])
-    if steps_raw is None:
-        steps_raw = []
-    if not isinstance(steps_raw, list) or any(not isinstance(step, str) for step in steps_raw):
-        raise VintageError(
-            f"module manifest {label} contract_vintage.manual_adoption_steps "
-            "must be a list of strings"
-        )
-    step_id = raw.get("id")
-    if step_id is not None and (not isinstance(step_id, str) or not step_id):
-        raise VintageError(
-            f"module manifest {label} contract_vintage.id must be a non-empty string"
-        )
-    return ModuleVintage(id=step_id, minimum=minimum, text=tuple(steps_raw))
+        raise VintageError(f"{subject} contract_vintage must be a mapping")
+    field = f"{subject} contract_vintage"
+    minimum = _optional_string(raw.get("minimum"), f"{field}.minimum")
+    steps = _string_steps(raw.get("manual_adoption_steps", []), f"{field}.manual_adoption_steps")
+    step_id = _optional_id(raw.get("id"), f"{field}.id")
+    return ModuleVintage(id=step_id, minimum=minimum, text=steps)
 
 
 def _manifest_vintage_at(commit: str, path: str) -> ModuleVintage | None:
     # Memoized: the sweep lookups revisit the same (commit, path)
     # pairs from several roots, and every miss costs a YAML parse.
-    key = (commit, path)
-    if key not in _MANIFEST_VINTAGES_AT:
-        _MANIFEST_VINTAGES_AT[key] = _module_vintage(
-            _file_at_commit(commit, path), f"{path} at {commit[:12]}"
-        )
-    return _MANIFEST_VINTAGES_AT[key]
-
-
-def _manifest_ids_at(commit: str, path: str) -> set[str]:
-    vintage = _manifest_vintage_at(commit, path)
-    return {vintage.id} if vintage is not None and vintage.id is not None else set()
+    return _cached(
+        _MANIFEST_VINTAGES_AT,
+        (commit, path),
+        lambda: _module_vintage(_file_at_commit(commit, path), f"{path} at {commit[:12]}"),
+    )
 
 
 def _manifest_module_name(path: str) -> str:
@@ -163,12 +183,11 @@ def _manifest_module_name(path: str) -> str:
 
 
 def _manifest_paths_present_at(commit: str) -> tuple[str, ...]:
-    cached = _MANIFEST_PATHS_AT.get(commit)
-    if cached is None:
+    def produce() -> tuple[str, ...]:
         output = _git("ls-tree", "-r", "--name-only", commit)
-        cached = tuple(line for line in output.splitlines() if _is_module_manifest_path(line))
-        _MANIFEST_PATHS_AT[commit] = cached
-    return cached
+        return tuple(line for line in output.splitlines() if _is_module_manifest_path(line))
+
+    return _cached(_MANIFEST_PATHS_AT, commit, produce)
 
 
 def _declaration_exists_at(commit: str) -> bool:
@@ -178,22 +197,14 @@ def _declaration_exists_at(commit: str) -> bool:
 
 def _declaration_value_at(commit: str, field: str) -> object:
     """Return one declaration-index value at ``commit`` (None when absent)."""
-    key = (commit, field)
-    if key not in _DECLARATION_VALUES_AT:
+
+    def produce() -> object:
         content = _file_at_commit(commit, DECLARATION_PATH)
         if not content:
-            _DECLARATION_VALUES_AT[key] = None
-        else:
-            try:
-                data = _safe_load(content)
-            except yaml.YAMLError as error:
-                raise VintageError(
-                    f"cannot parse {DECLARATION_PATH} at {commit[:12]}: {error}"
-                ) from None
-            if not isinstance(data, dict):
-                raise VintageError(f"{DECLARATION_PATH} at {commit[:12]} must be a mapping")
-            _DECLARATION_VALUES_AT[key] = data.get(field)
-    return _DECLARATION_VALUES_AT[key]
+            return None
+        return _parse_mapping(content, f"{DECLARATION_PATH} at {commit[:12]}").get(field)
+
+    return _cached(_DECLARATION_VALUES_AT, (commit, field), produce)
 
 
 def _declaration_field_at(commit: str, field: str) -> bool:
@@ -201,18 +212,18 @@ def _declaration_field_at(commit: str, field: str) -> bool:
     return _declaration_value_at(commit, field) is not None
 
 
-def _index_declares_field(field: str) -> bool:
-    """Return whether the staged declaration index activates ``field``'s rule."""
+def _index_mapping() -> dict | None:
+    """Return the staged declaration index as a mapping, or None when it is absent."""
     content = _file_in_index(DECLARATION_PATH)
     if not content:
-        return False
-    try:
-        data = _safe_load(content)
-    except yaml.YAMLError as error:
-        raise VintageError(f"cannot parse {DECLARATION_PATH} in the index: {error}") from None
-    if not isinstance(data, dict):
-        raise VintageError(f"{DECLARATION_PATH} in the index must be a mapping")
-    return field in data
+        return None
+    return _parse_mapping(content, f"{DECLARATION_PATH} in the index")
+
+
+def _index_declares_field(field: str) -> bool:
+    """Return whether the staged declaration index activates ``field``'s rule."""
+    data = _index_mapping()
+    return data is not None and field in data
 
 
 def _effective_floor(head: str) -> str | None:
@@ -253,14 +264,25 @@ _TAG_COMMITS: dict[str, str | None] = {}
 _ALL_TAGS: frozenset[str] | None = None
 
 
+def _all_tags() -> frozenset[str]:
+    """Return every tag name, read once (tags are immutable here)."""
+    global _ALL_TAGS
+    if _ALL_TAGS is None:
+        _ALL_TAGS = frozenset(_git("tag", "--list").splitlines())
+    return _ALL_TAGS
+
+
 def _cached_tag_commit(tag: str) -> str | None:
     """Return the commit ``tag`` names, memoized (tags are immutable here)."""
-    global _ALL_TAGS
-    if tag not in _TAG_COMMITS:
-        if _ALL_TAGS is None:
-            _ALL_TAGS = frozenset(_git("tag", "--list").splitlines())
-        _TAG_COMMITS[tag] = _tag_commit(tag) if tag in _ALL_TAGS else None
-    return _TAG_COMMITS[tag]
+    return _cached(_TAG_COMMITS, tag, lambda: _tag_commit(tag) if tag in _all_tags() else None)
+
+
+def _ancestor_of_any(commit: str, head_rev: str | tuple[str, ...] | None) -> bool:
+    """Return whether ``commit`` is ancestral to any head (every commit qualifies with no head)."""
+    if head_rev is None:
+        return True
+    heads = (head_rev,) if isinstance(head_rev, str) else head_rev
+    return any(_is_ancestor(commit, rev) for rev in heads)
 
 
 def _dotted_version(value: object) -> tuple[int, ...] | None:
@@ -306,9 +328,6 @@ def _eligible_tag_stems(
     qualify: obligations from releases before the floor retire with the
     floor, and a head that predates a tag cannot owe it anything.
     """
-    global _ALL_TAGS
-    if _ALL_TAGS is None:
-        _ALL_TAGS = frozenset(_git("tag", "--list").splitlines())
     thresholds = [
         value
         for value in (_dotted_version(floor), _dotted_version(identity_since))
@@ -316,19 +335,15 @@ def _eligible_tag_stems(
     ]
     threshold = max(thresholds) if thresholds else None
     eligible: list[tuple[str, str]] = []
-    for stem in sorted(_ALL_TAGS):
+    for stem in sorted(_all_tags()):
         stem_tuple = _dotted_version(stem)
         if stem_tuple is None:
             continue
         if threshold is not None and stem_tuple < threshold:
             continue
         tag_commit = _cached_tag_commit(stem)
-        if tag_commit is None:
+        if tag_commit is None or not _ancestor_of_any(tag_commit, head_rev):
             continue
-        if head_rev is not None:
-            heads = (head_rev,) if isinstance(head_rev, str) else head_rev
-            if not any(_is_ancestor(tag_commit, rev) for rev in heads):
-                continue
         eligible.append((stem, tag_commit))
     return eligible
 
@@ -355,17 +370,12 @@ def _shipping_stem(
         return version
 
     def _published_at(stem: str) -> bool:
-        tag = _cached_tag_commit(stem)
-        if tag is None:
-            return False
         # A tag on a descendant does not publish the stem yet at this head:
         # replaying the verified pre-tag tip keeps its credit.  For a staged
         # merge every parent counts: a tag reachable from any parent is
         # already published for the resolution.
-        if head_rev is None:
-            return True
-        heads = (head_rev,) if isinstance(head_rev, str) else head_rev
-        return any(_is_ancestor(tag, rev) for rev in heads)
+        tag = _cached_tag_commit(stem)
+        return tag is not None and _ancestor_of_any(tag, head_rev)
 
     untagged = {s for s in present_stems if not _published_at(s)}
     if not untagged:
@@ -377,6 +387,13 @@ def _shipping_stem(
         return version
     above = [s for s in untagged if (_dotted_version(s) or ()) > version_tuple]
     return min(above, key=lambda s: _dotted_version(s) or ()) if above else None
+
+
+def _file_stem(step: DeclaredStep) -> str | None:
+    """Return the release-file stem naming a step, or None for an inline step."""
+    if step.source and step.source != DECLARATION_PATH:
+        return Path(step.source).stem
+    return None
 
 
 def _eligible_step_ids(
@@ -401,19 +418,15 @@ def _eligible_step_ids(
     superseded = _superseded_bare_ids(bodies)
     floor_tuple = _dotted_version(floor)
     if present_stems is None:
-        present_stems = {
-            Path(step.source).stem
-            for step in bodies.values()
-            if step.source and step.source != DECLARATION_PATH
-        }
+        present_stems = {stem for step in bodies.values() if (stem := _file_stem(step)) is not None}
     shipping = _shipping_stem(present_stems, version, head_rev, exact_tag=exact_tag)
     eligible: set[str] = set()
     for step_id, step in bodies.items():
         if step_id in superseded:
             continue
-        if step.source and step.source != DECLARATION_PATH:
-            if shipping is None or Path(step.source).stem != shipping:
-                continue
+        stem = _file_stem(step)
+        if stem is not None and (shipping is None or stem != shipping):
+            continue
         minimum = _dotted_version(_step_minimum(step))
         if floor_tuple is not None and minimum is not None and minimum < floor_tuple:
             continue
@@ -421,43 +434,17 @@ def _eligible_step_ids(
     return eligible
 
 
-def _published_step_ids(bodies: dict[str, DeclaredStep]) -> set[str]:
-    """
-    Return ids declared in a published release.
-
-    A step is published when its release file's stem names a tag in this
-    repository, or (inline layout) its ``minimum`` release is tagged.
-    """
-    published: set[str] = set()
-    for step_id, step in bodies.items():
-        if step.source and step.source != DECLARATION_PATH:
-            if _cached_tag_commit(Path(step.source).stem) is not None:
-                published.add(step_id)
-        else:
-            minimum = _step_minimum(step)
-            if isinstance(minimum, str) and _cached_tag_commit(minimum) is not None:
-                published.add(step_id)
-    return published
-
-
 def _index_declaration_value(field: str) -> object:
     """Return one declaration-index value from the staged index."""
-    content = _file_in_index(DECLARATION_PATH)
-    if not content:
-        return None
-    try:
-        data = _safe_load(content)
-    except yaml.YAMLError as error:
-        raise VintageError(f"cannot parse {DECLARATION_PATH} in the index: {error}") from None
-    if not isinstance(data, dict):
-        raise VintageError(f"{DECLARATION_PATH} in the index must be a mapping")
-    return data.get(field)
+    data = _index_mapping()
+    return data.get(field) if data is not None else None
 
 
 def _release_of_step(step: DeclaredStep) -> str | None:
     """Return the release naming a step: its file stem, else its minimum."""
-    if step.source and step.source != DECLARATION_PATH:
-        return Path(step.source).stem
+    stem = _file_stem(step)
+    if stem is not None:
+        return stem
     minimum = _step_minimum(step)
     return minimum if isinstance(minimum, str) else None
 
@@ -479,6 +466,25 @@ def _published_tag_steps(
     return snapshot
 
 
+def _ever_revisions(
+    rev: str, start: str | None, paths: tuple[str, ...]
+) -> Iterator[tuple[str, bool]]:
+    """
+    Yield ``(revision, is_seed)`` pairs for an ever-declared sweep, in absorb order.
+
+    Seeds are ``rev`` and ``start`` when distinct; the rest are the
+    path-touching revisions in ``start..rev`` descending from ``start``.
+    The git walk runs only after both seeds are yielded, so a seed parse
+    failure surfaces before the walk, as it did inline.
+    """
+    yield rev, True
+    if start is not None and start != rev:
+        yield start, True
+    for sha in _commits_touching(start, rev, paths):
+        if start is None or _is_ancestor(start, sha):
+            yield sha, False
+
+
 def _ever_step_ids(commit: str, start: str | None) -> frozenset[str]:
     """
     Return every project step id declared at ``commit`` or in ``start..commit``.
@@ -487,36 +493,19 @@ def _ever_step_ids(commit: str, start: str | None) -> frozenset[str]:
     (from the floor tag when available), so a retired id stays in the alias
     namespace without reading pre-floor history.
     """
-    key = (start, commit)
-    cached = _EVER_STEP_IDS.get(key)
-    if cached is not None:
-        return cached
-    ids: set[str] = set(_declared_step_ids_at(commit))
-    if start is not None and start != commit:
-        ids.update(_declared_step_ids_at(start))
-    for sha in _commits_touching(start, commit, (DECLARATION_PATH, DECLARATION_RELEASES_PATH)):
-        if start is not None and not _is_ancestor(start, sha):
-            continue
-        for path, content in _declaration_contents_at(sha, validate=False):
-            ids.update(_declared_step_bodies(content, f"{path} at {sha[:12]}"))
-    cached = frozenset(ids)
-    _EVER_STEP_IDS[key] = cached
-    return cached
 
+    def produce() -> frozenset[str]:
+        ids: set[str] = set()
+        paths = (DECLARATION_PATH, DECLARATION_RELEASES_PATH)
+        for sha, is_seed in _ever_revisions(commit, start, paths):
+            if is_seed:
+                ids.update(_declared_step_ids_at(sha))
+            else:
+                for path, content in _declaration_contents_at(sha, validate=False):
+                    ids.update(_declared_step_bodies(content, f"{path} at {sha[:12]}"))
+        return frozenset(ids)
 
-def _tree_declared_module_ids_at(
-    commit: str, *, exclude_module: str | None = None
-) -> frozenset[str]:
-    """Return the module step ids declared at ``commit`` by either source."""
-    from _vintage_module_vintages import _tree_module_vintages_at  # noqa: PLC0415
-
-    return frozenset(
-        vintage.id
-        for module, vintages in _tree_module_vintages_at(commit).items()
-        if module != exclude_module
-        for vintage in vintages
-        if vintage.id is not None
-    )
+    return _cached(_EVER_STEP_IDS, (start, commit), produce)
 
 
 def _index_declared_module_ids(*, exclude_module: str | None = None) -> frozenset[str]:
@@ -569,12 +558,7 @@ def _declared_step_bodies(content: str, label: str) -> dict[str, DeclaredStep]:
     """
     if not content:
         return {}
-    try:
-        data = _safe_load(content)
-    except yaml.YAMLError as error:
-        raise VintageError(f"cannot parse {DECLARATION_PATH} {label}: {error}") from None
-    if not isinstance(data, dict):
-        raise VintageError(f"{DECLARATION_PATH} {label} must be a mapping")
+    data = _parse_mapping(content, f"{DECLARATION_PATH} {label}")
     steps = data.get("steps")
     if steps is None and "module_steps" in data:
         steps = []
@@ -617,26 +601,16 @@ def _aggregate_step_bodies(
                     f"step id {step_id!r} is declared twice in the {DECLARATION_PATH} "
                     f"declaration {label_suffix} (again in {path})"
                 )
-            step = DeclaredStep(
-                id=step.id,
-                step_class=step.step_class,
-                content_check=step.content_check,
-                package_minimum=step.package_minimum,
-                supersedes=step.supersedes,
-                prose_only=step.prose_only,
-                body=step.body,
-                source=path,
-            )
-            declared[step_id] = step
+            declared[step_id] = replace(step, source=path)
     return declared
 
 
 def _declared_step_bodies_at(commit: str) -> dict[str, DeclaredStep]:
-    cached = _DECLARATION_STEPS_AT.get(commit)
-    if cached is None:
-        cached = _aggregate_step_bodies(_declaration_contents_at(commit), f"at {commit[:12]}")
-        _DECLARATION_STEPS_AT[commit] = cached
-    return cached
+    return _cached(
+        _DECLARATION_STEPS_AT,
+        commit,
+        lambda: _aggregate_step_bodies(_declaration_contents_at(commit), f"at {commit[:12]}"),
+    )
 
 
 def _index_declared_step_bodies() -> dict[str, DeclaredStep]:
@@ -655,10 +629,9 @@ def _index_new_declaration_step_ids(
 
 
 def _declared_step_ids_at(commit: str) -> set[str]:
-    cached = _DECLARED_STEP_IDS_AT.get(commit)
-    if cached is None:
-        cached = frozenset(_declared_step_bodies_at(commit))
-        _DECLARED_STEP_IDS_AT[commit] = cached
+    cached = _cached(
+        _DECLARED_STEP_IDS_AT, commit, lambda: frozenset(_declared_step_bodies_at(commit))
+    )
     return set(cached)
 
 
