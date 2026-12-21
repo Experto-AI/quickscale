@@ -195,7 +195,6 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST58 | Normalize Analytics, Auth and Backups flags | 2 | QST47 | Required |
 | QST31 | Record outstanding installed module vintages | 1 | QST50 | Required |
 | QST75 | Normalize CRM, Forms, Listings and Notifications flags | 2 | QST58 | Required |
-| QST41 | Reconcile routed restore before issuing a receipt | 3 | — | Required |
 | QST63 | Prove installed module delivery before credit | 1 | QST31 | Required |
 | QST62 | Replace the local vintage history walk | 4 | QST50 | Required |
 | QST59 | Complete scalar reader enforcement across all modules | 2 | QST75 | Required |
@@ -207,7 +206,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST66 | Prove the browser actually consumes analytics configuration | 1 | QST65 | Required |
 | QST60 | Move Storage inventory transaction scope into support | 2 | QST59 | Required |
 | QST67 | Check build integrations at owned boundaries | 1 | QST66 | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST50, QST31, QST41, QST62, QST47, QST63, QST58, QST51, QST64, QST75, QST52, QST59, QST65, QST19, QST60, QST66, QST67 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST50, QST31, QST62, QST47, QST63, QST58, QST51, QST64, QST75, QST52, QST59, QST65, QST19, QST60, QST66, QST67 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -215,7 +214,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 A dash means no open prerequisite. Each wave is a feasible set of concurrent deliveries, with no global barrier.
 Run one delivery per track, skip blocked work only after reordering and syncing, and serialize merges.
-Track 1 proceeds to finish deploy admission and confirmation, Track 2 proceeds to guard ordinary settings reads in Blog and Billing, Track 3 proceeds to reconcile routed restore before issuing a receipt, and Track 4 proceeds to replace the local vintage history walk.
+Track 1 proceeds to finish deploy admission and confirmation, Track 2 proceeds to guard ordinary settings reads in Blog and Billing, Track 3 proceeds to preserve unapplied options after a partial embed, and Track 4 proceeds to replace the local vintage history walk.
 Run shared validation on the merged baseline.
 
 ### Track board
@@ -224,23 +223,23 @@ Run shared validation on the merged baseline.
 |---|---|---|---|
 | 1 | — | QST50 → QST31 → QST63 → QST65 → QST66 → QST67 → QST71 | QST72 |
 | 2 | — | QST47 → QST58 → QST75 → QST59 → QST60 | QST74 |
-| 3 | — | QST41 → QST51 → QST52 | QST73 |
+| 3 | — | QST51 → QST52 | QST73 |
 | 4 | — | QST62 → QST64 → QST19 | QST29 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST50 → QST31 … QST71 ► QST72
 Track 2: — ► QST47 → QST58 … QST60 ► QST74
-Track 3: — ► QST41 → QST51 … QST52 ► QST73
+Track 3: — ► QST51 → QST52 ► QST73
 Track 4: — ► QST62 → QST64 … QST19 ► QST29
-Next ready work: QST50 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST50 | yes: no open dependency | — | task + vintage + deploy and migrated-shape probes | clean review in queue | — |
+| 1 | QST50 | in progress in `quickscale-wt-track1` (dirty tree) | — | task + vintage + deploy and migrated-shape probes | clean review in queue | — |
 | 2 | QST47 | in progress in `quickscale-wt-track2` (2 commits ahead) | — | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | — |
-| 3 | QST41 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note c3439259c1fd2d5dc06f2fb7eefe75baee067127 | task + isolated Backups PostgreSQL drill and CLI resume tests | after a clean review of 5660ba89916c623bf305fed1343d7b5d6a25f373..HEAD, serialized queue | — |
+| 3 | QST51 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + apply fault injection | clean review in queue | — |
 | 4 | QST62 | no: QST50 | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | QST50 |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
@@ -255,7 +254,6 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 | QST58 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-fast | 2 | QST47 | G |
 | QST31 | arch `upgrade-path-manual-ledger` | 2-full | 1 | QST50 | H |
 | QST75 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-fast | 2 | QST58 | H |
-| QST41 | arch `dr-execute-receipts-after-effects` | 2-full | 3 | — | H |
 | QST63 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST31 | I |
 | QST62 | arch `upgrade-path-manual-ledger` | 2-full | 4 | QST50 | I |
 | QST59 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-fast | 2 | QST75 | J |
@@ -267,7 +265,7 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 | QST66 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST65 | L |
 | QST60 | coherence `command-off-refusal-and-atomic` · gaps 99 | 2-full | 2 | QST59 | L |
 | QST67 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 1 | QST66 | M |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST50, QST31, QST41, QST62, QST47, QST63, QST58, QST51, QST64, QST75, QST52, QST59, QST65, QST19, QST60, QST66, QST67 | N |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST50, QST31, QST62, QST47, QST63, QST58, QST51, QST64, QST75, QST52, QST59, QST65, QST19, QST60, QST66, QST67 | N |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | O |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | O |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | O |
@@ -497,18 +495,7 @@ policy. The default threat model in Rules applies throughout.
 
 - [x] **QST42 — Retain readable dumps on metadata failure. Tier 2-full, Track 3.**
 
-- [ ] **QST41 — Reconcile routed restore before issuing a receipt. Tier 2-full, Track 3.**
-  Before publication. **Scope** Use the existing checked relink after catalog rewind, before verification append. Preserve evidence of completed or uncertain effects on failure and require manual reconciliation. No change to SQL, purge replay, writer admission or retry authority.
-  **Files** `quickscale_core/src/quickscale_core/dr_engine/adapter.py`, `quickscale_core/src/quickscale_core/dr_engine/_restore.py`, `quickscale_core/src/quickscale_core/dr_engine/_report.py`, `quickscale_cli/src/quickscale_cli/commands/dr_commands.py`, `quickscale_cli/tests/commands/test_dr_commands.py`.
-  **Acceptance** In a disposable PostgreSQL drill capture then restore. Verify artifact identity, pins, replay result, one readable completion and resume without replacement. Inject failed relink, post-check, append and interruption. Never report success or suggest blind replay. Retest exported mode.
-  **Dependencies** Independent.
-  **Sizing** Integration spans the existing post-restore callback and receipt. Stop if it requires changing destructive operations.
-  **Gate** Task + isolated Backups PostgreSQL drill and CLI resume tests.
-  **Progress** Checkpoint `c3439259c1fd2d5dc06f2fb7eefe75baee067127` on `wt-track3`, not merged, red: blog vintage failure pre-existing on `v91` (focused suites green; the vintage hook requires a new adoption step for the backups persistence change).
-  **Closure criteria** Independent review grades the stale-skipped bare-resume aggregate (partial, manual-reconciliation guidance, no dispatch) together with the sequential resume controls; declare the backups adoption step; merge only on a clean round with the task gate.
-  **Resume** Read `git log -1 c3439259c1fd2d5dc06f2fb7eefe75baee067127` first. The next delivery reviews `5660ba89916c623bf305fed1343d7b5d6a25f373..HEAD` as one delta, checkpoint included.
-  **Triage (2026-12-21, user approved)** Keep the stale-skipped aggregate correction in the next review's closure criteria: the checkpoint already carries the fix, and only independent grading remains before merge.
-  why → arch `dr-execute-receipts-after-effects`
+- [x] **QST41 — Reconcile routed restore before issuing a receipt. Tier 2-full, Track 3.**
 
 - [ ] **QST51 — Preserve unapplied options after a partial embed. Tier 2-full, Track 3.**
   Before publication. **Scope** Record only verified embed references on failure. Preserve previous options until wiring succeeds and keep the existing recovery path.

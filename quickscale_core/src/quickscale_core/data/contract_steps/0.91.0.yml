@@ -1079,3 +1079,25 @@ steps:
     title: "Adopt empty Social payloads for missing relations"
     adoption_steps:
       - "Complete every applicable prerequisite in the migration procedure's maintenance route and commit them in the same clean tree first (step 0: the `railway-python-service-settings` adoption, every applicable PostHog frontend prerequisite, and every other applicable non-deferable prerequisite) — `quickscale update` and plain `quickscale apply` refuse before pulling while any applicable user-owned witness fails. Then update the embedded social module with `quickscale update` from a clean tree where Social is already embedded, and redeploy. Where Social is being installed for the first time, run that update first from the step-0 commit to refresh any older embeds already in the project (Social requires Orgs, and an older Orgs embed does not yet satisfy its 0.91 adoption witnesses), then add Social and run one `quickscale apply` to install it — an apply that only adds a module leaves outstanding source checks on older embeds in place and refuses at its post-write gate — and redeploy. Public link-tree and embed cache fills read their relation inside a nested savepoint, so a cache miss against a database where the Social tables were never migrated answers the documented empty payload while the surrounding transaction stays usable for later queries, and other database errors still propagate. The check reads the shipped Social service reads' executable statements, so a stale embedded copy leaves the step outstanding and does not itself prove a rendered page. The Social fix itself needs no additional project-side file edit and no data migration runs; the prerequisite edits above belong to this release's maintenance route, not to Social."
+
+  - id: backups-restored-snapshot-relink-guard
+    order: 262
+    class: manual
+    content_check:
+      requires_modules: [backups]
+      targets:
+        - path: "modules/backups/src/quickscale_modules_backups/persistence.py"
+          python_ast_contains: |
+            if snapshot is not None:
+                raise BackupError(
+                    "Restore executed, but the restored snapshot for "
+                    f"artifact {restored_artifact.pk} could not be "
+                    "identified: the expected snapshot records no "
+                    "snapshot_id and the artifact metadata records none; "
+                    "keep deployment blocked and reconcile the restored "
+                    "catalog by hand before recording any completion."
+                )
+    minimum: "0.91.0"
+    title: "Adopt the checked restored-snapshot relink guard"
+    adoption_steps:
+      - "Update the embedded backups module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: a routed restore relinks the restored snapshot to its artifact after the catalog rewind and before the verification append, and a caller that expects a snapshot linkage but supplies no snapshot identity — neither the expected snapshot nor the artifact metadata records a `snapshot_id` — raises instead of silently returning, so the restored snapshot stays present but unlinked, deployment stays blocked, and the operator reconciles the restored catalog by hand before any completion is recorded; an artifact-only restore with no snapshot expected keeps the no-op relink. The check reads the shipped persistence provider's executable guard statements, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."

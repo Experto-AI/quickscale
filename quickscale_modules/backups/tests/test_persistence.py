@@ -561,6 +561,32 @@ class TestArtifactProviderRestoreMetadata:
                 restored_at=datetime.now(timezone.utc),
             )
 
+    def test_raises_when_the_expected_snapshot_cannot_be_identified(
+        self,
+        artifact_provider: _BackupArtifactPersistenceProvider,
+        postgresql_backup_artifact: BackupArtifact,
+    ) -> None:
+        """An expected snapshot linkage with no identity fails the relink.
+
+        When a caller passes a snapshot expecting linkage but neither it
+        nor the artifact metadata records a snapshot_id, the checked
+        relink must fail loudly (atomically) instead of silently leaving
+        the restored snapshot present but unlinked.
+        """
+        postgresql_backup_artifact.metadata_json = {}
+        original_pk = postgresql_backup_artifact.pk
+
+        with pytest.raises(BackupError, match="could not be identified"):
+            artifact_provider.update_artifact_after_restore(
+                postgresql_backup_artifact,
+                restored_at=datetime.now(timezone.utc),
+                snapshot=BackupSnapshot(snapshot_id=""),
+            )
+
+        postgresql_backup_artifact.refresh_from_db()
+        assert postgresql_backup_artifact.status != BackupArtifact.Status.RESTORED
+        assert postgresql_backup_artifact.pk == original_pk
+
     @pytest.mark.skipif(
         connection.vendor != "postgresql",
         reason="identity-sequence behavior is PostgreSQL-specific",

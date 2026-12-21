@@ -34,6 +34,27 @@ def _no_duplicate_members(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return dict(pairs)
 
 
+class _PostReplacementAdapterFailure(click.ClickException):
+    """A framed database failure reported after the replacement completed.
+
+    Unlike a lost response, the core authored this failure knowing the
+    target database was already replaced, so the CLI records proved
+    do-not-rerun evidence rather than an unconfirmed outcome.
+    """
+
+
+class _UnconfirmedAdapterOutcome(click.ClickException):
+    """A database restore dispatch whose outcome was never received.
+
+    Raised only for an unframed ``execute_database_restore`` bridge
+    failure: the child may have completed the replacement and died (or
+    lost its response) before reporting, so the CLI must record
+    uncertain do-not-rerun evidence instead of a retryable failure.  A
+    framed failure keeps the plain ``ClickException`` path: the core
+    authored and classified that refusal itself.
+    """
+
+
 class _CaptureFailureReport(click.ClickException):
     """A capture failure carrying the adapter-owned structured report."""
 
@@ -115,23 +136,48 @@ def _call_adapter(
         input=args_json,
         capture_output=True,
         text=True,
+        # Undecodable bytes become replacements the generic withheld
+        # outcome below handles; classified frames are ASCII-safe JSON
+        # and decode unchanged.
+        errors="replace",
         check=False,
     )
 
     if result.returncode == 0:
         try:
-            return json.loads(result.stdout)  # type: ignore[no-any-return]
+            parsed: Any = json.loads(result.stdout)
         except json.JSONDecodeError as exc:
-            raise click.ClickException(
-                f"DR adapter '{function_name}' returned invalid JSON."
+            # A zero exit with an unreadable completion is a lost
+            # outcome for the destructive restore, not a proved
+            # pre-dispatch refusal: the replacement may have happened.
+            raise _unframed_adapter_failure(
+                function_name,
+                f"DR adapter '{function_name}' returned invalid JSON.",
             ) from exc
+        if not isinstance(parsed, dict):
+            raise _unframed_adapter_failure(
+                function_name,
+                f"DR adapter '{function_name}' returned invalid JSON.",
+            )
+        if (
+            function_name == "execute_database_restore"
+            and str(parsed.get("status") or "") != "completed"
+        ):
+            # A syntactically valid object with no database outcome
+            # proves nothing about a dispatched replacement.
+            raise _unframed_adapter_failure(
+                function_name,
+                f"DR adapter '{function_name}' returned invalid JSON.",
+            )
+        return parsed
 
     stdout = result.stdout.strip()
     stderr = result.stderr.strip()
     if stdout and stderr:
-        raise click.ClickException(
+        raise _unframed_adapter_failure(
+            function_name,
             f"DR adapter '{function_name}' call failed; raw diagnostics are withheld. "
-            "Run the documented read-only checks for the diagnosis."
+            "Run the documented read-only checks for the diagnosis.",
         )
     raw_output = stderr or stdout
     frame_payload = _parse_failure_payload(
@@ -142,15 +188,77 @@ def _call_adapter(
         frame_message, failure_report = frame_payload
         if failure_report is not None:
             raise _CaptureFailureReport(frame_message, failure_report)
+        if function_name == "execute_database_restore" and (
+            _database_failure_completed_effects(frame_message)
+        ):
+            raise _PostReplacementAdapterFailure(frame_message)
+        if function_name == "execute_database_restore" and (
+            _database_failure_uncertain_outcome(frame_message)
+        ):
+            raise _UnconfirmedAdapterOutcome(frame_message)
         raise click.ClickException(frame_message)
     if _DOCKER_TRANSPORT_PATTERN.fullmatch(raw_output):
         raise click.ClickException(
             "Backend container is not running. Start services with 'quickscale up' first."
         )
-    raise click.ClickException(
+    raise _unframed_adapter_failure(
+        function_name,
         f"DR adapter '{function_name}' call failed; raw diagnostics are withheld. "
-        "Run the documented read-only checks for the diagnosis."
+        "Run the documented read-only checks for the diagnosis.",
     )
+
+
+_POST_REPLACEMENT_FAILURE_PREFIXES = (
+    "Post-restore forward migration failed",
+    "Unable to launch the post-restore forward migration",
+    "The database restore completed, but",
+    "The database restore completed and re-applied",
+    "Restore executed, but",
+)
+
+_UNCERTAIN_OUTCOME_FAILURE_PREFIXES = ("Database restore failed for target",)
+
+
+def _database_failure_completed_effects(message: str) -> bool:
+    """Return whether an authored database failure followed replacement.
+
+    The bridge frame leads with the adapter name, so classification
+    looks past that prefix at the core-authored message: only these
+    post-replacement failures mean the target database was already
+    replaced when the failure was reported.
+    """
+    core_text = (
+        message.split(" failed: ", 1)[-1]
+        if message.startswith("DR adapter '")
+        else message
+    )
+    return core_text.startswith(_POST_REPLACEMENT_FAILURE_PREFIXES)
+
+
+def _database_failure_uncertain_outcome(message: str) -> bool:
+    """Return whether a framed database failure cannot prove its outcome.
+
+    A nonzero ``pg_restore`` exit can mean rollback or an ambiguous
+    commit whose acknowledgement was lost, so the replacement state is
+    uncertain rather than proved either way.
+    """
+    core_text = (
+        message.split(" failed: ", 1)[-1]
+        if message.startswith("DR adapter '")
+        else message
+    )
+    return core_text.startswith(_UNCERTAIN_OUTCOME_FAILURE_PREFIXES)
+
+
+def _unframed_adapter_failure(function_name: str, message: str) -> click.ClickException:
+    """Return the failure for a bridge call that produced no classified frame.
+
+    Only the destructive database restore reads a lost response as an
+    unconfirmed outcome; every other surface keeps the plain failure.
+    """
+    if function_name == "execute_database_restore":
+        return _UnconfirmedAdapterOutcome(message)
+    return click.ClickException(message)
 
 
 def _fetch_snapshot_report(

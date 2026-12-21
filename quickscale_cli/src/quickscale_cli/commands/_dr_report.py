@@ -8,6 +8,7 @@ rule 28), so existing import paths and test patch targets keep working.
 from __future__ import annotations
 
 from copy import deepcopy
+from datetime import datetime
 import json
 from typing import Any
 from urllib.parse import urlparse
@@ -196,6 +197,17 @@ def _latest_execute_surface_statuses(
             continue
         if surface_name == "env_vars" and _env_completion_contradicted(surface_payload):
             statuses[surface_name] = "manual_required"
+            continue
+        if (
+            surface_name == "database"
+            and str(surface_payload.get("status") or "").strip() == "manual_required"
+            and surface_payload.get("do_not_rerun") is True
+        ):
+            # An interrupted database restore whose effects are uncertain
+            # is do-not-rerun evidence: resume must skip the replacement
+            # exactly as it skips a completed surface, while the carried
+            # payload keeps its manual_required status for follow-up.
+            statuses[surface_name] = "completed"
             continue
         statuses[surface_name] = str(surface_payload.get("status") or "").strip()
     return statuses
@@ -455,6 +467,14 @@ def _resolve_execute_surface_selection(
             return ""
         if surface_name == "env_vars" and _env_completion_contradicted(surface_payload):
             return "manual_required"
+        if (
+            surface_name == "database"
+            and str(surface_payload.get("status") or "").strip() == "manual_required"
+            and surface_payload.get("do_not_rerun") is True
+        ):
+            # Do-not-rerun manual evidence is never a bare-resume retry:
+            # repeating the replacement could destroy the restored state.
+            return "completed"
         return str(surface_payload.get("status") or "").strip()
 
     return tuple(
@@ -485,16 +505,42 @@ def _surface_result_failed(surface_payload: dict[str, Any]) -> bool:
     )
 
 
-def _surface_result_check_failed(surface_payload: dict[str, Any]) -> bool:
-    """Return whether a completed surface carries a post-check failure.
+_COMPLETED_WITH_FAILURE_WARNING_CODES = frozenset(
+    {
+        "post_restore_check_failed",
+        "restore_relink_failed",
+        "restore_post_replacement_failed",
+    }
+)
+
+
+def _surface_result_completed_with_failure_warning(
+    surface_payload: dict[str, Any],
+) -> bool:
+    """Return whether a completed surface carries a completed-effects failure.
 
     The database surface completes (and finalizes) before its system
-    check runs, so a check failure there is a completed result with a
-    ``post_restore_check_failed`` warning, never a failed surface: the
-    saved completed status is the do-not-rerun evidence resume relies
-    on.  The execute loop still treats it as a run failure (nonzero
-    exit, remaining surfaces stop) without rewriting the surface.
+    check runs, and the checked relink runs after the catalog rewind
+    before completion can be proved, so either failure there is a
+    completed result with a warning, never a failed surface: the saved
+    completed status is the do-not-rerun evidence resume relies on.
+    The execute loop still treats it as a run failure (nonzero exit,
+    remaining surfaces stop) without rewriting the surface.
     """
+    if str(surface_payload.get("status") or "").strip() != "completed":
+        return False
+    warnings = surface_payload.get("warnings")
+    if not isinstance(warnings, list):
+        return False
+    return any(
+        isinstance(warning, dict)
+        and warning.get("code") in _COMPLETED_WITH_FAILURE_WARNING_CODES
+        for warning in warnings
+    )
+
+
+def _surface_result_check_failed(surface_payload: dict[str, Any]) -> bool:
+    """Return whether a completed surface carries a post-check failure."""
     if str(surface_payload.get("status") or "").strip() != "completed":
         return False
     warnings = surface_payload.get("warnings")
@@ -506,16 +552,171 @@ def _surface_result_check_failed(surface_payload: dict[str, Any]) -> bool:
     )
 
 
+def _do_not_rerun_replacement_proved(surface_payload: dict[str, Any]) -> bool:
+    """Return whether do-not-rerun evidence proves the target was replaced.
+
+    Post-replacement failures record proved replacement (typed
+    ``PostReplacementAdapterFailure`` or the authored already-replaced
+    error); lost-response and uncertain failures record an unconfirmed
+    outcome instead.  Guidance must keep those words distinct.
+    """
+    if surface_payload.get("error_type") == "PostReplacementAdapterFailure":
+        return True
+    return str(surface_payload.get("error") or "").startswith(
+        "The database restore already replaced"
+    )
+
+
+def _parse_receipt_timestamp(value: object) -> datetime | None:
+    """Return one aware receipt/dump timestamp, or ``None`` when unprovable."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip())
+    except ValueError:
+        return None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return None
+    return parsed
+
+
+def _stale_database_receipt(
+    latest_execute_record: dict[str, Any] | None,
+    snapshot_report: dict[str, Any],
+) -> bool:
+    """Return whether the latest receipt predates a proved database replacement.
+
+    A resumed attempt whose replacement completed but whose receipt
+    append failed leaves the previous receipt latest.  The current
+    catalog proves the replacement when the snapshot dump's
+    ``restored_at`` is later than that receipt's ``recorded_at`` — an
+    artifact validation afterwards changes the dump status but never
+    rewrites ``restored_at``, and the older receipt need not have
+    selected the database surface at all.  A completed receipt is
+    stale on the same terms: a newer deliberate restore whose receipt
+    append failed must not let a bare resume recredit the earlier
+    completion as the newer replacement's outcome.  A receipt recorded
+    after the restore (a proved pre-effect failure on a later attempt)
+    keeps its retry.  Legacy receipts without either timestamp fall
+    back to a retryable database status against an already-restored
+    dump.
+    """
+    if latest_execute_record is None:
+        return False
+    payload = latest_execute_record.get("payload")
+    if not isinstance(payload, dict):
+        return False
+    database_payload = payload.get("database")
+    database_status = (
+        str(database_payload.get("status") or "").strip()
+        if isinstance(database_payload, dict)
+        else ""
+    )
+    current_dump = snapshot_report.get("authoritative_dump")
+    if not isinstance(current_dump, dict):
+        return False
+    restored_at = _parse_receipt_timestamp(current_dump.get("restored_at"))
+    if database_status in {"skipped", ""} and restored_at is not None:
+        # An omitted database surface proves no more than a skipped
+        # one: neither selected the database, so neither can supersede
+        # the catalog's restored_at evidence by being recorded later.
+        # A receipt that never selected the database surface proves
+        # nothing about a replacement that happened since; the dump's
+        # restore time is the only database evidence it can be judged
+        # against, and a fresh execute's skipped receipt must not
+        # supersede it merely by being newer.
+        return True
+    if (
+        "restored_at" in current_dump
+        and restored_at is None
+        and str(current_dump.get("status") or "").strip() != "restored"
+    ):
+        # The current report proves the dump was never restored;
+        # validation alone is not replacement evidence.  A restored
+        # status with a null timestamp (a legacy/unset restore time)
+        # still proves replacement through the fallback below.
+        return False
+    # A carried database surface keeps the age of its original evidence
+    # (see the stamp execute() applies on republication): an unrelated
+    # surface resume must not launder a pre-replacement failure into a
+    # fresh receipt timestamp.
+    evidence_recorded_at = _parse_receipt_timestamp(
+        database_payload.get("_evidence_recorded_at")
+        if isinstance(database_payload, dict)
+        else None
+    ) or _parse_receipt_timestamp(latest_execute_record.get("recorded_at"))
+    if restored_at is not None and evidence_recorded_at is not None:
+        return restored_at > evidence_recorded_at
+    return (
+        database_status in _DR_EXECUTE_RETRYABLE_STATUSES | {"skipped", ""}
+        and str(current_dump.get("status") or "").strip() == "restored"
+    )
+
+
 def _build_route_report(
     snapshot_report: dict[str, Any],
     *,
     route: str,
 ) -> dict[str, Any]:
     payloads = snapshot_report.get("sidecar_payloads") or {}
-    verification_payload = payloads.get(
-        _primitives._PROMOTION_VERIFICATION_FILENAME, {}
-    )
-    records = verification_payload.get("reports", [])
+    if not isinstance(payloads, dict):
+        raise click.ClickException(
+            "Stored verification history for this snapshot is malformed: "
+            "the sidecar payloads are not a structured mapping. "
+            "Reconcile the stored verification evidence by hand before "
+            "executing, resuming, or reporting; the stored evidence is "
+            "preserved unchanged."
+        )
+    verification_filename = _primitives._PROMOTION_VERIFICATION_FILENAME
+    payload_errors = snapshot_report.get("sidecar_payload_errors")
+    if isinstance(payload_errors, dict) and (verification_filename in payload_errors):
+        raise click.ClickException(
+            "Stored verification history for this snapshot is malformed: "
+            f"the '{verification_filename}' sidecar could not be loaded: "
+            f"{payload_errors[verification_filename]} Reconcile the "
+            "stored verification evidence by hand before executing, "
+            "resuming, or reporting; the stored evidence is preserved "
+            "unchanged."
+        )
+    if payload_errors is not None and not isinstance(payload_errors, dict):
+        raise click.ClickException(
+            "Stored verification history for this snapshot is malformed: "
+            "the sidecar load errors are not a structured mapping. "
+            "Reconcile the stored verification evidence by hand before "
+            "executing, resuming, or reporting; the stored evidence is "
+            "preserved unchanged."
+        )
+    if verification_filename not in payloads:
+        # Genuinely absent history: no sidecar payload and no load error
+        # for it, so there are no stored records to carry or report.
+        records: list[Any] = []
+    else:
+        verification_payload = payloads[verification_filename]
+        if not isinstance(verification_payload, dict):
+            raise click.ClickException(
+                "Stored verification history for this snapshot is malformed: "
+                f"the '{verification_filename}' sidecar "
+                "is not a structured mapping. Reconcile the stored "
+                "verification evidence by hand before executing, resuming, "
+                "or reporting; the stored evidence is preserved unchanged."
+            )
+        if "reports" not in verification_payload:
+            raise click.ClickException(
+                "Stored verification history for this snapshot is malformed: "
+                f"the '{verification_filename}' sidecar has no 'reports' "
+                "evidence. Reconcile the stored verification evidence by "
+                "hand before executing, resuming, or reporting; the "
+                "stored evidence is preserved unchanged."
+            )
+        records = verification_payload["reports"]
+        if not isinstance(records, list):
+            raise click.ClickException(
+                "Stored verification history for this snapshot is malformed: "
+                f"the '{verification_filename}' sidecar's "
+                "'reports' is not a list. Reconcile the stored verification "
+                "evidence by hand before executing, resuming, or reporting; "
+                "the stored evidence is preserved unchanged."
+            )
     route_records = [
         record
         for record in records

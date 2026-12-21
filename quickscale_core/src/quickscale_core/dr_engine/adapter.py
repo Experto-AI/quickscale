@@ -376,12 +376,73 @@ def _run_post_restore_check_reported(
                     message=(
                         "The restore completed and the database was "
                         "replaced, but the post-restore system check "
-                        f"failed: {check_exc} Do not re-run the restore."
+                        f"failed: {check_exc} Do not re-run the restore. "
+                        "Keep deployment blocked, fix the failing "
+                        "system check, and follow the post-finalization "
+                        "route in the deployment guide before serving "
+                        "traffic again."
                     ),
                 ),
             ),
         )
         return enriched_result, "Post-restore system check failed; see warnings."
+
+
+def _with_restore_relink_failed_warning(
+    restore_result: Any, relink_message: str
+) -> Any:
+    """Report a relink failure on the completed restore it followed.
+
+    The database was already replaced when the checked relink after the
+    catalog rewind failed, so the failure rides the completed result as a
+    ``restore_relink_failed`` warning — never as a failed restore, which
+    routed resume would retry destructively.  Callers that need a nonzero
+    exit read the warning code on the completed surface, exactly as for
+    ``post_restore_check_failed``.
+    """
+    from dataclasses import replace
+
+    from quickscale_core.dr_engine.recovery import RestoreWarning
+
+    return replace(
+        restore_result,
+        warnings=(
+            *restore_result.warnings,
+            RestoreWarning(code="restore_relink_failed", message=relink_message),
+        ),
+    )
+
+
+def _with_post_replacement_failed_warning(restore_result: Any, cause: Any) -> Any:
+    """Report a post-replacement failure on the completed restore it followed.
+
+    The typed core error proves the replacement happened independently
+    of diagnostic text; the warning carries only the safe classified
+    detail of the original failure.
+    """
+    from dataclasses import replace
+
+    from quickscale_core.dr_engine.recovery import RestoreWarning
+
+    # The typed core error already classified its message through the
+    # safe diagnostic boundary; the cause stays on its chain only.
+    detail = str(cause)
+    return replace(
+        restore_result,
+        warnings=(
+            *restore_result.warnings,
+            RestoreWarning(
+                code="restore_post_replacement_failed",
+                message=(
+                    "The database restore completed and the database was "
+                    f"replaced, but a later restore step failed: {detail} "
+                    "Keep deployment blocked and reconcile the current "
+                    "target state by hand before any retry. "
+                    "Do not re-run the restore."
+                ),
+            ),
+        ),
+    )
 
 
 @_register
@@ -399,6 +460,16 @@ def execute_database_restore(
     engine re-applies the target's recorded purges and persists the artifact
     metadata against the restored schema.  The system check runs in the serving
     process under the restricted runtime role after the restore returns.
+    A checked-relink failure after the replacement returns the completed
+    restore with a ``restore_relink_failed`` warning instead of raising, so
+    routed resume never repeats the replacement; the caller still fails the
+    run and stops for manual reconciliation.  A later restore step that
+    fails after the replacement (the forward migration or a purge-replay
+    finalization step) likewise returns the completed restore with a
+    ``restore_post_replacement_failed`` warning carrying the safe failure
+    diagnostic instead of raising; direct callers read the warning codes
+    and fail their run the same way, while the engine's own
+    ``restore_backup_source`` keeps the raised-error behaviour.
     Returns a dict with restore/migrate/check status messages.
 
     *allow_restore* is the owning module's destructive-restore decision for
@@ -485,23 +556,54 @@ def execute_database_restore(
             return restore_backup_source(artifact=source.artifact, **shared_kwargs)
         return restore_backup_source(file_path=restore_file, **shared_kwargs)
 
-    restore_result = _run_catalog_admission_restore(
-        snapshot_report=snapshot_report,
-        source_lost_confirmation=source_lost_confirmation,
-        run_restore=_run_restore,
+    from quickscale_core.dr_engine._restore import (
+        _RestorePostReplacementError,
+        _RestoreRelinkFailedError,
     )
 
-    # The forward migration already ran inside the restore, so purge replay and
-    # artifact persistence saw the advanced schema.  The health check runs in
-    # the serving process under the intended role, bound to the same target.
-    target_identity = post_restore.get("target_identity")
-    if target_identity is None:
-        target_connection = _resolve_post_restore_target(guarded_connections)
-        target_identity = _restore_target_identity(target_connection)
-    restore_result, check_message = _run_post_restore_check_reported(
-        restore_result,
-        target_identity=target_identity,
-    )
+    restore_unfinished = False
+    try:
+        restore_result = _run_catalog_admission_restore(
+            snapshot_report=snapshot_report,
+            source_lost_confirmation=source_lost_confirmation,
+            run_restore=_run_restore,
+        )
+    except _RestorePostReplacementError as post_exc:
+        # A post-replacement step failed before finalization cleared
+        # the replay marker, so the restore did not finish: the
+        # finalized-only system check must not run (its pending-replay
+        # failure would be misreported as post-finalization guidance).
+        restore_unfinished = True
+        restore_result = _with_post_replacement_failed_warning(
+            post_exc.result, post_exc
+        )
+    except _RestoreRelinkFailedError as relink_exc:
+        # The checked relink runs after the catalog rewind and before this
+        # adapter returns, so a relink failure follows a completed
+        # replacement: keep the executed result and report the failure as a
+        # do-not-rerun warning.  The post-restore check below still runs and
+        # may add its own warning; both codes stay on the completed surface.
+        restore_result = _with_restore_relink_failed_warning(
+            relink_exc.result, str(relink_exc)
+        )
+
+    if restore_unfinished:
+        check_message = (
+            "Post-restore system check skipped; the restore did not finalize."
+        )
+    else:
+        # The forward migration already ran inside the restore, so purge
+        # replay and artifact persistence saw the advanced schema.  The
+        # health check runs in the serving process under the intended
+        # role, bound to the same target.
+        target_identity = post_restore.get("target_identity")
+        if target_identity is None:
+            target_connection = _resolve_post_restore_target(guarded_connections)
+            target_identity = _restore_target_identity(target_connection)
+        restore_result, check_message = _run_post_restore_check_reported(
+            restore_result,
+            target_identity=target_identity,
+        )
     migrate_message = post_restore.get("migrate_message", "")
 
     return {
