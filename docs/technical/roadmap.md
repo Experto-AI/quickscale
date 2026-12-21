@@ -244,7 +244,7 @@ Next ready work: none ready
 | 1 | QST48 | in progress in `quickscale-wt-track1` (dirty tree) | yes: resume note 550953e7e | task + vintage + staged apply recovery | after a clean review of ecf316ecd..HEAD, serialized queue | — |
 | 2 | QST47 | in progress in `quickscale-wt-track2` (dirty tree) | — | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | — |
 | 3 | QST41 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + isolated Backups PostgreSQL drill and CLI resume tests | clean review in queue | — |
-| 4 | QST62 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | QST50 |
+| 4 | QST62 | no: QST50 | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | QST50 |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track. Restart its review from the merged prerequisite changes before resuming.
