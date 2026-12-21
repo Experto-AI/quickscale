@@ -17,15 +17,18 @@ from quickscale_cli.utils._railway_api import (
     RailwayApiError as RailwayApiError,
     RailwayLink as RailwayLink,
     ServiceInstanceSettings as ServiceInstanceSettings,
+    prove_railway_deploy_target as prove_railway_deploy_target,
     read_service_instance as read_service_instance,
     resolve_railway_link as resolve_railway_link,
 )
 from quickscale_cli.utils._railway_cli import (
     MINIMUM_RAILWAY_CLI_VERSION as MINIMUM_RAILWAY_CLI_VERSION,
     RAILWAY_SELECTOR_ENV_VARS as RAILWAY_SELECTOR_ENV_VARS,
+    RailwayLinkState as RailwayLinkState,
     check_railway_cli_version as check_railway_cli_version,
     deploy_railway_service as deploy_railway_service,
     get_railway_cli_version as get_railway_cli_version,
+    get_railway_link_state as get_railway_link_state,
     get_railway_project_info as get_railway_project_info,
     install_railway_cli as install_railway_cli,
     is_npm_installed as is_npm_installed,

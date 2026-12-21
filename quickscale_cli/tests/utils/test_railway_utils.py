@@ -9,10 +9,12 @@ from unittest.mock import Mock, patch
 import pytest
 
 from quickscale_cli.utils._railway_cli import (
+    RailwayLinkState,
     _compare_versions,
     check_railway_cli_version,
     deploy_railway_service,
     get_railway_cli_version,
+    get_railway_link_state,
     get_railway_project_info,
     install_railway_cli,
     is_npm_installed,
@@ -259,6 +261,74 @@ class TestIsRailwayProjectInitialized:
         with patch.object(_railway_cli, "run_railway_command", return_value=completed):
             with pytest.raises(ValueError, match="was not an object"):
                 is_railway_project_initialized()
+
+
+class TestGetRailwayLinkState:
+    """The shared apply link read separates confirmed absence from unknown."""
+
+    def test_linked_at_explicit_path_reads_status_there(self, tmp_path):
+        completed = Mock(returncode=0, stdout='{"id": "project-1"}')
+        with patch.object(
+            _railway_cli, "run_railway_command", return_value=completed
+        ) as runner:
+            assert get_railway_link_state(tmp_path) is RailwayLinkState.LINKED
+
+        runner.assert_called_once_with(["status", "--json"], timeout=10, cwd=tmp_path)
+
+    def test_initialized_at_explicit_path_reads_status_there(self, tmp_path):
+        completed = Mock(returncode=0, stdout='{"id": "project-1"}')
+        with patch.object(
+            _railway_cli, "run_railway_command", return_value=completed
+        ) as runner:
+            assert is_railway_project_initialized(tmp_path) is True
+
+        runner.assert_called_once_with(["status", "--json"], timeout=10, cwd=tmp_path)
+
+    def test_explicit_unlinked_report_is_confirmed_absence(self, tmp_path):
+        completed = Mock(returncode=1, stdout="", stderr="No linked project found.")
+        with patch.object(_railway_cli, "run_railway_command", return_value=completed):
+            assert get_railway_link_state(tmp_path) is RailwayLinkState.UNLINKED
+
+    def test_timeout_is_unknown(self, tmp_path):
+        with patch.object(
+            _railway_cli, "run_railway_command", side_effect=TimeoutError("t")
+        ):
+            assert get_railway_link_state(tmp_path) is RailwayLinkState.UNKNOWN
+
+    def test_unreadable_failure_is_unknown(self, tmp_path):
+        completed = Mock(returncode=1, stdout="", stderr="Network unreachable")
+        with patch.object(_railway_cli, "run_railway_command", return_value=completed):
+            assert get_railway_link_state(tmp_path) is RailwayLinkState.UNKNOWN
+
+    @pytest.mark.parametrize("stdout", ["not json", "{}", "[]"])
+    def test_unreadable_success_payload_is_unknown(self, tmp_path, stdout):
+        completed = Mock(returncode=0, stdout=stdout)
+        with patch.object(_railway_cli, "run_railway_command", return_value=completed):
+            assert get_railway_link_state(tmp_path) is RailwayLinkState.UNKNOWN
+
+    def test_missing_cli_without_marker_is_unknown(self, tmp_path):
+        # The link record lives in the CLI's user configuration and survives
+        # the executable leaving PATH, so absence cannot be confirmed.
+        with patch.object(
+            _railway_cli,
+            "run_railway_command",
+            side_effect=FileNotFoundError("Railway CLI not found"),
+        ):
+            assert get_railway_link_state(tmp_path) is RailwayLinkState.UNKNOWN
+
+    def test_unauthenticated_cli_without_marker_is_unknown(self, tmp_path):
+        # The CLI 5.x link record survives a logout, so an unauthenticated
+        # read cannot confirm absence even beside no marker.
+        completed = Mock(returncode=1, stdout="", stderr="Unauthorized. Please login")
+        with patch.object(_railway_cli, "run_railway_command", return_value=completed):
+            assert get_railway_link_state(tmp_path) is RailwayLinkState.UNKNOWN
+
+    def test_unauthenticated_cli_beside_marker_is_unknown(self, tmp_path):
+        completed = Mock(returncode=1, stdout="", stderr="Unauthorized. Please login")
+        with patch.object(_railway_cli, "run_railway_command", return_value=completed):
+            state = get_railway_link_state(tmp_path)
+
+        assert state is RailwayLinkState.UNKNOWN
 
 
 class TestGetRailwayProjectInfo:

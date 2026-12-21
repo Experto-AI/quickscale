@@ -13,6 +13,8 @@ from typing import Any
 
 
 from quickscale_cli.commands._module_shared import ModuleEmbedProvenance
+from quickscale_cli.utils._railway_api import RailwayLink
+from quickscale_cli.utils._railway_cli import RailwayLinkState
 from quickscale_cli.utils.module_checkpoints import FirstProvisionVerification
 from quickscale_core.schema.config_schema import (
     QuickScaleConfig,
@@ -81,6 +83,19 @@ class ApplyContext:
     # write consolidates legacy read-through state.
     first_install_modules: frozenset[str] = frozenset()
     apply_operation_token: str | None = None
+    # Whether the bound intent requests a Railway deploy, decided from the
+    # live provider link state at the output path when the intent is built.
+    # ``None`` means no intent gate ran in this context (loose callers); the
+    # step-14 adapter then decides from a fresh provider read alone.
+    railway_deploy_requested: bool | None = None
+    # The provider link state read while binding this invocation's intent,
+    # reused by the second intent build in the same invocation so both gates
+    # decide from one read; step 14 always re-reads the provider state.
+    railway_link_state: RailwayLinkState | None = None
+    # The proved Railway project/environment/service this invocation's
+    # intent is bound to, set when the intent gate proves a linked target;
+    # step 14 re-proves and compares before submitting with those selectors.
+    railway_deploy_target: RailwayLink | None = None
     # Set by the locked apply sequence so the finalize step leaves the
     # flag-bearing recovery ledger in place until adoption recording is
     # durable; an interruption in between stays a resumable retry.

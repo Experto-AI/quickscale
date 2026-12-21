@@ -646,6 +646,11 @@ def _execute_apply_steps_locked(
         should_auto_start_docker=auto_docker,
         should_run_local_migrations=local_migrations,
         non_interactive=non_interactive,
+        railway_target=(
+            getattr(ctx, "railway_deploy_target", None)
+            if getattr(ctx, "railway_deploy_requested", None) is True
+            else None
+        ),
     )
 
     _run_mutable_config_step(

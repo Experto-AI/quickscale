@@ -294,8 +294,9 @@ def apply(
       11. Apply mutable config changes
       12. Start Docker (if configured)
       13. Run database migrations (Docker or local)
-      14. Trigger Railway deploy (legacy-linked projects without
-         .railway/railway.py; IaC projects use quickscale deploy railway)
+      14. Trigger Railway deploy (projects linked to Railway, checked live
+         and pinned to the proved target, without .railway/railway.py;
+         IaC projects use quickscale deploy railway)
       15. Finalize authoritative state
       16. Display next steps
     """

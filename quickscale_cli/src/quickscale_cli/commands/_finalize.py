@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NoReturn, cast
 from urllib.parse import urlparse
 
 import click
@@ -45,6 +45,7 @@ import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands.apply_support as _apply_support
 import quickscale_cli.commands._git_ops as _git_ops
 import quickscale_core.apply as _apply
+import quickscale_cli.utils._railway_api as _railway_api
 import quickscale_cli.utils._railway_cli as _railway_cli
 import quickscale_cli.utils._railway_project as _railway_project
 import quickscale_core.contracts.module_options as _module_options
@@ -352,7 +353,7 @@ def _abort_after_post_embed_failure(
     checkpoint_tree_id: str,
     failed_step: str,
     reason: str,
-) -> None:
+) -> NoReturn:
     """Persist the resume pointer before aborting post-embed failures.
 
     Applied state was already written to ``.quickscale/state.yml`` by the
@@ -504,6 +505,87 @@ def _clear_railway_deploy_marker(executor: _apply.ApplyExecutor) -> None:
         )
 
 
+def _legacy_railway_guidance() -> str:
+    """Return the manual-reconciliation guidance for a pre-tracking ledger."""
+    return (
+        "Check the service's deployments in the Railway "
+        "dashboard for a deployment created by the interrupted "
+        "apply — an empty or unchanged listing alone is not "
+        "proof it never submitted. If the dashboard shows such "
+        "a deployment, set resume_checkpoint.resume_step_id "
+        "to 'authoritative state persistence' and "
+        "railway_deploy_tracking_format to 1 in "
+        ".quickscale/apply-recovery.yml, then re-run "
+        "'quickscale apply'. Only if the dashboard proves no "
+        "such deployment exists, set "
+        "railway_deploy_tracking_format to 1 and re-run to "
+        "submit the deploy."
+    )
+
+
+def _refuse_legacy_railway_ambiguity(
+    ctx: ApplyContext,
+    executor: _apply.ApplyExecutor,
+    *,
+    checkpoint_tree_id: str,
+    link_state: _railway_cli.RailwayLinkState | None,
+) -> None:
+    """Refuse step 14 while a pre-tracking ledger leaves submission unresolved.
+
+    Recovery and execution share one decision: the effective state is the
+    state recovery already read for this invocation when it cached one, so
+    an inconclusive read cannot release the ledger here and a later linked
+    read submit under it.  A confirmed-unlinked effective state releases
+    the legacy ledger (nothing could have been submitted to a project the
+    provider confirms is not linked now and was not marked then); every
+    other state — linked, unknown, or a flip from the cached unlinked read
+    to linked now — refuses.
+    """
+    try:
+        ledger = executor.load_ledger()
+    except _apply.LedgerError as error:
+        _refuse_ambiguous_railway_deploy(
+            ctx,
+            checkpoint_tree_id=checkpoint_tree_id,
+            service_name=_railway_project.get_app_service_name(
+                ctx.qs_config.project.slug
+            ),
+            submitted_at="an unknown time",
+            detail=f"the recovery ledger could not be read: {error}",
+        )
+        return
+    if ledger is None or ledger.railway_deploy_tracking_format >= 1:
+        return
+    cached = getattr(ctx, "railway_link_state", None)
+    effective = (
+        cached if isinstance(cached, _railway_cli.RailwayLinkState) else link_state
+    )
+    flipped = (
+        isinstance(cached, _railway_cli.RailwayLinkState)
+        and cached is _railway_cli.RailwayLinkState.UNLINKED
+        and link_state is _railway_cli.RailwayLinkState.LINKED
+    )
+    if (
+        _railway_project.has_railway_link_marker(ctx.output_path)
+        or effective is not _railway_cli.RailwayLinkState.UNLINKED
+        or flipped
+    ):
+        _refuse_ambiguous_railway_deploy(
+            ctx,
+            checkpoint_tree_id=checkpoint_tree_id,
+            service_name=_railway_project.get_app_service_name(
+                ctx.qs_config.project.slug
+            ),
+            submitted_at="an unknown time",
+            detail=(
+                "the pending recovery ledger predates Railway "
+                "submission tracking, so an earlier submission cannot "
+                "be ruled out"
+            ),
+            recovery_guidance=_legacy_railway_guidance(),
+        )
+
+
 def _exec_step_railway_deploy(
     ctx: ApplyContext,
     post_embed_state: QuickScaleState,
@@ -520,14 +602,129 @@ def _exec_step_railway_deploy(
     signalled child — keeps it, because none proves Railway did not accept
     the submission.
 
+    Whether a deploy is requested is revalidated against the live provider
+    link state at the output path before anything is submitted: a stale
+    local marker never authorizes a submission, a state that changed since
+    the intent bound its request stops instead of deploying to a target the
+    operator did not approve, and an unknown state stops without submitting.
+    Only a context with no recorded request (a loose caller that never ran
+    the intent gate) is decided by the fresh provider read alone.
+
     Raises ``click.Abort`` on failure via ``_abort_after_post_embed_failure``.
     """
     # An IaC-carrying project deploys only through the guarded deploy
-    # sequence; apply never uploads it unverified, legacy entry or not.
-    is_railway_linked = _railway_project.has_railway_link_marker(
-        ctx.output_path
-    ) and not _railway_project.has_railway_iac_file(ctx.output_path)
+    # sequence; apply never uploads it unverified, legacy entry or not, and
+    # never reads the provider state for it.
+    is_iac_project = _railway_project.has_railway_iac_file(ctx.output_path)
     executor = _apply.ApplyExecutor(ctx.output_path)
+    link_state = (
+        None if is_iac_project else _railway_cli.get_railway_link_state(ctx.output_path)
+    )
+    recorded_request = getattr(ctx, "railway_deploy_requested", None)
+    if not isinstance(recorded_request, bool):
+        recorded_request = None
+    if link_state is _railway_cli.RailwayLinkState.UNKNOWN:
+        _abort_after_post_embed_failure(
+            ctx,
+            checkpoint_tree_id=checkpoint_tree_id,
+            failed_step="railway deploy",
+            reason=(
+                "QuickScale could not confirm whether "
+                f"{ctx.output_path} is linked to a Railway project, so no "
+                "deploy was submitted; a local .railway marker alone never "
+                "authorizes one. Check the Railway CLI is installed and "
+                "logged in and the connection to Railway, then re-run "
+                "'quickscale apply'."
+            ),
+        )
+    if (
+        recorded_request is True
+        and link_state is _railway_cli.RailwayLinkState.UNLINKED
+    ):
+        _abort_after_post_embed_failure(
+            ctx,
+            checkpoint_tree_id=checkpoint_tree_id,
+            failed_step="railway deploy",
+            reason=(
+                "The project was linked to Railway when this apply's "
+                "intent was bound, but the live provider state at "
+                f"{ctx.output_path} now reports no linked project, so the "
+                "target changed after approval. No deploy was submitted. "
+                "Reconcile the Railway link for this project, then re-run "
+                "'quickscale apply'."
+            ),
+        )
+    if recorded_request is False and link_state is _railway_cli.RailwayLinkState.LINKED:
+        _abort_after_post_embed_failure(
+            ctx,
+            checkpoint_tree_id=checkpoint_tree_id,
+            failed_step="railway deploy",
+            reason=(
+                "The live provider state at "
+                f"{ctx.output_path} now reports a linked Railway project, "
+                "but this apply's bound intent requested no Railway "
+                "deploy, so the target changed after approval. No deploy "
+                "was submitted. Confirm the linked project is the intended "
+                "target, then re-run 'quickscale apply --discard-recovery' "
+                "so a fresh intent binds it."
+            ),
+        )
+    if not is_iac_project:
+        _refuse_legacy_railway_ambiguity(
+            ctx,
+            executor,
+            checkpoint_tree_id=checkpoint_tree_id,
+            link_state=link_state,
+        )
+    proved_target: _railway_api.RailwayLink | None = None
+    if link_state is _railway_cli.RailwayLinkState.LINKED:
+        # Pin the submission to the proved project/environment/service: a
+        # boolean link cannot tell staging from production, so re-prove the
+        # target now and refuse when it differs from the intent-bound one.
+        try:
+            proved_target = _railway_api.prove_railway_deploy_target(
+                _railway_project.get_app_service_name(ctx.qs_config.project.slug),
+                ctx.output_path,
+            )
+        except _railway_api.RailwayApiError as error:
+            _abort_after_post_embed_failure(
+                ctx,
+                checkpoint_tree_id=checkpoint_tree_id,
+                failed_step="railway deploy",
+                reason=(
+                    "QuickScale confirmed a Railway link at "
+                    f"{ctx.output_path} but could not prove its project, "
+                    f"environment and service ({error}), so no deploy was "
+                    "submitted. Check the Railway CLI is installed and "
+                    "logged in and the connection to Railway, then re-run "
+                    "'quickscale apply'."
+                ),
+            )
+        bound_target = getattr(ctx, "railway_deploy_target", None)
+        if isinstance(bound_target, _railway_api.RailwayLink) and (
+            bound_target.project_id,
+            bound_target.environment_id,
+            bound_target.service_id,
+        ) != (
+            proved_target.project_id,
+            proved_target.environment_id,
+            proved_target.service_id,
+        ):
+            _abort_after_post_embed_failure(
+                ctx,
+                checkpoint_tree_id=checkpoint_tree_id,
+                failed_step="railway deploy",
+                reason=(
+                    "The linked Railway target changed since this apply's "
+                    "intent was bound: it now resolves to a different "
+                    "project, environment or service than the approved "
+                    "one. No deploy was submitted. Confirm the intended "
+                    "Railway project and environment, then re-run "
+                    "'quickscale apply --discard-recovery' so a fresh "
+                    "intent binds the target."
+                ),
+            )
+    is_railway_linked = link_state is _railway_cli.RailwayLinkState.LINKED
 
     def _deploy_fn(
         project_path: Path,
@@ -538,6 +735,9 @@ def _exec_step_railway_deploy(
             return _railway_cli.deploy_railway_service(
                 project_path=project_path,
                 service_name=service_name,
+                project_id=proved_target.project_id if proved_target else None,
+                environment_id=proved_target.environment_id if proved_target else None,
+                service_id=proved_target.service_id if proved_target else None,
             )
         except FileNotFoundError:
             _clear_railway_deploy_marker(executor)
@@ -551,7 +751,7 @@ def _exec_step_railway_deploy(
             is_railway_linked=is_railway_linked,
             deploy_railway_fn=_deploy_fn,
             get_service_name_fn=_railway_project.get_app_service_name,
-            is_iac_project=_railway_project.has_railway_iac_file(ctx.output_path),
+            is_iac_project=is_iac_project,
         )
     except _apply.LedgerError as error:
         _abort_after_post_embed_failure(
@@ -563,7 +763,6 @@ def _exec_step_railway_deploy(
                 f"in .quickscale/apply-recovery.yml, so no deploy was submitted. {error}"
             ),
         )
-        return
 
     if not outcome.success:
         _abort_after_post_embed_failure(
@@ -628,10 +827,11 @@ def _reconcile_ambiguous_railway_deploy(
     submission is outstanding, so the caller submits normally.  The
     operator reconciles the outcome in the Railway dashboard (see the
     refusal guidance) before any marker is removed or pointer advanced.
-    """
-    if not _railway_project.has_railway_link_marker(ctx.output_path):
-        return False
 
+    The ledger is read before any link evidence: a recorded submission on a
+    markerless linked project is ambiguous evidence exactly like one beside
+    a local marker, so neither provider state nor the marker can waive it.
+    """
     service_name = _railway_project.get_app_service_name(ctx.qs_config.project.slug)
     executor = _apply.ApplyExecutor(ctx.output_path)
     try:
@@ -650,7 +850,33 @@ def _reconcile_ambiguous_railway_deploy(
         ledger.railway_deploy_submitted_at if ledger is not None else None
     )
     if not submitted_at_raw:
-        if ledger is not None and ledger.railway_deploy_tracking_format < 1:
+        # One cached read decides legacy ambiguity for this invocation:
+        # execution reuses it, so an inconclusive read cannot release the
+        # ledger here and a later linked read submit under it.
+        cached_state = getattr(ctx, "railway_link_state", None)
+        if isinstance(cached_state, _railway_cli.RailwayLinkState):
+            legacy_state = cached_state
+        elif (
+            ledger is not None
+            and ledger.railway_deploy_tracking_format < 1
+            and not _railway_project.has_railway_iac_file(ctx.output_path)
+            and not _railway_project.has_railway_link_marker(ctx.output_path)
+        ):
+            legacy_state = _railway_cli.get_railway_link_state(ctx.output_path)
+            ctx.railway_link_state = legacy_state
+        else:
+            legacy_state = _railway_cli.RailwayLinkState.UNLINKED
+        if (
+            ledger is not None
+            and ledger.railway_deploy_tracking_format < 1
+            and (
+                _railway_project.has_railway_link_marker(ctx.output_path)
+                or (
+                    not _railway_project.has_railway_iac_file(ctx.output_path)
+                    and legacy_state is not _railway_cli.RailwayLinkState.UNLINKED
+                )
+            )
+        ):
             # A ledger written before submission tracking existed cannot
             # prove step 14 never dispatched: the earlier CLI recorded no
             # marker, so its absence here is not evidence, whatever cursor
@@ -668,20 +894,7 @@ def _reconcile_ambiguous_railway_deploy(
                     "submission tracking, so an earlier submission cannot "
                     "be ruled out"
                 ),
-                recovery_guidance=(
-                    "Check the service's deployments in the Railway "
-                    "dashboard for a deployment created by the interrupted "
-                    "apply — an empty or unchanged listing alone is not "
-                    "proof it never submitted. If the dashboard shows such "
-                    "a deployment, set resume_checkpoint.resume_step_id "
-                    "to 'authoritative state persistence' and "
-                    "railway_deploy_tracking_format to 1 in "
-                    ".quickscale/apply-recovery.yml, then re-run "
-                    "'quickscale apply'. Only if the dashboard proves no "
-                    "such deployment exists, set "
-                    "railway_deploy_tracking_format to 1 and re-run to "
-                    "submit the deploy."
-                ),
+                recovery_guidance=_legacy_railway_guidance(),
             )
             return False
         return False
@@ -711,8 +924,13 @@ def _confirm_destructive_remote_phase(
     should_auto_start_docker: bool,
     should_run_local_migrations: bool,
     non_interactive: bool = False,
+    railway_target: _railway_api.RailwayLink | None = None,
 ) -> None:
     """Display the destructive/remote banner and confirm before steps 11-16.
+
+    When *railway_target* is given (the target this invocation's intent
+    bound), the Railway bullet names that project, environment and service
+    so the operator approves the actual target, not a conditional deploy.
 
     Silently returns when ``_AF5_DESTRUCTIVE_CONFIRM_BYPASS`` is set (test
     mode).  Raises ``click.Abort`` when the operator declines.
@@ -734,10 +952,20 @@ def _confirm_destructive_remote_phase(
         click.echo("  • Run database migrations (local)")
     else:
         click.echo("  • Database migrations step (no migration path configured)")
-    click.echo(
-        "  • Trigger Railway deployment (legacy-linked only; IaC projects "
-        "deploy via 'quickscale deploy railway')"
-    )
+    if railway_target is not None:
+        click.echo(
+            "  • Trigger Railway deployment to "
+            f"{railway_target.service_name!r} in environment "
+            f"{railway_target.environment_name!r} of project "
+            f"{railway_target.project_id} (checked live; IaC projects "
+            "deploy via 'quickscale deploy railway')"
+        )
+    else:
+        click.echo(
+            "  • Trigger Railway deployment when the project is linked to "
+            "Railway (checked live; IaC projects deploy via "
+            "'quickscale deploy railway')"
+        )
     click.echo("  • Finalize authoritative apply state")
     click.echo("  • Display next steps\n")
     _interaction.confirm_or_cancel(

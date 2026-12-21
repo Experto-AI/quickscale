@@ -51,6 +51,8 @@ from typing import NoReturn
 import click
 
 import quickscale_cli.commands._state as _state
+import quickscale_cli.utils._railway_api as _railway_api
+import quickscale_cli.utils._railway_cli as _railway_cli
 import quickscale_cli.utils._railway_project as _railway_project
 import quickscale_cli.utils.module_checkpoints as _module_checkpoints
 import quickscale_core.apply as _apply
@@ -99,6 +101,18 @@ def enforce_apply_intent(
             not match, a legacy ledger carries no identity, or the recovery
             pointer cannot be written.
     """
+    if not _carries_real_apply_inputs(ctx):
+        # Loose test doubles and non-apply callers do not carry a real desired
+        # config; production always supplies one before this gate runs.
+        return
+
+    ledger = _load_ledger(ctx)
+    if ledger is None and not _delta_has_changes(ctx):
+        # Nothing to bind and no recorded intent to compare: leave no
+        # recovery artifact for the no-op gate to strand, and do not read
+        # provider state for an invocation that will not run steps.
+        return
+
     intent = _build_invocation_intent(
         ctx,
         no_modules=no_modules,
@@ -107,20 +121,33 @@ def enforce_apply_intent(
         split_refs_from_branches=split_refs_from_branches,
     )
     if intent is None:
-        # Loose test doubles and non-apply callers do not carry a real desired
-        # config; production always supplies one before this gate runs.
         return
 
-    ledger = _load_ledger(ctx)
     if ledger is None:
-        if _delta_has_changes(ctx):
-            _bind_fresh_intent(ctx, intent)
+        _bind_fresh_intent(ctx, intent)
         return
 
     match = _apply.classify_intent(ledger.intent, intent)
     if match is _apply.IntentMatch.SAME and not _discards_recovery(ctx):
         _refuse_dropped_adoption_flags(ctx, ledger)
         _persist_added_adoption_flags(ctx, ledger)
+        ctx.apply_operation_token = ledger.operation_token
+        return
+
+    if (
+        match is _apply.IntentMatch.MISMATCHED
+        and not _discards_recovery(ctx)
+        and _is_reconciled_legacy_resume(ledger, intent)
+    ):
+        # The operator reconciled the old submission on the dashboard and
+        # edited this ledger to finish it (cursor past step 14, tracking
+        # format 1, no timestamp): the only digest difference is the
+        # deploy-target keys this release adds, so the resume finishes the
+        # old operation instead of refusing — and never submits again.
+        _refuse_dropped_adoption_flags(ctx, ledger)
+        _persist_added_adoption_flags(ctx, ledger)
+        if _cursor_at_or_before_deploy(ledger):
+            _persist_bound_intent(ctx, ledger, intent)
         ctx.apply_operation_token = ledger.operation_token
         return
 
@@ -132,6 +159,21 @@ def enforce_apply_intent(
             previous=ledger,
             preserve_operation_token=match is _apply.IntentMatch.SAME,
         )
+        return
+
+    if (
+        match is _apply.IntentMatch.LEGACY
+        and _has_reconciled_legacy_shape(ledger)
+        and not _delta_has_changes(ctx)
+    ):
+        # An unidentified ledger proves nothing about the desired
+        # configuration, so it may only finish when there is no desired
+        # work left to misreport: with changes pending, step skipping
+        # would publish the old snapshot and claim completion over work
+        # that never ran.  Changed work goes through --discard-recovery.
+        if _cursor_at_or_before_deploy(ledger):
+            _persist_bound_intent(ctx, ledger, intent)
+        ctx.apply_operation_token = ledger.operation_token
         return
 
     _refuse(match)
@@ -194,7 +236,38 @@ def enforce_recorded_apply_intent(
     first source reread and before the refreshed-delta gate and the YAML
     write.  A pending operation recorded for a different configuration or
     invocation must still refuse those writes.
+
+    With no recorded ledger there is nothing to compare, so this check
+    returns before building an intent (or reading provider state): the
+    adoption-only path, which never reaches step 14, stays a purely local
+    operation.  A legacy ledger without an identity refuses on the same
+    terms the main gate applies, without building either.
     """
+    if not _carries_real_apply_inputs(ctx):
+        return
+    ledger = _load_ledger(ctx)
+    if ledger is None:
+        return
+    if ledger.intent is None:
+        if _discards_recovery(ctx):
+            # A pre-tracking legacy ledger is unresolved ambiguity under an
+            # unidentified intent: refuse a changed-intent discard here,
+            # while this gate is still read-only and before the locked
+            # sequence can publish the legacy snapshot into state.yml.
+            legacy_intent = _build_invocation_intent(
+                ctx,
+                no_modules=no_modules,
+                no_docker=no_docker,
+                split_refs=split_ref_overrides,
+                split_refs_from_branches=split_refs_from_branches,
+            )
+            if legacy_intent is not None:
+                _refuse_changed_intent_ambiguous_carry(ledger, legacy_intent)
+            _refuse_changed_intent_carry(ctx, _apply.IntentMatch.LEGACY)
+            return
+        if _has_reconciled_legacy_shape(ledger) and not _delta_has_changes(ctx):
+            return
+        _refuse(_apply.IntentMatch.LEGACY)
     intent = _build_invocation_intent(
         ctx,
         no_modules=no_modules,
@@ -204,9 +277,6 @@ def enforce_recorded_apply_intent(
     )
     if intent is None:
         return
-    ledger = _load_ledger(ctx)
-    if ledger is None:
-        return
     match = _apply.classify_intent(ledger.intent, intent)
     if match is _apply.IntentMatch.SAME:
         if not _discards_recovery(ctx):
@@ -215,7 +285,16 @@ def enforce_recorded_apply_intent(
         return
     if _discards_recovery(ctx):
         # Refuse before the delta gate or provenance repair can write state.
+        # The ambiguity refusal runs here too, while this gate is still
+        # read-only: the locked sequence publishes a deferred legacy
+        # snapshot only after this check, so a refused discard leaves
+        # state.yml byte-identical instead of publishing first.
+        _refuse_changed_intent_ambiguous_carry(ledger, intent)
         _refuse_changed_intent_carry(ctx, match)
+        return
+    if _is_reconciled_legacy_resume(ledger, intent):
+        _refuse_dropped_adoption_flags(ctx, ledger)
+        ctx.apply_operation_token = ledger.operation_token
         return
     _refuse(match)
 
@@ -268,6 +347,13 @@ def enforce_legacy_recovery_before_refresh(ctx: ApplyContext) -> None:
 
     ledger = _load_ledger(ctx)
     if ledger is not None and ledger.intent is None:
+        if _has_reconciled_legacy_shape(ledger) and not _delta_has_changes(ctx):
+            # The operator reconciled this unidentified ledger on the
+            # dashboard and edited it to finish: the snapshot migration
+            # and finish are the old operation's own effects, not reused
+            # configuration progress, and step 14 is never re-submitted
+            # for a proved deployment (its cursor is past the deploy).
+            return
         _refuse(_apply.IntentMatch.LEGACY)
 
 
@@ -292,6 +378,17 @@ def _build_invocation_intent(
     manifests = ctx.manifests if isinstance(ctx.manifests, Mapping) else None
 
     try:
+        deploy_requested = _railway_deploy_requested(ctx, output_path)
+        proved_target = getattr(ctx, "railway_deploy_target", None)
+        deploy_target = (
+            (
+                proved_target.project_id,
+                proved_target.environment_id,
+                proved_target.service_id,
+            )
+            if isinstance(proved_target, _railway_api.RailwayLink)
+            else None
+        )
         return _apply.build_apply_intent(
             config,
             manifests=manifests,
@@ -302,13 +399,8 @@ def _build_invocation_intent(
                 split_refs=split_refs,
                 split_refs_from_branches=split_refs_from_branches,
             ),
-            # An IaC-carrying project deploys only through the guarded
-            # deploy sequence, so apply never requests an unverified upload
-            # for it, even when a legacy link entry remains beside the file.
-            deploy_requested=(
-                _railway_project.has_railway_link_marker(output_path)
-                and not _railway_project.has_railway_iac_file(output_path)
-            ),
+            deploy_requested=deploy_requested,
+            deploy_target=deploy_target,
         )
     except (
         _apply.ApplyIntentError,
@@ -320,6 +412,79 @@ def _build_invocation_intent(
             "Cannot prepare the apply intent",
             f"{error}. No apply step ran; fix the configuration or module "
             "manifest and re-run 'quickscale apply'.",
+        )
+
+
+def _railway_deploy_requested(ctx: ApplyContext, output_path: Path) -> bool:
+    """Decide and record whether this invocation requests a Railway deploy.
+
+    The decision is the live provider link state at *output_path* — the same
+    read execution and recovery share — never a local ``.railway`` marker:
+    Railway CLI 5.x stores the link in user configuration, so a linked
+    project may carry no marker, and a stale marker proves no live link.  An
+    IaC-carrying project deploys only through the guarded deploy sequence,
+    so apply never requests an unverified upload for it and does not even
+    read the provider state.  A confirmed-unlinked project requests no
+    deploy.  An unknown state (the read timed out, failed without an
+    unlinked report, or returned unreadable output, the CLI is
+    unauthenticated, or the CLI is missing beside a legacy marker) refuses
+    before any effect: binding an intent
+    that guesses would either skip a requested deploy silently or authorize
+    one the provider never confirmed.  The decided value is recorded on the
+    context so step 14 revalidates against the approved request instead of
+    re-deriving it from the marker.
+    """
+    if _railway_project.has_railway_iac_file(output_path):
+        ctx.railway_deploy_requested = False
+        ctx.railway_deploy_target = None
+        return False
+    cached = getattr(ctx, "railway_link_state", None)
+    if isinstance(cached, _railway_cli.RailwayLinkState):
+        state = cached
+    else:
+        state = _railway_cli.get_railway_link_state(output_path)
+        ctx.railway_link_state = state
+    if state is _railway_cli.RailwayLinkState.UNKNOWN:
+        _abort(
+            "Cannot determine the Railway link state for this project",
+            f"QuickScale could not confirm whether {output_path} is linked "
+            "to a Railway project, so it cannot tell whether this apply "
+            "should submit a Railway deploy; a local .railway marker alone "
+            "never authorizes one. No apply step ran. Check the Railway CLI "
+            "is installed and logged in and the connection to Railway, then "
+            "re-run 'quickscale apply'.",
+        )
+    requested = state is _railway_cli.RailwayLinkState.LINKED
+    if requested and not isinstance(
+        getattr(ctx, "railway_deploy_target", None), _railway_api.RailwayLink
+    ):
+        # A boolean cannot distinguish staging from production: bind the
+        # proved project/environment/service into this invocation's intent
+        # identity so a relink is a changed intent on resume, and so step
+        # 14 can dispatch with the verified selectors.
+        ctx.railway_deploy_target = _prove_deploy_target_or_abort(ctx, output_path)
+    ctx.railway_deploy_requested = requested
+    return requested
+
+
+def _prove_deploy_target_or_abort(
+    ctx: ApplyContext, output_path: Path
+) -> _railway_api.RailwayLink:
+    """Prove the linked Railway target or refuse before any apply effect."""
+    try:
+        return _railway_api.prove_railway_deploy_target(
+            _railway_project.get_app_service_name(ctx.qs_config.project.slug),
+            output_path,
+        )
+    except _railway_api.RailwayApiError as error:
+        _abort(
+            "Cannot prove the linked Railway target",
+            f"QuickScale confirmed a Railway link at {output_path} but "
+            f"could not prove its project, environment and service "
+            f"({error}), so it cannot bind this apply's deploy to the "
+            "approved target. No apply step ran. Check the Railway CLI is "
+            "installed and logged in and the connection to Railway, then "
+            "re-run 'quickscale apply'.",
         )
 
 
@@ -511,6 +676,161 @@ def _bind_fresh_intent(
         )
 
 
+def _has_reconciled_legacy_shape(ledger: _apply.RecoveryLedger) -> bool:
+    """Return whether *ledger* carries the operator's dashboard reconciliation.
+
+    The prescribed edit stamps the tracking format and removes any
+    submission timestamp, leaving the cursor wherever the interrupted run
+    stopped (at or before the deploy step for a proved-negative retry that
+    may still submit, past it for a proved deployment that only finishes).
+    That shape — and only that shape — is distinguishable from an untouched
+    pre-tracking ledger, whose ambiguity must still refuse.
+    """
+    if ledger.railway_deploy_submitted_at is not None:
+        return False
+    if ledger.railway_deploy_tracking_format < 1:
+        return False
+    checkpoint = ledger.resume_checkpoint
+    if checkpoint is None:
+        return False
+    try:
+        return checkpoint.resume_step_id in _RECONCILED_CURSOR_STEP_IDS
+    except KeyError:
+        return False
+
+
+# Cursor positions an operator reconciliation edit can legitimately leave:
+# every step up to and including authoritative state persistence.  A cursor
+# past that point names no resumable work, and an unknown step id proves
+# nothing about where the interrupted run stopped.
+_RECONCILED_CURSOR_STEP_IDS = frozenset(
+    step.step_id
+    for step in _apply.APPLY_STEPS
+    if step.order <= _apply.step_by_id("authoritative state persistence").order
+)
+
+
+def _persist_bound_intent(
+    ctx: ApplyContext,
+    ledger: _apply.RecoveryLedger,
+    intent: _apply.ApplyIntent,
+) -> None:
+    """Record *intent* on the reconciled ledger before any new submission.
+
+    A reconciled retry that still owes step 14 must durably bind the exact
+    target it is about to submit to: the submission marker written at
+    dispatch then belongs to this intent, so dashboard proof recorded
+    against it can never finish a later, differently-targeted retry.
+    """
+    try:
+        _state._get_apply_recovery_manager(ctx.output_path).save(
+            replace(ledger, intent=intent.to_record())
+        )
+    except _apply.LedgerError, OSError:
+        _abort(
+            "Failed to record the apply intent",
+            "QuickScale could not write .quickscale/apply-recovery.yml. "
+            "No apply step ran; fix the project path or permissions and "
+            "re-run 'quickscale apply'.",
+        )
+
+
+def _cursor_at_or_before_deploy(ledger: _apply.RecoveryLedger) -> bool:
+    """Return whether the ledger cursor still owes the Railway deploy step."""
+    checkpoint = ledger.resume_checkpoint
+    if checkpoint is None:
+        return True
+    try:
+        return (
+            _apply.step_by_id(checkpoint.resume_step_id).order
+            <= _apply.step_by_id("railway deploy").order
+        )
+    except KeyError:
+        return True
+
+
+def _is_reconciled_legacy_resume(
+    ledger: _apply.RecoveryLedger,
+    intent: _apply.ApplyIntent,
+) -> bool:
+    """Return whether *ledger* is an operator-reconciled pre-target-binding resume.
+
+    The operator followed the step-14 guidance after dashboard proof: the
+    tracking format is stamped and no submission timestamp remains, with
+    the cursor at the deploy step (proved no deployment — the retry may
+    submit) or past it (proved deployment — the retry only finishes).  The
+    recorded digest predates the
+    deploy-target keys, so it matches the current intent with those keys
+    removed and nothing else changed.  Only that shape may finish: a
+    reconciled cursor under any other mismatch still refuses, so proof
+    about one operation never advances a different configuration.
+    """
+    if not _has_reconciled_legacy_shape(ledger):
+        return False
+    payload = intent.to_payload()
+    execution = dict(payload["execution"])
+    for key in ("deploy_project_id", "deploy_environment_id", "deploy_service_id"):
+        execution.pop(key, None)
+    without_target = _apply.ApplyIntent(
+        desired_inputs=payload["desired"],
+        execution_choices=execution,
+    )
+    return (
+        _apply.classify_intent(ledger.intent, without_target) is _apply.IntentMatch.SAME
+    )
+
+
+def _refuse_changed_intent_ambiguous_carry(
+    previous: _apply.RecoveryLedger | None,
+    intent: _apply.ApplyIntent,
+) -> None:
+    """Refuse rebinding an unresolved submission onto a different intent.
+
+    A recorded submission marker — and, for a pre-tracking ledger, the
+    ambiguity its missing marker leaves — belongs to the *previous*
+    intent, including its proved Railway target.  Carrying either onto a
+    changed intent would let dashboard proof about the old target advance
+    the new intent's recovery cursor past step 14 without ever submitting
+    to the new target.  The operator reconciles the old submission in the
+    Railway dashboard first and edits the marker fields on the current
+    ledger; only then may a changed intent discard and rebind.  A
+    same-intent discard keeps carrying the ambiguity under the intent it
+    belongs to.
+    """
+    if previous is None:
+        return
+    unresolved = (
+        previous.railway_deploy_submitted_at is not None
+        or previous.railway_deploy_tracking_format < 1
+    )
+    if not unresolved:
+        return
+    if previous.intent is not None and previous.intent.digest == intent.digest:
+        return
+    _abort(
+        "Cannot discard recovery while an earlier Railway submission "
+        "is unresolved under a different intent",
+        "The recovery ledger records a Railway deploy submission (or a "
+        "pre-tracking ledger that cannot prove none happened) made "
+        "under the interrupted run's intent, and this invocation's "
+        "intent differs — including a relinked project, environment "
+        "or service. Reconciling that submission's outcome must not "
+        "advance this new intent past its deploy step. Check the "
+        "service's deployments in the Railway dashboard for a "
+        "deployment created by the interrupted apply, then edit "
+        ".quickscale/apply-recovery.yml on the current ledger: on "
+        "dashboard proof a deployment exists, advance "
+        "resume_checkpoint.resume_step_id to 'authoritative state "
+        "persistence', remove only railway_deploy_submitted_at if "
+        "present, and set railway_deploy_tracking_format to 1; on "
+        "proof none exists, remove only the timestamp if present and "
+        "set the format to 1. Then re-run 'quickscale apply' without "
+        "--discard-recovery to finish the reconciled operation without "
+        "submitting again; do not relink to a different project or "
+        "environment before that retry. No project state was changed.",
+    )
+
+
 def _discard_and_rebind(
     ctx: ApplyContext,
     intent: _apply.ApplyIntent,
@@ -529,6 +849,7 @@ def _discard_and_rebind(
     marker also survives, so the fresh run proves or refuses that submission
     before step 14 submits anything.
     """
+    _refuse_changed_intent_ambiguous_carry(previous, intent)
     _bind_fresh_intent(
         ctx,
         intent,

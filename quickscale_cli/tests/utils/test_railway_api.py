@@ -11,6 +11,7 @@ from quickscale_cli.utils import _railway_api
 from quickscale_cli.utils._railway_api import (
     RailwayApiError,
     RailwayLink,
+    prove_railway_deploy_target,
     read_service_instance,
     resolve_railway_link,
 )
@@ -240,6 +241,46 @@ def _instance_payload(**overrides: object) -> dict[str, object]:
     }
     instance.update(overrides)
     return {"data": {"serviceInstance": instance}}
+
+
+class TestProveRailwayDeployTarget:
+    """The apply upload proof binds IDs at the project path, without confinement."""
+
+    def test_proves_ids_at_the_project_path(self, tmp_path) -> None:
+        calls: list[tuple[list[str], object]] = []
+
+        def run(args, timeout=30, cwd=None):
+            calls.append((args, cwd))
+            if args == ["status", "--json"]:
+                return _ok(_project())
+            if args == ["environment", "list", "--json"]:
+                return _ok({"environments": _environments()})
+            raise AssertionError(f"unexpected Railway command: {args}")
+
+        with patch.object(_railway_api._railway_cli, "run_railway_command", run):
+            link = prove_railway_deploy_target("myapp", tmp_path)
+
+        assert link == RailwayLink(
+            project_id="project-id",
+            environment_id="environment-id",
+            environment_name="production",
+            environment_is_fork=False,
+            service_id="service-id",
+            service_name="myapp",
+        )
+        assert calls == [
+            (["status", "--json"], tmp_path),
+            (["environment", "list", "--json"], tmp_path),
+            (["environment", "list", "--json"], tmp_path),
+        ]
+
+    def test_unlinked_status_is_unproved(self, tmp_path) -> None:
+        def run(args, timeout=30, cwd=None):
+            return Mock(returncode=1, stdout="", stderr="No linked project found")
+
+        with patch.object(_railway_api._railway_cli, "run_railway_command", run):
+            with pytest.raises(RailwayApiError, match="No linked project"):
+                prove_railway_deploy_target("myapp", tmp_path)
 
 
 class TestReadServiceInstance:
