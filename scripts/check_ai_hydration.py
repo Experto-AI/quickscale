@@ -52,12 +52,16 @@ LARGE_INCLUDE_BYTES = 20 * 1024
 ROLES = ("adaptive", "scout", "review")
 
 #: Whole-file includes over LARGE_INCLUDE_BYTES that were accepted, with the reason.
-LARGE_INCLUDE_REASONS = {
-    "docs/technical/generated_project_structure.md": (
-        "authoritative generated-project layout; discovery and implement cannot "
-        "place files without it"
-    ),
-}
+LARGE_INCLUDE_REASONS: dict[str, str] = {}
+
+CROSS_DOMAIN_DIRS = (
+    ".",
+    "quickscale_core",
+    "quickscale_cli",
+    "quickscale_modules",
+    "scripts",
+    "docs",
+)
 
 #: Facts each role must still receive after any trimming (substring of the hydration).
 ROLE_MARKERS = {
@@ -68,9 +72,28 @@ ROLE_MARKERS = {
         "make check-release",
         "Generated Project Structure",
         "Repository Layout",
+        "quickscale_managed",
+        "decisions-upgrades.md",
+        "generated_file_ownership.md",
+        "plan-apply-system.md",
+        "sealed delivery",
+        "review convergence",
     ),
-    "scout": ("Generated Project Structure", "Repository Layout"),
-    "review": ("Authority Order", "make check-change", "make check-task", "make check-release"),
+    "scout": (
+        "Generated Project Structure",
+        "Repository Layout",
+        "quickscale_managed",
+        "sealed delivery",
+    ),
+    "review": (
+        "Authority Order",
+        "make check-change",
+        "make check-task",
+        "make check-release",
+        "acceptance criteria",
+        "Operating Scale",
+        "reproducible failure evidence",
+    ),
 }
 
 _INCLUDE = re.compile(r"^\s*\[include\]\(([^)]+)\)\s*$")
@@ -150,14 +173,25 @@ def missing_include_targets(rules_path: Path = RULES) -> list[str]:
     )
 
 
-_ON_DEMAND = re.compile(r"\*\*Read on demand\*\*.*?\]\(([^)#]+)")
+_ON_DEMAND_LINK = re.compile(r"\]\(([^)#]+)(?:#[^)]*)?\)")
 
 
 def missing_on_demand_targets(rules_path: Path = RULES) -> list[str]:
     """Return ``Read on demand`` pointer targets that do not exist."""
-    base = rules_path.parent
-    found = _ON_DEMAND.findall(rules_path.read_text(encoding="utf-8"))
-    return sorted(target for target in found if not (base / target).is_file())
+    paths = [rules_path]
+    if rules_path == RULES:
+        paths.append(ROOT / "docs/technical/ai_context.md")
+    missing = []
+    for path in paths:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if "**Read on demand**" not in line:
+                continue
+            missing.extend(
+                target
+                for target in _ON_DEMAND_LINK.findall(line)
+                if not (path.parent / target).is_file()
+            )
+    return sorted(missing)
 
 
 def unjustified_large_includes(rules_path: Path = RULES) -> list[str]:
@@ -177,10 +211,12 @@ def adaptive_binary() -> str | None:
     return os.environ.get("ADAPTIVE_BIN") or shutil.which("adaptive")
 
 
-def hydrate(sections: tuple[str, ...] | list[str], binary: str) -> str:
+def hydrate(
+    sections: tuple[str, ...] | list[str], binary: str, dirs: tuple[str, ...] = (".",)
+) -> str:
     """Return the hydration text for these sections, as the MCP tool returns it."""
     proc = subprocess.run(  # noqa: S603 - fixed argv, repository-local call
-        [binary, "context", "-d", ".", "-s", ",".join(sections)],
+        [binary, "context", "-d", ",".join(dirs), "-s", ",".join(sections)],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -209,6 +245,12 @@ def report(binary: str | None = None) -> str:
         )
         lines.append(f"{role:<20}{size:>16}  {files}")
     if binary:
+        for role in ROLES:
+            cross_domain = hydrate([role], binary, CROSS_DOMAIN_DIRS)
+            lines.append(
+                f"cross-domain {role}: {len(cross_domain):,} chars / "
+                f"{len(cross_domain.splitlines()):,} lines"
+            )
         combined = len(hydrate(ROOT_AGENT_SECTIONS, binary))
         lines += ["", f"root agent request {'+'.join(ROOT_AGENT_SECTIONS)}: {combined:,} chars"]
     else:
@@ -230,6 +272,15 @@ def main() -> int:
                 problems.append(f"{role}: {len(text):,} chars exceeds {ROLE_BUDGET:,}")
             problems += [
                 f"{role}: marker {m!r} missing" for m in ROLE_MARKERS[role] if m not in text
+            ]
+        for role in ROLES:
+            text = hydrate([role], binary, CROSS_DOMAIN_DIRS)
+            if len(text) > ROLE_BUDGET:
+                problems.append(f"cross-domain {role}: {len(text):,} chars exceeds {ROLE_BUDGET:,}")
+            problems += [
+                f"cross-domain {role}: marker {m!r} missing"
+                for m in ROLE_MARKERS[role]
+                if m not in text
             ]
         combined = len(hydrate(ROOT_AGENT_SECTIONS, binary))
         if combined > ROOT_AGENT_BUDGET:

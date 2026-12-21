@@ -19,7 +19,7 @@ merge_strategy: append
 
 # Scout
 [include](#shared)
-[include](docs/technical/generated_project_structure.md)
+- **Read on demand**: [Generated Project Structure](docs/technical/generated_project_structure.md) — exact artifact paths, theme output and generation guardrails.
 [include](docs/technical/repository_layout.md)
 
 # Review

@@ -57,17 +57,8 @@ def _refuse_snapshot_package_disagreement(
         )
 
 
-def _dockerfile_settings_package(
-    snapshot: dict[str, bytes | None],
-) -> str | None:
-    """Return the package named by the final-stage ENV settings assignment."""
-    dockerfile = snapshot.get("Dockerfile")
-    if dockerfile is None:
-        return None
-    try:
-        text = dockerfile.decode("utf-8")
-    except UnicodeDecodeError:
-        return None
+def _final_stage_lines(text: str) -> list[str]:
+    """Join continuation lines and select the final Dockerfile stage."""
     logical: list[str] = []
     for raw_line in text.splitlines():
         line = raw_line.rstrip()
@@ -79,8 +70,23 @@ def _dockerfile_settings_package(
     for index, line in enumerate(logical):
         if re.match(r"FROM\s", line.strip(), re.IGNORECASE):
             final_from = index
+    return logical[final_from + 1 :]
+
+
+def _dockerfile_settings_package(
+    snapshot: dict[str, bytes | None],
+) -> str | None:
+    """Return the package named by the final-stage ENV settings assignment."""
+    dockerfile = snapshot.get("Dockerfile")
+    if dockerfile is None:
+        return None
+    try:
+        text = dockerfile.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    logical = _final_stage_lines(text)
     assigned: str | None = None
-    for line in logical[final_from + 1 :]:
+    for line in logical:
         parts = line.strip().split(None, 1)
         if not parts or parts[0].upper() != "ENV":
             continue

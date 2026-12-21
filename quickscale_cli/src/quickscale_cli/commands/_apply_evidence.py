@@ -42,6 +42,35 @@ def first_provision_retry_evidence(
     )
 
 
+def _known_embed_modules(ctx: ApplyContext, output_path: Path) -> set[str]:
+    """Return membership known to applied state and its pending legacy publication."""
+    # A prefix left by the interrupted operation but omitted from the retry's
+    # desired configuration is still unresolved evidence: rebinding recovery
+    # around it would strand it and make restoring the original intent fail.
+    # Read-through-only modules are unresolved too: the raw persisted state
+    # (not the merged view) names what applied state actually recorded.
+    existing = getattr(ctx, "existing_state", None)
+    try:
+        raw_state = StateManager(output_path).load()
+    except Exception:  # noqa: S112 - fall back to the merged view below
+        raw_state = None
+    if raw_state is not None:
+        known = set(raw_state.modules)
+        if isinstance(
+            getattr(ctx, "pending_legacy_snapshot", None), QuickScaleState
+        ) and isinstance(existing, QuickScaleState):
+            # Publication of the merged legacy snapshot is deferred
+            # until admission passes; modules it records are known
+            # exactly as if already published, while prefixes recorded
+            # in neither raw nor merged state stay unresolved.
+            known |= set(existing.modules)
+    else:
+        known = (
+            set(existing.modules) if isinstance(existing, QuickScaleState) else set()
+        )
+    return known
+
+
 def scheduled_embed_evidence(ctx: ApplyContext) -> tuple[dict[str, str], bool]:
     """Return an existing project's scheduled carries and prefix presence.
 
@@ -70,30 +99,7 @@ def scheduled_embed_evidence(ctx: ApplyContext) -> tuple[dict[str, str], bool]:
         ):
             carries[module_name] = state.commit_sha
 
-    # A prefix left by the interrupted operation but omitted from the retry's
-    # desired configuration is still unresolved evidence: rebinding recovery
-    # around it would strand it and make restoring the original intent fail.
-    # Read-through-only modules are unresolved too: the raw persisted state
-    # (not the merged view) names what applied state actually recorded.
-    existing = getattr(ctx, "existing_state", None)
-    try:
-        raw_state = StateManager(output_path).load()
-    except Exception:  # noqa: S112 - fall back to the merged view below
-        raw_state = None
-    if raw_state is not None:
-        known = set(raw_state.modules)
-        if isinstance(
-            getattr(ctx, "pending_legacy_snapshot", None), QuickScaleState
-        ) and isinstance(existing, QuickScaleState):
-            # Publication of the merged legacy snapshot is deferred
-            # until admission passes; modules it records are known
-            # exactly as if already published, while prefixes recorded
-            # in neither raw nor merged state stay unresolved.
-            known |= set(existing.modules)
-    else:
-        known = (
-            set(existing.modules) if isinstance(existing, QuickScaleState) else set()
-        )
+    known = _known_embed_modules(ctx, output_path)
     tracked = _module_checkpoints.tracked_module_names(output_path)
     if tracked is None:
         return carries, True

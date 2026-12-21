@@ -16,10 +16,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from quickscale_core.dr_engine.primitives import (
-    BackupConfigurationError,
-    BackupLookupError,
-)
+from quickscale_core.dr_engine._errors import BackupConfigurationError
+from quickscale_core.dr_engine._safe_failures import BackupLookupError
 
 
 def _recorded_source_metadata_from_report(
@@ -83,7 +81,7 @@ def _with_lock_release_warning(result: Any, exc: Any) -> Any:
     """Keep the completed restore result and report the release-only failure."""
     from dataclasses import replace
 
-    from quickscale_core.dr_engine.recovery import RestoreWarning
+    from quickscale_core.dr_engine._recovery_compatibility import RestoreWarning
 
     return replace(
         result,
@@ -265,7 +263,7 @@ def _run_catalog_admission_restore(
     proof still runs under its lease before archive access.
     """
     from quickscale_core.dr_engine._lock import BackupLockReleaseError
-    from quickscale_core.dr_engine.orchestration import restore_admission
+    from quickscale_core.dr_engine._restore_boundary import restore_admission
     from quickscale_core.dr_engine.recovery import BackupRestoreBlocked
 
     catalog_snapshot_id = str(snapshot_report.get("snapshot_id") or "").strip() or None

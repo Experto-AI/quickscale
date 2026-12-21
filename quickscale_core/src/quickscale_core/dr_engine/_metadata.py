@@ -666,3 +666,57 @@ def _get_postgresql_18_guidance() -> str:
     )
 
     return _guidance()
+
+
+def _collect_artifact_module_versions(artifact: Any) -> dict[str, str] | None:
+    """Return the module versions recorded in the artifact's metadata, if any."""
+    metadata = getattr(artifact, "metadata_json", None)
+    if not isinstance(metadata, dict):
+        return None
+    recorded_versions = metadata.get("module_versions")
+    if not isinstance(recorded_versions, dict) or not recorded_versions:
+        return None
+    return {str(name): str(version) for name, version in recorded_versions.items()}
+
+
+def _collect_artifact_source_database_identity(
+    artifact: Any,
+) -> dict[str, str] | None:
+    """Return the non-secret source database identity recorded at capture."""
+    metadata = getattr(artifact, "metadata_json", None)
+    if not isinstance(metadata, dict):
+        return None
+    identity = metadata.get(SOURCE_DATABASE_IDENTITY_KEY)
+    if not isinstance(identity, dict) or not identity:
+        return None
+    return {str(name): str(value) for name, value in identity.items()}
+
+
+def _collect_artifact_source_purge_history(
+    artifact: Any,
+) -> list[dict[str, str]] | None:
+    """Return the source purge history recorded at capture, when present."""
+    metadata = getattr(artifact, "metadata_json", None)
+    if not isinstance(metadata, dict):
+        return None
+    history = metadata.get(SOURCE_PURGE_HISTORY_KEY)
+    if not isinstance(history, list):
+        return None
+    collected: list[dict[str, str]] = []
+    for record in history:
+        if not isinstance(record, dict):
+            return None
+        collected.append({str(name): str(value) for name, value in record.items()})
+    return collected
+
+
+def _recorded_dump_integrity(dump: Any) -> tuple[str, int | None]:
+    """Return the recorded checksum and size a dump copy must satisfy."""
+    checksum = str(getattr(dump, "checksum_sha256", "") or "").strip().lower()
+    size = getattr(dump, "size_bytes", None)
+    size_arg = (
+        size
+        if isinstance(size, int) and not isinstance(size, bool) and size > 0
+        else None
+    )
+    return checksum, size_arg

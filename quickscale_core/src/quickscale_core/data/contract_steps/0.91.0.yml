@@ -1101,3 +1101,11 @@ steps:
     title: "Adopt the checked restored-snapshot relink guard"
     adoption_steps:
       - "Update the embedded backups module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: a routed restore relinks the restored snapshot to its artifact after the catalog rewind and before the verification append, and a caller that expects a snapshot linkage but supplies no snapshot identity — neither the expected snapshot nor the artifact metadata records a `snapshot_id` — raises instead of silently returning, so the restored snapshot stays present but unlinked, deployment stays blocked, and the operator reconciles the restored catalog by hand before any completion is recorded; an artifact-only restore with no snapshot expected keeps the no-op relink. The check reads the shipped persistence provider's executable guard statements, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: generated-performance-budget-formatting
+    order: 263
+    class: informational
+    minimum: "0.91.0"
+    title: "Format the generated performance budget test"
+    adoption_steps:
+      - "Fresh projects receive Ruff-formatted `tests/test_performance_budgets.py`. Existing projects may format their own copy with Ruff; the middleware condition and query budgets are unchanged. Test-only: no runtime behavior, managed file, database or project adoption action changes."

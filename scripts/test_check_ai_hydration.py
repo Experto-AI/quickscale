@@ -3,7 +3,7 @@ Pin what the Adaptive MCP hydrates for each agent role.
 
 Agents get ``adaptive.rules.md`` through ``get_hydrated_context``; the host cuts a tool
 result at 50,000 characters, so an oversized hydration silently loses its tail. These
-tests keep every role, and the root agent's four-role request, inside that limit and keep
+tests keep every role, and the root agent's single-role request, inside that limit and keep
 each role's must-have facts present. The include-graph tests need only repository files;
 the measured tests need the ``adaptive`` binary (``ADAPTIVE_BIN`` or ``PATH``) and skip
 without it, so hosted CI (no binary) skips them.
@@ -65,21 +65,26 @@ def test_include_expansion_follows_anchors_and_reports_sizes(tmp_path: Path) -> 
     rules.write_text(
         "---\ndomain: root\n---\n\n# Shared\n[include](base.md)\n```\n# Not a section\n```\n\n"
         "# Adaptive\n[include](#shared)\n[include](gone.md)\n"
-        "- **Read on demand**: [nope.md](nope.md) - detail\n",
+        "- **Read on demand**: [nope.md](nope.md) and [other.md](other.md#section)\n",
         encoding="utf-8",
     )
     uses = hydration.role_includes(rules)["adaptive"]
     assert [(use.target, use.size) for use in uses] == [("base.md", 5), ("gone.md", -1)]
     assert hydration.missing_include_targets(rules) == ["gone.md"]
-    assert hydration.missing_on_demand_targets(rules) == ["nope.md"]
+    assert hydration.missing_on_demand_targets(rules) == ["nope.md", "other.md"]
     assert "not-a-section" not in hydration.parse_sections(rules.read_text(encoding="utf-8"))
 
 
 @needs_binary
 @pytest.mark.parametrize("role", hydration.ROLES)
-def test_role_hydration_fits_the_host_limit_and_keeps_its_facts(role: str) -> None:
+@pytest.mark.parametrize(
+    "dirs", [(".",), hydration.CROSS_DOMAIN_DIRS], ids=["root", "cross-domain"]
+)
+def test_role_hydration_fits_the_host_limit_and_keeps_its_facts(
+    role: str, dirs: tuple[str, ...]
+) -> None:
     """One role's hydration stays under budget and still carries its must-have facts."""
-    text = hydration.hydrate([role], str(BINARY))
+    text = hydration.hydrate([role], str(BINARY), dirs)
     assert len(text) <= hydration.ROLE_BUDGET, _guidance(role, text, hydration.ROLE_BUDGET)
     missing = [marker for marker in hydration.ROLE_MARKERS[role] if marker not in text]
     assert not missing, f"{role} lost must-have facts {missing}: restore them in its block"
@@ -88,7 +93,7 @@ def test_role_hydration_fits_the_host_limit_and_keeps_its_facts(role: str) -> No
 
 @needs_binary
 def test_root_agent_request_fits_the_host_limit() -> None:
-    """The root agent's single four-role call is not truncated by the host."""
+    """The root agent's single-role call is not truncated by the host."""
     text = hydration.hydrate(hydration.ROOT_AGENT_SECTIONS, str(BINARY))
     assert len(text) <= hydration.ROOT_AGENT_BUDGET, _guidance(
         "root agent request", text, hydration.ROOT_AGENT_BUDGET
