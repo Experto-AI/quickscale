@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 
 from django.conf import settings
+from django.db import transaction
 from django.db.utils import OperationalError, ProgrammingError
 
 from quickscale_modules_social import _cache
@@ -402,16 +403,20 @@ def list_published_social_links(
             if records is None:
                 generation, issued_at = _cache.begin_fill()
                 try:
-                    records = tuple(
-                        SocialLinkRecord.from_model(link)
-                        for link in SocialLink.objects.filter(
-                            is_published=True
-                        ).order_by(
-                            "display_order",
-                            "title",
-                            "pk",
+                    # The read runs in its own savepoint so a missing relation
+                    # rolls back to it and the classification below runs on a
+                    # usable transaction even inside the caller's org_scope.
+                    with transaction.atomic():
+                        records = tuple(
+                            SocialLinkRecord.from_model(link)
+                            for link in SocialLink.objects.filter(
+                                is_published=True
+                            ).order_by(
+                                "display_order",
+                                "title",
+                                "pk",
+                            )
                         )
-                    )
                 except (OperationalError, ProgrammingError) as exc:
                     if _is_missing_social_table_error(
                         exc, table_name=SocialLink._meta.db_table
@@ -455,16 +460,20 @@ def list_published_social_embeds(
             if records is None:
                 generation, issued_at = _cache.begin_fill()
                 try:
-                    records = tuple(
-                        SocialEmbedRecord.from_model(embed)
-                        for embed in SocialEmbed.objects.filter(
-                            is_published=True
-                        ).order_by(
-                            "display_order",
-                            "title",
-                            "pk",
+                    # The read runs in its own savepoint so a missing relation
+                    # rolls back to it and the classification below runs on a
+                    # usable transaction even inside the caller's org_scope.
+                    with transaction.atomic():
+                        records = tuple(
+                            SocialEmbedRecord.from_model(embed)
+                            for embed in SocialEmbed.objects.filter(
+                                is_published=True
+                            ).order_by(
+                                "display_order",
+                                "title",
+                                "pk",
+                            )
                         )
-                    )
                 except (OperationalError, ProgrammingError) as exc:
                     if _is_missing_social_table_error(
                         exc,
