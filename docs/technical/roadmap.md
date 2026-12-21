@@ -233,12 +233,12 @@ Track 1: — ► QST50 → QST31 … QST71 ► QST72
 Track 2: — ► QST47 → QST58 … QST60 ► QST74
 Track 3: — ► QST41 → QST51 … QST52 ► QST73
 Track 4: — ► QST62 → QST64 … QST19 ► QST29
-Next ready work: none ready
+Next ready work: QST50 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST50 | in progress in `quickscale-wt-track1` (dirty tree) | — | task + vintage + deploy and migrated-shape probes | clean review in queue | — |
+| 1 | QST50 | yes: no open dependency | — | task + vintage + deploy and migrated-shape probes | clean review in queue | — |
 | 2 | QST47 | in progress in `quickscale-wt-track2` (2 commits ahead) | — | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | — |
 | 3 | QST41 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note c3439259c1fd2d5dc06f2fb7eefe75baee067127 | task + isolated Backups PostgreSQL drill and CLI resume tests | after a clean review of 5660ba89916c623bf305fed1343d7b5d6a25f373..HEAD, serialized queue | — |
 | 4 | QST62 | no: QST50 | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | QST50 |
@@ -801,6 +801,10 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The declared manual contract check for the blog routable-slug filter does not match the
   shipped blog views, so the vintage enforcement control fails identically on the current
   tree and on its base. (found in QST56)
+- The witness-replacement kit-gate fixture fails on the merged base after the
+  social-missing-relation-savepoint step landed, because its synthetic social services
+  content does not carry the new step's declared statements; materialize that step's
+  declared content in the fixture. (found in QST49)
 - Two DR orchestration identity tests fail inside the full database lane but pass alone on
   this tree and on the base. (found in QST56)
 - The generated-project ruff format and lint controls and the release smoke plan fail on the
