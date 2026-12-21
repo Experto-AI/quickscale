@@ -390,7 +390,7 @@ if ! run_smoke_probe "quickscale status (outside project, expect exit 1)" \
     FAILED=1
 fi
 
-# quickscale plan probe: non-interactive with all 12 modules via
+# quickscale plan probe: scripted wizard with all 12 modules via
 # scripted stdin, exercising the full module-implication graph from an
 # installed context.  Must exit 0 with no traceback.
 PLAN_TEST_DIR="$(mktemp -d -p "$SMOKE_WORK_DIR" quickscale-plan-test-XXXXXX)"
@@ -401,8 +401,12 @@ PLAN_TEST_DIR="$(mktemp -d -p "$SMOKE_WORK_DIR" quickscale-plan-test-XXXXXX)"
     unset PYTHONHOME
     echo "    🔍 quickscale plan testproj (all 12 modules, expect exit 0)"
     output="$(
-        printf '\n\n1,2,3,4,5,6,7,8,9,10,11,12\ny\ny\ny\ny\n' | \
-        "$SMOKE_QUICKSCALE" plan testproj 2>&1
+        # Analytics is the first module. Supply its required explicit host,
+        # then accept the remaining manifest prompts' defaults.
+        {
+            printf '\n\n1,2,3,4,5,6,7,8,9,10,11,12\ny\ny\ny\n\n\n\nhttps://eu.i.posthog.com\n'
+            printf '\n%.0s' {1..200}
+        } | "$SMOKE_QUICKSCALE" plan testproj --configure-modules 2>&1
     )" && exit_code=0 || exit_code=$?
 
     if echo "$output" | grep -q 'Traceback (most recent call last)'; then

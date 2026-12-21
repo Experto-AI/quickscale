@@ -44,7 +44,7 @@
 # id; minting a first token is the separate confirmation path above. A changed
 # contract gets a new step id.
 #
-# `scripts/check_project_contract_vintage.py` fails when a commit changes a
+# `scripts/check_project_contract_vintage.py` fails when the compared trees differ by a change to a
 # template the generator emits into a generated project, a generator change
 # alters the emitted file set, or a module vintage's text changes under its
 # legacy id, wherever it is declared (a manifest block or a release-file
@@ -57,10 +57,10 @@
 # new legacy id must still be unused by every other declaration while
 # legacy ids stay readable aliases in applied state, so a colliding legacy
 # id would make an adopted project pass a different step.
-# The runtime watch is not retroactive: it applies from the commit
-# that introduces this boundary onward, and commits before it predate the
-# rule and stay exempt.  The gate keys on the boundary's presence; the value
-# documents the release that ships the rule.
+# The gate compares the base and head trees, not individual commits.  The
+# runtime watch applies when either compared declaration carries this
+# boundary; the boundary's presence activates the rule and its value
+# documents the release that ships it.
 #
 # Each step has a `class`: `managed` (a managed generated file that
 # `quickscale apply`/`update` writes), `region` (a marker-paired region the
@@ -79,7 +79,8 @@
 # read from TOML, or a lockstep Poetry dependency whose declared range overlaps
 # the project's `quickscale-core` pin and admits the step's minimum release.
 # The loader refuses a manual step without one.  The vintage
-# gate's new-step class rule applies from `step_classes_since` onward, and it
+# gate's new-step class rule applies when either compared declaration carries
+# `step_classes_since`, and it
 # refuses a new manual step that declares no content/hash check.
 #
 # The deterministic write is the adoption for the `managed` and
@@ -126,8 +127,8 @@
 # just ran.  A no-delta `apply` also refreshes a present managed region whose
 # body drifted or has no recorded hash, so region repair never needs the
 # confirmation flag.
-# Each step id is bound to the evidence it certified.  A commit that
-# changes an existing step's semantic body — its `class`, its
+# Each step id is bound to the evidence it certified.  A change between
+# the compared trees to an existing step's semantic body — its `class`, its
 # `content_check` (including every target and its `optional` flag), a
 # package step's `package_minimum`, its `supersedes` list, or the `minimum`
 # release threshold of a step whose content check declares a lockstep
@@ -135,8 +136,9 @@
 # recorded the old id is asked to adopt the new evidence.  A prose-only edit
 # (title, adoption steps, or any other minimum) stays on the same id only
 # when the step declares `prose_only: true`, the explicit reviewed marker.
-# The rule applies from `step_identity_since` onward; history reviewed under
-# the earlier id-only and class rules stays exempt.
+# The rule applies when either compared declaration carries
+# `step_identity_since`; a range whose base tree predates the declaration
+# stays exempt.
 #
 # Runtime adoption evidence is explicit.  A new step for a changed
 # public `quickscale_core.runtime` module cannot be `informational`: the
@@ -148,9 +150,9 @@
 # non-optional target under `modules/<name>/`; individually scoped steps
 # collectively cover the changed modules, and both `informational` and
 # `package` are refused for them.  A comment- or docstring-only Python edit
-# changes no behavior and is not a runtime change.  The clause applies from the
-# commit that introduces `runtime_adoption_since` onward, so history reviewed
-# under the earlier class rule stays exempt.  A commit that changes both
+# changes no behavior and is not a runtime change.  The clause applies when
+# either compared declaration carries `runtime_adoption_since`.  A change
+# touching both
 # runtime surfaces may carry the pin-proven `package` step for the core part
 # plus one `manual` step per changed module; the module coverage rule still
 # requires each changed module's non-optional evidence.

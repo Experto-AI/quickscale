@@ -14,10 +14,8 @@ from typing import Any
 import click
 
 import quickscale_cli.commands._contract_vintage_support as _contract_vintage_support
-from quickscale_cli.commands.contract_vintage import (
-    lock_absent_by_skip,
-    module_mint_refusal,
-)
+from quickscale_cli.commands._contract_vintage_support import lock_absent_by_skip
+from quickscale_cli.commands.contract_vintage import module_mint_refusal
 from quickscale_core.contracts.adoption_checks import (
     ContentCheckResult,
     recorded_package_proof_failures,

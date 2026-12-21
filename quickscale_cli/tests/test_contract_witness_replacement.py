@@ -751,10 +751,9 @@ def test_post_write_gate_rechecks_adopted_kit_module_targets(
     )
     services = social / "src" / "quickscale_modules_social" / "services.py"
     services.parent.mkdir(parents=True, exist_ok=True)
-    services.write_text(
-        '_PUBLIC_RESOLUTION_ERROR = "Embed metadata could not be resolved."\n',
-        encoding="utf-8",
-    )
+    # The helper already materializes every current Social content check.
+    # Keep that content while varying only the kit manifest and dependency.
+    assert services.is_file()
     recorded_before = tuple(state.project.adopted_contract_steps or ())
     assert _KIT_STEP.id in recorded_before
 

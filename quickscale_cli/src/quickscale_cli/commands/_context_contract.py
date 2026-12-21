@@ -31,13 +31,11 @@ from quickscale_cli.commands._contract_vintage_support import (
     declared_manifest_dependencies,
     load_declared_project_steps,
     load_shipped_contract_manifests,
+    lock_absent_by_skip,
     shipped_declaration_vintage_entries,
     state_with_resolved_adoption,
 )
-from quickscale_cli.commands.contract_vintage import (
-    enforce_shipped_contract_vintage,
-    lock_absent_by_skip,
-)
+from quickscale_cli.commands.contract_vintage import enforce_shipped_contract_vintage
 from quickscale_core.contracts.adoption_checks import recorded_package_proof_failures
 from quickscale_core.contracts.adoption_verification import (
     _repairable_by_region,

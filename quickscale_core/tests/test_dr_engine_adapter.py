@@ -24,6 +24,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from quickscale_core.dr_engine import _restore_boundary
 from quickscale_core.dr_engine._connection import ResolvedBackupConnection
 from quickscale_core.dr_engine.adapter import (
     ADAPTER_FUNCTIONS,
@@ -87,12 +88,16 @@ def _mock_orch_and_backups() -> MagicMock:
     Orchestration no longer imports models at module level;
     adapter functions import ``get_backup_artifact`` from the Django-free
     ``quickscale_core.dr_engine.persistence``, so we mock persistence too.
+    The routed restore adapter calls the defining admission module directly.
     """
     mock_orch = MagicMock()
     mock_orch.restore_admission.return_value = _AdmittedCM((None, _catalog_artifact()))
     mock_persistence = MagicMock()
     mock_backups = MagicMock()
     with (
+        patch.object(
+            _restore_boundary, "restore_admission", mock_orch.restore_admission
+        ),
         patch.dict(
             "sys.modules",
             {

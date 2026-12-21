@@ -17,9 +17,9 @@ files from the root down, extracts the requested section, and resolves `[include
 
 | Role | `[include]`d (inlined, counted in metrics) | Must-have facts |
 |---|---|---|
-| `adaptive` | baseline: [ai_context.md](ai_context.md) + `adaptive.intake.yml`; both structure docs via Scout; [contrib/code.md](../contrib/code.md); validation guidance via Gates; planning checklist [contrib/plan.md](../contrib/plan.md) read on demand | authority order, conflict policy, workflow and stack baseline, structure authority, implementation guardrails, validation entrypoints, generated-project ownership |
-| `scout` | baseline + both structure docs | baseline + structure authority, generated-vs-maintainer boundary |
-| `review` | baseline + [contrib/review.md](../contrib/review.md) + validation guidance via Gates | baseline + evidence standards, scope protection, regression review, tier commands |
+| `adaptive` | baseline: [ai_context.md](ai_context.md) + `adaptive.intake.yml`; repository layout and compact generated-project summary via Scout; [contrib/code.md](../contrib/code.md); validation guidance via Gates; planning checklist [contrib/plan.md](../contrib/plan.md) read on demand | authority order, conflict policy, workflow and stack baseline, structure authority, implementation guardrails, validation entrypoints, generated-project ownership |
+| `scout` | baseline + repository layout and compact generated-project summary | baseline + structure authority, generated-vs-maintainer boundary |
+| `review` | baseline + [contrib/review.md](../contrib/review.md) + validation guidance via Gates | baseline + ticket acceptance, Operating Scale, reproducible failure evidence, blocking/advisory classification, regression review, tier commands |
 | `gates` (include-only) | [contrib/rules.md](../contrib/rules.md); read-on-demand pointers to [validation_policy.md](validation_policy.md), [contrib/testing.md](../contrib/testing.md), [contrib/debug.md](../contrib/debug.md) | validation tiers, scoping, `make retry`, test placement and debugging guidance |
 
 Hydration scoped to `docs/` also surfaces [docs/index.md](../index.md) as an *always-read pointer*: a read hint that
@@ -39,19 +39,20 @@ by `scripts/test_check_ai_hydration.py`:
 | one role, `get_hydrated_context(dirs=["."], sections=[role])` | 48,000 chars |
 | the root agent's one request (`adaptive`) | 48,000 chars |
 
-Measured with the v29 Adaptive binary at the project root using
-`adaptive context -d . -s <role>`. Before uses the transition mapping on the old headers;
-after uses the agent-named sections and the compact intake.
+Measured using `adaptive context -d . -s <role>` and the cross-domain request
+`-d .,quickscale_core,quickscale_cli,quickscale_modules,scripts,docs`. The 48,000-character
+budget applies to each request, with a working target below 30,000 for the cross-domain Adaptive role.
 
-| Agent | Before (chars / lines) | After (chars / lines) |
-|---|---|---|
-| `adaptive` | 42,425 / 657 | 41,855 / 645 |
-| `scout` | 33,470 / 553 | 33,337 / 551 |
-| `review` | 15,213 / 245 | 14,950 / 240 |
+| Agent | Prior root chars / lines | Current root chars / lines | Cross-domain chars / lines |
+|---|---:|---:|---:|
+| `adaptive` | 42,771 / 656 | 20,273 / 349 | 25,356 / 429 |
+| `scout` | 34,253 / 562 | 11,755 / 255 | 14,471 / 308 |
+| `review` | 14,950 / 240 | 16,851 / 256 | 21,164 / 325 |
 
-The root agent request is the `adaptive` row. The former five requested sections are
-consolidated into three agent requests. The same guidance and included documents remain,
-with fewer repeated include markers and the retired intake readiness field removed.
+The prior cross-domain Adaptive request was 47,854 characters. The generated-project structure
+is now consulted on demand while the maintainer layout stays inline. All roles receive the
+conditional authority pointers through the baseline; reviewers receive the ticket-specific
+review and evidence guidance.
 
 When a role outgrows its budget, run `python scripts/check_ai_hydration.py`: it prints each role's
 hydrated size and the inlined files behind it. Demote the largest include to a `Read on demand`
@@ -80,6 +81,6 @@ retiring one. Day-to-day it runs as `scripts/test_check_ai_hydration.py`, collec
 - `[include]` is used only for a file the role cannot work without. Supplementary context is a pointer (`Read on demand`), never an include.
 - Human-first documents (README.md, START_HERE.md, contrib/contributing.md) are never included.
 - A change to any `adaptive.rules.md` or to `ai_context.md` updates the table above in the same change. It also states the hydrated line and size delta for every affected role, measured with the adaptive MCP `get_hydrated_context`.
-- A new whole-file include over 20 KB requires a written reason why a narrower file is not enough, recorded in `LARGE_INCLUDE_REASONS` in `scripts/check_ai_hydration.py` (the test fails without it). `generated_project_structure.md` (23 KB) is the one accepted: discovery and implement cannot place files without the generated-project layout.
+- A new whole-file include over 20 KB requires a written reason why a narrower file is not enough, recorded in `LARGE_INCLUDE_REASONS` in `scripts/check_ai_hydration.py` (the test fails without it). The generated-project structure is a read-on-demand reference with a compact ownership and directory summary in the baseline.
 - A regression in one role is fixed in that role's block. The shared baseline is never widened to fix a single role.
 - An edit to the include graph keeps every role's must-have facts, and a role's hydration MUST stay within the budget above.

@@ -32,52 +32,15 @@ from quickscale_core.dr_engine.recovery import (
 import quickscale_core.dr_engine.persistence as _persistence
 import django.utils.timezone as _django_timezone
 import quickscale_core.dr_engine._metadata as _metadata
+from quickscale_core.dr_engine._metadata import (
+    _collect_artifact_module_versions,
+    _collect_artifact_source_database_identity,
+    _collect_artifact_source_purge_history,
+)
 from quickscale_core.dr_engine._report_pins import (
     clear_backup_snapshot_rollback_pin,  # noqa: F401 - re-exported for orchestration/runtime callers
     set_backup_snapshot_rollback_pin,  # noqa: F401 - re-exported for orchestration/runtime callers
 )
-
-
-def _collect_artifact_module_versions(artifact: Any) -> dict[str, str] | None:
-    """Return the module versions recorded in the artifact's metadata, if any."""
-    metadata = getattr(artifact, "metadata_json", None)
-    if not isinstance(metadata, dict):
-        return None
-    recorded_versions = metadata.get("module_versions")
-    if not isinstance(recorded_versions, dict) or not recorded_versions:
-        return None
-    return {str(name): str(version) for name, version in recorded_versions.items()}
-
-
-def _collect_artifact_source_database_identity(
-    artifact: Any,
-) -> dict[str, str] | None:
-    """Return the non-secret source database identity recorded at capture."""
-    metadata = getattr(artifact, "metadata_json", None)
-    if not isinstance(metadata, dict):
-        return None
-    identity = metadata.get(_metadata.SOURCE_DATABASE_IDENTITY_KEY)
-    if not isinstance(identity, dict) or not identity:
-        return None
-    return {str(name): str(value) for name, value in identity.items()}
-
-
-def _collect_artifact_source_purge_history(
-    artifact: Any,
-) -> list[dict[str, str]] | None:
-    """Return the source purge history recorded at capture, when present."""
-    metadata = getattr(artifact, "metadata_json", None)
-    if not isinstance(metadata, dict):
-        return None
-    history = metadata.get(_metadata.SOURCE_PURGE_HISTORY_KEY)
-    if not isinstance(history, list):
-        return None
-    collected: list[dict[str, str]] = []
-    for record in history:
-        if not isinstance(record, dict):
-            return None
-        collected.append({str(name): str(value) for name, value in record.items()})
-    return collected
 
 
 def collect_retained_report_metadata() -> tuple[tuple[str, dict[str, Any]], ...]:
@@ -480,21 +443,8 @@ def _build_snapshot_full_backup_contract(
     }
 
 
-def build_backup_snapshot_report(
-    snapshot: Any,
-    *,
-    now: datetime | None = None,
-    sidecar_payloads: Sequence[str] | None = None,
-) -> dict[str, Any]:
-    """Build a structured report for one stored snapshot."""
-    report_time = now or _django_timezone.now()
-    _, database_descriptor, sidecars = _paths._get_snapshot_report_children(snapshot)
-    full_backup_contract = _build_snapshot_full_backup_contract(
-        snapshot,
-        now=report_time,
-    )
-
-    authoritative_dump = snapshot.authoritative_dump
+def _authoritative_dump_payload(authoritative_dump: Any) -> dict[str, Any] | None:
+    """Report the authoritative artifact and its recorded capture metadata."""
     authoritative_dump_payload: dict[str, Any] | None = None
     if authoritative_dump is not None:
         capture_started_at = _metadata._recorded_capture_time(
@@ -540,6 +490,25 @@ def build_backup_snapshot_report(
                 else None
             ),
         }
+    return authoritative_dump_payload
+
+
+def build_backup_snapshot_report(
+    snapshot: Any,
+    *,
+    now: datetime | None = None,
+    sidecar_payloads: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Build a structured report for one stored snapshot."""
+    report_time = now or _django_timezone.now()
+    _, database_descriptor, sidecars = _paths._get_snapshot_report_children(snapshot)
+    full_backup_contract = _build_snapshot_full_backup_contract(
+        snapshot,
+        now=report_time,
+    )
+
+    authoritative_dump = snapshot.authoritative_dump
+    authoritative_dump_payload = _authoritative_dump_payload(authoritative_dump)
 
     sidecar_summary: dict[str, dict[str, str]] = {}
     for filename, descriptor in sorted(sidecars.items()):

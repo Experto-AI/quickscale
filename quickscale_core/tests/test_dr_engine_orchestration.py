@@ -213,8 +213,10 @@ class TestMetadataOrchestration:
         }
 
     def test_source_database_identity_names_the_database_without_credentials(
-        self,
+        self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        for name in ("PGPORT", "PGSERVICE", "PGHOSTADDR"):
+            monkeypatch.delenv(name, raising=False)
         identity = _metadata._source_database_identity(
             {
                 "ENGINE": "django.db.backends.postgresql",
@@ -1043,8 +1045,10 @@ class TestCaptureResumeOrchestration:
         assert hashlib.sha256(dump_path.read_bytes()).hexdigest() == expected_checksum
 
     def test_create_backup_records_source_purge_history_and_identity(
-        self, tmp_path: Path
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        for name in ("PGPORT", "PGSERVICE", "PGHOSTADDR"):
+            monkeypatch.delenv(name, raising=False)
         snapshot = _snapshot(status="pending", local_root_path=str(tmp_path / "snap"))
         artifact = _artifact(
             local_path=str(tmp_path / "snap" / "database" / "dump.json")

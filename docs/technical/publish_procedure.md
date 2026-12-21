@@ -54,10 +54,11 @@ emits, every generator change that alters the emitted file set — the gate deri
 set from the generator's emission mapping and evaluates a generator-touching revision with
 its own code — every change to a public module of `quickscale_core.runtime`, and, from the
 `runtime_adoption_since` boundary, every change under a shipped module's `src/` runtime tree
-must add its adoption step in that release file under a new step id in the same commit; a private runtime
-module is an internal refactor and stays outside the rule. The runtime watch applies from the
-commit that introduces the declaration's `runtime_watch_since` boundary onward, so historical
-runtime changes in a release range stay exempt. A comment- or docstring-only Python edit changes no
+must add its adoption step in that release file under a new step id in the same change (the gate
+compares the base and head trees, not individual commits); a private runtime
+module is an internal refactor and stays outside the rule. The runtime watch applies when either
+compared declaration carries `runtime_watch_since`; a range whose base tree predates the
+declaration stays exempt. A comment- or docstring-only Python edit changes no
 behavior and may carry an `informational` step; the gate filters it from the runtime watch. Any other
 new step for a runtime change cannot be `informational`: a core runtime change is `package` with its
 `package_minimum` or `manual`, while a shipped module runtime change is `manual` and its content
@@ -67,8 +68,8 @@ A module vintage whose text changes needs a new id in its release-file entry. A 
 An existing project step's class, content/hash
 check (including every target and its optionality), package minimum, or lockstep witness minimum
 release threshold is its evidence: changing one under the same id must reissue the step, while a
-prose-only edit keeps its id only with an explicit `prose_only: true` marker. That identity rule applies from the declaration's
-`step_identity_since` boundary onward. A step's identity is `<release>/<name>`, unique in its
+prose-only edit keeps its id only with an explicit `prose_only: true` marker. That identity rule applies when either compared declaration carries
+`step_identity_since`. A step's identity is `<release>/<name>`, unique in its
 release file; a new legacy id must stay unused elsewhere while legacy ids remain readable
 aliases, or an adopted project could pass a different step. The contract-vintage gate in the
 static lane fails when any does not. A changed contract gets a new id so already-adopted projects are flagged again. Existing-project `update`, `apply`, and Railway deploy enforce the project-level steps

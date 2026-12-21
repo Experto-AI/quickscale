@@ -774,6 +774,7 @@ def test_memory_guard_can_be_disabled(tmp_path: Path) -> None:
         _QS_E2E_NO_MEMORY_GUARD="1",
         _QS_E2E_MIN_AVAIL_MB="999999999",
         _QS_E2E_XDIST_WORKERS="4",
+        FAKE_E2E_WAIT_FOR_PEER="1",
     )
 
     assert result.returncode == 0, result.stdout + result.stderr

@@ -29,6 +29,7 @@ from quickscale_core.dr_engine._completeness_media import (
     _media_manifest_candidate_issues,
 )
 from quickscale_core.dr_engine._errors import BackupError, BackupSidecarNotFoundError
+from quickscale_core.dr_engine._metadata import _recorded_dump_integrity
 from quickscale_core.dr_engine._report import (
     _EXPECTED_SIDECAR_MANIFEST_STATUSES,
     _collect_sidecar_provenance,
@@ -96,18 +97,6 @@ def _classify_remote_copy(
     if payload is None:
         return "absent", None, ""
     return "proven", payload, ""
-
-
-def _recorded_dump_integrity(dump: Any) -> tuple[str, int | None]:
-    """Return the recorded checksum and size a dump copy must satisfy."""
-    checksum = str(getattr(dump, "checksum_sha256", "") or "").strip().lower()
-    size = getattr(dump, "size_bytes", None)
-    size_arg = (
-        size
-        if isinstance(size, int) and not isinstance(size, bool) and size > 0
-        else None
-    )
-    return checksum, size_arg
 
 
 def _dump_local_proof(dump: Any, local_path: Path) -> tuple[str, list[str]]:
