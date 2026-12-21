@@ -235,7 +235,15 @@ def _run_locked_apply_gates(
     # repaired SHA on disk.
     if verify_lock is not None:
         verify_lock()
-    _context._attempt_provenance_repair_if_needed(ctx)
+    _context._attempt_provenance_repair_if_needed(
+        ctx,
+        defer_save=(
+            needs_adoption
+            and _context._context_confirms_contract_adoption(ctx)
+            and not ctx.delta.has_changes
+            and not ctx.has_pending_post_embed_recovery
+        ),
+    )
 
     # Bind this invocation's intent, or refuse progress recorded for a
     # different/unidentified one, after all source checks and before step 1.

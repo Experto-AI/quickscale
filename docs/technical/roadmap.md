@@ -192,9 +192,8 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 |---|---|---|---|---|
 | QST47 | Guard ordinary settings reads in Blog and Billing | 2 | — | Required |
 | QST58 | Normalize Analytics, Auth and Backups flags | 2 | QST47 | Required |
-| QST31 | Record outstanding installed module vintages | 1 | — | Required |
 | QST75 | Normalize CRM, Forms, Listings and Notifications flags | 2 | QST58 | Required |
-| QST63 | Prove installed module delivery before credit | 1 | QST31 | Required |
+| QST63 | Prove installed module delivery before credit | 1 | — | Required |
 | QST62 | Replace the local vintage history walk | 4 | — | Required |
 | QST59 | Complete scalar reader enforcement across all modules | 2 | QST75 | Required |
 | QST64 | Enforce structured evidence for new obligations | 4 | QST62, QST63 | Required |
@@ -204,7 +203,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST66 | Prove the browser actually consumes analytics configuration | 1 | QST65 | Required |
 | QST60 | Move Storage inventory transaction scope into support | 2 | QST59 | Required |
 | QST67 | Check build integrations at owned boundaries | 1 | QST66 | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST31, QST62, QST47, QST63, QST58, QST64, QST75, QST52, QST59, QST65, QST19, QST60, QST66, QST67 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST62, QST47, QST63, QST58, QST64, QST75, QST52, QST59, QST65, QST19, QST60, QST66, QST67 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -212,21 +211,21 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 A dash means no open prerequisite. Each wave is a feasible set of concurrent deliveries, with no global barrier.
 Run one delivery per track, skip blocked work only after reordering and syncing, and serialize merges.
-Track 1 proceeds to record outstanding installed module vintages, Track 2 proceeds to guard ordinary settings reads in Blog and Billing, Track 3 proceeds to use provider link state for requested Apply deploys, and Track 4 proceeds to replace the local vintage history walk.
+Track 1 proceeds to prove installed module delivery before credit, Track 2 proceeds to guard ordinary settings reads in Blog and Billing, Track 3 proceeds to use provider link state for requested Apply deploys, and Track 4 proceeds to replace the local vintage history walk.
 Run shared validation on the merged baseline.
 
 ### Track board
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | QST31 → QST63 → QST65 → QST66 → QST67 → QST71 | QST72 |
+| 1 | — | QST63 → QST65 → QST66 → QST67 → QST71 | QST72 |
 | 2 | — | QST47 → QST58 → QST75 → QST59 → QST60 | QST74 |
 | 3 | — | QST52 | QST73 |
 | 4 | — | QST62 → QST64 → QST19 | QST29 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► QST31 → QST63 … QST71 ► QST72
+Track 1: — ► QST63 → QST65 … QST71 ► QST72
 Track 2: — ► QST47 → QST58 … QST60 ► QST74
 Track 3: — ► QST52 ► QST73
 Track 4: — ► QST62 → QST64 … QST19 ► QST29
@@ -235,7 +234,7 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST31 | in progress in `quickscale-wt-track1` (dirty tree) | — | task + vintage + confirmation tests | clean review in queue | — |
+| 1 | QST63 | in progress in `quickscale-wt-track1` (dirty tree) | — | task + vintage + sealed Forms update fixtures | clean review in queue | — |
 | 2 | QST47 | in progress in `quickscale-wt-track2` (dirty tree) | yes: resume note 1fac314f3010eac05d50eeb8640caa0f08fbd76e | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | — |
 | 3 | QST52 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + simulated Railway status matrix | clean review in queue | — |
 | 4 | QST62 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | — |
@@ -249,9 +248,8 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 |---|---|---|---|---|---|
 | QST47 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | — | F |
 | QST58 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST47 | G |
-| QST31 | arch `upgrade-path-manual-ledger` | 2-full | 1 | — | H |
 | QST75 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST58 | H |
-| QST63 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST31 | I |
+| QST63 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | — | I |
 | QST62 | arch `upgrade-path-manual-ledger` | 2-full | 4 | — | I |
 | QST59 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-fast | 2 | QST75 | J |
 | QST64 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | QST62, QST63 | J |
@@ -261,7 +259,7 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 | QST66 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST65 | L |
 | QST60 | coherence `command-off-refusal-and-atomic` · gaps 99 | 2-full | 2 | QST59 | L |
 | QST67 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 1 | QST66 | M |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST31, QST62, QST47, QST63, QST58, QST64, QST75, QST52, QST59, QST65, QST19, QST60, QST66, QST67 | N |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST62, QST47, QST63, QST58, QST64, QST75, QST52, QST59, QST65, QST19, QST60, QST66, QST67 | N |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | O |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | O |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | O |
@@ -327,20 +325,13 @@ policy. The default threat model in Rules applies throughout.
 
 - [x] **QST50 — Finish deploy admission and confirmation. Tier 2-full, Track 1.**
 
-- [ ] **QST31 — Record outstanding installed module vintages. Tier 2-full, Track 1.**
-  Before publication. **Scope** When the project is already recorded, let explicit confirmation handle the applicable outstanding installed module independently.
-  **Files** `quickscale_cli/src/quickscale_cli/commands/_contract_vintage_reporting.py`, `quickscale_core/src/quickscale_core/contracts/adoption_verification.py`, `quickscale_cli/src/quickscale_cli/commands/contract_vintage.py`.
-  **Acceptance** An uncredited module can be recorded with evidence or gets a refusal naming recovery. A scalar alone cannot clear it. A repeated confirmation is byte-identical.
-  **Dependencies** Independent.
-  **Sizing** Trace project and module predicates under the lock.
-  **Gate** Task + vintage + confirmation tests.
-  why → arch `upgrade-path-manual-ledger`
+- [x] **QST31 — Record outstanding installed module vintages. Tier 2-full, Track 1.**
 
 - [ ] **QST63 — Prove installed module delivery before credit. Tier 2-full, Track 1.**
   Before publication. **Scope** Compare final installed module content to the approved seal with enumerated managed exceptions. Pilot Forms in read-only proof mode. Separate module delivery from custom host actions.
   **Files** `quickscale_cli/src/quickscale_cli/commands/_module_update_seal.py`, `quickscale_cli/src/quickscale_cli/commands/_module_update_finalize.py`, `quickscale_cli/src/quickscale_cli/commands/_contract_vintage_support.py`, `quickscale_core/src/quickscale_core/contracts/adoption_verification.py`, `quickscale_cli/tests/commands/test_module_update_ownership.py`.
   **Acceptance** An unchanged sealed result proves delivery after an upstream helper rename. A stale local merge, unknown exception or edited file stays pending with upstream or override guidance. No token writes or host rewrites in this slice.
-  **Dependencies** QST31.
+  **Dependencies** Independent.
   **Sizing** Trace seal material and final merge boundaries on both migrated shapes.
   **Gate** Task + vintage + sealed Forms update fixtures.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · guard 90

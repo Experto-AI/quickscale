@@ -228,11 +228,18 @@ def module_vintage_minting_allowed(
 ) -> bool:
     """Return whether a completed confirmation may mint module vintages.
 
-    A stored completion scalar that does not cover the declared vintage still
-    blocks minting when the project marker is unknown or already at the target,
-    while a known marker that advances on this confirmation, or any stored
-    scalar below the floor from a partial writer run, keeps the legacy
-    minting path; an already covering scalar always allows it.
+    Completion is the evidence: every applicable project step is credited
+    or verified on this run, so a recorded marker or a covering scalar
+    alone never mints — without completion minting stays off. A stored
+    scalar that lags the declared vintage does not block minting once
+    the marker is known, whether it advances on this confirmation or
+    already sits at the target: a missing module token can cause the
+    lag, and blocking on it would leave that module pending through
+    every later confirmation.
+    An unknown marker with a present, non-covering scalar at or above
+    the floor still blocks: the project itself is not recorded yet, so
+    this confirmation records the project steps first and a later
+    confirmation mints the module independently.
     """
     if not complete:
         return False
@@ -246,9 +253,7 @@ def module_vintage_minting_allowed(
     ) < parse_version_tuple(direct_upgrade_floor)
     if below_floor:
         return True
-    if not isinstance(current, str):
-        return False
-    return current != target_contract
+    return isinstance(current, str)
 
 
 def automatic_completion_advances(

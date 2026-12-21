@@ -360,11 +360,16 @@ known value at or after the floor uses the floor window. When `project_contract`
 the stored `contract_version` does not yet cover that vintage, the run uses the all-steps
 window: it records every individually proven step, leaves `project_contract` unset while any
 required obligation remains outstanding, and reports those outstanding steps; it mints no
-installed module vintage while the completion scalar sits at or above the floor without
-covering the floor window unless a known `project_contract` advances on that confirmation, and
+installed module vintage on that run while the marker is unknown, the stored
+`contract_version` sits at or above the direct-upgrade floor without covering the declared
+vintage, and the scalar is not below the floor, and
 a stored scalar below the direct-upgrade floor lets a repaired confirmation that verifies every
 applicable project step record installed module vintage keys and complete the scalar. Once the
-full window completes, it advances `project_contract` like a legacy ledger.
+marker is known — advancing on this confirmation or already recorded at the declared
+vintage — a confirmation that verifies every applicable project step and recorded witness
+records outstanding installed module vintages independently of a lagging scalar, and its
+report names any module it could not record with that module's declared recovery steps.
+Once the full window completes, it advances `project_contract` like a legacy ledger.
 `quickscale deploy railway
 --confirm-contract-adoption` records the verified manual steps, the informational steps, and
 any package step the effective pin state proves; deploy

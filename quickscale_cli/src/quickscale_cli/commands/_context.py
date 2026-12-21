@@ -83,7 +83,9 @@ def _provenance_repair_might_be_needed(ctx: ApplyContext) -> bool:
     )
 
 
-def _attempt_provenance_repair_if_needed(ctx: ApplyContext) -> None:
+def _attempt_provenance_repair_if_needed(
+    ctx: ApplyContext, *, defer_save: bool = False
+) -> None:
     """Phase 3: Attempt bounded provenance repair for no-op scenarios.
 
     When delta.has_changes is False but some installed modules have missing
@@ -163,6 +165,12 @@ def _attempt_provenance_repair_if_needed(ctx: ApplyContext) -> None:
         # with before the repair's state write; a lookup-time edit refuses
         # without touching applied state.
         _config._verify_desired_config_unchanged(ctx)
+        if defer_save:
+            # A confirming adoption-only run flushes the repair only
+            # after its mint gate passes, so a refusal on that gate
+            # leaves applied state byte-identical.
+            ctx._deferred_provenance_repair = True  # type: ignore[attr-defined]
+            return
         # Write authoritative state once with repaired commit_sha
         # Do NOT create recovery file — this is a best-effort repair
         try:
@@ -185,6 +193,26 @@ def _attempt_provenance_repair_if_needed(ctx: ApplyContext) -> None:
         click.secho(
             "⚠️  Provenance repair could not resolve any modules. "
             "State remains unchanged.",
+            fg="yellow",
+        )
+
+
+def _flush_deferred_provenance_repair(ctx: ApplyContext) -> None:
+    """Publish a deferred provenance repair once the mint gate passed."""
+    if not getattr(ctx, "_deferred_provenance_repair", False):
+        return
+    ctx._deferred_provenance_repair = False  # type: ignore[attr-defined]
+    if ctx.existing_state is None:
+        return
+    try:
+        _state_schema.StateManager(ctx.output_path).save(ctx.existing_state)
+        click.secho(
+            "✅ Updated .quickscale/state.yml with repaired provenance",
+            fg="green",
+        )
+    except Exception as e:
+        click.secho(
+            f"⚠️  Failed to save repaired state: {e}",
             fg="yellow",
         )
 
@@ -565,6 +593,13 @@ def _regenerate_and_record_adoption(
             err=True,
         )
         return False
+    if not automatic:
+        # A refusing confirmation must leave state.yml byte-identical:
+        # judge the recorder's mint eligibility on the regenerated
+        # targets before the wiring hashes publish. The recorder
+        # rechecks after the hash record.
+        _enforce_recorded_adoption_content(ctx, check_module_mint=True)
+    _flush_deferred_provenance_repair(ctx)
     _record_regenerated_wiring_hashes(ctx)
     current_state = _project_state_manager.ProjectStateManager(
         ctx.output_path
