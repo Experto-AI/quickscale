@@ -82,6 +82,14 @@ def scheduled_embed_evidence(ctx: ApplyContext) -> tuple[dict[str, str], bool]:
         raw_state = None
     if raw_state is not None:
         known = set(raw_state.modules)
+        if isinstance(
+            getattr(ctx, "pending_legacy_snapshot", None), QuickScaleState
+        ) and isinstance(existing, QuickScaleState):
+            # Publication of the merged legacy snapshot is deferred
+            # until admission passes; modules it records are known
+            # exactly as if already published, while prefixes recorded
+            # in neither raw nor merged state stay unresolved.
+            known |= set(existing.modules)
     else:
         known = (
             set(existing.modules) if isinstance(existing, QuickScaleState) else set()

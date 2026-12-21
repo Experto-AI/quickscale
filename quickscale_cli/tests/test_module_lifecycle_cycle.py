@@ -478,6 +478,16 @@ def _generate_minimal_project(
             "MODULE_SETTINGS = {'QS_BACKUPS_ENABLED': True}\n"
         )
     (output_path / "manage.py").write_text("# manage\n")
+    # Real generation emits the lockstep core/UI pins; the recorded kit
+    # adoption proof reads the root declaration on the post-write gate.
+    _major, _minor, _patch = (int(part) for part in _core_version.split("."))
+    _pin = f">={_core_version},<{_major}.{_minor + 1}.0"
+    (output_path / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'python = ">=3.14,<3.15"\n'
+        f'quickscale-core = "{_pin}"\n'
+        f'quickscale-ui = "{_pin}"\n'
+    )
 
 
 def _embed_modules_into_project(

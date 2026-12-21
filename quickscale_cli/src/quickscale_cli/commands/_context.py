@@ -37,17 +37,14 @@ import quickscale_core.utils.theme_validation as _theme_validation
 import quickscale_cli.commands._contract_vintage_support as _contract_vintage_support
 from quickscale_cli.commands.contract_vintage import (
     enforce_adoption_content,
-    lock_absent_by_skip,
     record_automatic_contract_adoption,
     record_contract_adoption,
 )
-from quickscale_core.contracts.adoption_checks import (
-    ContentCheckResult,
-    recorded_package_proof_failures,
-)
-from quickscale_core.contracts.adoption_verification import (
-    confirmed_content_failures,
-    recorded_lockstep_failures,
+from quickscale_cli.commands._recorded_evidence import (
+    _context_acknowledges_contract_vintage as _context_acknowledges_contract_vintage,
+    _context_confirms_contract_adoption as _context_confirms_contract_adoption,
+    _enforce_post_write_adoption as _enforce_post_write_adoption,
+    _enforce_recorded_adoption_content as _enforce_recorded_adoption_content,
 )
 import quickscale_core.advisory_lock as _advisory_lock
 import quickscale_core.manifest.loader_errors as _loader_errors
@@ -334,30 +331,19 @@ def _context_had_existing_state(ctx: Any) -> bool:
     return getattr(ctx, "existing_state", None) is not None
 
 
-def _context_confirms_contract_adoption(ctx: Any) -> bool:
-    """Return the adoption flag only when it is a real bool.
-
-    Loose test doubles expose arbitrary attributes as truthy mocks; the
-    production context always carries a bool, so anything else means the
-    operator did not confirm adoption.
-    """
-    value = getattr(ctx, "confirm_contract_adoption", False)
-    return value if isinstance(value, bool) else False
-
-
-def _context_acknowledges_contract_vintage(ctx: Any) -> bool:
-    """Return the one-invocation acknowledgement flag only when it is a bool."""
-    value = getattr(ctx, "acknowledge_contract_vintage", False)
-    return value if isinstance(value, bool) else False
-
-
-def _refresh_context_after_lock(ctx: ApplyContext) -> None:
+def _refresh_context_after_lock(
+    ctx: ApplyContext, *, defer_legacy_publish: bool = False
+) -> None:
     """Re-read authoritative state and recompute delta after lock acquisition.
 
     The pre-lock context loaded in :func:`_prepare_apply_context` may be
     stale if another concurrent apply finished between the initial read
     and lock acquisition.  Re-read state and recompute the delta so that
-    the locked planning phase operates on fresh data.
+    the locked planning phase operates on fresh data.  With
+    *defer_legacy_publish* the merged legacy snapshot is carried in
+    memory on the context instead of being written to ``state.yml``
+    here, so a locked admission refusal leaves the authoritative bytes
+    untouched; the caller publishes it after admission passes.
 
     This is a no-op when the output path does not exist, has no
     authoritative state, or when the refresh would produce an inconsistent
@@ -429,7 +415,9 @@ def _refresh_context_after_lock(ctx: ApplyContext) -> None:
             ctx.scheduled_embed_has_prefixes = False
         return
     if legacy_state is not None:
-        if not _state._persist_state_snapshot(ctx.output_path, merged_state):
+        if defer_legacy_publish or getattr(ctx, "defer_legacy_publish", False) is True:
+            ctx.pending_legacy_snapshot = merged_state
+        elif not _state._persist_state_snapshot(ctx.output_path, merged_state):
             raise click.ClickException(
                 "Unable to migrate a legacy apply recovery snapshot into "
                 ".quickscale/state.yml. Remove .quickscale/"
@@ -471,13 +459,19 @@ def _refresh_context_after_lock(ctx: ApplyContext) -> None:
     ctx.scheduled_embed_has_prefixes = has_prefixes
 
 
-def _refresh_context_after_lock_or_refuse(ctx: ApplyContext) -> None:
+def _refresh_context_after_lock_or_refuse(
+    ctx: ApplyContext, *, defer_legacy_publish: bool = False
+) -> None:
     """Refresh under the lock, translating a ledger failure to CLI refusal.
 
     A ledger that becomes malformed, unreadable or non-regular while apply
     waits for the lock refuses with its path instead of escaping as an
     uncaught ``StateError``.
     """
+    if defer_legacy_publish:
+        # Set rather than passed so single-argument refresh doubles in
+        # tests keep their seam; the refresh reads it back above.
+        ctx.defer_legacy_publish = True
     try:
         _refresh_context_after_lock(ctx)
     except _state_schema.StateError as error:
@@ -485,6 +479,25 @@ def _refresh_context_after_lock_or_refuse(ctx: ApplyContext) -> None:
             f"Failed to load .quickscale/{_APPLY_RECOVERY_FILENAME}: {error} "
             "Fix or clear the recovery ledger and re-run 'quickscale apply'."
         ) from error
+
+
+def _publish_pending_legacy_snapshot(ctx: ApplyContext) -> None:
+    """Publish a deferred legacy snapshot after locked admission passes.
+
+    The caller runs this only once the vintage and intent gates accept
+    the merged snapshot, preserving the legacy migration on accepted
+    runs while a refusal leaves ``state.yml`` byte-identical.
+    """
+    pending = getattr(ctx, "pending_legacy_snapshot", None)
+    if not isinstance(pending, _state_schema.QuickScaleState):
+        return
+    if not _state._persist_state_snapshot(ctx.output_path, pending):
+        raise click.ClickException(
+            "Unable to migrate a legacy apply recovery snapshot into "
+            ".quickscale/state.yml. Remove .quickscale/"
+            f"{_APPLY_RECOVERY_FILENAME} and re-run 'quickscale apply'."
+        )
+    ctx.pending_legacy_snapshot = None
 
 
 def _resolve_apply_preflight(config_path: Path) -> Path:
@@ -597,89 +610,6 @@ def _enforce_adoption_content(ctx: Any) -> None:
         return
     state = _project_state_manager.ProjectStateManager(output_path).load_state()
     enforce_adoption_content(state, output_path)
-
-
-def _enforce_recorded_adoption_content(
-    ctx: Any, *, lockstep_only: bool = False
-) -> None:
-    """Refuse recorded evidence the recorder would refuse, on confirming runs.
-
-    Runs at the post-write gate, after the install step had its chance to
-    repair pins and embedding/wiring rewrote their targets: a confirmation
-    proceeds past unrecorded gaps by design, but a recorded step whose
-    applicable witness or package proof still fails stops the run before
-    destructive effects instead of only at the final recorder.  Judged
-    with the recorder's own applicability over the adoption window.  With
-    *lockstep_only* (acknowledgement-only runs) only the recorder's hard
-    recorded-lockstep refusal applies; content and package gaps keep the
-    acknowledgement bypass.
-    """
-    output_path = getattr(ctx, "output_path", None)
-    if not isinstance(output_path, Path):
-        return
-    state = _project_state_manager.ProjectStateManager(output_path).load_state()
-    if state is None:
-        return
-    full_steps = _contract_vintage_support.load_declared_project_steps()
-    window_steps = _contract_vintage_support.adoption_window_steps(full_steps, state)
-    if not window_steps:
-        return
-    credit = _contract_vintage_support.contract_token_credit(
-        state.project.adopted_contract_steps,
-        full_steps,
-        _contract_vintage_support.shipped_declaration_vintage_entries(),
-    )
-    credited = _contract_vintage_support.credited_step_ids(window_steps, credit)
-    resolved = _contract_vintage_support.state_with_resolved_adoption(state, credited)
-    adopted_failures: tuple[ContentCheckResult, ...]
-    if lockstep_only:
-        adopted_failures = ()
-    else:
-        _unadopted_failures, adopted_failures = confirmed_content_failures(
-            window_steps, resolved, output_path
-        )
-    failures: tuple[Any, ...] = tuple(adopted_failures)
-    # The recorder's separate recorded lockstep proof (pin overlap) is not
-    # rerun by the content readers above; recheck it here, after the
-    # dependency sync had its chance to repair the declared pins.
-    failures += recorded_lockstep_failures(
-        window_steps,
-        output_path,
-        package=state.project.package,
-        installed_modules=state.modules,
-        adopted_steps=credited,
-    )
-    if not lockstep_only and not lock_absent_by_skip(output_path):
-        failures += recorded_package_proof_failures(
-            window_steps, output_path, adopted_steps=credited
-        )
-    if failures:
-        raise click.ClickException(
-            _contract_vintage_support._format_adopted_check_failures(failures)
-        )
-
-
-def _enforce_post_write_adoption(ctx: Any) -> None:
-    """Run the post-write content gate unless the operator overrode it.
-
-    A confirmation run proceeds past unrecorded gaps by design and records
-    only passing steps, but recorded evidence the recorder would refuse
-    still stops it here.  The one-invocation acknowledgement keeps its
-    bypass for content and package gaps, but not for the recorder's hard
-    recorded-lockstep refusal.  Any other run stops before the
-    destructive phase when a deferred check still fails.
-    """
-    if _context_confirms_contract_adoption(ctx):
-        _enforce_recorded_adoption_content(ctx)
-        return
-    if _context_acknowledges_contract_vintage(ctx):
-        _enforce_recorded_adoption_content(ctx, lockstep_only=True)
-        return
-    # A plain run defers only a missing lockstep declaration at the locked
-    # gate while the dependency sync is pending; recheck the recorder's
-    # recorded checks here (post-sync) before the full content gate runs.
-    _enforce_recorded_adoption_content(ctx)
-    _enforce_adoption_content(ctx)
 
 
 def _context_has_pending_mechanical_adoption(ctx: Any) -> bool:
@@ -845,9 +775,14 @@ def _record_adoption(
             split_ref_overrides=split_ref_overrides,
             split_refs_from_branches=split_refs_from_branches,
         )
-        _refresh_context_after_lock_or_refuse(ctx)
+        _refresh_context_after_lock_or_refuse(ctx, defer_legacy_publish=True)
         if ctx.delta.has_changes or ctx.has_pending_post_embed_recovery:
             return None
+        # A recorded lockstep failure stops this write path before
+        # normalization, regeneration, or hash writes; deferred manual
+        # repairs that the regeneration performs keep their posture.
+        _enforce_recorded_adoption_content(ctx, lockstep_only=True)
+        _publish_pending_legacy_snapshot(ctx)
         _config._persist_normalized_config_if_present(ctx)
         return _regenerate_and_record_adoption(ctx, automatic=automatic)
     finally:

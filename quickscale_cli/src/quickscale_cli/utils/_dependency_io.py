@@ -292,8 +292,23 @@ def _resolve_local_wheel_dependency(
     project_wheelhouse = project_path / ".quickscale" / "wheels"
     project_wheelhouse.mkdir(parents=True, exist_ok=True)
     project_wheel = project_wheelhouse / candidates[0].name
+    if project_wheel.is_dir():
+        raise DependencySyncError(
+            f"Wheel cache destination {project_wheel} is a directory; "
+            "remove it and re-run."
+        )
     if stage_dir is None and on_prepare is None and on_publish is None:
-        shutil.copy2(candidates[0], project_wheel)
+        # Reuse an identical cached wheel: copy2 preserves the staged
+        # wheel's mode, so a second copy onto a read-only destination
+        # would fail after an earlier pin already changed.
+        identical = False
+        if project_wheel.is_file():
+            try:
+                identical = project_wheel.read_bytes() == candidates[0].read_bytes()
+            except OSError:
+                identical = False
+        if not identical:
+            shutil.copy2(candidates[0], project_wheel)
     else:
         payload = candidates[0].read_bytes()
         if on_prepare is not None:

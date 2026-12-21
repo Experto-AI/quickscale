@@ -20,6 +20,11 @@ from quickscale_core.contracts.adoption_checks import (
     failed_content_checks,
     package_proof_problems_by_id,
 )
+from quickscale_core.contracts._adoption_modes import (
+    _dependency_range,
+    _shared_range_has_version,
+    _version_tuple,
+)
 from quickscale_core.generator.project_blocks import (
     REGION_MARKERS_PRESENT,
     REGIONS,
@@ -71,6 +76,39 @@ def recorded_lockstep_failures(
                 if not result.passed
             )
     return tuple(failures)
+
+
+def lockstep_pair_satisfies(
+    core_value: object,
+    dependency_value: object,
+    *,
+    required_release: str | None = None,
+) -> bool:
+    """Return whether a candidate lockstep pair satisfies the recorder proof.
+
+    Both entries must carry usable declared version ranges, the ranges must
+    overlap, and when *required_release* is given a shared version must admit
+    it — the same adjudication ``toml_lockstep_dependency_problem`` applies to
+    a declared declaration, applied to one candidate value before it is
+    written.  Malformed or versionless entries fail closed.
+    """
+    core_range, core_problem = _dependency_range(core_value)
+    dependency_range, dependency_problem = _dependency_range(dependency_value)
+    if (
+        core_problem is not None
+        or dependency_problem is not None
+        or core_range is None
+        or dependency_range is None
+    ):
+        return False
+    if not _shared_range_has_version(core_range, dependency_range):
+        return False
+    if required_release is None:
+        return True
+    release = _version_tuple(required_release)
+    return release is not None and _shared_range_has_version(
+        core_range, dependency_range, release
+    )
 
 
 def rewritten_region_texts(

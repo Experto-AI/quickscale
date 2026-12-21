@@ -88,6 +88,13 @@ class ApplyContext:
     # Set by the finalize step when it honored a deferred clear, so the
     # locked sequence clears only a ledger finalization actually deferred.
     recovery_clear_deferred: bool = False
+    # Legacy ledger snapshot merged during the under-lock refresh whose
+    # publication into state.yml is deferred until admission passes, so
+    # a refusal leaves the authoritative bytes untouched.
+    pending_legacy_snapshot: QuickScaleState | None = None
+    # Set by the refresh wrapper when legacy publication is deferred
+    # until locked admission passes (see pending_legacy_snapshot).
+    defer_legacy_publish: bool = False
 
 
 @dataclass

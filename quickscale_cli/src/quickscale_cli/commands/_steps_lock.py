@@ -54,10 +54,28 @@ def _reenforce_vintage_after_refresh(
             else set()
         ),
         delta_has_changes=ctx.delta.has_changes,
-        has_pending_recovery=True,
+        has_pending_recovery=getattr(ctx, "has_pending_post_embed_recovery", False)
+        is True,
         discard_recovery=getattr(ctx, "discard_recovery", False) is True,
         acknowledged=_context._context_acknowledges_contract_vintage(ctx),
         confirming=_context._context_confirms_contract_adoption(ctx),
+    )
+
+
+def _locked_vintage_recheck_needed(ctx: ApplyContext) -> bool:
+    """Return whether the refreshed vintage recheck must run under the lock.
+
+    The fresh-delta branch requires a real context, matching the
+    recheck's own loose-test-double guard: production apply always
+    carries an ``ApplyContext``, while loose doubles keep their prior
+    path into the locked runner.
+    """
+    if ctx.has_pending_post_embed_recovery is True:
+        return True
+    return (
+        isinstance(ctx, ApplyContext)
+        and ctx.existing_state is not None
+        and ctx.delta.has_changes
     )
 
 
@@ -127,7 +145,7 @@ def _run_locked_apply_gates(
 
     # Re-read authoritative state and recompute delta after acquiring the
     # lock so that planning uses fresh state, not a stale pre-lock snapshot.
-    _context._refresh_context_after_lock_or_refuse(ctx)
+    _context._refresh_context_after_lock_or_refuse(ctx, defer_legacy_publish=True)
     # Capture verified first installs against the refreshed state before
     # any adoption predicate judges it, so the pending/completion checks
     # below see the same first-install tokens the preflight gate credited.
@@ -160,9 +178,16 @@ def _run_locked_apply_gates(
     # A staged recovery retry resumes completed steps on evidence that
     # predates this invocation, and the refresh may have replaced the
     # snapshot the pre-lock gates judged.  Re-run the vintage gate on the
-    # refreshed state before the delta gate or any write below.
-    if ctx.has_pending_post_embed_recovery is True:
+    # refreshed state before the delta gate or any write below.  A fresh
+    # delta invocation on an existing project gets the same recheck from
+    # its first step, so a missing pin its pending sync cannot repair in
+    # proof-passing form refuses before the intent bind or any write.
+    if _locked_vintage_recheck_needed(ctx):
         _reenforce_vintage_after_refresh(ctx, verify_lock)
+    # Admission accepted the merged snapshot; only now may the deferred
+    # legacy migration publish it, so a refusal above leaves state.yml
+    # byte-identical.
+    _context._publish_pending_legacy_snapshot(ctx)
 
     # Re-run top-level gate decisions with the refreshed state so that stale
     # pre-lock no-op / immutable-change / config-removal decisions cannot
@@ -172,6 +197,19 @@ def _run_locked_apply_gates(
     # applied leaves both untouched.  Provenance repair and adoption are
     # recognized so a no-delta project continues into those paths.
     needs_adoption = _context._context_needs_adoption_refresh(ctx)
+    writes_without_steps = _config._normalization_pending(
+        ctx
+    ) or _context._provenance_repair_might_be_needed(ctx)
+    if (
+        (needs_adoption or writes_without_steps)
+        and not ctx.delta.has_changes
+        and not ctx.has_pending_post_embed_recovery
+    ):
+        # No-delta write paths (adoption-only, normalization-only, and
+        # provenance repair) cannot reach dependency sync, so a recorded
+        # lockstep failure refuses here, before normalization,
+        # regeneration, hash, or provenance writes below.
+        _context._enforce_recorded_adoption_content(ctx, lockstep_only=True)
     _context._handle_delta_and_existing_state(
         ctx.delta,
         ctx.existing_state,

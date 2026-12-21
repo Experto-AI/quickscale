@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
@@ -2077,17 +2078,14 @@ class TestApplyEntryGate:
         locked.assert_not_called()
         assert step.id in str(raised.value)
 
-    def test_missing_lockstep_declaration_defers_to_dependency_sync(
-        self, tmp_path: Path
-    ) -> None:
-        """A missing lockstep declaration defers; the post-write backstop rechecks.
+    def _blog_missing_lockstep_arrange(self, tmp_path: Path, *, ui_dependency: str):
+        """Arrange a Blog retry whose root pyproject lacks the UI pin.
 
-        Blog is installed and its kit witnesses verify, but the root
-        pyproject declares only the core pin: the pending dependency sync
-        adds the missing UI entry, so the locked gate admits the retry
-        and the post-write recorded check still refuses until it lands.
+        The shipped Blog manifest (declaring ``quickscale-ui``) and every
+        declared witness are materialized, then the root declaration is
+        overwritten core-only and the embedded Blog pyproject declares
+        the UI dependency as *ui_dependency*.
         """
-        from quickscale_cli.commands import _context as _context_module
         from test_contract_vintage_enforcement import _write_declared_content_checks
 
         _write_declared_content_checks(tmp_path, package="demo", modules=("blog",))
@@ -2095,6 +2093,25 @@ class TestApplyEntryGate:
             "[tool.poetry.dependencies]\n"
             'python = ">=3.14,<3.15"\n'
             'quickscale-core = ">=0.91.0,<0.92.0"\n',
+            encoding="utf-8",
+        )
+        blog_dir = tmp_path / "modules" / "blog"
+        blog_dir.mkdir(parents=True, exist_ok=True)
+        (blog_dir / "pyproject.toml").write_text(
+            "[project]\n"
+            'name = "quickscale-module-blog"\n'
+            'version = "0.91.0"\n'
+            'requires-python = ">=3.14,<3.15"\n'
+            "\n"
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'djangorestframework = "^3.18.2"\n'
+            'django-markdownx = "^4.0.11"\n'
+            'Pillow = ">=13.0.0,<14.0.0"\n'
+            'sqlparse = ">=0.6.0"\n'
+            'quickscale-core = {path = "../../quickscale_core", develop = true}\n'
+            f"quickscale-ui = {ui_dependency}\n"
+            'django-vite = "^3.2.0"\n',
             encoding="utf-8",
         )
         config = _config(modules={"blog": ModuleConfig(name="blog", options={})})
@@ -2123,6 +2140,37 @@ class TestApplyEntryGate:
             existing_state=state,
             confirm_contract_adoption=True,
         )
+        return config, state, ctx
+
+    @staticmethod
+    def _root_dependencies(tmp_path: Path) -> dict[str, object]:
+        import tomllib
+
+        document = tomllib.loads((tmp_path / "pyproject.toml").read_text())
+        return document["tool"]["poetry"]["dependencies"]
+
+    def test_missing_lockstep_declaration_is_repaired_by_real_dependency_sync(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The real sync adds the declared UI pin and the post-write gate passes.
+
+        Blog is installed and embedded with the shipped path-style UI
+        dependency, but the root pyproject declares only the core pin:
+        the locked gate admits the retry, the real dependency sync adds
+        the lockstep UI entry overlapping the core pin, and the
+        post-write recorded check passes with the legacy token unchanged.
+        """
+        from quickscale_cli.commands import _context as _context_module
+        from quickscale_cli.utils.module_dependency_sync import (
+            sync_project_module_dependencies,
+        )
+
+        monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
+        _config_obj, _state, ctx = self._blog_missing_lockstep_arrange(
+            tmp_path,
+            ui_dependency='{path = "../../quickscale_ui", develop = true}',
+        )
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
         with _patched_apply_entry():
             with patch(
                 "quickscale_cli.commands._steps._execute_apply_steps_locked",
@@ -2136,9 +2184,1204 @@ class TestApplyEntryGate:
                 )
 
         locked.assert_called_once()
-        with pytest.raises(click.ClickException) as raised:
-            _context_module._enforce_post_write_adoption(ctx)
+        result = sync_project_module_dependencies(tmp_path, {"blog": {}})
+        assert "quickscale-ui" in result.added_package_dependencies
+        assert self._root_dependencies(tmp_path)["quickscale-ui"] == (
+            ">=0.91.0,<0.92.0"
+        )
+        _context_module._enforce_post_write_adoption(ctx)
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        saved = StateManager(tmp_path).load()
+        assert saved is not None
+        assert saved.project.adopted_contract_steps == ["ui-kit-lockstep-adoption"]
+
+    def test_missing_lockstep_without_a_declarer_refuses_at_locked_gate(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No installed module declares the UI pin, so nothing may defer.
+
+        Analytics is installed and embedded without a UI declaration;
+        the real sync adds no UI entry, and the locked gate refuses the
+        retry before the locked runner with state and pyproject bytes
+        unchanged by the gate.
+        """
+        from quickscale_cli.utils.module_dependency_sync import (
+            sync_project_module_dependencies,
+        )
+        from test_contract_vintage_enforcement import _write_declared_content_checks
+
+        monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
+        _write_declared_content_checks(tmp_path, package="demo", modules=("analytics",))
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'quickscale-core = ">=0.91.0,<0.92.0"\n',
+            encoding="utf-8",
+        )
+        analytics_dir = tmp_path / "modules" / "analytics"
+        analytics_dir.mkdir(parents=True, exist_ok=True)
+        (analytics_dir / "pyproject.toml").write_text(
+            "[project]\n"
+            'name = "quickscale-module-analytics"\n'
+            'version = "0.91.0"\n'
+            'requires-python = ">=3.14,<3.15"\n'
+            "\n"
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'posthog = ">=8.16.1,<9.0.0"\n'
+            'certifi = ">=2026.10.19"\n'
+            'urllib3 = ">=2.8.0"\n'
+            'sqlparse = ">=0.6.0"\n'
+            'quickscale-core = {path = "../../quickscale_core", develop = true}\n',
+            encoding="utf-8",
+        )
+        config = _config(modules=_analytics())
+        _seed_ledger(
+            tmp_path,
+            config=config,
+            resume_step=APPLY_STEPS[8].step_id,
+            confirm_contract_adoption=True,
+        )
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="demo",
+                package="demo",
+                theme="showcase_react",
+                project_contract="0.90.0",
+                adopted_contract_steps=["ui-kit-lockstep-adoption"],
+            ),
+            modules={"analytics": ModuleState(name="analytics")},
+        )
+        StateManager(tmp_path).save(state)
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            existing_state=state,
+            confirm_contract_adoption=True,
+        )
+        result = sync_project_module_dependencies(tmp_path, {"analytics": {}})
+        assert "quickscale-ui" not in result.added_package_dependencies
+        assert "quickscale-ui" not in self._root_dependencies(tmp_path)
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        pyproject_bytes = (tmp_path / "pyproject.toml").read_bytes()
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                with pytest.raises(click.ClickException) as raised:
+                    _steps._execute_apply_steps(
+                        ctx,
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                    )
+
+        locked.assert_not_called()
         assert "ui-kit-lockstep-adoption" in str(raised.value)
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        assert (tmp_path / "pyproject.toml").read_bytes() == pyproject_bytes
+
+    def test_missing_lockstep_with_disjoint_added_spec_refuses_at_locked_gate(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A declarer whose added spec is disjoint never reaches the runner.
+
+        Blog declares the UI dependency below the core pin's range: the
+        locked gate refuses before any write even though the pending
+        sync would add an entry, and that entry is indeed disjoint when
+        the real sync runs it and the post-write gate refuses.
+        """
+        from quickscale_cli.commands import _context as _context_module
+        from quickscale_cli.utils.module_dependency_sync import (
+            sync_project_module_dependencies,
+        )
+
+        monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
+        _config_obj, _state, ctx = self._blog_missing_lockstep_arrange(
+            tmp_path,
+            ui_dependency='">=0.90.0,<0.91.0"',
+        )
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        pyproject_bytes = (tmp_path / "pyproject.toml").read_bytes()
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                with pytest.raises(click.ClickException) as raised:
+                    _steps._execute_apply_steps(
+                        ctx,
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                    )
+
+        locked.assert_not_called()
+        assert "ui-kit-lockstep-adoption" in str(raised.value)
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        assert (tmp_path / "pyproject.toml").read_bytes() == pyproject_bytes
+
+        result = sync_project_module_dependencies(tmp_path, {"blog": {}})
+        assert "quickscale-ui" in result.added_package_dependencies
+        assert self._root_dependencies(tmp_path)["quickscale-ui"] == (
+            ">=0.90.0,<0.91.0"
+        )
+        with pytest.raises(click.ClickException) as post_write:
+            _context_module._enforce_post_write_adoption(ctx)
+        assert "ui-kit-lockstep-adoption" in str(post_write.value)
+
+    def test_missing_lockstep_refuses_when_embedded_pyproject_lacks_project_name(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Sync rejects a nameless embedded package, so the gate must refuse.
+
+        The embedded Blog pyproject keeps a compatible UI dependency but
+        drops its ``[project].name`` identity: real sync cannot add any
+        declaration from it, so the retry refuses at the locked gate.
+        """
+        monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
+        _config_obj, _state, ctx = self._blog_missing_lockstep_arrange(
+            tmp_path,
+            ui_dependency='{path = "../../quickscale_ui", develop = true}',
+        )
+        (tmp_path / "modules" / "blog" / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'quickscale-core = {path = "../../quickscale_core", develop = true}\n'
+            'quickscale-ui = {path = "../../quickscale_ui", develop = true}\n',
+            encoding="utf-8",
+        )
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        pyproject_bytes = (tmp_path / "pyproject.toml").read_bytes()
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                with pytest.raises(click.ClickException) as raised:
+                    _steps._execute_apply_steps(
+                        ctx,
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                    )
+
+        locked.assert_not_called()
+        assert "ui-kit-lockstep-adoption" in str(raised.value)
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        assert (tmp_path / "pyproject.toml").read_bytes() == pyproject_bytes
+
+    def test_missing_lockstep_refuses_undecodable_embedded_pyproject(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An undecodable embedded declaration refuses, naming the file.
+
+        The locked gate reports the unreadable embedded Blog pyproject
+        and its repair instead of leaking a decoding traceback, without
+        entering the runner or changing state.
+        """
+        monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
+        _config_obj, _state, ctx = self._blog_missing_lockstep_arrange(
+            tmp_path,
+            ui_dependency='{path = "../../quickscale_ui", develop = true}',
+        )
+        (tmp_path / "modules" / "blog" / "pyproject.toml").write_bytes(
+            b"\xff\xfe invalid utf-8"
+        )
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                with pytest.raises(click.ClickException) as raised:
+                    _steps._execute_apply_steps(
+                        ctx,
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                    )
+
+        locked.assert_not_called()
+        assert "modules/blog/pyproject.toml" in str(raised.value)
+        assert "Repair or replace" in str(raised.value)
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+
+    def test_missing_lockstep_refuses_when_wheel_pin_fails_recorder_proof(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A published fallback pass does not defer a failing wheel pin.
+
+        With staged core 0.91.0 / UI 0.91.1 wheels, sync would write the
+        UI wheel pin, which fails the recorder proof against the narrow
+        core range even though the published fallback spec would pass;
+        the gate refuses before any project write.
+        """
+        wheelhouse = tmp_path / "wheelhouse"
+        wheelhouse.mkdir()
+        (wheelhouse / "quickscale_core-0.91.0-py3-none-any.whl").write_bytes(b"core")
+        (wheelhouse / "quickscale_ui-0.91.1-py3-none-any.whl").write_bytes(b"ui")
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
+        _config_obj, _state, ctx = self._blog_missing_lockstep_arrange(
+            tmp_path,
+            ui_dependency='{path = "../../quickscale_ui", develop = true}',
+        )
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'quickscale-core = ">=0.91.0,<0.91.1"\n',
+            encoding="utf-8",
+        )
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        pyproject_bytes = (tmp_path / "pyproject.toml").read_bytes()
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                with pytest.raises(click.ClickException) as raised:
+                    _steps._execute_apply_steps(
+                        ctx,
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                    )
+
+        locked.assert_not_called()
+        assert "ui-kit-lockstep-adoption" in str(raised.value)
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        assert (tmp_path / "pyproject.toml").read_bytes() == pyproject_bytes
+
+    def test_missing_lockstep_refuses_table_core_replaced_by_wheel_pin(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A table-form core pin is replaced by its wheel in sync phase two.
+
+        The root core declares a table-form bounded range and staged
+        wheels carry core 0.91.1 / UI 0.91.0: module sync replaces the
+        existing core entry with the wheel dict, so the added UI wheel
+        is disjoint from the effective core and the gate refuses before
+        any project write.
+        """
+        wheelhouse = tmp_path / "wheelhouse"
+        wheelhouse.mkdir()
+        (wheelhouse / "quickscale_core-0.91.1-py3-none-any.whl").write_bytes(b"core")
+        (wheelhouse / "quickscale_ui-0.91.0-py3-none-any.whl").write_bytes(b"ui")
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
+        _config_obj, _state, ctx = self._blog_missing_lockstep_arrange(
+            tmp_path,
+            ui_dependency='{path = "../../quickscale_ui", develop = true}',
+        )
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'quickscale-core = {version = ">=0.91.0,<0.91.1"}\n',
+            encoding="utf-8",
+        )
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        pyproject_bytes = (tmp_path / "pyproject.toml").read_bytes()
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                with pytest.raises(click.ClickException) as raised:
+                    _steps._execute_apply_steps(
+                        ctx,
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                    )
+
+        locked.assert_not_called()
+        assert "ui-kit-lockstep-adoption" in str(raised.value)
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        assert (tmp_path / "pyproject.toml").read_bytes() == pyproject_bytes
+
+    def test_missing_lockstep_refuses_undecodable_embedded_with_wheelhouse(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Wheelhouse collectors cannot bypass the decode refusal.
+
+        With a wheelhouse configured, prediction still refuses naming
+        the unreadable embedded Blog pyproject instead of leaking a
+        decoding traceback from the collector reads.
+        """
+        wheelhouse = tmp_path / "wheelhouse"
+        wheelhouse.mkdir()
+        (wheelhouse / "quickscale_core-0.91.0-py3-none-any.whl").write_bytes(b"core")
+        (wheelhouse / "quickscale_ui-0.91.0-py3-none-any.whl").write_bytes(b"ui")
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
+        _config_obj, _state, ctx = self._blog_missing_lockstep_arrange(
+            tmp_path,
+            ui_dependency='{path = "../../quickscale_ui", develop = true}',
+        )
+        (tmp_path / "modules" / "blog" / "pyproject.toml").write_bytes(
+            b"\xff\xfe invalid utf-8"
+        )
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                with pytest.raises(click.ClickException) as raised:
+                    _steps._execute_apply_steps(
+                        ctx,
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                    )
+
+        locked.assert_not_called()
+        assert "modules/blog/pyproject.toml" in str(raised.value)
+        assert "Repair or replace" in str(raised.value)
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+
+    def _fresh_blog_missing_lockstep_ctx(self, tmp_path: Path, *, ui_dependency: str):
+        """Arrange a fresh delta apply (no ledger) on a Blog project."""
+        _config_obj, state, _ctx_obj = self._blog_missing_lockstep_arrange(
+            tmp_path, ui_dependency=ui_dependency
+        )
+        (tmp_path / ".quickscale" / "apply-recovery.yml").unlink()
+        state.modules["blog"].options = {"posts_per_page": 10}
+        StateManager(tmp_path).save(state)
+        fresh_config = _config(
+            modules={"blog": ModuleConfig(name="blog", options={"posts_per_page": 20})}
+        )
+        ctx = _ctx(
+            tmp_path,
+            fresh_config,
+            pending=False,
+            existing_state=state,
+            confirm_contract_adoption=True,
+        )
+        return fresh_config, state, ctx
+
+    def test_fresh_apply_missing_lockstep_with_disjoint_spec_refuses_under_lock(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A fresh delta apply refuses a disjoint missing pin before writes.
+
+        No recovery ledger exists, but the option change makes this
+        invocation reach dependency sync: Blog declares the UI pin below
+        the core range, so the locked recheck refuses before the intent
+        bind, leaving no ledger and unchanged state and pyproject bytes.
+        """
+        monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
+        _config_obj, _state, ctx = self._fresh_blog_missing_lockstep_ctx(
+            tmp_path, ui_dependency='">=0.90.0,<0.91.0"'
+        )
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        pyproject_bytes = (tmp_path / "pyproject.toml").read_bytes()
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                with pytest.raises(click.ClickException) as raised:
+                    _steps._execute_apply_steps(
+                        ctx,
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                    )
+
+        locked.assert_not_called()
+        assert "ui-kit-lockstep-adoption" in str(raised.value)
+        assert LedgerManager(tmp_path).load() is None
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        assert (tmp_path / "pyproject.toml").read_bytes() == pyproject_bytes
+
+    def test_fresh_apply_missing_lockstep_with_repairable_spec_reaches_runner(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A fresh delta apply admits a missing pin sync will repair.
+
+        Blog declares the UI pin through its shipped path entry, whose
+        published spec overlaps the core pin, so the locked recheck
+        admits the fresh invocation to the locked runner.
+        """
+        monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
+        _config_obj, _state, ctx = self._fresh_blog_missing_lockstep_ctx(
+            tmp_path,
+            ui_dependency='{path = "../../quickscale_ui", develop = true}',
+        )
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                _steps._execute_apply_steps(
+                    ctx,
+                    force=False,
+                    no_docker=False,
+                    no_modules=False,
+                )
+
+        locked.assert_called_once()
+
+    def test_missing_lockstep_refuses_ambiguous_core_wheelhouse_with_wheel_pin(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An existing core wheel still settles against the wheelhouse.
+
+        The root core pin is an on-disk wheel and the explicit
+        wheelhouse stages two core candidates: real sync aborts on the
+        ambiguity without adding the UI pin, so the gate refuses first.
+        """
+        wheelhouse = tmp_path / "wheelhouse"
+        wheelhouse.mkdir()
+        (wheelhouse / "quickscale_core-0.91.0-py3-none-any.whl").write_bytes(b"core0")
+        (wheelhouse / "quickscale_core-0.91.1-py3-none-any.whl").write_bytes(b"core1")
+        (wheelhouse / "quickscale_ui-0.91.0-py3-none-any.whl").write_bytes(b"ui")
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
+        _config_obj, _state, ctx = self._blog_missing_lockstep_arrange(
+            tmp_path,
+            ui_dependency='{path = "../../quickscale_ui", develop = true}',
+        )
+        wheels_dir = tmp_path / ".quickscale" / "wheels"
+        wheels_dir.mkdir(parents=True, exist_ok=True)
+        (wheels_dir / "quickscale_core-0.91.0-py3-none-any.whl").write_bytes(b"core0")
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'quickscale-core = {path = ".quickscale/wheels/'
+            'quickscale_core-0.91.0-py3-none-any.whl"}\n',
+            encoding="utf-8",
+        )
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        pyproject_bytes = (tmp_path / "pyproject.toml").read_bytes()
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                with pytest.raises(click.ClickException) as raised:
+                    _steps._execute_apply_steps(
+                        ctx,
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                    )
+
+        locked.assert_not_called()
+        assert "ui-kit-lockstep-adoption" in str(raised.value)
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        assert (tmp_path / "pyproject.toml").read_bytes() == pyproject_bytes
+
+    def test_adoption_only_missing_lockstep_refuses_before_any_write(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A no-delta adoption-only apply refuses before normalization.
+
+        No delta means no dependency sync will run, so a recorded kit
+        step whose UI pin is missing refuses under the lock before the
+        intent bind or any normalization write, with bytes unchanged.
+        """
+        monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
+        _config_obj, state, _ctx_obj = self._blog_missing_lockstep_arrange(
+            tmp_path,
+            ui_dependency='{path = "../../quickscale_ui", develop = true}',
+        )
+        (tmp_path / ".quickscale" / "apply-recovery.yml").unlink()
+        ctx = _ctx(
+            tmp_path,
+            _config_obj,
+            pending=False,
+            delta_changes=False,
+            existing_state=state,
+            confirm_contract_adoption=True,
+        )
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        pyproject_bytes = (tmp_path / "pyproject.toml").read_bytes()
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._context._context_needs_adoption_refresh",
+                return_value=True,
+            ):
+                with patch(
+                    "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                    Mock(),
+                ) as locked:
+                    with pytest.raises(click.ClickException) as raised:
+                        _steps._execute_apply_steps(
+                            ctx,
+                            force=False,
+                            no_docker=False,
+                            no_modules=False,
+                        )
+
+        locked.assert_not_called()
+        assert "ui-kit-lockstep-adoption" in str(raised.value)
+        assert LedgerManager(tmp_path).load() is None
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        assert (tmp_path / "pyproject.toml").read_bytes() == pyproject_bytes
+
+    def test_discard_legacy_retry_refuses_before_publishing_snapshot(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A legacy discard retry refuses before snapshot publication.
+
+        The legacy ledger carries the snapshot whose publication would
+        rewrite ``state.yml``; with an unrepairable missing UI pin the
+        locked recheck refuses on the merged in-memory snapshot first,
+        leaving both state and ledger bytes untouched.
+        """
+        import yaml
+
+        monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
+        config, state, _ctx_obj = self._blog_missing_lockstep_arrange(
+            tmp_path, ui_dependency='">=0.90.0,<0.91.0"'
+        )
+        legacy_document = {
+            "version": "1",
+            "project": {
+                "slug": "demo",
+                "package": "demo",
+                "theme": "showcase_react",
+                "project_contract": "0.90.0",
+                "adopted_contract_steps": ["ui-kit-lockstep-adoption"],
+                "created_at": "2025-01-01T00:00:00",
+                "last_applied": "2025-06-01T00:00:00",
+            },
+            "modules": {
+                "blog": {
+                    "name": "blog",
+                    "version": "0.91.0",
+                    "commit_sha": "c" * 40,
+                    "embedded_at": "2025-01-01T00:00:00",
+                    "options": {},
+                }
+            },
+            "git_index_checkpoint": "abc123",
+        }
+        (tmp_path / ".quickscale" / "apply-recovery.yml").write_text(
+            yaml.safe_dump(legacy_document, sort_keys=False)
+        )
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            discard=True,
+            existing_state=state,
+            confirm_contract_adoption=True,
+        )
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        ledger_bytes = (tmp_path / ".quickscale" / "apply-recovery.yml").read_bytes()
+        with (
+            patch(
+                "quickscale_cli.commands._state._warn_version_drift_for_apply",
+                Mock(),
+            ),
+            patch(
+                "quickscale_cli.commands._split_refs._validate_split_ref_override_coverage",
+                Mock(),
+            ),
+            patch(
+                "quickscale_cli.commands._context._attempt_provenance_repair_if_needed",
+                Mock(),
+            ),
+            patch(
+                "quickscale_cli.commands._context._handle_delta_and_existing_state",
+                Mock(),
+            ),
+            patch(
+                "quickscale_cli.commands._context._context_needs_adoption_refresh",
+                Mock(return_value=False),
+            ),
+            patch("quickscale_core.advisory_lock.AdvisoryLock", Mock()),
+            patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked,
+        ):
+            with pytest.raises(click.ClickException) as raised:
+                _steps._execute_apply_steps(
+                    ctx,
+                    force=False,
+                    no_docker=False,
+                    no_modules=False,
+                )
+
+        locked.assert_not_called()
+        assert "ui-kit-lockstep-adoption" in str(raised.value)
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        assert (
+            tmp_path / ".quickscale" / "apply-recovery.yml"
+        ).read_bytes() == ledger_bytes
+
+    def test_discard_legacy_retry_with_repairable_pin_publishes_snapshot(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An accepted legacy discard publishes the merged snapshot.
+
+        Blog is recorded only in the legacy snapshot (the authoritative
+        state has no modules): with a repairable UI pin the discard is
+        admitted on the merged view, the snapshot publishes after
+        admission, and the retry reaches the locked runner.
+        """
+        import yaml
+
+        monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
+        config, state, _ctx_obj = self._blog_missing_lockstep_arrange(
+            tmp_path,
+            ui_dependency='{path = "../../quickscale_ui", develop = true}',
+        )
+        # The authoritative state deliberately lacks the module: only
+        # the legacy snapshot records Blog.
+        state.modules = {}
+        StateManager(tmp_path).save(state)
+        legacy_document = {
+            "version": "1",
+            "project": {
+                "slug": "demo",
+                "package": "demo",
+                "theme": "showcase_react",
+                "project_contract": "0.90.0",
+                "adopted_contract_steps": ["ui-kit-lockstep-adoption"],
+                "created_at": "2025-01-01T00:00:00",
+                "last_applied": "2025-06-01T00:00:00",
+            },
+            "modules": {
+                "blog": {
+                    "name": "blog",
+                    "version": "0.91.0",
+                    "commit_sha": "c" * 40,
+                    "embedded_at": "2025-01-01T00:00:00",
+                    "options": {},
+                }
+            },
+            "git_index_checkpoint": "abc123",
+        }
+        (tmp_path / ".quickscale" / "apply-recovery.yml").write_text(
+            yaml.safe_dump(legacy_document, sort_keys=False)
+        )
+        ctx = _ctx(
+            tmp_path,
+            config,
+            pending=True,
+            discard=True,
+            existing_state=state,
+            confirm_contract_adoption=True,
+        )
+        with (
+            patch(
+                "quickscale_cli.commands._state._warn_version_drift_for_apply",
+                Mock(),
+            ),
+            patch(
+                "quickscale_cli.commands._split_refs._validate_split_ref_override_coverage",
+                Mock(),
+            ),
+            patch(
+                "quickscale_cli.commands._context._attempt_provenance_repair_if_needed",
+                Mock(),
+            ),
+            patch(
+                "quickscale_cli.commands._context._handle_delta_and_existing_state",
+                Mock(),
+            ),
+            patch(
+                "quickscale_cli.commands._context._context_needs_adoption_refresh",
+                Mock(return_value=False),
+            ),
+            patch("quickscale_core.advisory_lock.AdvisoryLock", Mock()),
+            patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked,
+        ):
+            _steps._execute_apply_steps(
+                ctx,
+                force=False,
+                no_docker=False,
+                no_modules=False,
+            )
+
+        locked.assert_called_once()
+        published = StateManager(tmp_path).load()
+        assert published is not None
+        assert published.project.last_applied == "2025-06-01T00:00:00"
+        assert "blog" in published.modules
+
+    def test_normalization_only_missing_lockstep_refuses_before_writing_yaml(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A normalization-only apply refuses before persisting YAML.
+
+        No delta, no adoption work, and no provenance repair (Blog
+        carries a commit SHA), but normalization is pending: the
+        recorded lockstep failure refuses under the lock before the
+        normalized configuration write, with YAML and state unchanged.
+        Removing the normalization clause reopens this write path.
+        """
+        from quickscale_cli.commands._context import (
+            _provenance_repair_might_be_needed,
+        )
+
+        monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
+        _config_obj, state, _ctx_obj = self._blog_missing_lockstep_arrange(
+            tmp_path,
+            ui_dependency='{path = "../../quickscale_ui", develop = true}',
+        )
+        (tmp_path / ".quickscale" / "apply-recovery.yml").unlink()
+        state.modules["blog"].commit_sha = "c" * 40
+        StateManager(tmp_path).save(state)
+        (tmp_path / "quickscale.yml").write_text(
+            "version: '1'\nproject: {slug: demo, package: demo}\n",
+            encoding="utf-8",
+        )
+        ctx = _ctx(
+            tmp_path,
+            _config_obj,
+            pending=False,
+            delta_changes=False,
+            existing_state=state,
+            acknowledge_contract_vintage=True,
+        )
+        assert _provenance_repair_might_be_needed(ctx) is False
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        yaml_bytes = (tmp_path / "quickscale.yml").read_bytes()
+        with _patched_apply_entry():
+            with (
+                patch(
+                    "quickscale_cli.commands._config._normalization_pending",
+                    return_value=True,
+                ),
+                patch(
+                    "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                    Mock(),
+                ) as locked,
+            ):
+                with pytest.raises(click.ClickException) as raised:
+                    _steps._execute_apply_steps(
+                        ctx,
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                    )
+
+        locked.assert_not_called()
+        assert "ui-kit-lockstep-adoption" in str(raised.value)
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        assert (tmp_path / "quickscale.yml").read_bytes() == yaml_bytes
+
+    def test_provenance_only_missing_lockstep_refuses_before_any_write(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A provenance-only apply refuses before repair or persist.
+
+        No delta, no adoption work, and no normalization pending, but
+        Blog lacks a commit SHA so provenance repair would write: the
+        recorded lockstep failure refuses first, YAML/state unchanged.
+        """
+        from quickscale_cli.commands._context import (
+            _provenance_repair_might_be_needed,
+        )
+
+        monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
+        _config_obj, state, _ctx_obj = self._blog_missing_lockstep_arrange(
+            tmp_path,
+            ui_dependency='{path = "../../quickscale_ui", develop = true}',
+        )
+        (tmp_path / ".quickscale" / "apply-recovery.yml").unlink()
+        (tmp_path / "quickscale.yml").write_text(
+            "version: '1'\nproject: {slug: demo, package: demo}\n",
+            encoding="utf-8",
+        )
+        ctx = _ctx(
+            tmp_path,
+            _config_obj,
+            pending=False,
+            delta_changes=False,
+            existing_state=state,
+            acknowledge_contract_vintage=True,
+        )
+        assert _provenance_repair_might_be_needed(ctx) is True
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        yaml_bytes = (tmp_path / "quickscale.yml").read_bytes()
+        with _patched_apply_entry():
+            with (
+                patch(
+                    "quickscale_cli.commands._config._normalization_pending",
+                    return_value=False,
+                ),
+                patch(
+                    "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                    Mock(),
+                ) as locked,
+            ):
+                with pytest.raises(click.ClickException) as raised:
+                    _steps._execute_apply_steps(
+                        ctx,
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                    )
+
+        locked.assert_not_called()
+        assert "ui-kit-lockstep-adoption" in str(raised.value)
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        assert (tmp_path / "quickscale.yml").read_bytes() == yaml_bytes
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root can read mode-000 files")
+    def test_missing_lockstep_refuses_unreadable_wheelhouse_wheel(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An unreadable staged UI wheel refuses naming the wheel.
+
+        The core candidate is readable and would be pinned first by the
+        real sync; the unreadable UI candidate refuses at prediction
+        instead, leaving project and ledger bytes unchanged.
+        """
+        wheelhouse = tmp_path / "wheelhouse"
+        wheelhouse.mkdir()
+        (wheelhouse / "quickscale_core-0.91.0-py3-none-any.whl").write_bytes(b"core")
+        ui_wheel = wheelhouse / "quickscale_ui-0.91.0-py3-none-any.whl"
+        ui_wheel.write_bytes(b"ui")
+        ui_wheel.chmod(0o000)
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
+        _config_obj, _state, ctx = self._blog_missing_lockstep_arrange(
+            tmp_path,
+            ui_dependency='{path = "../../quickscale_ui", develop = true}',
+        )
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        pyproject_bytes = (tmp_path / "pyproject.toml").read_bytes()
+        ledger_bytes = (tmp_path / ".quickscale" / "apply-recovery.yml").read_bytes()
+        try:
+            with _patched_apply_entry():
+                with patch(
+                    "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                    Mock(),
+                ) as locked:
+                    with pytest.raises(click.ClickException) as raised:
+                        _steps._execute_apply_steps(
+                            ctx,
+                            force=False,
+                            no_docker=False,
+                            no_modules=False,
+                        )
+        finally:
+            ui_wheel.chmod(0o644)
+
+        locked.assert_not_called()
+        assert "quickscale_ui-0.91.0" in str(raised.value)
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        assert (tmp_path / "pyproject.toml").read_bytes() == pyproject_bytes
+        assert (
+            tmp_path / ".quickscale" / "apply-recovery.yml"
+        ).read_bytes() == ledger_bytes
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root can write mode-0444 files")
+    def test_missing_lockstep_refuses_readonly_cached_wheel_destination(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A differing read-only cached UI wheel refuses before sync.
+
+        A stale UI wheel sits mode-0444 in the project cache: sync
+        would have to overwrite it (identical bytes are reused), so
+        prediction refuses naming the destination instead of admitting
+        a sync that rewrites the core pin and then fails copying UI.
+        """
+        wheelhouse = tmp_path / "wheelhouse"
+        wheelhouse.mkdir()
+        (wheelhouse / "quickscale_core-0.91.0-py3-none-any.whl").write_bytes(b"core")
+        (wheelhouse / "quickscale_ui-0.91.0-py3-none-any.whl").write_bytes(b"ui")
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
+        _config_obj, _state, ctx = self._blog_missing_lockstep_arrange(
+            tmp_path,
+            ui_dependency='{path = "../../quickscale_ui", develop = true}',
+        )
+        wheels_dir = tmp_path / ".quickscale" / "wheels"
+        wheels_dir.mkdir(parents=True, exist_ok=True)
+        cached_ui = wheels_dir / "quickscale_ui-0.91.0-py3-none-any.whl"
+        cached_ui.write_bytes(b"stale")
+        cached_ui.chmod(0o444)
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        pyproject_bytes = (tmp_path / "pyproject.toml").read_bytes()
+        ledger_bytes = (tmp_path / ".quickscale" / "apply-recovery.yml").read_bytes()
+        try:
+            with _patched_apply_entry():
+                with patch(
+                    "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                    Mock(),
+                ) as locked:
+                    with pytest.raises(click.ClickException) as raised:
+                        _steps._execute_apply_steps(
+                            ctx,
+                            force=False,
+                            no_docker=False,
+                            no_modules=False,
+                        )
+        finally:
+            cached_ui.chmod(0o644)
+
+        locked.assert_not_called()
+        assert "quickscale_ui-0.91.0" in str(raised.value)
+        assert ".quickscale/wheels" in str(raised.value)
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        assert (tmp_path / "pyproject.toml").read_bytes() == pyproject_bytes
+        assert (
+            tmp_path / ".quickscale" / "apply-recovery.yml"
+        ).read_bytes() == ledger_bytes
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root can write mode-0444 files")
+    def test_missing_lockstep_admits_identical_readonly_cached_wheel(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An identical read-only cached wheel is reused by real sync.
+
+        The mode-0444 cached UI wheel carries the staged bytes: sync
+        reuses it without reopening for write, so the gate admits and
+        the real sync adds the UI pin without error.
+        """
+        from quickscale_cli.utils.module_dependency_sync import (
+            sync_project_module_dependencies,
+        )
+
+        wheelhouse = tmp_path / "wheelhouse"
+        wheelhouse.mkdir()
+        (wheelhouse / "quickscale_core-0.91.0-py3-none-any.whl").write_bytes(b"core")
+        (wheelhouse / "quickscale_ui-0.91.0-py3-none-any.whl").write_bytes(b"ui")
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
+        _config_obj, _state, ctx = self._blog_missing_lockstep_arrange(
+            tmp_path,
+            ui_dependency='{path = "../../quickscale_ui", develop = true}',
+        )
+        wheels_dir = tmp_path / ".quickscale" / "wheels"
+        wheels_dir.mkdir(parents=True, exist_ok=True)
+        cached_ui = wheels_dir / "quickscale_ui-0.91.0-py3-none-any.whl"
+        cached_ui.write_bytes(b"ui")
+        cached_ui.chmod(0o444)
+        try:
+            with _patched_apply_entry():
+                with patch(
+                    "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                    Mock(),
+                ) as locked:
+                    _steps._execute_apply_steps(
+                        ctx,
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                    )
+            locked.assert_called_once()
+            result = sync_project_module_dependencies(tmp_path, {"blog": {}})
+            assert "quickscale-ui" in result.added_package_dependencies
+            assert self._root_dependencies(tmp_path)["quickscale-ui"] == {
+                "path": ".quickscale/wheels/quickscale_ui-0.91.0-py3-none-any.whl"
+            }
+        finally:
+            cached_ui.chmod(0o644)
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root can write mode-0555 dirs")
+    def test_missing_lockstep_refuses_uncreatable_cached_wheel_destination(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A non-writable cache directory refuses before any pin change.
+
+        The core wheel is already cached writable so phase one leaves
+        it alone, but the wheels directory is mode-0555 and no UI wheel
+        is cached: sync could not create the UI destination, so the
+        gate refuses naming it with project bytes unchanged.
+        """
+        wheelhouse = tmp_path / "wheelhouse"
+        wheelhouse.mkdir()
+        (wheelhouse / "quickscale_core-0.91.0-py3-none-any.whl").write_bytes(b"core")
+        (wheelhouse / "quickscale_ui-0.91.0-py3-none-any.whl").write_bytes(b"ui")
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
+        _config_obj, _state, ctx = self._blog_missing_lockstep_arrange(
+            tmp_path,
+            ui_dependency='{path = "../../quickscale_ui", develop = true}',
+        )
+        wheels_dir = tmp_path / ".quickscale" / "wheels"
+        wheels_dir.mkdir(parents=True, exist_ok=True)
+        (wheels_dir / "quickscale_core-0.91.0-py3-none-any.whl").write_bytes(b"core")
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'quickscale-core = {path = ".quickscale/wheels/'
+            'quickscale_core-0.91.0-py3-none-any.whl"}\n',
+            encoding="utf-8",
+        )
+        wheels_dir.chmod(0o555)
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        pyproject_bytes = (tmp_path / "pyproject.toml").read_bytes()
+        try:
+            with _patched_apply_entry():
+                with patch(
+                    "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                    Mock(),
+                ) as locked:
+                    with pytest.raises(click.ClickException) as raised:
+                        _steps._execute_apply_steps(
+                            ctx,
+                            force=False,
+                            no_docker=False,
+                            no_modules=False,
+                        )
+        finally:
+            wheels_dir.chmod(0o755)
+
+        locked.assert_not_called()
+        assert "quickscale_ui-0.91.0" in str(raised.value)
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        assert (tmp_path / "pyproject.toml").read_bytes() == pyproject_bytes
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root can write mode-0444 files")
+    def test_two_declarers_reuse_readonly_staged_wheel_in_real_sync(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Two declarers copy the read-only staged wheel only once.
+
+        Blog and Listings both declare the missing UI pin and the staged
+        wheel is mode-0444 with no cached copy: the first sync copy
+        creates the read-only destination, the second reuses it
+        instead of failing after the core pin was rewritten.
+        """
+        from quickscale_cli.utils.module_dependency_sync import (
+            sync_project_module_dependencies,
+        )
+
+        wheelhouse = tmp_path / "wheelhouse"
+        wheelhouse.mkdir()
+        (wheelhouse / "quickscale_core-0.91.0-py3-none-any.whl").write_bytes(b"core")
+        ui_wheel = wheelhouse / "quickscale_ui-0.91.0-py3-none-any.whl"
+        ui_wheel.write_bytes(b"ui")
+        ui_wheel.chmod(0o444)
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
+        _config_obj, _state, ctx = self._blog_missing_lockstep_arrange(
+            tmp_path,
+            ui_dependency='{path = "../../quickscale_ui", develop = true}',
+        )
+        listings_dir = tmp_path / "modules" / "listings"
+        listings_dir.mkdir(parents=True, exist_ok=True)
+        repo_root = Path(__file__).resolve().parents[2]
+        (listings_dir / "module.yml").write_text(
+            (repo_root / "quickscale_modules/listings/module.yml").read_text()
+        )
+        (listings_dir / "pyproject.toml").write_text(
+            (repo_root / "quickscale_modules/listings/pyproject.toml").read_text()
+        )
+        try:
+            with _patched_apply_entry():
+                with patch(
+                    "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                    Mock(),
+                ) as locked:
+                    _steps._execute_apply_steps(
+                        ctx,
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                    )
+            locked.assert_called_once()
+            result = sync_project_module_dependencies(
+                tmp_path, {"blog": {}, "listings": {}}
+            )
+            assert "quickscale-ui" in result.added_package_dependencies
+            cached_ui = tmp_path / ".quickscale" / "wheels" / ui_wheel.name
+            assert cached_ui.read_bytes() == b"ui"
+        finally:
+            ui_wheel.chmod(0o644)
+
+    def test_missing_lockstep_refuses_directory_at_wheel_destination(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A directory at the wheel destination refuses before writes.
+
+        ``copy2`` would copy the staged wheel into that directory and
+        pin the directory itself: prediction refuses naming the path,
+        leaving project and ledger bytes unchanged.
+        """
+        wheelhouse = tmp_path / "wheelhouse"
+        wheelhouse.mkdir()
+        (wheelhouse / "quickscale_core-0.91.0-py3-none-any.whl").write_bytes(b"core")
+        (wheelhouse / "quickscale_ui-0.91.0-py3-none-any.whl").write_bytes(b"ui")
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
+        _config_obj, _state, ctx = self._blog_missing_lockstep_arrange(
+            tmp_path,
+            ui_dependency='{path = "../../quickscale_ui", develop = true}',
+        )
+        blocked = (
+            tmp_path
+            / ".quickscale"
+            / "wheels"
+            / "quickscale_ui-0.91.0-py3-none-any.whl"
+        )
+        blocked.mkdir(parents=True)
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        pyproject_bytes = (tmp_path / "pyproject.toml").read_bytes()
+        ledger_bytes = (tmp_path / ".quickscale" / "apply-recovery.yml").read_bytes()
+        with _patched_apply_entry():
+            with patch(
+                "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                Mock(),
+            ) as locked:
+                with pytest.raises(click.ClickException) as raised:
+                    _steps._execute_apply_steps(
+                        ctx,
+                        force=False,
+                        no_docker=False,
+                        no_modules=False,
+                    )
+
+        locked.assert_not_called()
+        assert "quickscale_ui-0.91.0" in str(raised.value)
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        assert (tmp_path / "pyproject.toml").read_bytes() == pyproject_bytes
+        assert (
+            tmp_path / ".quickscale" / "apply-recovery.yml"
+        ).read_bytes() == ledger_bytes
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses directory modes")
+    def test_missing_lockstep_refuses_untraversable_wheel_cache_dir(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A mode-0600 cache directory refuses naming the destination.
+
+        Write permission without search permission cannot create the
+        cached wheels: prediction refuses before the runner instead of
+        admitting a sync that fails copying the core wheel.
+        """
+        wheelhouse = tmp_path / "wheelhouse"
+        wheelhouse.mkdir()
+        (wheelhouse / "quickscale_core-0.91.0-py3-none-any.whl").write_bytes(b"core")
+        (wheelhouse / "quickscale_ui-0.91.0-py3-none-any.whl").write_bytes(b"ui")
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
+        _config_obj, _state, ctx = self._blog_missing_lockstep_arrange(
+            tmp_path,
+            ui_dependency='{path = "../../quickscale_ui", develop = true}',
+        )
+        wheels_dir = tmp_path / ".quickscale" / "wheels"
+        wheels_dir.mkdir(parents=True, exist_ok=True)
+        wheels_dir.chmod(0o600)
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+        pyproject_bytes = (tmp_path / "pyproject.toml").read_bytes()
+        try:
+            with _patched_apply_entry():
+                with patch(
+                    "quickscale_cli.commands._steps._execute_apply_steps_locked",
+                    Mock(),
+                ) as locked:
+                    with pytest.raises(click.ClickException) as raised:
+                        _steps._execute_apply_steps(
+                            ctx,
+                            force=False,
+                            no_docker=False,
+                            no_modules=False,
+                        )
+        finally:
+            wheels_dir.chmod(0o755)
+
+        locked.assert_not_called()
+        assert "quickscale" in str(raised.value)
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        assert (tmp_path / "pyproject.toml").read_bytes() == pyproject_bytes
 
     def test_lockstep_gate_refuses_undecodable_pyproject_without_crashing(
         self, tmp_path: Path

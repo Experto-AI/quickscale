@@ -14,6 +14,7 @@ import quickscale_cli.commands._apply_evidence as _apply_evidence
 import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._state as _state
+from quickscale_cli.commands._sync_prediction import predicted_sync_values
 import quickscale_core.apply as _apply
 from quickscale_core.contracts.adoption_checks import ContentCheckResult
 import quickscale_core.manifest.required_modules as _required_modules
@@ -40,11 +41,12 @@ from quickscale_core.contracts.adoption_checks import recorded_package_proof_fai
 from quickscale_core.contracts.adoption_verification import (
     _repairable_by_region,
     confirmed_content_failures,
+    lockstep_pair_satisfies,
     present_region_markers,
     recorded_lockstep_failures,
     rewritten_region_texts,
 )
-from quickscale_core.manifest.schema import ModuleManifest
+from quickscale_core.manifest.schema import ModuleManifest, ProjectContractStep
 
 
 def _dependency_sync_pending(
@@ -228,6 +230,9 @@ def reenforce_apply_contract_vintage_after_refresh(
     migrated), so the refreshed state — with the same first-install
     augmentation and pending-dependency predictions the pre-lock second
     gate used — is judged again before any step effect or state write.
+    A fresh delta invocation is judged from its first step with the sync
+    schedule its delta implies, so a missing pin the pending sync cannot
+    repair in proof-passing form refuses before the intent bind writes.
     Contexts without a real state object (loose test doubles) judge
     nothing, matching the pending predicates' guard.
     """
@@ -282,6 +287,13 @@ def reenforce_apply_contract_vintage_after_refresh(
         discard_recovery=discard_recovery,
         acknowledged=acknowledged,
         confirming=confirming,
+        dep_sync_pending=dependency_sync_pending(
+            output_path,
+            delta_has_changes=delta_has_changes,
+            has_pending_recovery=has_pending_recovery,
+            discard_recovery=discard_recovery,
+        ),
+        resume_from_start=has_pending_recovery is not True,
     )
 
 
@@ -362,30 +374,104 @@ def _declared_poetry_dependencies(output_path: Path) -> Mapping[str, Any] | None
 
 def _lockstep_failures_repairable_by_sync(
     failures: tuple[ContentCheckResult, ...],
-    output_path: Path,
     *,
     dep_sync_pending: bool,
+    dependencies: Mapping[str, Any] | None,
+    sync_added_specs: Mapping[str, Any],
+    core_value: Any,
+    required_releases: Mapping[str, str],
 ) -> tuple[ContentCheckResult, ...]:
     """Return the lockstep failures a pending dependency sync cannot repair.
 
-    The sync adds missing lockstep declarations from the installed
-    modules' declared dependencies, so a failure caused only by a missing
-    declaration defers to it (the post-write backstop rechecks the
-    result).  Declared-but-disjoint or below-release bounds are preserved
-    by the sync, published or wheelhouse-repinned alike, so those refuse
-    at the gate.
+    Only a missing declaration defers, and only when this invocation's
+    embedded modules declare that dependency and the value the sync
+    would add (declared spec or accepted wheel pin) satisfies the
+    recorder's lockstep proof against the effective core entry at the
+    failing step's release; the post-write backstop rechecks the
+    written result.  A declared-but-disjoint or below-release bound is
+    preserved by the sync, published or wheelhouse-repinned alike, and
+    a missing pin no module declares (or whose added value is disjoint)
+    is never added in proof-passing form, so those refuse at the gate
+    before any write.
     """
-    if not dep_sync_pending:
+    if not dep_sync_pending or dependencies is None:
         return failures
+    if core_value is None:
+        return failures
+
+    def _deferred(failure: ContentCheckResult) -> bool:
+        dependency_name = failure.toml_dependency
+        if dependency_name is None or dependency_name in dependencies:
+            return False
+        if dependency_name not in sync_added_specs:
+            return False
+        required_release = required_releases.get(failure.step_id)
+        if required_release is None:
+            return False
+        return lockstep_pair_satisfies(
+            core_value,
+            sync_added_specs[dependency_name],
+            required_release=required_release,
+        )
+
+    return tuple(failure for failure in failures if not _deferred(failure))
+
+
+def _recorded_lockstep_refusals(
+    state: _state_schema.QuickScaleState,
+    output_path: Path,
+    *,
+    window_steps: Iterable[ProjectContractStep],
+    credited: Iterable[str],
+    configured_modules: Iterable[str],
+    dep_sync_pending: bool,
+) -> tuple[ContentCheckResult, ...]:
+    """Return recorded lockstep failures the pending sync cannot repair.
+
+    Recorded lockstep proofs (pin overlap) are the recorder's separate
+    manual check neither content reader reruns, and its refusal is hard
+    under every flag posture.  Only a missing declaration whose
+    sync-added value this invocation's modules declare and which passes
+    the recorder proof against the effective core entry defers; every
+    other missing pin, and declared-but-disjoint or below-release
+    bounds (preserved or wheelhouse-repinned per pin) failing after
+    sync alike, refuses at the gate before any write.  Whether the
+    sync runs at all is the caller's schedule prediction, so a fresh
+    delta invocation defers exactly when its sync will run.
+    """
+    recorded_failures = recorded_lockstep_failures(
+        window_steps,
+        output_path,
+        package=state.project.package,
+        installed_modules=state.modules,
+        adopted_steps=credited,
+    )
     dependencies = _declared_poetry_dependencies(output_path)
-    if dependencies is None:
-        return failures
-    return tuple(
-        failure
-        for failure in failures
-        if failure.toml_dependency is not None
-        and failure.toml_dependency in dependencies
-        and "quickscale-core" in dependencies
+    sync_added_specs: dict[str, Any] = {}
+    effective_core: Any = (
+        dependencies.get("quickscale-core") if dependencies is not None else None
+    )
+    if dep_sync_pending and dependencies is not None and recorded_failures:
+        candidate_modules = set(configured_modules) | set(state.modules)
+        sync_added_specs, effective_core = predicted_sync_values(
+            output_path,
+            module_names=candidate_modules,
+            module_options={
+                name: (
+                    dict(module.options) if isinstance(module.options, Mapping) else {}
+                )
+                for name, module in state.modules.items()
+                if name in candidate_modules
+            },
+            root_dependencies=dependencies,
+        )
+    return _lockstep_failures_repairable_by_sync(
+        recorded_failures,
+        dep_sync_pending=dep_sync_pending,
+        dependencies=dependencies,
+        sync_added_specs=sync_added_specs,
+        core_value=effective_core,
+        required_releases={step.id: step.minimum for step in window_steps},
     )
 
 
@@ -398,6 +484,8 @@ def _refuse_unrepaired_recorded_evidence(
     discard_recovery: bool,
     acknowledged: bool,
     confirming: bool,
+    dep_sync_pending: bool,
+    resume_from_start: bool,
 ) -> None:
     """Refuse recorded evidence no remaining apply step can repair.
 
@@ -426,31 +514,20 @@ def _refuse_unrepaired_recorded_evidence(
     )
     credited = credited_step_ids(window_steps, credit)
     resolved = state_with_resolved_adoption(state, credited)
-    # An explicit discard rebinds at the first step, so repairability is
-    # judged from there, not from the cursor being discarded.
+    # An explicit discard rebinds at the first step, and a fresh delta
+    # invocation starts there too, so repairability is judged from the
+    # first step rather than from a discarded or absent cursor.
     resume_index = (
         _apply.step_index("module embedding")
-        if discard_recovery
+        if discard_recovery or resume_from_start
         else _resume_step_index(output_path)
     )
-    # Recorded lockstep proofs (pin overlap) are the recorder's separate
-    # manual check neither content reader reruns, and its refusal is hard
-    # under every flag posture.  Only a missing declaration defers: the
-    # pending dependency sync adds it, leaving declared-but-disjoint or
-    # below-release bounds (preserved or wheelhouse-repinned per pin)
-    # failing after sync alike, so those refuse at the gate.
-    dep_sync_pending = resume_index is not None and resume_index <= _apply.step_index(
-        "module dependency sync"
-    )
-    lockstep_failures = _lockstep_failures_repairable_by_sync(
-        recorded_lockstep_failures(
-            window_steps,
-            output_path,
-            package=state.project.package,
-            installed_modules=state.modules,
-            adopted_steps=credited,
-        ),
+    lockstep_failures = _recorded_lockstep_refusals(
+        state,
         output_path,
+        window_steps=window_steps,
+        credited=credited,
+        configured_modules=configured_modules,
         dep_sync_pending=dep_sync_pending,
     )
     if lockstep_failures:
