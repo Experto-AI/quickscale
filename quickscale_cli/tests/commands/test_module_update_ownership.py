@@ -1980,6 +1980,155 @@ def test_finalize_confirmed_reports_all_blocking_witnesses(
     assert "fixture-forms-witness" in message
     assert "fixture-lockstep" in message
     assert "Restore every named target before retrying" not in message
+    assert "git reset --mixed <pre_update_head>" in message
+    # The lockstep half is a host-pin repair outside the pulled tree; the
+    # Forms half belongs to a corrected sealed candidate, republished and
+    # re-sealed (the seal tag may be recreated before publication, or a
+    # new version shipped after it), then reached by a fresh update with
+    # the matching CLI — never by editing the pulled module tree.
+    assert "repair the host pin" in message
+    # One ordered recovery: no retry with the refused run's options may
+    # be prescribed before the host-pin repair and the corrected seal.
+    # The fresh update starts once repair and seal are ready: a
+    # same-version candidate re-sealed before publication verifies now,
+    # and only the new-version route waits for publication and the
+    # matching CLI.
+    assert "then re-run 'quickscale update' with the same options" not in message
+    assert (
+        "start a fresh update once the host repair and the corrected seal are ready"
+        in message
+    )
+    assert "same-version candidate re-sealed before publication" in message
+    assert "verifies the corrected seal now" in message
+    assert "matching CLI for the newly published candidate" in message
+    assert "recreate the seal tag before publication" in message
+    assert "ship a new version after the candidate version has published" in message
+    assert "do not edit or commit the pulled module tree" in message
+    assert message.index("repair the host pin") < message.index(
+        "start a fresh update once the host repair"
+    )
+    assert (project / ".quickscale" / "state.yml").read_bytes() == state_before
+    assert journal._update_journal_path(project).exists()
+    assert _git(project, "rev-parse", "HEAD") == head
+
+
+def test_finalize_lockstep_and_unproven_seal_resolve_before_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lockstep refusal plus a divergent seal resolve before any retry.
+
+    The Forms text witness still passes, so no module failure masks the
+    divergence: the acknowledged diagnostic must order the host-pin
+    repair and the seal-divergence resolution before the first fresh
+    retry, never the refused run's retry first.
+    """
+    project, head, target = _forms_finalize_scenario(
+        tmp_path,
+        monkeypatch,
+        services=_BASELINE_SERVICES,
+        also_lockstep=True,
+    )
+    customization = project / "modules/forms/customization.txt"
+    customization.write_text("# local customization\n")
+    _git(project, "add", "--", "modules/forms/customization.txt")
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    state_before = (project / ".quickscale" / "state.yml").read_bytes()
+
+    with pytest.raises(click.ClickException) as raised:
+        _module_update_finalize._finalize_update_set(
+            project,
+            state,
+            [target],
+            confirm_contract_adoption=False,
+            acknowledge_contract_vintage=True,
+        )
+
+    message = raised.value.format_message()
+    assert "fixture-lockstep" in message
+    assert "fixture-forms-witness" not in message
+    assert "diverges from its sealed tree" in message
+    assert "modules/forms/customization.txt" in message
+    assert "repair the host pin" in message
+    assert "then re-run 'quickscale update' with the same options" not in message
+    assert "Sealed-delivery proof:" in message
+    assert "Then start a fresh update once the seal divergence is resolved" in message
+    assert "same-version candidate re-sealed before publication" in message
+    assert "matching CLI for the newly published candidate" in message
+    assert message.index("repair the host pin") < message.index(
+        "Sealed-delivery proof:"
+    )
+    assert message.index("Sealed-delivery proof:") < message.index(
+        "Then start a fresh update once the seal divergence is resolved"
+    )
+    assert (project / ".quickscale" / "state.yml").read_bytes() == state_before
+    assert journal._update_journal_path(project).exists()
+    assert _git(project, "rev-parse", "HEAD") == head
+
+
+def test_finalize_confirmed_lockstep_witness_and_divergence_resolve_before_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """All three failures resolve before any fresh retry is prescribed.
+
+    The confirming run names the failed Forms witness and the lockstep
+    refusal, and the seal proof independently diverges on a staged
+    customization: the one recovery must order the host-pin repair,
+    the sealed upstream correction and the divergence resolution
+    before the first fresh retry.
+    """
+    project, head, target = _forms_finalize_scenario(
+        tmp_path,
+        monkeypatch,
+        services=_CANDIDATE_SERVICES,
+        also_lockstep=True,
+    )
+    customization = project / "modules/forms/customization.txt"
+    customization.write_text("# local customization\n")
+    _git(project, "add", "--", "modules/forms/customization.txt")
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    # An installed Backups module without its shipped vintage credit:
+    # the shared header names it outstanding, retry imperative and all.
+    state.modules["backups"] = ModuleState(
+        name="backups",
+        version="0.90.0",
+        commit_sha=head,
+        prefix="modules/backups",
+        branch="splits/backups-module",
+        installed_at="2026-01-01T00:00:00",
+    )
+    state_before = (project / ".quickscale" / "state.yml").read_bytes()
+
+    with pytest.raises(click.ClickException) as raised:
+        _module_update_finalize._finalize_update_set(
+            project, state, [target], confirm_contract_adoption=True
+        )
+
+    message = raised.value.format_message()
+    assert "fixture-forms-witness" in message
+    assert "fixture-lockstep" in message
+    assert "diverges from its sealed tree" in message
+    assert "modules/forms/customization.txt" in message
+    assert "repair the host pin" in message
+    assert "then re-run 'quickscale update' with the same options" not in message
+    # The shared outstanding-module details stay, but their generic
+    # retry imperative must not precede the ordered recovery below.
+    assert "Outstanding installed modules:" in message
+    assert (
+        "Complete every named step, then re-run with "
+        "--confirm-contract-adoption" not in message
+    )
+    assert "do not edit or commit the pulled module tree" in message
+    assert "Then start a fresh update once the seal divergence is resolved" in message
+    assert "same-version candidate re-sealed before publication" in message
+    assert "matching CLI for the newly published candidate" in message
+    assert message.index("repair the host pin") < message.index(
+        "Sealed-delivery proof:"
+    )
+    assert message.index("Sealed-delivery proof:") < message.index(
+        "Then start a fresh update once the seal divergence is resolved"
+    )
     assert (project / ".quickscale" / "state.yml").read_bytes() == state_before
     assert journal._update_journal_path(project).exists()
     assert _git(project, "rev-parse", "HEAD") == head

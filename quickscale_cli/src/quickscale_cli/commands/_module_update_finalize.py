@@ -302,16 +302,20 @@ def _interrupted_update_reset_restore() -> str:
     )
 
 
-def _without_restore_target_imperative(message: str) -> str:
-    """Drop the generic restore-the-target imperative from a refusal.
+def _without_generic_retry_imperatives(message: str) -> str:
+    """Drop generic retry imperatives a refusal header carries.
 
     Recorded-evidence reports end with an instruction to restore every
-    named target before retrying.  Under a pending update journal that
-    repair would edit the pulled module tree, which resume ownership
-    refuses, so update refusals replace it with their own recovery
-    sequence while keeping the failed-target details.
+    named target before retrying, and their outstanding-module block
+    with one to complete every named step, then re-run with
+    ``--confirm-contract-adoption``.  Under a pending update journal
+    either retry-first instruction skips this gate's ordered recovery
+    (the restore would edit the pulled module tree, which resume
+    ownership refuses; the re-run would retry before the repairs the
+    guidance names), so update refusals replace both imperatives
+    while keeping the failed-target and outstanding-module details.
     """
-    return message.replace(
+    message = message.replace(
         "Restore every named target before retrying. A recorded "
         "step's check is re-verified on every contract check; "
         "--confirm-contract-adoption never records over a failing "
@@ -319,6 +323,14 @@ def _without_restore_target_imperative(message: str) -> str:
         "A recorded step's check is re-verified on every contract "
         "check; --confirm-contract-adoption never records over a "
         "failing adopted check.",
+    )
+    return message.replace(
+        "Complete every named step, then re-run with "
+        "--confirm-contract-adoption; neither the recorded marker "
+        "nor the scalar on its own records an installed module.",
+        "Complete every named step in the recovery sequence below; "
+        "neither the recorded marker nor the scalar on its own "
+        "records an installed module.",
     )
 
 
@@ -419,12 +431,30 @@ def _enforce_finalize_adoption_gate(
             "refused by resume ownership, so a plain retry over an "
             "uncommitted fix refuses again."
         )
+        manual_ack = (
+            "(acknowledgement does not bypass the repaired lockstep "
+            "refusal, but retains its bypass for other gaps the "
+            "original run admitted)"
+        )
         manual = (
             f"reconcile manually: {reset_restore}, commit the tracked "
             "fix, then re-run 'quickscale update' with the same options "
-            "as the refused run (acknowledgement does not bypass the "
-            "repaired lockstep refusal, but retains its bypass for other "
-            f"gaps the original run admitted). {tail}"
+            f"as the refused run {manual_ack}. {tail}"
+        )
+        manual_no_retry = (
+            f"reconcile manually: {reset_restore}, commit the tracked "
+            f"fix {manual_ack}. {tail}"
+        )
+        host_pin_repair = (
+            "repair the host pin in the tracked host files, outside "
+            f"the pulled module tree, and commit that tracked fix {manual_ack}"
+        )
+        fresh_after_divergence = (
+            " Then start a fresh update once the seal divergence is "
+            "resolved: a same-version candidate re-sealed before "
+            "publication verifies the corrected seal now, and only a "
+            "new version shipped after publication starts with the "
+            "matching CLI for the newly published candidate."
         )
         sealed = (
             "failures naming targets under modules/ belong to the sealed "
@@ -434,48 +464,95 @@ def _enforce_finalize_adoption_gate(
             "new version after the candidate version has published, "
             "with the matching CLI)"
         )
+        sealed_sentence = sealed[:1].upper() + sealed[1:]
         module_failures = [
             failure
             for failure in error.failures
             if failure.path == "modules" or failure.path.startswith("modules/")
         ]
         unproven = [proof for proof in proofs if not proof.proven]
+        retry_after_unproven = False
         if module_failures and len(module_failures) == len(error.failures):
             # Every failed target sits in a sealed module tree: a local
             # edit committed there is drift the next update refuses, so
             # recovery is a corrected candidate, never a tracked fix.
-            guidance = (
-                f"To recover this interrupted update, {sealed}; then "
-                f"reconcile manually: {reset_restore}; then re-run "
-                "'quickscale update' with the same options as the refused "
-                "run once the corrected candidate is sealed. Until then "
-                "the journal stays retained and blocks apply, deploy and "
-                f"remove. {tail}"
-            )
-            if not error.lockstep_failures and not unproven:
-                guidance += (
-                    " An acknowledged resume publishes the recorded set "
-                    "with these gaps outstanding where acknowledgement "
-                    "applies."
+            if unproven:
+                # The appended divergence resolution must land before
+                # any retry: a corrected seal alone does not remove a
+                # surviving local customization, so no retry is offered
+                # until after that append.
+                guidance = (
+                    f"To recover this interrupted update, {sealed}; then "
+                    f"reconcile manually: {reset_restore}. Until then "
+                    "the journal stays retained and blocks apply, deploy and "
+                    f"remove. {tail}"
                 )
+                retry_after_unproven = True
+            else:
+                guidance = (
+                    f"To recover this interrupted update, {sealed}; then "
+                    f"reconcile manually: {reset_restore}; then re-run "
+                    "'quickscale update' with the same options as the refused "
+                    "run once the corrected candidate is sealed. Until then "
+                    "the journal stays retained and blocks apply, deploy and "
+                    f"remove. {tail}"
+                )
+                if not error.lockstep_failures:
+                    guidance += (
+                        " An acknowledged resume publishes the recorded set "
+                        "with these gaps outstanding where acknowledgement "
+                        "applies."
+                    )
         elif error.lockstep_failures:
             # Acknowledgement never bypasses a recorded lockstep refusal,
             # so offering it here would send the operator into the same
             # refusal; only the manual path recovers a lockstep gap.
-            guidance = f"To recover this interrupted update, {manual}"
             if module_failures:
-                guidance += (
-                    " Failures naming targets under modules/ belong to "
-                    "the sealed candidate: publish a corrected sealed "
-                    "candidate upstream and re-seal it rather than "
-                    "editing the pulled tree locally."
+                # Mixed refusal: one ordered recovery.  The lockstep
+                # half is repaired in the tracked host files and the
+                # module half only upstream, so no retry with the
+                # refused run's options may be prescribed before both
+                # repairs land; the fresh update is the first retry
+                # the message offers, on the matching CLI only for a
+                # new version published after the candidate.  When the
+                # seal independently diverges, even that fresh retry
+                # waits for the appended divergence resolution.
+                guidance = (
+                    "To recover this interrupted update, reconcile "
+                    f"manually: {reset_restore}; {host_pin_repair}. "
+                    f"{tail} {sealed_sentence}."
                 )
+                if unproven:
+                    retry_after_unproven = True
+                else:
+                    guidance += (
+                        " Then start a fresh update once the host repair "
+                        "and the corrected seal are ready: a same-version "
+                        "candidate re-sealed before publication verifies "
+                        "the corrected seal now, and only a new version "
+                        "shipped after publication starts with the matching "
+                        "CLI for the newly published candidate."
+                    )
+            else:
+                if unproven:
+                    # The appended seal-divergence resolution must land
+                    # before any retry: the manual retry alone would
+                    # re-pull the divergent tree and refuse again.
+                    guidance = (
+                        "To recover this interrupted update, reconcile "
+                        f"manually: {reset_restore}; {host_pin_repair}. {tail}"
+                    )
+                    retry_after_unproven = True
+                else:
+                    guidance = f"To recover this interrupted update, {manual}"
         else:
             if unproven:
                 # An acknowledged resume would refuse on the unproven
                 # seal proof below, so offering it here would loop; the
-                # manual path plus the seal recovery text is the offer.
-                guidance = f"To recover this interrupted update, {manual}"
+                # manual path plus the seal recovery text is the offer,
+                # with no retry prescribed until the divergence resolves.
+                guidance = f"To recover this interrupted update, {manual_no_retry}"
+                retry_after_unproven = True
             else:
                 guidance = (
                     "To recover this interrupted update, either resume with "  # noqa: S608 - operator diagnostic text, not SQL
@@ -484,12 +561,7 @@ def _enforce_finalize_adoption_gate(
                     f"(status keeps naming it), or {manual}"
                 )
             if module_failures:
-                guidance += (
-                    " Failures naming targets under modules/ belong to "
-                    "the sealed candidate: publish a corrected sealed "
-                    "candidate upstream and re-seal it rather than "
-                    "editing the pulled tree locally."
-                )
+                guidance += f" {sealed_sentence}."
         if unproven:
             guidance += (
                 f" Sealed-delivery proof: {_seal_divergence_details(unproven)}. "
@@ -500,8 +572,10 @@ def _enforce_finalize_adoption_gate(
                 "project-owned code outside the module tree; do not edit "
                 "the pulled tree in place."
             )
+            if retry_after_unproven:
+                guidance += fresh_after_divergence
         raise click.ClickException(
-            f"{_without_restore_target_imperative(error.message)}\n{guidance}"  # noqa: S608 - operator diagnostic text, not SQL
+            f"{_without_generic_retry_imperatives(error.message)}\n{guidance}"  # noqa: S608 - operator diagnostic text, not SQL
         ) from error
     # A divergent pilot delivery stays pending even when the legacy text
     # witnesses it was judged against still pass: publishing would record
@@ -607,13 +681,14 @@ def _finalize_update_set(
     except click.ClickException as error:
         if not confirm_contract_adoption:
             raise
-        # The confirmed recorder refuses a witness the finalize gate
-        # settled on the seal proof, and its generic restore-the-target
-        # advice would patch the pulled tree under a pending journal,
-        # which resume ownership refuses.  Drop that imperative (the
-        # failed-target details stay) and route the refusal through the
-        # update's own recovery instead.
-        message = _without_restore_target_imperative(error.format_message())
+        # Fallback for a confirming-recorder refusal at publication:
+        # its generic restore-the-target advice would patch the pulled
+        # tree under a pending journal, which resume ownership
+        # refuses.  The confirming gate filters no seal-proven
+        # failure, so this wrapper settles nothing; it only drops that
+        # imperative (the failed-target details stay) and routes the
+        # refusal through the update's own recovery instead.
+        message = _without_generic_retry_imperatives(error.format_message())
         raise click.ClickException(
             f"{message}\n"
             "To recover this interrupted update, do not edit the pulled "
