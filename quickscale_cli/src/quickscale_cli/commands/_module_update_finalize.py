@@ -14,6 +14,8 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import click
+
 from quickscale_cli.commands._contract_vintage_support import (
     applied_mechanical_step_classes,
     report_contract_adoption,
@@ -31,6 +33,10 @@ from quickscale_cli.commands._module_update_target import (
     _record_update_intent,
     _record_update_outputs,
 )
+from quickscale_cli.commands._recorded_evidence import (
+    _RecordedEvidenceError,
+    _enforce_recorded_adoption_content_for_state,
+)
 from quickscale_cli.commands.contract_vintage import (
     apply_automatic_contract_adoption,
     apply_contract_adoption,
@@ -42,6 +48,7 @@ import quickscale_cli.commands._module_update_journal as _module_update_journal
 import quickscale_cli.commands._module_update_journal_model as _journal_model
 import quickscale_cli.commands._module_update_journal_staging as _module_update_journal_staging
 import quickscale_core.project_state_manager as _project_state_manager
+from quickscale_core.schema.state_schema import QuickScaleState
 
 
 def _facade() -> Any:
@@ -262,6 +269,122 @@ def _finalize_commit_and_clear(
         )
 
 
+def _enforce_finalize_adoption_gate(
+    project_path: Path,
+    state: Any,
+    *,
+    confirm_contract_adoption: bool,
+    acknowledge_contract_vintage: bool = False,
+) -> None:
+    """Recheck applicable installed targets before the locked publication.
+
+    Runs after the dependency sync, lockfile publication and wiring
+    regeneration have written their targets, and before adoption is
+    recorded or ``state.yml`` publishes: a pulled target that broke a
+    recorded step's witness, lockstep or package proof refuses here, so
+    the journal stays ``finishing`` with the completion unadvanced.  The
+    refusal appends update-specific recovery guidance: tracked witness
+    repairs cannot ride a resume (journal ownership refuses them), so
+    the operator either resumes acknowledged with the gap outstanding or
+    reconciles manually and restarts from a fresh recorded set.  The
+    posture dispatch mirrors apply's recorded-evidence
+    gate: confirmation and plain runs stop on recorded evidence, while
+    acknowledgement keeps its bypass for content and package gaps but
+    not for recorded lockstep.  Unrecorded gaps stay outstanding for the
+    recorder to report, exactly as a fresh plain preflight would have
+    named them before the first pull.
+    """
+    if not isinstance(state, QuickScaleState):
+        return
+    try:
+        if acknowledge_contract_vintage and not confirm_contract_adoption:
+            _enforce_recorded_adoption_content_for_state(
+                state, project_path, lockstep_only=True
+            )
+            return
+        _enforce_recorded_adoption_content_for_state(state, project_path)
+    except _RecordedEvidenceError as error:
+        reset_restore = (
+            "git reset --mixed <pre_update_head> (the commit recorded in "
+            ".quickscale/update-journal.yml), git restore --staged "
+            "--worktree -- . to return every tracked file to that "
+            "baseline, remove the journal, .quickscale/update-staging/ "
+            "and any file the attempt itself created that the baseline "
+            "commit lacks (preserve pre-existing ignored files such as "
+            ".env, even if the attempt rewrote them)"
+        )
+        tail = (
+            "Editing tracked files while the journal is pending is "
+            "refused by resume ownership, so a plain retry over an "
+            "uncommitted fix refuses again."
+        )
+        manual = (
+            f"reconcile manually: {reset_restore}, commit the tracked "
+            "fix, then re-run 'quickscale update' with the same options "
+            "as the refused run (acknowledgement does not bypass the "
+            "repaired lockstep refusal, but retains its bypass for other "
+            f"gaps the original run admitted). {tail}"
+        )
+        sealed = (
+            "failures naming targets under modules/ belong to the sealed "
+            "candidate: do not edit or commit the pulled module tree — "
+            "publish a corrected sealed candidate upstream and re-seal "
+            "it first"
+        )
+        module_failures = [
+            failure
+            for failure in error.failures
+            if failure.path == "modules" or failure.path.startswith("modules/")
+        ]
+        if module_failures and len(module_failures) == len(error.failures):
+            # Every failed target sits in a sealed module tree: a local
+            # edit committed there is drift the next update refuses, so
+            # recovery is a corrected candidate, never a tracked fix.
+            guidance = (
+                f"To recover this interrupted update, {sealed}; then "
+                f"reconcile manually: {reset_restore}; then re-run "
+                "'quickscale update' with the same options as the refused "
+                "run once the corrected candidate is sealed. Until then "
+                "the journal stays retained and blocks apply, deploy and "
+                f"remove. {tail}"
+            )
+            if not error.lockstep_failures:
+                guidance += (
+                    " An acknowledged resume publishes the recorded set "
+                    "with these gaps outstanding where acknowledgement "
+                    "applies."
+                )
+        elif error.lockstep_failures:
+            # Acknowledgement never bypasses a recorded lockstep refusal,
+            # so offering it here would send the operator into the same
+            # refusal; only the manual path recovers a lockstep gap.
+            guidance = f"To recover this interrupted update, {manual}"
+            if module_failures:
+                guidance += (
+                    " Failures naming targets under modules/ belong to "
+                    "the sealed candidate: publish a corrected sealed "
+                    "candidate upstream and re-seal it rather than "
+                    "editing the pulled tree locally."
+                )
+        else:
+            guidance = (
+                "To recover this interrupted update, either resume with "  # noqa: S608 - operator diagnostic text, not SQL
+                "'quickscale update --acknowledge-contract-vintage' to "
+                "publish the recorded module set with this gap outstanding "
+                f"(status keeps naming it), or {manual}"
+            )
+            if module_failures:
+                guidance += (
+                    " Failures naming targets under modules/ belong to "
+                    "the sealed candidate: publish a corrected sealed "
+                    "candidate upstream and re-seal it rather than "
+                    "editing the pulled tree locally."
+                )
+        raise click.ClickException(
+            f"{error.message}\n{guidance}"  # noqa: S608 - operator diagnostic text, not SQL
+        ) from error
+
+
 def _finalize_update_set(
     project_path: Path,
     state: Any,
@@ -307,6 +430,12 @@ def _finalize_update_set(
     if not _facade()._regenerate_update_wiring(project_path, state):
         return _UpdateOutcome([], [target.name for target in targets], False, True)
     _record_update_outputs(project_path, state, targets)
+    _enforce_finalize_adoption_gate(
+        project_path,
+        state,
+        confirm_contract_adoption=confirm_contract_adoption,
+        acknowledge_contract_vintage=acknowledge_contract_vintage,
+    )
 
     adoption = _finalize_contract_adoption(
         project_path, state, confirm_contract_adoption, acknowledge_contract_vintage

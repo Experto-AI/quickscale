@@ -22,6 +22,7 @@ versions and commit SHAs, and the single set commit are asserted exactly.
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 from unittest.mock import patch
@@ -43,7 +44,9 @@ from quickscale_cli.commands import _module_update
 from quickscale_cli.commands import _module_update_seal as _seal_module
 from quickscale_cli.commands._module_update import update
 from quickscale_cli.commands._module_update_journal import _update_journal_path
+from quickscale_cli.commands import _module_update_io as _update_io
 from quickscale_cli.commands._module_update_io import (
+    _record_managed_wiring_hashes,
     _regenerate_and_record_managed_wiring,
 )
 
@@ -427,6 +430,327 @@ def test_sealed_update_delivers_candidate_to_each_migrated_shape(
     for relative, before in sentinels_before.items():
         assert (project / relative).read_bytes() == before, relative
 
+    assert _update_journal_path(project).exists() is False
+    assert _git(project, "status", "--porcelain") == ""
+    messages = _git(project, "log", "--pretty=%s").splitlines()
+    assert messages.count("chore(modules): update installed modules") == 1
+
+
+def _regen_with_real_capture(
+    project_path: Path, package: str, state
+) -> tuple[bool, str]:
+    """Stub regeneration itself but run the real managed-hash capture.
+
+    The synthetic module trees carry minimal manifests regeneration
+    cannot validate, so the delivery test stubs the whole seam; here the
+    capture that regeneration drives — the managed-file and region hash
+    records — runs for real, which is the part a repeat update must
+    prove byte-identical.
+    """
+    _record_managed_wiring_hashes(state, project_path, package)
+    return True, "regenerated"
+
+
+def _invoke_sealed_update(project: Path, remote: Path, regen=None):
+    """Run one sealed update with real hash capture (see the capture stub)."""
+    with (
+        patch.object(_module_update, "_MODULE_UPDATE_REMOTE", str(remote)),
+        patch(
+            "quickscale_cli.commands._module_embed._sync_module_dependencies",
+            return_value=True,
+        ),
+        patch(
+            "quickscale_cli.commands._module_update_io."
+            "_regenerate_and_record_managed_wiring",
+            side_effect=regen or _regen_with_real_capture,
+        ),
+        patch("click.confirm", return_value=True),
+    ):
+        return CliRunner().invoke(
+            update,
+            ["--no-preview", "--yes", "--acknowledge-contract-vintage"],
+        )
+
+
+def _drop_adopted_steps(project: Path, dropped: set[str]) -> None:
+    """Remove adopted tokens from the baseline state and commit the drop."""
+    state_path = project / ".quickscale" / "state.yml"
+    document = yaml.safe_load(state_path.read_text())
+    adopted = document["project"]["adopted_contract_steps"]
+    document["project"]["adopted_contract_steps"] = [
+        step_id for step_id in adopted if step_id not in dropped
+    ]
+    state_path.write_text(yaml.safe_dump(document, sort_keys=False))
+    _git(project, "add", "-A", "--", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "drop adopted baseline steps")
+
+
+@pytest.mark.parametrize(
+    "shape,package,modules",
+    [
+        ("listings", "bapapp", _LISTINGS_SHAPE),
+        ("blog", "expertoapp", _BLOG_SHAPE),
+    ],
+    ids=["listings-shape", "blog-shape"],
+)
+def test_manual_recovery_after_real_pull_reaches_completion(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    shape: str,
+    package: str,
+    modules: tuple[str, ...],
+) -> None:
+    """The printed manual recovery works after a real pull, guards enabled.
+
+    A credited kit lockstep step with disjoint core/UI pins refuses at
+    locked publication after the sealed pull has landed; following the
+    refusal's manual sequence (reset to the journal baseline, restore
+    the pulled trees, drop journal and staging before committing the
+    pin fix) reaches completion on a fresh update.
+    """
+    remote, initials, _targets = _write_split_remote(tmp_path, modules)
+    project, sentinels_before = _write_migrated_fixture(
+        tmp_path,
+        shape=shape,
+        package=package,
+        modules=modules,
+        remote=remote,
+        initials=initials,
+    )
+    pyproject = project / "pyproject.toml"
+    # A tracked baseline lockfile the attempt replaces, and a pre-existing
+    # ignored .env the attempt must never be instructed to delete.
+    (project / "poetry.lock").write_text("# baseline lock\n")
+    (project / ".env").write_text("QS_SECRET=keep-me\n")
+    (project / ".gitignore").write_text((project / ".gitignore").read_text() + ".env\n")
+    _git(project, "add", "-A", "--", "poetry.lock", ".gitignore")
+    _git(project, "commit", "-qm", "baseline lock and ignored env")
+    pyproject.write_text(pyproject.read_text() + 'quickscale-ui = ">=0.92.0,<0.93.0"\n')
+    _git(project, "add", "-A", "--", "pyproject.toml")
+    _git(project, "commit", "-qm", "disjoint ui pin")
+    state_path = project / ".quickscale" / "state.yml"
+    document = yaml.safe_load(state_path.read_text())
+    document["project"]["adopted_contract_steps"].append("ui-kit-lockstep-adoption")
+    state_path.write_text(yaml.safe_dump(document, sort_keys=False))
+    _git(project, "add", "-A", "--", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "credit kit lockstep step")
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(_seal_module, "_preflight_update_seals", _REAL_PREFLIGHT)
+    monkeypatch.setattr(_seal_module, "_remote_trees", _REAL_REMOTE_TREES)
+    monkeypatch.setattr(
+        "quickscale_core.utils.git_tags.resolve_remote_tag",
+        _REAL_RESOLVE_REMOTE_TAG,
+    )
+    monkeypatch.setattr(
+        _module_update, "_missing_required_module_error", _REAL_MISSING_REQUIRED
+    )
+    # The refused attempt publishes distinct lockfile bytes and rewrites
+    # the pre-existing ignored .env (as real wiring publication does),
+    # so recovery must restore the tracked lock and preserve the .env.
+    monkeypatch.setattr(
+        _update_io,
+        "_prepare_update_lockfile",
+        lambda *args, **kwargs: (True, b"attempt lockfile bytes\n"),
+    )
+
+    def _regen_rewriting_env(project_path: Path, package: str, state):
+        env = project_path / ".env"
+        env.write_text(env.read_text() + "# placeholder added by wiring\n")
+        return _regen_with_real_capture(project_path, package, state)
+
+    result = _invoke_sealed_update(project, remote, regen=_regen_rewriting_env)
+
+    assert result.exit_code == 1, result.output
+    assert "ui-kit-lockstep-adoption" in result.output
+    assert (project / "poetry.lock").read_bytes() == b"attempt lockfile bytes\n"
+    assert "poetry.lock" in _git(project, "status", "--porcelain")
+    assert (project / ".env").read_text() == (
+        "QS_SECRET=keep-me\n# placeholder added by wiring\n"
+    )
+    assert "--acknowledge-contract-vintage' to publish" not in result.output
+    assert "same options as the refused run" in result.output
+    assert "git reset --mixed <pre_update_head>" in result.output
+    assert _update_journal_path(project).exists()
+    # The real pull landed ahead of the unpublished baseline provenance.
+    assert (project / _PREFIX / modules[0] / "pulled.py").read_text() == (
+        _CANDIDATE_CONTENT
+    )
+    state_before_recovery = StateManager(project).load()
+    assert state_before_recovery is not None
+    assert state_before_recovery.modules[modules[0]].version == _BASELINE_VERSION
+    assert "preserve pre-existing ignored files such as .env" in result.output
+    # Operator sequence from the refusal: reset to the journal baseline,
+    # restore every tracked file, drop journal and staging, then commit
+    # only the overlapping pin fix and re-run with the original options.
+    journal_doc = yaml.safe_load(
+        (project / ".quickscale" / "update-journal.yml").read_text()
+    )
+    pre = journal_doc["pre_update_head"]
+    _git(project, "reset", "--mixed", pre)
+    _git(project, "restore", "--staged", "--worktree", "--", ".")
+    (project / ".quickscale" / "update-journal.yml").unlink()
+    shutil.rmtree(project / ".quickscale" / "update-staging", ignore_errors=True)
+    pyproject.write_text(
+        '[tool.poetry.dependencies]\npython = "^3.14"\n'
+        'quickscale-core = ">=0.91.0,<0.92.0"\n'
+        'quickscale-ui = ">=0.91.0,<0.92.0"\n'
+    )
+    _git(project, "add", "-A", "--", "pyproject.toml")
+    _git(project, "commit", "-qm", "operator recovery")
+    assert (project / "poetry.lock").read_text() == "# baseline lock\n"
+    assert (project / ".env").read_text() == (
+        "QS_SECRET=keep-me\n# placeholder added by wiring\n"
+    )
+    assert _git(project, "status", "--porcelain") == ""
+
+    recovered = _invoke_sealed_update(project, remote)
+
+    assert recovered.exit_code == 0, recovered.output
+    final_state = StateManager(project).load()
+    assert final_state is not None
+    for name in modules:
+        assert final_state.modules[name].version == CORE_VERSION, name
+        assert (project / _PREFIX / name / "pulled.py").read_text() == (
+            _CANDIDATE_CONTENT
+        ), name
+    for relative, before in sentinels_before.items():
+        assert (project / relative).read_bytes() == before, relative
+    assert (project / ".env").read_text() == (
+        "QS_SECRET=keep-me\n# placeholder added by wiring\n"
+    )
+    assert (project / "poetry.lock").read_bytes() == b"attempt lockfile bytes\n"
+    assert _update_journal_path(project).exists() is False
+    assert _git(project, "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize(
+    "shape,package,modules",
+    [
+        ("listings", "bapapp", _LISTINGS_SHAPE),
+        ("blog", "expertoapp", _BLOG_SHAPE),
+    ],
+    ids=["listings-shape", "blog-shape"],
+)
+@pytest.mark.parametrize(
+    "variant",
+    ["contiguous-gap", "new-membership"],
+    ids=["contiguous-gap", "new-membership"],
+)
+def test_repeat_update_converges_byte_identical_on_each_migrated_shape(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    shape: str,
+    package: str,
+    modules: tuple[str, ...],
+    variant: str,
+) -> None:
+    """A repeat sealed update leaves both shapes byte-identical.
+
+    The contiguous-gap fixture drops one middle adopted step and the
+    new-membership fixture drops one installed module's vintage credit;
+    the first update re-derives the applicable installed set at locked
+    publication, and the second must change no state byte, sentinel or
+    commit.
+    """
+    remote, initials, _targets = _write_split_remote(tmp_path, modules)
+    project, sentinels_before = _write_migrated_fixture(
+        tmp_path,
+        shape=shape,
+        package=package,
+        modules=modules,
+        remote=remote,
+        initials=initials,
+    )
+    # Seed one marker-paired managed region so the real capture records a
+    # region record whose timestamp a repeat must also preserve.
+    (project / "Makefile").write_text(
+        "# QuickScale module make targets (managed)\n"
+        "QS := seeded\n"
+        "# End QuickScale module make targets\n"
+    )
+    _git(project, "add", "-A", "--", "Makefile")
+    _git(project, "commit", "-qm", "seed managed region")
+    baseline = yaml.safe_load((project / ".quickscale" / "state.yml").read_text())
+    adopted = baseline["project"]["adopted_contract_steps"]
+    if variant == "contiguous-gap":
+        dropped = {adopted[len(adopted) // 2]}
+    else:
+        declaration = load_project_contract_vintage()
+        cap = parse_version_tuple(_BASELINE_VERSION)
+        dropped = {
+            vintage.id
+            for vintage in declaration.module_vintages
+            if vintage.module == "orgs"
+            and vintage.id
+            and parse_version_tuple(vintage.minimum) <= cap
+            and vintage.id in adopted
+        }
+        assert dropped
+        # Seed the scalar completed for the prior membership: dropping the
+        # vintage credit makes the derivation incomplete, and the stored
+        # scalar must survive that membership change, never lower.
+        membership_path = project / ".quickscale" / "state.yml"
+        membership_doc = yaml.safe_load(membership_path.read_text())
+        membership_doc["project"]["contract_version"] = _BASELINE_VERSION
+        membership_path.write_text(yaml.safe_dump(membership_doc, sort_keys=False))
+    _drop_adopted_steps(project, dropped)
+
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(_seal_module, "_preflight_update_seals", _REAL_PREFLIGHT)
+    monkeypatch.setattr(_seal_module, "_remote_trees", _REAL_REMOTE_TREES)
+    monkeypatch.setattr(
+        "quickscale_core.utils.git_tags.resolve_remote_tag",
+        _REAL_RESOLVE_REMOTE_TAG,
+    )
+    monkeypatch.setattr(
+        _module_update,
+        "_missing_required_module_error",
+        _REAL_MISSING_REQUIRED,
+    )
+
+    first = _invoke_sealed_update(project, remote)
+    assert first.exit_code == 0, first.output
+    state_after_first = (project / ".quickscale" / "state.yml").read_bytes()
+    first_document = yaml.safe_load(state_after_first)
+    assert any(
+        record.get("path") == "Makefile"
+        for record in (first_document.get("managed_regions") or [])
+    )
+    # Each variant's dropped obligation stays uncredited after the first
+    # update: the gap stops the derived scalar at the last complete
+    # release below it, while the membership variant's stored scalar —
+    # seeded complete for the prior membership — survives even though
+    # the derivation with the uncredited vintage is now incomplete.
+    adopted_after_first = set(
+        first_document["project"].get("adopted_contract_steps") or []
+    )
+    declaration = load_project_contract_vintage()
+    key_by_id = {step.id: step.version_key for step in declaration.steps if step.id}
+    key_by_id.update(
+        {
+            vintage.id: vintage.version_key
+            for vintage in declaration.module_vintages
+            if vintage.id
+        }
+    )
+    dropped_keys = {key_by_id[d] for d in dropped if key_by_id.get(d)}
+    assert dropped_keys
+    assert not (dropped & adopted_after_first)
+    assert not (dropped_keys & adopted_after_first)
+    assert first_document["project"].get("project_contract") == "0.90.0"
+    if variant == "contiguous-gap":
+        assert first_document["project"].get("contract_version") == "0.89.0"
+    else:
+        assert first_document["project"].get("contract_version") == _BASELINE_VERSION
+    for relative, before in sentinels_before.items():
+        assert (project / relative).read_bytes() == before, relative
+
+    second = _invoke_sealed_update(project, remote)
+    assert second.exit_code == 0, second.output
+
+    assert (project / ".quickscale" / "state.yml").read_bytes() == state_after_first
+    for relative, before in sentinels_before.items():
+        assert (project / relative).read_bytes() == before, relative
     assert _update_journal_path(project).exists() is False
     assert _git(project, "status", "--porcelain") == ""
     messages = _git(project, "log", "--pretty=%s").splitlines()

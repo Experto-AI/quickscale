@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 from collections.abc import Iterable
 from pathlib import Path
@@ -12,6 +13,7 @@ from unittest.mock import Mock
 
 import click
 import pytest
+import yaml
 from click.testing import CliRunner
 
 from test_contract_vintage_enforcement import (
@@ -504,15 +506,25 @@ def test_plain_update_does_not_record_successor_when_sync_leaves_pin_missing(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
-    """The post-sync check decides recording; a failed deferral stays out."""
+    """The post-sync recorded check decides publication.
+
+    A pin the pending sync leaves missing breaks recorded package
+    proofs, so the plain update rejects the stale finalization before
+    the state write: the successor stays unrecorded and the baseline
+    state, journal included, is kept for the retry.
+    """
     project = _project(tmp_path)
     _baseline_state(project)
     _without_root_ui_pin(project)
     _git_commit_baseline(project)
+    state_before = (project / ".quickscale" / "state.yml").read_bytes()
 
     result, calls = _run_plain_update(project, monkeypatch, sync_adds_pin=False)
 
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 1, result.output
+    assert "quickscale-ui" in result.output
+    assert (project / ".quickscale" / "state.yml").read_bytes() == state_before
+    assert (project / ".quickscale" / "update-journal.yml").exists()
     assert calls == ["sync"]
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
@@ -520,6 +532,90 @@ def test_plain_update_does_not_record_successor_when_sync_leaves_pin_missing(
     assert set(_OLD_IDS) <= adopted
     _assert_kit_absent(adopted)
     assert reloaded.project.project_contract == "0.90.0"
+
+
+def test_plain_update_refusal_names_a_working_recovery_path(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """The prescribed manual path recovers directly from the first refusal.
+
+    Commit the tracked fix, remove the journal and the interrupted
+    transaction's staging directory, then a fresh update records the
+    successor — no intervening retry, which would clear the stage as a
+    side effect and mask a missing staging instruction.
+    """
+    project = _project(tmp_path)
+    _baseline_state(project)
+    _without_root_ui_pin(project)
+    _git_commit_baseline(project)
+
+    refused, calls = _run_plain_update(project, monkeypatch, sync_adds_pin=False)
+
+    assert refused.exit_code == 1, refused.output
+    assert "--acknowledge-contract-vintage" in refused.output
+    assert "git reset --mixed <pre_update_head>" in refused.output
+    assert "restore --staged --worktree -- ." in refused.output
+    assert "preserve pre-existing ignored files such as .env" in refused.output
+    assert ".quickscale/update-staging/" in refused.output
+    assert (project / ".quickscale" / "update-staging").is_dir()
+    assert calls == ["sync"]
+
+    # Guidance order: reset and restore tracked files to the journal
+    # baseline, drop the journal and stage before committing, so the
+    # commit cannot sweep the untracked journal into git history.
+    journal_doc = yaml.safe_load(
+        (project / ".quickscale" / "update-journal.yml").read_text()
+    )
+    subprocess.run(
+        ["git", "reset", "--mixed", journal_doc["pre_update_head"]],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    subprocess.run(
+        ["git", "restore", "--staged", "--worktree", "--", "."],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    _add_root_ui_pin(project)
+    (project / ".quickscale" / "update-journal.yml").unlink()
+    shutil.rmtree(project / ".quickscale" / "update-staging")
+    _git_commit_baseline(project)
+    recovered, calls = _run_plain_update(project, monkeypatch, sync_adds_pin=False)
+
+    assert recovered.exit_code == 0, recovered.output
+    assert calls == ["sync"]
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    assert reloaded.project.project_contract == "0.91.0"
+    adopted = set(reloaded.project.adopted_contract_steps or ())
+    assert set(_OLD_IDS) <= adopted
+    assert set(_NEW_TOKENS) <= adopted
+
+
+def test_plain_retry_over_an_uncommitted_tracked_fix_refuses(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """Resume ownership refuses the tracked repair the shared text suggests."""
+    project = _project(tmp_path)
+    _baseline_state(project)
+    _without_root_ui_pin(project)
+    _git_commit_baseline(project)
+
+    refused, _calls = _run_plain_update(project, monkeypatch, sync_adds_pin=False)
+    assert refused.exit_code == 1, refused.output
+
+    _add_root_ui_pin(project)
+    blocked, _calls = _run_plain_update(project, monkeypatch, sync_adds_pin=False)
+    assert blocked.exit_code == 1, blocked.output
+    assert "Uncommitted changes block the interrupted update's resume" in (
+        blocked.output
+    )
 
 
 def test_plain_no_delta_apply_refuses_a_missing_root_pin_with_a_diagnostic(

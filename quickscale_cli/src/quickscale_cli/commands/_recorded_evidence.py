@@ -26,6 +26,29 @@ from quickscale_core.contracts.adoption_verification import (
 import quickscale_core.project_state_manager as _project_state_manager
 
 
+class _RecordedEvidenceError(click.ClickException):
+    """A recorded-evidence refusal carrying its lockstep failures.
+
+    Callers whose recovery guidance depends on whether acknowledgement
+    can bypass the gap (the update finalize gate) read
+    ``lockstep_failures``: recorded lockstep refusals apply under every
+    posture, while content and package gaps keep the acknowledgement
+    bypass.  The message is the shared adopted-failure report, so every
+    existing surface prints it unchanged.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        lockstep_failures: tuple[Any, ...] = (),
+        failures: tuple[Any, ...] = (),
+    ) -> None:
+        super().__init__(message)
+        self.lockstep_failures = lockstep_failures
+        self.failures = failures
+
+
 def _context_confirms_contract_adoption(ctx: Any) -> bool:
     """Return the adoption flag only when it is a real bool.
 
@@ -64,6 +87,24 @@ def _enforce_recorded_adoption_content(
     state = _project_state_manager.ProjectStateManager(output_path).load_state()
     if state is None:
         return
+    _enforce_recorded_adoption_content_for_state(
+        state, output_path, lockstep_only=lockstep_only
+    )
+
+
+def _enforce_recorded_adoption_content_for_state(
+    state: Any, project_path: Path, *, lockstep_only: bool = False
+) -> None:
+    """Refuse recorded evidence *state* no longer proves, for *project_path*.
+
+    The state-based core of :func:`_enforce_recorded_adoption_content` for
+    callers that already hold the candidate state (the module update
+    finalize): the same window, credit and recorder judges, without
+    reloading the on-disk state the candidate is about to replace.
+    """
+    if state is None:
+        return
+    output_path = project_path
     full_steps = _contract_vintage_support.load_declared_project_steps()
     window_steps = _contract_vintage_support.adoption_window_steps(full_steps, state)
     if not window_steps:
@@ -82,24 +123,26 @@ def _enforce_recorded_adoption_content(
         _unadopted_failures, adopted_failures = confirmed_content_failures(
             window_steps, resolved, output_path
         )
-    failures: tuple[Any, ...] = tuple(adopted_failures)
-    # The recorder's separate recorded lockstep proof (pin overlap) is not
-    # rerun by the content readers above; recheck it here, after the
-    # dependency sync had its chance to repair the declared pins.
-    failures += recorded_lockstep_failures(
+    lockstep_failures = recorded_lockstep_failures(
         window_steps,
         output_path,
         package=state.project.package,
         installed_modules=state.modules,
         adopted_steps=credited,
     )
+    # The recorder's separate recorded lockstep proof (pin overlap) is not
+    # rerun by the content readers above; recheck it here, after the
+    # dependency sync had its chance to repair the declared pins.
+    failures: tuple[Any, ...] = tuple(adopted_failures) + tuple(lockstep_failures)
     if not lockstep_only and not lock_absent_by_skip(output_path):
         failures += recorded_package_proof_failures(
             window_steps, output_path, adopted_steps=credited
         )
     if failures:
-        raise click.ClickException(
-            _contract_vintage_support._format_adopted_check_failures(failures)
+        raise _RecordedEvidenceError(
+            _contract_vintage_support._format_adopted_check_failures(failures),
+            lockstep_failures=tuple(lockstep_failures),
+            failures=tuple(failures),
         )
 
 

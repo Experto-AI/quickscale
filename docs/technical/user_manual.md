@@ -375,11 +375,25 @@ completion scalar covers it (`quickscale status` still lists them in the all-ste
 `--confirm-contract-adoption` lets a command proceed for that invocation while an unrecorded manual
 check still fails: it records only the steps whose check passes, leaves every failing unrecorded
 step unrecorded, and names each failing target. A recorded step whose applicable witness or pin
-proof no longer verifies still stops the command before destructive effects; confirmation never
-records over it. `--acknowledge-contract-vintage` also proceeds for that invocation at or
+proof no longer verifies still stops `quickscale apply` before destructive effects; confirmation never
+records over it. In `quickscale update` the same recorded recheck runs at locked publication,
+after the pulls, dependency sync, lockfile refresh and wiring regeneration have written their
+targets and before the single state write: the module trees and tracked outputs can already have
+changed while `.quickscale/state.yml` keeps the baseline provenance and the update journal stays
+pending (blocking apply, deploy and remove) until the recorded set resumes or the operator
+reconciles manually as the refusal prints. `--acknowledge-contract-vintage` also proceeds for that invocation at or
 after the floor (below the floor it stops with the floor instruction above), but it
 asserts nothing about the ledger: the command still records only the steps its automatic path can
-prove, and a recorded step whose lockstep pin proof fails still stops apply. Neither flag records
+prove, and a recorded step whose lockstep pin proof fails still stops apply, and stops
+`quickscale update` from publishing state on any posture: acknowledgement offers no resume past a
+lockstep refusal, only the manual recovery the refusal prints (reset to the journal's pre-update
+commit, restore every tracked file to that baseline, remove only files the attempt itself
+created that the baseline lacks while preserving pre-existing ignored files such as `.env`,
+drop the journal and staging, commit the fix, then re-run update with the original
+options). A failure naming a target under `modules/<name>/` is a sealed-candidate failure, not a
+local repair: correct and re-seal the candidate upstream (recreate the seal tag before
+publication; ship a new version after the candidate version has published) instead of editing
+the pulled tree, which the next update refuses as drift. Neither flag records
 a step the project does not carry. A check may name several targets,
 and the step passes only while every target verifies. A check that declares `requires_modules` applies only
 while every named module is installed and is re-verified even after its step is recorded; the

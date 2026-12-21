@@ -3344,7 +3344,7 @@ def test_update_finalize_reports_an_installed_version_mismatch(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Lock-only update progress reports the mismatch instead of recording."""
+    """An acknowledged lock-only update reports the mismatch instead of recording."""
     project = tmp_path / "example"
     project.mkdir()
     _write_lockstep_pins(project)
@@ -3374,7 +3374,11 @@ def test_update_finalize_reports_an_installed_version_mismatch(
 
     _seed_finalize_journal(project)
     outcome = _module_update._finalize_update_set(
-        project, state, [], confirm_contract_adoption=False
+        project,
+        state,
+        [],
+        confirm_contract_adoption=False,
+        acknowledge_contract_vintage=True,
     )
 
     assert outcome.failed_modules == []

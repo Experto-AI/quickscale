@@ -2,14 +2,34 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
 from pathlib import Path
 
+import click
+import pytest
+
+from quickscale_cli.commands import _module_update
 from quickscale_cli.commands import _module_update_finalize as _module_update_finalize
+from quickscale_cli.commands import _module_update_io as _module_update_io
 from quickscale_cli.commands import _module_update_journal as journal
 from quickscale_cli.commands import _module_update_ownership as ownership
+from quickscale_cli.commands import contract_vintage as _contract_vintage
+import quickscale_cli.commands._contract_vintage_support as _vintage_support
+from quickscale_core.manifest import (
+    ContentCheckTarget,
+    ContractContentCheck,
+    ProjectContractStep,
+)
+from quickscale_core.project_state_manager import ProjectStateManager
+from quickscale_core.schema.state_schema import (
+    ModuleState,
+    ProjectState,
+    QuickScaleState,
+    StateManager,
+)
 
 _PREFIX = "modules/backups"
 _PATH_DEPENDENCY = 'quickscale-core = {path = "../../quickscale_core"}'
@@ -882,3 +902,308 @@ def test_region_restore_refuses_a_staged_file_missing_from_the_worktree(
     makefile.unlink()
 
     assert ownership._region_restore_safe(project, "Makefile") is False
+
+
+def _fixture_package_step() -> ProjectContractStep:
+    return ProjectContractStep(
+        id="fixture-package",
+        minimum="0.89.0",
+        title="Temporary package step",
+        step_class="package",
+        manual_adoption_steps=["Update the QuickScale dependency to this release."],
+        package_minimum="0.90.0",
+    )
+
+
+def _write_pin_state(
+    project: Path, *, pin: str, version: str, ui_pin: str | None = None
+) -> None:
+    """Write the root pins, lock entries and fake interpreter the proof reads."""
+    (project / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'python = ">=3.14,<3.15"\n'
+        f'quickscale-core = "{pin}"\n'
+        f'quickscale-ui = "{ui_pin or pin}"\n',
+        encoding="utf-8",
+    )
+    (project / "poetry.lock").write_text(
+        "".join(
+            f'[[package]]\nname = "{name}"\nversion = "{version}"\n'
+            for name in ("quickscale-core", "quickscale-ui")
+        ),
+        encoding="utf-8",
+    )
+    bin_dir = project / ".venv" / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    script = bin_dir / "python"
+    payload = json.dumps({"quickscale-core": version, "quickscale-ui": version})
+    script.write_text(f"#!/bin/sh\nprintf \"%s\\n\" '{payload}'\n", encoding="utf-8")
+    script.chmod(0o755)
+
+
+def _finalize_scenario(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    satisfying: bool,
+    step: ProjectContractStep | None = None,
+    pin: str | None = None,
+    ui_pin: str | None = None,
+    version: str | None = None,
+) -> tuple[Path, str, journal._ModuleUpdateTarget]:
+    """A recorded step at the finalize seam, its pin proof either way."""
+    project, _module, shas = _project_with_module(
+        tmp_path, pulled="# old content\n", core_dependency=_PATH_DEPENDENCY
+    )
+    _write_pin_state(
+        project,
+        pin=pin or (">=0.90.0,<0.91.0" if satisfying else ">=0.89.0,<0.90.0"),
+        ui_pin=ui_pin,
+        version=version or ("0.90.0" if satisfying else "0.89.0"),
+    )
+    chosen_step = step or _fixture_package_step()
+    state = QuickScaleState(
+        version="1",
+        project=ProjectState(
+            slug="project",
+            package="project",
+            theme="showcase_react",
+            project_contract="0.89.0",
+            adopted_contract_steps=[chosen_step.id],
+        ),
+        modules={
+            "backups": ModuleState(
+                name="backups",
+                version="0.89.0",
+                commit_sha=shas["baseline"],
+                prefix=_PREFIX,
+                branch="splits/backups-module",
+                installed_at="2026-01-01T00:00:00",
+            )
+        },
+    )
+    StateManager(project).save(state)
+    _git(project, "add", "-A", "--", "pyproject.toml", "poetry.lock", ".quickscale")
+    _git(project, "commit", "-qm", "pin baseline")
+    head = _git(project, "rev-parse", "HEAD")
+    target = journal._ModuleUpdateTarget(
+        "backups", "0.91.0", "splits/backups-module", shas["target"]
+    )
+    journal._write_update_journal(project, pre_update_head=head, targets=(target,))
+
+    monkeypatch.setattr(
+        _contract_vintage, "load_declared_project_steps", lambda: (chosen_step,)
+    )
+    monkeypatch.setattr(
+        _vintage_support, "load_declared_project_steps", lambda: (chosen_step,)
+    )
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_embed._sync_module_dependencies",
+        lambda *args, **kwargs: True,
+    )
+    monkeypatch.setattr(
+        _module_update_io,
+        "_prepare_update_lockfile",
+        lambda *args, **kwargs: (True, b"lock\n"),
+    )
+    monkeypatch.setattr(
+        _module_update_io, "_publish_update_bytes", lambda *args, **kwargs: None
+    )
+    monkeypatch.setattr(
+        _module_update, "_regenerate_update_wiring", lambda *a, **k: True
+    )
+    monkeypatch.setattr(
+        _module_update_io, "_commit_module_update_set", lambda *a, **k: None
+    )
+    return project, head, target
+
+
+def test_finalize_rejects_a_stale_recorded_package_proof(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A plain finalize refuses before publication when a recorded proof broke.
+
+    The dependency sync left the root pin below the recorded package
+    step's floor, so the locked publication must not advance the module
+    versions or clear the journal over the stale target.
+    """
+    project, head, target = _finalize_scenario(tmp_path, monkeypatch, satisfying=False)
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    state_before = (project / ".quickscale" / "state.yml").read_bytes()
+
+    with pytest.raises(click.ClickException, match="fixture-package"):
+        _module_update_finalize._finalize_update_set(
+            project, state, [target], confirm_contract_adoption=False
+        )
+
+    assert (project / ".quickscale" / "state.yml").read_bytes() == state_before
+    assert journal._update_journal_path(project).exists()
+    assert _git(project, "rev-parse", "HEAD") == head
+
+
+def test_finalize_publishes_when_the_recorded_package_proof_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same recorded step publishes once its pin proof holds."""
+    project, _head, target = _finalize_scenario(tmp_path, monkeypatch, satisfying=True)
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+
+    outcome = _module_update_finalize._finalize_update_set(
+        project, state, [target], confirm_contract_adoption=False
+    )
+
+    assert outcome.failed_modules == []
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    assert reloaded.modules["backups"].version == "0.91.0"
+    assert reloaded.modules["backups"].commit_sha == target.commit_sha
+
+
+def test_finalize_acknowledgement_bypasses_a_stale_recorded_package_proof(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Acknowledgement keeps its bypass for package gaps at publication."""
+    project, _head, target = _finalize_scenario(tmp_path, monkeypatch, satisfying=False)
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+
+    outcome = _module_update_finalize._finalize_update_set(
+        project,
+        state,
+        [target],
+        confirm_contract_adoption=False,
+        acknowledge_contract_vintage=True,
+    )
+
+    assert outcome.failed_modules == []
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    assert reloaded.modules["backups"].version == "0.91.0"
+
+
+def _fixture_lockstep_step() -> ProjectContractStep:
+    return ProjectContractStep(
+        id="fixture-lockstep",
+        minimum="0.89.0",
+        title="Temporary lockstep step",
+        step_class="manual",
+        manual_adoption_steps=["Keep the UI pin in lockstep with core."],
+        content_check=ContractContentCheck(
+            targets=(
+                ContentCheckTarget(
+                    path="pyproject.toml", toml_lockstep_dependency="quickscale-ui"
+                ),
+            )
+        ),
+    )
+
+
+def test_finalize_lockstep_refusal_offers_no_acknowledged_resume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A recorded lockstep gap is not bypassable, so guidance omits that offer.
+
+    The core and UI pins no longer admit a shared version, so both the
+    plain and the acknowledged finalize refuse; neither diagnostic may
+    prescribe the acknowledged retry that would refuse again.
+    """
+    project, head, target = _finalize_scenario(
+        tmp_path,
+        monkeypatch,
+        satisfying=False,
+        step=_fixture_lockstep_step(),
+        pin=">=0.91.0,<0.92.0",
+        ui_pin=">=0.90.0,<0.91.0",
+        version="0.91.0",
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    state_before = (project / ".quickscale" / "state.yml").read_bytes()
+
+    with pytest.raises(click.ClickException) as plain:
+        _module_update_finalize._finalize_update_set(
+            project, state, [target], confirm_contract_adoption=False
+        )
+    plain_message = plain.value.format_message()
+    assert "fixture-lockstep" in plain_message
+    assert "--acknowledge-contract-vintage" not in plain_message
+    assert "git reset --mixed <pre_update_head>" in plain_message
+    assert "preserve pre-existing ignored files such as .env" in plain_message
+    assert ".quickscale/update-staging/" in plain_message
+
+    with pytest.raises(click.ClickException) as acknowledged:
+        _module_update_finalize._finalize_update_set(
+            project,
+            state,
+            [target],
+            confirm_contract_adoption=False,
+            acknowledge_contract_vintage=True,
+        )
+    assert "--acknowledge-contract-vintage" not in acknowledged.value.format_message()
+
+    assert (project / ".quickscale" / "state.yml").read_bytes() == state_before
+    assert journal._update_journal_path(project).exists()
+    assert _git(project, "rev-parse", "HEAD") == head
+
+
+def _fixture_module_step() -> ProjectContractStep:
+    return ProjectContractStep(
+        id="fixture-module-witness",
+        minimum="0.89.0",
+        title="Temporary module witness step",
+        step_class="manual",
+        manual_adoption_steps=["Adopt the module source marker."],
+        content_check=ContractContentCheck(
+            targets=(
+                ContentCheckTarget(
+                    path="modules/backups/services.py", contains="fixed marker"
+                ),
+            )
+        ),
+    )
+
+
+def test_finalize_module_witness_refusal_directs_to_sealed_candidate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A sealed-module witness gap is not a local tracked fix.
+
+    Editing and committing the pulled module tree would be drift the
+    next update refuses, so the plain diagnostic directs the correction
+    to a re-sealed candidate; an acknowledged resume still publishes
+    the recorded set with the content gap outstanding.
+    """
+    project, _head, target = _finalize_scenario(
+        tmp_path,
+        monkeypatch,
+        satisfying=True,
+        step=_fixture_module_step(),
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    state_before = (project / ".quickscale" / "state.yml").read_bytes()
+
+    with pytest.raises(click.ClickException) as plain:
+        _module_update_finalize._finalize_update_set(
+            project, state, [target], confirm_contract_adoption=False
+        )
+    message = plain.value.format_message()
+    assert "fixture-module-witness" in message
+    assert "sealed candidate" in message
+    assert "commit the tracked fix" not in message
+    assert (project / ".quickscale" / "state.yml").read_bytes() == state_before
+
+    outcome = _module_update_finalize._finalize_update_set(
+        project,
+        state,
+        [target],
+        confirm_contract_adoption=False,
+        acknowledge_contract_vintage=True,
+    )
+
+    assert outcome.failed_modules == []
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    assert reloaded.modules["backups"].version == "0.91.0"

@@ -214,6 +214,11 @@ def record_managed_region_hashes(
             region=region.title,
             hash=_region_body_digest(body),
         )
+        prior = managed_regions.get(record.key)
+        if prior is not None and prior.hash == record.hash:
+            # Unchanged body: keep the prior record (and its timestamp) so a
+            # repeat capture over unchanged wiring is byte-identical.
+            record = prior
         fresh[record.key] = record
     managed_regions.clear()
     managed_regions.update(fresh)
@@ -361,6 +366,11 @@ def record_managed_file_hashes(
     prune_stale_managed_output_records(managed_files, project_path, package_name)
     prune_retired_managed_records(managed_files)
     for path, digest in hashes.items():
+        prior = managed_files.get(path)
+        if prior is not None and prior.hash == digest:
+            # Unchanged content: keep the prior record (and its timestamp)
+            # so a repeat capture over unchanged wiring is byte-identical.
+            continue
         managed_files[path] = ManagedFileRecord(path=path, hash=digest)
     if managed_regions is not None:
         record_managed_region_hashes(managed_regions, project_path)

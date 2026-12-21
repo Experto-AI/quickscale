@@ -145,6 +145,11 @@ def _capture_managed_file_hashes_after_apply(
         return _project_state_hashes.compute_file_hashes(path, paths)
 
     def _record_hash(path_str: str, digest: str) -> None:
+        prior = state.managed_files.get(path_str)
+        if prior is not None and prior.hash == digest:
+            # Unchanged content: keep the prior record (and its timestamp)
+            # so a repeat capture over unchanged wiring is byte-identical.
+            return
         state.managed_files[path_str] = _state_schema.ManagedFileRecord(
             path=path_str, hash=digest
         )
