@@ -265,15 +265,15 @@ Track 1: — ► QST63 → QST82 … QST71 ► QST72
 Track 2: — ► QST80 → QST47 … QST111 ► QST74
 Track 3: — ► QST52 → QST102 … QST106 ► QST73
 Track 4: — ► QST79 → QST101 … QST99 ► QST29
-Next ready work: QST80 (Track 2), QST79 (Track 4)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST63 | in progress in `quickscale-wt-track1` (5 commits ahead) | yes: resume note `e6cb190f896d8765df321a9550e6f1a54652fd01` | task + vintage + sealed Forms update fixtures | after a clean review of `e5befc712fd8a8a19f476e783900879d687bc0e5..HEAD`, serialized queue | — |
-| 2 | QST80 | yes: no open dependency | QST47 checkpoint preserved on `archive/QST47-settings` | roadmap controls + reviewed browser plan | clean review in queue | — |
-| 3 | QST52 | in progress in `quickscale-wt-track3` (1 commits ahead) | no: user triage of the open findings | task + simulated Railway status matrix | after a clean review of `80edb31eeda52600a07f4286386942ea0a3873c0..HEAD`, serialized queue | — |
-| 4 | QST79 | yes: no open dependency | — | roadmap controls + reviewed build plan | clean review in queue | — |
+| 1 | QST63 | in progress in `quickscale-wt-track1` (6 commits ahead) | yes: resume note `e6cb190f896d8765df321a9550e6f1a54652fd01` | task + vintage + sealed Forms update fixtures | after a clean review of `e5befc712fd8a8a19f476e783900879d687bc0e5..HEAD`, serialized queue | — |
+| 2 | QST80 | in progress in `quickscale-wt-track2` (dirty tree) | QST47 checkpoint preserved on `archive/QST47-settings` | roadmap controls + reviewed browser plan | clean review in queue | — |
+| 3 | QST52 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note `6a046f449bc4c8c16df1b7f95c3f01197b499823` | task + simulated Railway status matrix | after a clean review of `80edb31eeda52600a07f4286386942ea0a3873c0..HEAD`, serialized queue | — |
+| 4 | QST79 | in progress in `quickscale-wt-track4` (dirty tree) | — | roadmap controls + reviewed build plan | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track until its commits are preserved on an archive branch and the track
@@ -691,6 +691,7 @@ policy. The default threat model in Rules applies throughout.
   **Gate** Task + simulated Railway status matrix.
   **Progress** Checkpoint `6a046f449bc4c8c16df1b7f95c3f01197b499823` on `wt-track3`, not merged, green: focused suites pass on the checkpoint tree (deploy recovery, recovery intent, railway utils/api, core intent, extended apply steps/consent; MyPy clean on changed adapters). Two Adaptive cycles ended without a clean round; the checkpoint reserves Track 3.
   **Closure criteria** Persist the bound target digest together with the effective adoption flags when a reconciled retry adds a flag (load the current ledger before replacing its intent; preserve cursor and operation token), and prove the next retry refuses when it drops that newly added flag. Then merge `v91`, run the Gate (task + simulated Railway status matrix) on the merged tree, and close per the done form (body/row/edges retired, sync, CHANGELOG line, audit reconciliation).
+  **User triage (2026-12-21)** Keep the adoption-flag persistence closure criterion for one further cycle; all other acceptance items and the full Gate stand.
   **Resume** Read `git log -1 6a046f449bc4c8c16df1b7f95c3f01197b499823` first. The next delivery reviews `80edb31eeda52600a07f4286386942ea0a3873c0..HEAD` as one delta, checkpoint included.
   why → tech `apply-railway-marker-only`, coherence `railway-link-discovery` · guard 87
 
