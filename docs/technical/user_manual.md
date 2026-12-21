@@ -266,7 +266,9 @@ An `informational` step
 changes no generated-project runtime behavior and records with no flag, and a `manual` step records
 with no flag when every applicable target of its declared content/hash check verifies. An
 unsatisfied `package` step, or a manual check that still fails and that the command cannot write,
-blocks a plain run and names the step and each failing file. An `informational` step whose
+blocks a plain run and names the step and each failing file, except
+that a proven sealed Forms delivery at `quickscale update` finalization settles its adopted
+module-target failures and does not block publication on them. An `informational` step whose
 adoption steps name user-owned edits records as acknowledged only: its recorded id is not
 proof those edits were adopted; follow the combined sequence in the
 [maintenance route](project_migration_procedure.md#maintenance-route).

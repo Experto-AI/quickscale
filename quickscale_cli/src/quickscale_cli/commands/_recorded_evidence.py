@@ -21,10 +21,12 @@ from quickscale_core.contracts.adoption_checks import (
     ContentCheckResult,
     recorded_package_proof_failures,
 )
+from quickscale_core.contracts._adoption_sealed import (
+    without_sealed_delivery_failures,
+)
 from quickscale_core.contracts.adoption_verification import (
     confirmed_content_failures,
     recorded_lockstep_failures,
-    without_sealed_delivery_failures,
 )
 import quickscale_core.project_state_manager as _project_state_manager
 

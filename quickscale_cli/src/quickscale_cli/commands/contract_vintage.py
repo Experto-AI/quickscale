@@ -31,9 +31,11 @@ from quickscale_core.contracts.adoption_checks import (
     recorded_package_proof_failures as _recorded_package_proof_failures,
     satisfied_package_step_ids as _satisfied_package_step_ids,
 )
+from quickscale_core.contracts._adoption_sealed import (
+    without_sealed_delivery_failures as _without_sealed_delivery_failures,
+)
 from quickscale_core.contracts.adoption_verification import (
     confirmed_content_failures as _confirmed_failures,
-    without_sealed_delivery_failures as _without_sealed_delivery_failures,
 )
 from quickscale_cli.commands._contract_vintage_enforce import (
     _recorded_step_failures as _recorded_step_failures_impl,
@@ -377,6 +379,45 @@ def module_mint_refusal(
     )
 
 
+def _seal_excused_adopted_failures(
+    steps: Sequence[ProjectContractStep],
+    state: QuickScaleState,
+    project_path: Path | None,
+    credited_ids: frozenset[str],
+    acknowledged: bool,
+    seal_proven_modules: Iterable[str],
+    credit: ContractTokenCredit,
+) -> tuple[tuple[ContentCheckResult, ...], bool]:
+    """Return adopted failures and whether a seal proof excused publication.
+
+    A sealed-delivery proof excuses only this publication refusal.  The
+    unfiltered failures still subtract from the recorded set, report as
+    failed checks and block completion in the caller, so the proof
+    advances no token through failing evidence; when the exception was
+    actually used, the caller skips its scalar write entirely.  Only a
+    non-acknowledged publication depends on the exception:
+    acknowledgement bypasses the refusal on its own, so an acknowledged
+    run keeps its ordinary scalar derivation (its delivery integrity is
+    already enforced by the seal proof).
+    """
+    if project_path is None:
+        return (), False
+    _, adopted_failures = _confirmed_failures(
+        steps, _state_with_resolved_adoption(state, credited_ids), project_path
+    )
+    seal_settled = _without_sealed_delivery_failures(
+        adopted_failures, seal_proven_modules
+    )
+    seal_excused = not acknowledged and len(seal_settled) < len(adopted_failures)
+    if seal_settled and not acknowledged:
+        raise click.ClickException(
+            _with_module_recovery(
+                _format_adopted_check_failures(adopted_failures), credit, state
+            )
+        )
+    return adopted_failures, seal_excused
+
+
 def _automatic_adoption(
     steps: Sequence[ProjectContractStep],
     state: QuickScaleState,
@@ -398,32 +439,15 @@ def _automatic_adoption(
         declaration_vintages,
     )
     credited_ids = credited_step_ids(steps, credit)
-    adopted_failures: tuple[ContentCheckResult, ...] = ()
-    seal_excused = False
-    if project_path is not None:
-        _, adopted_failures = _confirmed_failures(
-            steps, _state_with_resolved_adoption(state, credited_ids), project_path
-        )
-        # A sealed-delivery proof excuses only this publication refusal.
-        # The unfiltered failures still subtract from the recorded set,
-        # report as failed checks and block completion below, so the
-        # proof advances no token through failing evidence; when the
-        # exception was actually used, the scalar write below is skipped
-        # entirely (see _record_contract_version call).
-        seal_settled = _without_sealed_delivery_failures(
-            adopted_failures, seal_proven_modules
-        )
-        # Only a non-acknowledged publication depends on the exception:
-        # acknowledgement bypasses the refusal on its own, so an
-        # acknowledged run keeps its ordinary scalar derivation (its
-        # delivery integrity is already enforced by the seal proof).
-        seal_excused = not acknowledged and len(seal_settled) < len(adopted_failures)
-        if seal_settled and not acknowledged:
-            raise click.ClickException(
-                _with_module_recovery(
-                    _format_adopted_check_failures(adopted_failures), credit, state
-                )
-            )
+    adopted_failures, seal_excused = _seal_excused_adopted_failures(
+        steps,
+        state,
+        project_path,
+        credited_ids,
+        acknowledged,
+        seal_proven_modules,
+        credit,
+    )
     automatic = (
         _automatic_step_ids(
             steps,

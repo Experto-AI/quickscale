@@ -25,6 +25,15 @@ class _UpdateSealError(RuntimeError):
     """The sealed release tag could not be verified for an update."""
 
 
+class _UpdateSealUnreadableError(_UpdateSealError):
+    """The sealed tag or its tree could not be read from the remote.
+
+    A lookup or fetch failure while resolving the seal: the pulled tree
+    is not thereby proven divergent, and the same transaction may prove
+    delivery once the remote is readable again.
+    """
+
+
 @dataclass(frozen=True)
 class _UpdateSealPlan:
     """One module's verified sealed-tag update source."""
@@ -198,7 +207,7 @@ def _sealed_tag_tree(
         tag_tree = _remote_tree_sha(remote, tag_sha, project_path)
         recorded_tree = _remote_tree_sha(remote, recorded_commit_sha, project_path)
     except _git_errors.GitError as error:
-        raise _UpdateSealError(
+        raise _UpdateSealUnreadableError(
             f"sealed release tag '{tag}' for {module_name} could not be "
             f"verified against the recorded target: {error}"
         ) from error

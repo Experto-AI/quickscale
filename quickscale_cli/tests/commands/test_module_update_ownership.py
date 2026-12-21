@@ -18,13 +18,16 @@ from quickscale_cli.commands import _module_update_journal as journal
 from quickscale_cli.commands import _module_update_ownership as ownership
 from quickscale_cli.commands import contract_vintage as _contract_vintage
 import quickscale_cli.commands._contract_vintage_support as _vintage_support
+import quickscale_cli.commands._module_update_seal as _module_update_seal
+from quickscale_cli.commands._module_update_seal import _UpdateSealUnreadableError
+from quickscale_core.utils.git_errors import GitError
 from quickscale_cli.commands._module_update_target import _prove_sealed_delivery
 import quickscale_core.utils.git_tags as _git_tags
 from quickscale_core.contracts._adoption_contains import (
     CHECK_FAILED,
     ContentCheckResult,
 )
-from quickscale_core.contracts.adoption_verification import (
+from quickscale_core.contracts._adoption_sealed import (
     without_sealed_delivery_failures,
 )
 from quickscale_core.manifest import (
@@ -1554,6 +1557,112 @@ def test_sealed_delivery_filter_drops_only_proven_module_failures() -> None:
     assert without_sealed_delivery_failures((proven_failure,), ()) == (proven_failure,)
 
 
+def test_sealed_delivery_lookup_failure_is_unreadable_not_divergent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A seal lookup failure is unreadable evidence, not divergence.
+
+    The pulled tree may be the sealed candidate, but the tag lookup
+    itself fails: the proof stays unproven with its reason and marks
+    the seal unreadable, so finalization can direct a resume of the
+    same transaction instead of a reset.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module, recorded = _sealed_forms_project(tmp_path, bare, candidate)
+    _land_sealed_forms(project, module)
+
+    def _fail_lookup(*_args: object, **_kwargs: object) -> str:
+        raise _UpdateSealUnreadableError("sealed release tag lookup timed out")
+
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_update_seal._sealed_tag_tree", _fail_lookup
+    )
+    proof = _prove_sealed_delivery(
+        project, recorded.targets[0], recorded, remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.seal_unreadable
+    assert proof.divergent_paths == ()
+    assert "timed out" in proof.reason
+
+
+def test_finalize_unreadable_seal_resumes_same_transaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unreadable seal refuses toward resume, never toward reset.
+
+    The recorded witness still verifies, but the tag lookup fails
+    transiently: finalization refuses before publication while
+    directing the operator to restore access and resume the same
+    journal, with state bytes and HEAD unchanged.
+    """
+    project, head, target = _forms_finalize_scenario(
+        tmp_path, monkeypatch, services=_BASELINE_SERVICES
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    state_before = (project / ".quickscale" / "state.yml").read_bytes()
+
+    def _fail_lookup(*_args: object, **_kwargs: object) -> str:
+        raise _UpdateSealUnreadableError("sealed release tag lookup timed out")
+
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_update_seal._sealed_tag_tree", _fail_lookup
+    )
+    with pytest.raises(click.ClickException) as raised:
+        _module_update_finalize._finalize_update_set(
+            project, state, [target], confirm_contract_adoption=False
+        )
+
+    message = raised.value.format_message()
+    assert "could not read the sealed tree" in message
+    assert "resume this same transaction" in message
+    assert "git reset --mixed" not in message
+    assert "needs no reset or fresh transaction" in message
+    assert (project / ".quickscale" / "state.yml").read_bytes() == state_before
+    assert journal._update_journal_path(project).exists()
+    assert _git(project, "rev-parse", "HEAD") == head
+
+
+def test_finalize_unreadable_seal_with_module_failure_resumes_same_transaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A renamed witness plus an unreadable seal still resumes, no reset.
+
+    The recorded witness fails on the sealed candidate and the tag
+    lookup fails transiently: the proof may settle the failure once
+    the seal can be read, so the refusal directs restored access and
+    a resume of the same journal rather than a reset.
+    """
+    project, head, target = _forms_finalize_scenario(
+        tmp_path, monkeypatch, services=_CANDIDATE_SERVICES
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    state_before = (project / ".quickscale" / "state.yml").read_bytes()
+
+    def _fail_lookup(*_args: object, **_kwargs: object) -> str:
+        raise _UpdateSealUnreadableError("sealed release tag lookup timed out")
+
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_update_seal._sealed_tag_tree", _fail_lookup
+    )
+    with pytest.raises(click.ClickException) as raised:
+        _module_update_finalize._finalize_update_set(
+            project, state, [target], confirm_contract_adoption=False
+        )
+
+    message = raised.value.format_message()
+    assert "Sealed-delivery proof unavailable" in message
+    assert "resume this same transaction" in message
+    assert "git reset --mixed" not in message
+    assert (project / ".quickscale" / "state.yml").read_bytes() == state_before
+    assert journal._update_journal_path(project).exists()
+    assert _git(project, "rev-parse", "HEAD") == head
+
+
 def _fixture_forms_step(minimum: str = "0.89.0") -> ProjectContractStep:
     return ProjectContractStep(
         id="fixture-forms-witness",
@@ -1581,13 +1690,16 @@ def _forms_finalize_scenario(
     step_minimum: str = "0.89.0",
     project_contract: str = "0.89.0",
     also_lockstep: bool = False,
+    package_gap: bool = False,
 ) -> tuple[Path, str, journal._ModuleUpdateTarget]:
     """A recorded Forms witness at the finalize seam over a sealed remote."""
     _restore_real_tag_resolution(monkeypatch)
     bare, candidate, _branch = _sealed_forms_remote(tmp_path)
     project, module, recorded = _sealed_forms_project(tmp_path, bare, candidate)
     _land_sealed_forms(project, module, services=services)
-    if also_lockstep:
+    if package_gap:
+        _write_pin_state(project, pin=">=0.89.0,<0.90.0", version="0.89.0")
+    elif also_lockstep:
         _write_pin_state(
             project,
             pin=">=0.91.0,<0.92.0",
@@ -1598,6 +1710,8 @@ def _forms_finalize_scenario(
         _write_pin_state(project, pin=">=0.90.0,<0.91.0", version="0.90.0")
     step = _fixture_forms_step(step_minimum)
     extra_steps = (_fixture_lockstep_step(),) if also_lockstep else ()
+    if package_gap:
+        extra_steps = (*extra_steps, _fixture_package_step())
     declared_steps = (step, *extra_steps)
     state = QuickScaleState(
         version="1",
@@ -1758,6 +1872,357 @@ def test_finalize_unproven_sealed_forms_refuses_with_guidance(
     assert (project / ".quickscale" / "state.yml").read_bytes() == state_before
     assert journal._update_journal_path(project).exists()
     assert _git(project, "rev-parse", "HEAD") == head
+
+
+def test_finalize_lockstep_with_unreadable_seal_prescribes_one_recovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lockstep refusal plus an unreadable seal share one recovery.
+
+    The tag lookup fails transiently while a recorded lockstep pin
+    refuses: the refusal prescribes the manual host-pin repair and
+    aligns the seal clause to the fresh transaction that repair
+    requires, never a same-journal resume the reset forbids.
+    """
+    project, head, target = _forms_finalize_scenario(
+        tmp_path,
+        monkeypatch,
+        services=_BASELINE_SERVICES,
+        also_lockstep=True,
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    state_before = (project / ".quickscale" / "state.yml").read_bytes()
+
+    def _fail_lookup(*_args: object, **_kwargs: object) -> str:
+        raise GitError("sealed release tag lookup timed out")
+
+    monkeypatch.setattr(
+        "quickscale_core.utils.git_tags.resolve_remote_tag", _fail_lookup
+    )
+    with pytest.raises(click.ClickException) as raised:
+        _module_update_finalize._finalize_update_set(
+            project,
+            state,
+            [target],
+            confirm_contract_adoption=False,
+            acknowledge_contract_vintage=True,
+        )
+
+    message = raised.value.format_message()
+    assert "fixture-lockstep" in message
+    assert "repair the host pin" in message
+    assert "git reset --mixed" in message
+    assert "resume this same transaction" not in message
+    assert "fresh transaction the recovery above prescribes" in message
+    assert "with the original options" in message
+    assert message.index("repair the host pin") < message.index(
+        "fresh transaction the recovery above prescribes"
+    )
+    assert (project / ".quickscale" / "state.yml").read_bytes() == state_before
+    assert journal._update_journal_path(project).exists()
+    assert _git(project, "rev-parse", "HEAD") == head
+
+
+def test_finalize_confirmed_unreadable_seal_preserves_confirmation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A confirming refusal keeps confirmation in its retry instruction.
+
+    The recorded witness fails on the sealed rename and the tag lookup
+    fails transiently: the recovery re-runs with the confirmation flag
+    named, states the witness still binds confirmation, and offers
+    plain publication only as the explicit alternative.
+    """
+    project, head, target = _forms_finalize_scenario(
+        tmp_path, monkeypatch, services=_CANDIDATE_SERVICES
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    state_before = (project / ".quickscale" / "state.yml").read_bytes()
+
+    def _fail_lookup(*_args: object, **_kwargs: object) -> str:
+        raise _UpdateSealUnreadableError("sealed release tag lookup timed out")
+
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_update_seal._sealed_tag_tree", _fail_lookup
+    )
+    with pytest.raises(click.ClickException) as raised:
+        _module_update_finalize._finalize_update_set(
+            project, state, [target], confirm_contract_adoption=True
+        )
+
+    message = raised.value.format_message()
+    assert "--confirm-contract-adoption" in message
+    assert "resume this same transaction" in message
+    assert "still requires the declared witness" in message
+    assert "plain semantics is the explicit alternative" in message
+    assert "git reset --mixed" not in message
+    assert (project / ".quickscale" / "state.yml").read_bytes() == state_before
+    assert journal._update_journal_path(project).exists()
+    assert _git(project, "rev-parse", "HEAD") == head
+
+
+def test_finalize_local_tree_read_failure_resumes_same_transaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A local final-tree read failure is not a remote seal failure.
+
+    The seal resolves but the local worktree tree cannot be read: the
+    refusal directs repairing the local read and resuming the same
+    journal, never repairing the remote.
+    """
+    project, head, target = _forms_finalize_scenario(
+        tmp_path, monkeypatch, services=_BASELINE_SERVICES
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    state_before = (project / ".quickscale" / "state.yml").read_bytes()
+
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_update_target._worktree_tree_at",
+        lambda *_args, **_kwargs: None,
+    )
+    with pytest.raises(click.ClickException) as raised:
+        _module_update_finalize._finalize_update_set(
+            project, state, [target], confirm_contract_adoption=False
+        )
+
+    message = raised.value.format_message()
+    assert "could not read the final module tree locally" in message
+    assert "Restore access to the module remote" not in message
+    assert "resume this same transaction" in message
+    assert "git reset --mixed" not in message
+    assert (project / ".quickscale" / "state.yml").read_bytes() == state_before
+    assert journal._update_journal_path(project).exists()
+    assert _git(project, "rev-parse", "HEAD") == head
+
+
+def test_sealed_delivery_raised_local_failure_is_local_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A raised local inspection failure is unreadable, not divergence.
+
+    The seal resolves, but inspecting ignored files locally raises:
+    the proof stays unproven as a local read failure with no divergent
+    paths, so recovery repairs the local read and resumes.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module, recorded = _sealed_forms_project(tmp_path, bare, candidate)
+    _land_sealed_forms(project, module)
+
+    def _fail_inspect(*_args: object, **_kwargs: object) -> list[str]:
+        raise journal._UpdateJournalError("Cannot inspect ignored files")
+
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_update_ownership._ignored_files_under",
+        _fail_inspect,
+    )
+    proof = _prove_sealed_delivery(
+        project, recorded.targets[0], recorded, remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.local_unreadable
+    assert not proof.seal_unreadable
+    assert proof.divergent_paths == ()
+
+
+def test_sealed_delivery_baseline_pin_read_failure_is_local_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A baseline-pin read failure is local evidence trouble, not divergence.
+
+    The seal resolves and the installed pin image is correct, but
+    reading the recorded baseline pin fails (a journal-classified read
+    error, then a process-spawn failure): both stay unproven as local
+    unreadable evidence so recovery repairs the local read and resumes
+    the same transaction.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module, recorded = _sealed_forms_project(tmp_path, bare, candidate)
+    _land_sealed_forms(project, module)
+
+    def _fail_digest(*_args: object, **_kwargs: object) -> str:
+        raise journal._UpdateJournalError(
+            "Cannot read the recorded baseline of 'modules/forms/pyproject.toml'."
+        )
+
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_update_ownership._commit_path_digest",
+        _fail_digest,
+    )
+    proof = _prove_sealed_delivery(
+        project, recorded.targets[0], recorded, remote=str(bare)
+    )
+    assert not proof.proven
+    assert proof.local_unreadable
+    assert not proof.seal_unreadable
+    assert proof.divergent_paths == ()
+
+    def _fail_spawn(*_args: object, **_kwargs: object) -> str:
+        raise BlockingIOError("Resource temporarily unavailable")
+
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_update_ownership._commit_path_digest",
+        _fail_spawn,
+    )
+    proof = _prove_sealed_delivery(
+        project, recorded.targets[0], recorded, remote=str(bare)
+    )
+    assert not proof.proven
+    assert proof.local_unreadable
+    assert not proof.seal_unreadable
+    assert proof.divergent_paths == ()
+
+
+def test_sealed_delivery_unreadable_baseline_pin_blob_is_local_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A baseline pin blob Git cannot read is local evidence trouble.
+
+    The tree entry exists but its loose blob object is gone, so
+    ``git cat-file`` fails exactly as it would for a genuinely absent
+    pin: the proof distinguishes the two by the tree listing and
+    stays unproven as local unreadable instead of divergent.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module, recorded = _sealed_forms_project(tmp_path, bare, candidate)
+    _land_sealed_forms(project, module)
+    entry = _git(
+        project,
+        "ls-tree",
+        recorded.pre_update_head,
+        "--",
+        "modules/forms/pyproject.toml",
+    )
+    blob_sha = entry.split()[2]
+    object_path = project / ".git" / "objects" / blob_sha[:2] / blob_sha[2:]
+    assert object_path.is_file()
+    object_path.unlink()
+
+    proof = _prove_sealed_delivery(
+        project, recorded.targets[0], recorded, remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.local_unreadable
+    assert not proof.seal_unreadable
+    assert proof.divergent_paths == ()
+
+
+def test_finalize_raised_local_failure_resumes_same_transaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A raised local read failure refuses toward local repair, not reset of the remote kind.
+
+    The recorded witness still verifies and the seal resolves, but
+    local inspection raises a filesystem error: finalization refuses
+    before publication directing a local repair and a resume of the
+    same journal, with the remote untouched by the prescription.
+    """
+    project, head, target = _forms_finalize_scenario(
+        tmp_path, monkeypatch, services=_BASELINE_SERVICES
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    state_before = (project / ".quickscale" / "state.yml").read_bytes()
+
+    def _fail_inspect(*_args: object, **_kwargs: object) -> list[str]:
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_update_ownership._ignored_files_under",
+        _fail_inspect,
+    )
+    with pytest.raises(click.ClickException) as raised:
+        _module_update_finalize._finalize_update_set(
+            project, state, [target], confirm_contract_adoption=False
+        )
+
+    message = raised.value.format_message()
+    assert "could not read the final module tree locally" in message
+    assert "No space left on device" in message
+    assert "Restore access to the module remote" not in message
+    assert "resume this same transaction" in message
+    assert (project / ".quickscale" / "state.yml").read_bytes() == state_before
+    assert journal._update_journal_path(project).exists()
+    assert _git(project, "rev-parse", "HEAD") == head
+
+
+def test_finalize_acknowledged_unreadable_seal_repeats_acknowledgement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Acknowledgement is preserved for a package gap only it admits.
+
+    The sealed Forms rename settles under the proof, but a stale
+    recorded package proof is a gap only the acknowledged posture
+    admits: the lookup-failure refusal repeats
+    --acknowledge-contract-vintage, and once access is restored plain
+    finalization refuses the package gap while the acknowledged retry
+    the refusal prints publishes.
+    """
+    project, head, target = _forms_finalize_scenario(
+        tmp_path,
+        monkeypatch,
+        services=_CANDIDATE_SERVICES,
+        package_gap=True,
+    )
+    real_lookup = _module_update_seal._sealed_tag_tree
+
+    def _fail_lookup(*_args: object, **_kwargs: object) -> str:
+        raise _UpdateSealUnreadableError("sealed release tag lookup timed out")
+
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_update_seal._sealed_tag_tree", _fail_lookup
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    state_before = (project / ".quickscale" / "state.yml").read_bytes()
+    with pytest.raises(click.ClickException) as raised:
+        _module_update_finalize._finalize_update_set(
+            project,
+            state,
+            [target],
+            confirm_contract_adoption=False,
+            acknowledge_contract_vintage=True,
+        )
+    message = raised.value.format_message()
+    assert "--acknowledge-contract-vintage" in message
+    assert "resume this same transaction" in message
+    assert (project / ".quickscale" / "state.yml").read_bytes() == state_before
+    assert journal._update_journal_path(project).exists()
+    assert _git(project, "rev-parse", "HEAD") == head
+
+    # Access restored: plain finalization refuses the package gap
+    # the seal cannot settle, while the acknowledged retry succeeds.
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_update_seal._sealed_tag_tree", real_lookup
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    with pytest.raises(click.ClickException) as plain:
+        _module_update_finalize._finalize_update_set(
+            project, state, [target], confirm_contract_adoption=False
+        )
+    assert "fixture-package" in plain.value.format_message()
+
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    outcome = _module_update_finalize._finalize_update_set(
+        project,
+        state,
+        [target],
+        confirm_contract_adoption=False,
+        acknowledge_contract_vintage=True,
+    )
+    assert outcome.failed_modules == []
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    assert reloaded.modules["forms"].version == "0.91.0"
 
 
 def test_finalize_sealed_forms_repin_recorded_during_sync_proves(
