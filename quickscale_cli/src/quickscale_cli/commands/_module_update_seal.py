@@ -25,6 +25,15 @@ class _UpdateSealError(RuntimeError):
     """The sealed release tag could not be verified for an update."""
 
 
+class _UpdateSealUnreadableError(_UpdateSealError):
+    """The sealed tag or its tree could not be read from the remote.
+
+    A lookup or fetch failure while resolving the seal: the pulled tree
+    is not thereby proven divergent, and the same transaction may prove
+    delivery once the remote is readable again.
+    """
+
+
 @dataclass(frozen=True)
 class _UpdateSealPlan:
     """One module's verified sealed-tag update source."""
@@ -37,11 +46,11 @@ class _UpdateSealPlan:
     branch_sha: str
 
 
-def _fetch_remote_commit(remote: str, commit: str) -> None:
+def _fetch_remote_commit(remote: str, commit: str, path: Path | None = None) -> None:
     """Fetch one exact remote commit so its tree can be read locally."""
     result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
         ["git", "fetch", "--no-tags", "--quiet", "--", remote, commit],  # noqa: S607 - PATH-resolved executable by design
-        cwd=Path.cwd(),
+        cwd=path or Path.cwd(),
         capture_output=True,
         text=True,
         check=False,
@@ -53,13 +62,13 @@ def _fetch_remote_commit(remote: str, commit: str) -> None:
         )
 
 
-def _remote_tree_sha(remote: str, commit: str) -> str:
+def _remote_tree_sha(remote: str, commit: str, path: Path | None = None) -> str:
     """Return a remote commit's tree SHA, fetching the commit when absent."""
     try:
-        return _git_tags.get_tree_sha(commit)
+        return _git_tags.get_tree_sha(commit, path)
     except _git_errors.GitError:
-        _fetch_remote_commit(remote, commit)
-        return _git_tags.get_tree_sha(commit)
+        _fetch_remote_commit(remote, commit, path)
+        return _git_tags.get_tree_sha(commit, path)
 
 
 def _remote_trees(
@@ -165,3 +174,48 @@ def _resolve_update_seal(
         branch=branch,
         branch_sha=branch_sha,
     )
+
+
+def _sealed_tag_tree(
+    project_path: Path,
+    remote: str,
+    module_name: str,
+    version: str,
+    recorded_commit_sha: str,
+) -> str:
+    """Return the approved seal tree for one recorded update target.
+
+    The immutable ``splits/<module>-module/<version>`` tag is resolved on
+    *remote* and its tree must equal the recorded target commit's tree, so
+    a final-content comparison against the returned tree proves delivery
+    of the sealed candidate rather than of whatever the mutable branch
+    carried when the comparison runs.
+
+    Raises:
+        _UpdateSealError: When the tag cannot be resolved on *remote*, a
+            needed tree cannot be read, or the tag and recorded target
+            trees differ.
+    """
+    try:
+        tag = _git_naming.resolve_split_tag(module_name, version)
+    except _git_errors.GitError as error:
+        raise _UpdateSealError(
+            f"invalid split reference for {module_name}: {error}"
+        ) from error
+    try:
+        tag_sha = _git_tags.resolve_remote_tag(remote, tag, project_path)
+        tag_tree = _remote_tree_sha(remote, tag_sha, project_path)
+        recorded_tree = _remote_tree_sha(remote, recorded_commit_sha, project_path)
+    except _git_errors.GitError as error:
+        raise _UpdateSealUnreadableError(
+            f"sealed release tag '{tag}' for {module_name} could not be "
+            f"verified against the recorded target: {error}"
+        ) from error
+    if tag_tree != recorded_tree:
+        raise _UpdateSealError(
+            f"sealed tag '{tag}' tree {tag_tree[:12]} != recorded target "
+            f"tree {recorded_tree[:12]} for {module_name}; publish the "
+            "sealed release content or reseal before trusting the "
+            "recorded target"
+        )
+    return tag_tree

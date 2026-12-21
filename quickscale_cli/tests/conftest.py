@@ -197,7 +197,7 @@ def _stub_module_update_seal_preflight(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setattr(
         "quickscale_core.utils.git_tags.resolve_remote_tag",
-        lambda remote, tag: "a" * 40,
+        lambda remote, tag, path=None: "a" * 40,
     )
     monkeypatch.setattr(
         "quickscale_cli.commands._module_update_seal._remote_trees",

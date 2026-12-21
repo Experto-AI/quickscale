@@ -8,6 +8,7 @@ bound invocation flags defensively for loose test doubles.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,9 @@ from quickscale_cli.commands.contract_vintage import module_mint_refusal
 from quickscale_core.contracts.adoption_checks import (
     ContentCheckResult,
     recorded_package_proof_failures,
+)
+from quickscale_core.contracts._adoption_sealed import (
+    without_sealed_delivery_failures,
 )
 from quickscale_core.contracts.adoption_verification import (
     confirmed_content_failures,
@@ -108,6 +112,7 @@ def _enforce_recorded_adoption_content_for_state(
     lockstep_only: bool = False,
     check_module_mint: bool = False,
     mechanical_classes: frozenset[str] | None = None,
+    seal_proven_modules: Iterable[str] = (),
 ) -> None:
     """Refuse recorded evidence *state* no longer proves, for *project_path*.
 
@@ -115,6 +120,10 @@ def _enforce_recorded_adoption_content_for_state(
     callers that already hold the candidate state (the module update
     finalize): the same window, credit and recorder judges, without
     reloading the on-disk state the candidate is about to replace.
+    *seal_proven_modules* names modules whose final installed tree the
+    caller proved equal to its sealed tree; their adopted module-target
+    failures settle at this gate and do not refuse here, while every
+    other recorded failure keeps its refusal.
     """
     if state is None:
         return
@@ -136,6 +145,9 @@ def _enforce_recorded_adoption_content_for_state(
     else:
         _unadopted_failures, adopted_failures = confirmed_content_failures(
             window_steps, resolved, output_path
+        )
+        adopted_failures = without_sealed_delivery_failures(
+            adopted_failures, seal_proven_modules
         )
     lockstep_failures = recorded_lockstep_failures(
         window_steps,
