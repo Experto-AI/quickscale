@@ -232,14 +232,14 @@ Track 1: — ► QST31 → QST63 … QST71 ► QST72
 Track 2: — ► QST47 → QST58 … QST60 ► QST74
 Track 3: — ► QST41 → QST51 … QST52 ► QST73
 Track 4: — ► QST62 → QST64 … QST19 ► QST29
-Next ready work: QST62 (Track 4)
+Next ready work: QST31 (Track 1), QST62 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST31 | in progress in `quickscale-wt-track1` (dirty tree) | — | task + vintage + confirmation tests | clean review in queue | — |
+| 1 | QST31 | yes: no open dependency | — | task + vintage + confirmation tests | clean review in queue | — |
 | 2 | QST47 | in progress in `quickscale-wt-track2` (2 commits ahead) | — | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | — |
-| 3 | QST41 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note c3439259c1fd2d5dc06f2fb7eefe75baee067127 | task + isolated Backups PostgreSQL drill and CLI resume tests | after a clean review of 5660ba89916c623bf305fed1343d7b5d6a25f373..HEAD, serialized queue | — |
+| 3 | QST41 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note c3439259c1fd2d5dc06f2fb7eefe75baee067127 | task + isolated Backups PostgreSQL drill and CLI resume tests | after a clean review of 5660ba89916c623bf305fed1343d7b5d6a25f373..HEAD, serialized queue | — |
 | 4 | QST62 | yes: no open dependency | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
