@@ -10,6 +10,7 @@ no-op, or the resumed complete proof.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -21,7 +22,10 @@ from quickscale_cli.commands._contract_vintage_support import (
     report_contract_adoption,
 )
 from quickscale_cli.commands._module_shared import _apply_state_module_version
-from quickscale_cli.commands._module_update_helpers import _UpdateOutcome
+from quickscale_cli.commands._module_update_helpers import (
+    _MODULE_UPDATE_REMOTE,
+    _UpdateOutcome,
+)
 from quickscale_cli.commands._module_update_journal import (
     PHASE_COMMITTED,
     PHASE_FINISHING,
@@ -30,8 +34,15 @@ from quickscale_cli.commands._module_update_journal import (
     _UpdateJournalError,
 )
 from quickscale_cli.commands._module_update_target import (
+    _SealedDeliveryProof,
+    _fresh_transaction_seal_appendix,
+    _prove_sealed_delivery,
     _record_update_intent,
     _record_update_outputs,
+    _seal_divergence_details,
+    _seal_proof_appendix,
+    _unreadable_module_failure_guidance,
+    _unreadable_refusal_message,
 )
 from quickscale_cli.commands._recorded_evidence import (
     _RecordedEvidenceError,
@@ -144,6 +155,7 @@ def _finalize_contract_adoption(
     state: Any,
     confirm_contract_adoption: bool,
     acknowledge_contract_vintage: bool = False,
+    seal_proven_modules: Iterable[str] = (),
 ) -> Any:
     """Record the managed/region/package/verified steps the finalize proved."""
     if confirm_contract_adoption:
@@ -156,6 +168,7 @@ def _finalize_contract_adoption(
         state,
         project_path,
         acknowledged=acknowledge_contract_vintage,
+        seal_proven_modules=seal_proven_modules,
     )
 
 
@@ -269,79 +282,161 @@ def _finalize_commit_and_clear(
         )
 
 
-def _enforce_finalize_adoption_gate(
-    project_path: Path,
-    state: Any,
-    *,
-    confirm_contract_adoption: bool,
-    acknowledge_contract_vintage: bool = False,
-) -> None:
-    """Recheck applicable installed targets before the locked publication.
+#: Modules whose sealed delivery the finalize gate proves before it
+#: judges their recorded text witnesses.  The pilot proves one module's
+#: delivery in read-only mode; other modules keep today's witness
+#: judgement until their own successor steps carry the seal proof.
+_SEAL_PROOF_PILOT_MODULES = frozenset({"forms"})
 
-    Runs after the dependency sync, lockfile publication and wiring
-    regeneration have written their targets, and before adoption is
-    recorded or ``state.yml`` publishes: a pulled target that broke a
-    recorded step's witness, lockstep or package proof refuses here, so
-    the journal stays ``finishing`` with the completion unadvanced.  The
-    refusal appends update-specific recovery guidance: tracked witness
-    repairs cannot ride a resume (journal ownership refuses them), so
-    the operator either resumes acknowledged with the gap outstanding or
-    reconciles manually and restarts from a fresh recorded set.  The
-    posture dispatch mirrors apply's recorded-evidence
-    gate: confirmation and plain runs stop on recorded evidence, while
-    acknowledgement keeps its bypass for content and package gaps but
-    not for recorded lockstep.  Unrecorded gaps stay outstanding for the
-    recorder to report, exactly as a fresh plain preflight would have
-    named them before the first pull.
+
+def _interrupted_update_reset_restore() -> str:
+    """Return the manual sequence that returns tracked files to the baseline.
+
+    The sequence preserves pre-existing ignored files such as ``.env``
+    even when an attempt rewrote them, and removes only files the attempt
+    itself created that the baseline commit lacks.
     """
-    if not isinstance(state, QuickScaleState):
-        return
-    try:
-        if acknowledge_contract_vintage and not confirm_contract_adoption:
-            _enforce_recorded_adoption_content_for_state(
-                state, project_path, lockstep_only=True
+    return (
+        "git reset --mixed <pre_update_head> (the commit recorded in "
+        ".quickscale/update-journal.yml), git restore --staged "
+        "--worktree -- . to return every tracked file to that "
+        "baseline, remove the journal, .quickscale/update-staging/ "
+        "and any file the attempt itself created that the baseline "
+        "commit lacks (preserve pre-existing ignored files such as "
+        ".env, even if the attempt rewrote them)"
+    )
+
+
+def _without_generic_retry_imperatives(message: str) -> str:
+    """Drop generic retry imperatives a refusal header carries.
+
+    Recorded-evidence reports end with an instruction to restore every
+    named target before retrying, and their outstanding-module block
+    with one to complete every named step, then re-run with
+    ``--confirm-contract-adoption``.  Under a pending update journal
+    either retry-first instruction skips this gate's ordered recovery
+    (the restore would edit the pulled module tree, which resume
+    ownership refuses; the re-run would retry before the repairs the
+    guidance names), so update refusals replace both imperatives
+    while keeping the failed-target and outstanding-module details.
+    """
+    message = message.replace(
+        "Restore every named target before retrying. A recorded "
+        "step's check is re-verified on every contract check; "
+        "--confirm-contract-adoption never records over a failing "
+        "adopted check.",
+        "A recorded step's check is re-verified on every contract "
+        "check; --confirm-contract-adoption never records over a "
+        "failing adopted check.",
+    )
+    return message.replace(
+        "Complete every named step, then re-run with "
+        "--confirm-contract-adoption; neither the recorded marker "
+        "nor the scalar on its own records an installed module.",
+        "Complete every named step in the recovery sequence below; "
+        "neither the recorded marker nor the scalar on its own "
+        "records an installed module.",
+    )
+
+
+def _pilot_seal_proofs(
+    project_path: Path,
+    targets: list[_ModuleUpdateTarget],
+    journal: _UpdateJournal,
+) -> tuple[_SealedDeliveryProof, ...]:
+    """Prove sealed delivery for the pilot modules in *targets*.
+
+    The remote resolves through the update facade — the same selected
+    source the seal preflight and subtree pulls used — never through a
+    second constant binding that could drift from it.
+    """
+    remote = getattr(_facade(), "_MODULE_UPDATE_REMOTE", _MODULE_UPDATE_REMOTE)
+    return tuple(
+        _prove_sealed_delivery(project_path, target, journal, remote=remote)
+        for target in targets
+        if target.name in _SEAL_PROOF_PILOT_MODULES
+    )
+
+
+def _finalize_refusal_guidance(
+    error: _RecordedEvidenceError,
+    proofs: tuple[_SealedDeliveryProof, ...],
+    confirm_contract_adoption: bool = False,
+    acknowledge_contract_vintage: bool = False,
+) -> str:
+    """Return the ordered recovery guidance for a recorded-evidence refusal."""
+    reset_restore = _interrupted_update_reset_restore()
+    tail = (
+        "Editing tracked files while the journal is pending is "
+        "refused by resume ownership, so a plain retry over an "
+        "uncommitted fix refuses again."
+    )
+    manual_ack = (
+        "(acknowledgement does not bypass the repaired lockstep "
+        "refusal, but retains its bypass for other gaps the "
+        "original run admitted)"
+    )
+    manual = (
+        f"reconcile manually: {reset_restore}, commit the tracked "
+        "fix, then re-run 'quickscale update' with the same options "
+        f"as the refused run {manual_ack}. {tail}"
+    )
+    manual_no_retry = (
+        f"reconcile manually: {reset_restore}, commit the tracked "
+        f"fix {manual_ack}. {tail}"
+    )
+    host_pin_repair = (
+        "repair the host pin in the tracked host files, outside "
+        f"the pulled module tree, and commit that tracked fix {manual_ack}"
+    )
+    sealed = (
+        "failures naming targets under modules/ belong to the sealed "
+        "candidate: do not edit or commit the pulled module tree — "
+        "publish a corrected sealed candidate upstream and re-seal "
+        "it first (recreate the seal tag before publication; ship a "
+        "new version after the candidate version has published, "
+        "with the matching CLI)"
+    )
+    sealed_sentence = sealed[:1].upper() + sealed[1:]
+    module_failures = [
+        failure
+        for failure in error.failures
+        if failure.path == "modules" or failure.path.startswith("modules/")
+    ]
+    unproven = [proof for proof in proofs if not proof.proven]
+    divergent_unproven = [
+        proof
+        for proof in unproven
+        if not proof.seal_unreadable and not proof.local_unreadable
+    ]
+    retry_after_unproven = False
+    same_transaction_resume = False
+    if module_failures and len(module_failures) == len(error.failures):
+        # Every failed target sits in a sealed module tree: a local
+        # edit committed there is drift the next update refuses, so
+        # recovery is a corrected candidate, never a tracked fix.
+        if divergent_unproven:
+            # The appended divergence resolution must land before
+            # any retry: a corrected seal alone does not remove a
+            # surviving local customization, so no retry is offered
+            # until after that append.
+            guidance = (
+                f"To recover this interrupted update, {sealed}; then "
+                f"reconcile manually: {reset_restore}. Until then "
+                "the journal stays retained and blocks apply, deploy and "
+                f"remove. {tail}"
             )
-            return
-        _enforce_recorded_adoption_content_for_state(
-            state, project_path, check_module_mint=confirm_contract_adoption
-        )
-    except _RecordedEvidenceError as error:
-        reset_restore = (
-            "git reset --mixed <pre_update_head> (the commit recorded in "
-            ".quickscale/update-journal.yml), git restore --staged "
-            "--worktree -- . to return every tracked file to that "
-            "baseline, remove the journal, .quickscale/update-staging/ "
-            "and any file the attempt itself created that the baseline "
-            "commit lacks (preserve pre-existing ignored files such as "
-            ".env, even if the attempt rewrote them)"
-        )
-        tail = (
-            "Editing tracked files while the journal is pending is "
-            "refused by resume ownership, so a plain retry over an "
-            "uncommitted fix refuses again."
-        )
-        manual = (
-            f"reconcile manually: {reset_restore}, commit the tracked "
-            "fix, then re-run 'quickscale update' with the same options "
-            "as the refused run (acknowledgement does not bypass the "
-            "repaired lockstep refusal, but retains its bypass for other "
-            f"gaps the original run admitted). {tail}"
-        )
-        sealed = (
-            "failures naming targets under modules/ belong to the sealed "
-            "candidate: do not edit or commit the pulled module tree — "
-            "publish a corrected sealed candidate upstream and re-seal "
-            "it first"
-        )
-        module_failures = [
-            failure
-            for failure in error.failures
-            if failure.path == "modules" or failure.path.startswith("modules/")
-        ]
-        if module_failures and len(module_failures) == len(error.failures):
-            # Every failed target sits in a sealed module tree: a local
-            # edit committed there is drift the next update refuses, so
-            # recovery is a corrected candidate, never a tracked fix.
+            retry_after_unproven = True
+        elif unproven:
+            # Every proof failure is unreadable evidence, not established
+            # divergence: the module failures may be exactly what the
+            # proof settles once the evidence can be read, so the
+            # recovery is restoring the read and resuming, never a reset.
+            guidance = _unreadable_module_failure_guidance(
+                unproven, tail, confirm_contract_adoption, acknowledge_contract_vintage
+            )
+            same_transaction_resume = True
+        else:
             guidance = (
                 f"To recover this interrupted update, {sealed}; then "
                 f"reconcile manually: {reset_restore}; then re-run "
@@ -356,18 +451,56 @@ def _enforce_finalize_adoption_gate(
                     "with these gaps outstanding where acknowledgement "
                     "applies."
                 )
-        elif error.lockstep_failures:
-            # Acknowledgement never bypasses a recorded lockstep refusal,
-            # so offering it here would send the operator into the same
-            # refusal; only the manual path recovers a lockstep gap.
-            guidance = f"To recover this interrupted update, {manual}"
-            if module_failures:
+    elif error.lockstep_failures:
+        # Acknowledgement never bypasses a recorded lockstep refusal,
+        # so offering it here would send the operator into the same
+        # refusal; only the manual path recovers a lockstep gap.
+        if module_failures:
+            # Mixed refusal: one ordered recovery.  The lockstep
+            # half is repaired in the tracked host files and the
+            # module half only upstream, so no retry with the
+            # refused run's options may be prescribed before both
+            # repairs land; the fresh update is the first retry
+            # the message offers, on the matching CLI only for a
+            # new version published after the candidate.  When the
+            # seal independently diverges, even that fresh retry
+            # waits for the appended divergence resolution.
+            guidance = (
+                "To recover this interrupted update, reconcile "
+                f"manually: {reset_restore}; {host_pin_repair}. "
+                f"{tail} {sealed_sentence}."
+            )
+            if unproven:
+                retry_after_unproven = True
+            else:
                 guidance += (
-                    " Failures naming targets under modules/ belong to "
-                    "the sealed candidate: publish a corrected sealed "
-                    "candidate upstream and re-seal it rather than "
-                    "editing the pulled tree locally."
+                    " Then start a fresh update once the host repair "
+                    "and the corrected seal are ready: a same-version "
+                    "candidate re-sealed before publication verifies "
+                    "the corrected seal now, and only a new version "
+                    "shipped after publication starts with the matching "
+                    "CLI for the newly published candidate."
                 )
+        else:
+            if unproven:
+                # The appended seal-divergence resolution must land
+                # before any retry: the manual retry alone would
+                # re-pull the divergent tree and refuse again.
+                guidance = (
+                    "To recover this interrupted update, reconcile "
+                    f"manually: {reset_restore}; {host_pin_repair}. {tail}"
+                )
+                retry_after_unproven = True
+            else:
+                guidance = f"To recover this interrupted update, {manual}"
+    else:
+        if unproven:
+            # An acknowledged resume would refuse on the unproven
+            # seal proof below, so offering it here would loop; the
+            # manual path plus the seal recovery text is the offer,
+            # with no retry prescribed until the divergence resolves.
+            guidance = f"To recover this interrupted update, {manual_no_retry}"
+            retry_after_unproven = True
         else:
             guidance = (
                 "To recover this interrupted update, either resume with "  # noqa: S608 - operator diagnostic text, not SQL
@@ -375,16 +508,141 @@ def _enforce_finalize_adoption_gate(
                 "publish the recorded module set with this gap outstanding "
                 f"(status keeps naming it), or {manual}"
             )
-            if module_failures:
-                guidance += (
-                    " Failures naming targets under modules/ belong to "
-                    "the sealed candidate: publish a corrected sealed "
-                    "candidate upstream and re-seal it rather than "
-                    "editing the pulled tree locally."
-                )
+        if module_failures:
+            guidance += f" {sealed_sentence}."
+    guidance += _seal_proof_appendix(
+        proofs,
+        retry_after_unproven,
+        same_transaction_resume=same_transaction_resume,
+        confirm_contract_adoption=confirm_contract_adoption,
+        acknowledge_contract_vintage=acknowledge_contract_vintage,
+    )
+    return guidance
+
+
+def _raise_unproven_seal_refusal(
+    proofs: Iterable[_SealedDeliveryProof],
+    confirm_contract_adoption: bool = False,
+    acknowledge_contract_vintage: bool = False,
+) -> None:
+    """Refuse publication when a seal proof stayed unproven.
+
+    A divergent pilot delivery stays pending on every posture (the
+    acknowledgement bypass covers witness and package gaps, never
+    delivery integrity); an unreadable seal instead refuses toward
+    resuming the same transaction once the remote is readable.
+    """
+    divergent = [
+        proof
+        for proof in proofs
+        if not proof.proven and not proof.seal_unreadable and not proof.local_unreadable
+    ]
+    seal_unreadable = [
+        proof for proof in proofs if not proof.proven and proof.seal_unreadable
+    ]
+    local_unreadable = [
+        proof for proof in proofs if not proof.proven and proof.local_unreadable
+    ]
+    if divergent:
+        appendix = _fresh_transaction_seal_appendix(
+            seal_unreadable,
+            local_unreadable,
+            confirm_contract_adoption,
+            acknowledge_contract_vintage,
+        )
         raise click.ClickException(
-            f"{error.message}\n{guidance}"  # noqa: S608 - operator diagnostic text, not SQL
+            "Cannot publish the updated module set: the sealed-delivery "
+            "proof did not prove the final module tree. "
+            f"Sealed-delivery proof: {_seal_divergence_details(divergent)}. "
+            "Publish a corrected sealed candidate upstream and re-seal "
+            "it (recreate the seal tag before publication; ship a new "
+            "version after the candidate version has published, with "
+            "the matching CLI), or move the local customization into "
+            "project-owned code outside the module tree; do not edit "
+            "the pulled tree in place. To recover this interrupted "
+            "update, reconcile "
+            f"manually: {_interrupted_update_reset_restore()}; then "
+            "re-run 'quickscale update' with the same options. A "
+            "corrected sealed candidate publishes only on that fresh "
+            "transaction: a resume still targets the recorded set the "
+            "journal names. The journal stays retained and blocks "
+            "apply, deploy and remove until the set resumes or the "
+            "operator reconciles manually." + appendix
+        )
+    if seal_unreadable or local_unreadable:
+        raise click.ClickException(
+            _unreadable_refusal_message(
+                seal_unreadable,
+                local_unreadable,
+                confirm_contract_adoption,
+                acknowledge_contract_vintage,
+            )
+        )
+
+
+def _enforce_finalize_adoption_gate(
+    project_path: Path,
+    state: Any,
+    *,
+    confirm_contract_adoption: bool,
+    acknowledge_contract_vintage: bool = False,
+    seal_proofs: Iterable[_SealedDeliveryProof] = (),
+) -> None:
+    """Recheck applicable installed targets before the locked publication.
+
+    Runs after dependency sync, lockfile publication and wiring
+    regeneration, before adoption is recorded or ``state.yml``
+    publishes: a pulled target that broke a recorded witness, lockstep
+    or package proof refuses here, so the journal stays ``finishing``
+    with completion unadvanced.  Tracked witness repairs cannot ride a
+    resume (journal ownership refuses them), so the operator either
+    resumes acknowledged with the gap outstanding or reconciles
+    manually and restarts from a fresh recorded set.  Confirmation and
+    plain runs stop on recorded evidence; acknowledgement keeps its
+    bypass for content and package gaps but not recorded lockstep.
+    Unrecorded gaps stay outstanding for the recorder to report.
+
+    A pilot module whose seal proof passed has its tree proven equal
+    to the sealed candidate, so its adopted module-target failures
+    settle here and do not refuse; host-action failures outside the
+    proven module keep their refusal, and the proof records no token.
+    The settlement holds only at this gate and the automatic recorder:
+    apply, deploy and status keep verifying the declared witness until
+    successors recast it.  An unproven pilot refuses publication even
+    when legacy witnesses pass, naming the divergence; acknowledgement
+    never publishes a divergent pilot delivery.  A proof that could
+    not read the seal evidence refuses toward resuming the same
+    transaction once the remote is readable, never toward discarding
+    a resumable transaction.
+    """
+    if not isinstance(state, QuickScaleState):
+        return
+    proofs = tuple(seal_proofs)
+    proven_modules = frozenset(proof.module for proof in proofs if proof.proven)
+    try:
+        if acknowledge_contract_vintage and not confirm_contract_adoption:
+            _enforce_recorded_adoption_content_for_state(
+                state, project_path, lockstep_only=True
+            )
+        else:
+            # Confirming runs report every blocking witness: the
+            # confirmed recorder still requires the declared witness, so
+            # filtering it here would hide a refusal the recorder then
+            # raises without the other failures named.  The seal filter
+            # applies only to the plain publication judgement.
+            _enforce_recorded_adoption_content_for_state(
+                state,
+                project_path,
+                check_module_mint=confirm_contract_adoption,
+                seal_proven_modules=() if confirm_contract_adoption else proven_modules,
+            )
+    except _RecordedEvidenceError as error:
+        raise click.ClickException(
+            f"{_without_generic_retry_imperatives(error.message)}\n{_finalize_refusal_guidance(error, proofs, confirm_contract_adoption, acknowledge_contract_vintage)}"  # noqa: S608 - operator diagnostic text, not SQL
         ) from error
+    _raise_unproven_seal_refusal(
+        proofs, confirm_contract_adoption, acknowledge_contract_vintage
+    )
 
 
 def _finalize_update_set(
@@ -432,16 +690,60 @@ def _finalize_update_set(
     if not _facade()._regenerate_update_wiring(project_path, state):
         return _UpdateOutcome([], [target.name for target in targets], False, True)
     _record_update_outputs(project_path, state, targets)
+    # The seal proof runs on every posture: acknowledgement bypasses
+    # witness and package gaps, but a divergent pilot delivery must not
+    # publish under sealed provenance on any path.  Dependency sync may
+    # have recorded pin intents after the journal snapshot this finalize
+    # loaded, so the proof judges against the durable transaction record
+    # reloaded here, not the stale copy.
+    current_journal = (
+        _module_update_journal._load_update_journal(project_path) or journal
+    )
+    seal_proofs = _pilot_seal_proofs(project_path, targets, current_journal)
     _enforce_finalize_adoption_gate(
         project_path,
         state,
         confirm_contract_adoption=confirm_contract_adoption,
         acknowledge_contract_vintage=acknowledge_contract_vintage,
+        seal_proofs=seal_proofs,
     )
 
-    adoption = _finalize_contract_adoption(
-        project_path, state, confirm_contract_adoption, acknowledge_contract_vintage
-    )
+    try:
+        adoption = _finalize_contract_adoption(
+            project_path,
+            state,
+            confirm_contract_adoption,
+            acknowledge_contract_vintage,
+            seal_proven_modules=frozenset(
+                proof.module for proof in seal_proofs if proof.proven
+            ),
+        )
+    except click.ClickException as error:
+        if not confirm_contract_adoption:
+            raise
+        # Fallback for a confirming-recorder refusal at publication:
+        # its generic restore-the-target advice would patch the pulled
+        # tree under a pending journal, which resume ownership
+        # refuses.  The confirming gate filters no seal-proven
+        # failure, so this wrapper settles nothing; it only drops that
+        # imperative (the failed-target details stay) and routes the
+        # refusal through the update's own recovery instead.
+        message = _without_generic_retry_imperatives(error.format_message())
+        raise click.ClickException(
+            f"{message}\n"
+            "To recover this interrupted update, do not edit the pulled "
+            "module tree while the journal is pending. Either re-run "
+            "plain 'quickscale update' without "
+            "--confirm-contract-adoption, where the seal proof settles "
+            "the renamed Forms witness at finalization, or reconcile "
+            f"manually: {_interrupted_update_reset_restore()}; publish "
+            "a corrected sealed candidate upstream whose tree carries "
+            "the declared witness and re-seal it (recreate the seal tag "
+            "before publication; ship a new version after the candidate "
+            "version has published, with the matching CLI), then re-run "
+            "'quickscale update --confirm-contract-adoption' on the "
+            "fresh transaction."
+        ) from error
     _reconcile_required_cutover_options(project_path, state)
     _finalize_state(project_path, state, journal)
     _record_update_outputs(project_path, state, targets)

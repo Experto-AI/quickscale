@@ -1064,6 +1064,8 @@ Orders 230–238, 241, 242, 244, 245 and 247–249 check text in embedded source
 
 **Guard 90 and migration.** Make the local vintage check reject a fresh embedded text target and accept a scoped structured manifest witness that proves the change. Where no such witness exists, extend the proof model before removing existing coverage. Issue successor IDs, preserve legacy credits and test a stale embed versus a sealed update. Do not edit historical predicates in place.
 
+**Progress.** QST63 delivered the sealed-delivery proof at update finalization for Forms: the final installed tree is compared with the re-resolved seal tag tree apart from the module pyproject lockstep-pin images, proven delivery settles the adopted Forms module failures at plain finalization (a confirming run still requires the declared witness), and divergence stays pending with upstream or override guidance; apply, deploy and status keep verifying the declared text witness until successors recast it. Successor steps carrying the proof for the remaining module-only orders stay with QST65; the vintage gate rejection of fresh embedded text targets stays with QST64.
+
 <a id="release-browser-required"></a>
 
 ### Item 12 — Fail a required lifecycle test when Chromium cannot start
@@ -1114,7 +1116,7 @@ Listings listing_list.html 30–47 offers two bounds, location and status. Only 
 
 `adoption-project-policy-checks` · rule-violation · decided · [adoption / R](#adoption-r) · 3/18 new manual steps · tax, ambiguity · high confidence · architectural hand-off
 
-Orders 240, 244 and 250 couple credit to Docker copy text, a settings statement sequence or a frontend install option (0.91.0.yml 682–695,751–775,852–861). The other 15 manual steps target modules alone. Order 244 also checks a legitimate kit invocation and overlaps gap 90. Neither an AST spelling nor a literal command is a managed boundary. Equivalent custom implementations can require operator overrides.
+Orders 240, 244 and 250 couple credit to Docker copy text, a settings statement sequence or a frontend install option (0.91.0.yml 682–695,751–775,852–861). The other 15 manual steps target modules alone. Order 244 also checks a legitimate kit invocation and overlaps gap 90. Neither an AST spelling nor a literal command is a managed boundary. Equivalent custom implementations can require operator overrides. The order 250 cited at the 2026-12-18 basis was a coherence working-tree Compose patch; in the merged 0.91.0 declaration, order 250 is `railway-python-service-settings` on `.railway/railway.py` and no step targets `docker-compose.yml`. The scheduled disposition is the [build-evidence plan](../planning/build-evidence-plan.md) and its QST112/QST113 build slices in the roadmap; QST113 is only the build-slice disposition, and this gap stays open through QST67, QST66 and any other required linked work until its last required slice passes.
 
 **Authority** · decisions-upgrades.md 68–76
 

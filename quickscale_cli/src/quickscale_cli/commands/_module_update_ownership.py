@@ -296,11 +296,7 @@ def _commit_path_bytes(project_path: Path, commit: str, relative: str) -> bytes 
 
 
 def _target_with_baseline_pin(target: bytes, baseline: bytes) -> bytes | None:
-    """Return the target document with the baseline's lockstep pins.
-
-    A pull preserves the project's committed pin, so the post-pull image is
-    the target's exact bytes with only those lockstep dependency lines replaced.
-    """
+    """Return the target document with the baseline's lockstep pins replaced."""
     try:
         baseline_document = tomllib.loads(baseline.decode("utf-8"))
     except UnicodeDecodeError, tomllib.TOMLDecodeError:
@@ -396,13 +392,10 @@ def _module_pyproject_images(
 ) -> tuple[set[str], str, str, bytes | None]:
     """Return the owned module pin images, their path and the baseline image.
 
-    The pre-update pin is always owned (a pull preserves it).  A live
-    ``pyproject.toml`` whose content token is the journal's recorded intent is
-    owned too, which is what lets a paused dependency repin resume.  The path
-    follows the writer's resolved install path, so a supported nested layout is
-    recognized exactly like a root-level one.  The baseline image is returned
-    separately so a caller can distinguish the pre-update pin from a recorded
-    post-pull repin.
+    The pre-update pin is always owned; a live pin matching the
+    journal's recorded intent is owned too.  The path follows the
+    writer's resolved install path, and the baseline image is returned
+    separately so a caller can distinguish it from a recorded repin.
     """
     module_name = Path(module_prefix).name
     relative = "pyproject.toml"
@@ -421,6 +414,19 @@ def _module_pyproject_images(
     pin_relative = f"{module_prefix}/{relative}"
     allowed: set[str] = set()
     baseline = _commit_path_digest(project_path, pre_update_head, pin_relative)
+    if baseline == "absent":
+        # A tree entry proves the pin existed but its blob is unreadable.
+        listing = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            ["git", "ls-tree", "-z", pre_update_head, "--", pin_relative],  # noqa: S607
+            cwd=project_path,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if listing.returncode != 0 or listing.stdout.strip():
+            raise _module_update_journal._UpdateJournalError(
+                f"Cannot read the recorded baseline of {pin_relative!r}."
+            )
     baseline_bytes = _commit_path_bytes(project_path, pre_update_head, pin_relative)
     if baseline != "absent":
         allowed.add(baseline)

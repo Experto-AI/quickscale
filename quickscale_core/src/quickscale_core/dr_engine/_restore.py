@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
-from dataclasses import replace
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import django
 import django.conf as _conf
@@ -18,12 +16,10 @@ from quickscale_core.dr_engine._primitives import (
     ShellCommandRunner,
 )
 from quickscale_core.dr_engine._recovery_compatibility import (
-    ArtifactLike,
     RemoteMaterializer,
     ResolvedRestoreSource,
     RestoreResult,
     RestoreSourceResolutionMode,
-    RestoreWarning,
 )
 from quickscale_core.dr_engine._restore_admin import (
     _cleanup_admin_restore_upload_directory as _cleanup_admin_restore_upload_directory,
@@ -60,14 +56,29 @@ from quickscale_core.dr_engine._restore_guard import (
     _require_lease_target_proof,
     _resolve_restore_snapshot_and_recovery_point,
 )
+from quickscale_core.dr_engine._restore_post_replacement import (
+    _RestorePostReplacementError as _RestorePostReplacementError,
+    _RestoreRelinkFailedError as _RestoreRelinkFailedError,
+    _convert_post_replacement_error,
+    _fallback_reapply_before_reraise,
+    _finalize_replay,
+    _persist_restore_artifact_metadata as _persist_restore_artifact_metadata,
+    _persist_restored_artifact_or_raise_relink,
+    _prepend_restore_warnings,
+    _prepare_recorded_history_and_advance,
+)
+from quickscale_core.dr_engine._restore_resolution import (
+    _SnapshotDumpNotLinkedError as _SnapshotDumpNotLinkedError,
+    _ensure_postgresql_18_restore_runtime as _ensure_postgresql_18_restore_runtime,
+    _get_restore_compatibility_issues as _get_restore_compatibility_issues,
+    _resolve_authoritative_snapshot_dump as _resolve_authoritative_snapshot_dump,
+    _resolve_restore_source as _resolve_restore_source,
+    _restore_execution_allowed as _restore_execution_allowed,
+    _validated_restore_source as _validated_restore_source,
+)
 from quickscale_core.dr_engine.recovery import (
     BackupRestoreBlocked,
     _execute_restore_for_resolved_source as _core_execute_restore_for_resolved_source,
-    _get_restore_compatibility_issues as _core_get_restore_compatibility_issues,
-    _get_restore_source_validation_issues as _core_get_restore_source_validation_issues,
-    _require_restore_source_confirmation as _core_require_restore_source_confirmation,
-    _resolve_restore_source as _core_resolve_restore_source,
-    _restore_execution_allowed as _core_restore_execution_allowed,
 )
 
 import quickscale_core.dr_engine._connection as _connection
@@ -75,175 +86,16 @@ import quickscale_core.dr_engine._cross_database as _cross_database
 import quickscale_core.dr_engine._lock as _lock
 import quickscale_core.dr_engine._restore_boundary as _restore_boundary
 import quickscale_core.dr_engine._metadata as _metadata
-import quickscale_core.dr_engine._policy as _policy
 import quickscale_core.dr_engine._primitives as _primitives
 import quickscale_core.dr_engine._purge_barrier as _purge_barrier
 import quickscale_core.dr_engine._purge_replay as _purge_replay
-import quickscale_core.dr_engine._remote as _remote
 import quickscale_core.dr_engine._report as _report
-import quickscale_core.dr_engine._state as _state
-import quickscale_core.dr_engine.persistence as _persistence
+import quickscale_core.dr_engine._state as _state  # noqa: F401 - patch seam for snapshot readers
+import quickscale_core.dr_engine.persistence as _persistence  # noqa: F401 - patch seam for persistence readers
 from quickscale_core.purge_authority import RestoreAttempt
 
 if TYPE_CHECKING:
     pass
-
-
-def _get_restore_compatibility_issues(artifact: Any) -> list[str]:
-    """Return restore guardrail issues — delegates to the core implementation."""
-    current_engine = str(
-        django.db.connections["default"].settings_dict.get("ENGINE") or ""
-    ).strip()
-    return _core_get_restore_compatibility_issues(
-        artifact,
-        current_engine,
-        installed_migration_hashes=_metadata._collect_module_migration_hashes(),
-    )
-
-
-@contextmanager
-def _resolve_restore_source(
-    *,
-    artifact: Any = None,
-    file_path: str | Path | None = None,
-    snapshot_id: str | None = None,
-    resolution_mode: RestoreSourceResolutionMode = RestoreSourceResolutionMode.REMOTE_FALLBACK,
-    policy: BackupPolicySnapshot | None = None,
-    remote_materializer: RemoteMaterializer | None = None,
-) -> Iterator[ResolvedRestoreSource]:
-    """Resolve one restore source — Django-backed wrapper around core."""
-    resolved_policy: BackupPolicySnapshot | None = policy
-
-    def _policy_resolver(art: ArtifactLike) -> Any:
-        nonlocal resolved_policy
-        resolved_policy = _state._resolve_artifact_remote_policy(
-            cast("Any", art),
-            resolved_policy or _policy._load_active_policy_snapshot(),
-        )
-        return resolved_policy
-
-    with _core_resolve_restore_source(
-        artifact=artifact,
-        file_path=file_path,
-        snapshot_id=snapshot_id,
-        resolution_mode=resolution_mode,
-        remote_materializer=remote_materializer
-        or _remote._materialize_private_remote_key,
-        snapshot_resolver=_resolve_authoritative_snapshot_dump,
-        policy_resolver=_policy_resolver,
-    ) as restore_source:
-        yield restore_source
-
-
-class _RestoreRelinkFailedError(_primitives.BackupError):
-    """The database was replaced, but the checked artifact relink failed.
-
-    Raised only after ``pg_restore`` executed, purge replay and rollback-pin
-    re-application ran, and the replay marker cleared: the replacement is
-    complete even though the restored catalog could not prove the admitted
-    artifact's snapshot linkage.  Carries the executed :class:`RestoreResult`
-    so the routed adapter can report a completed restore with a
-    do-not-rerun warning instead of a retryable failure.  Other callers keep
-    the raised-error behaviour.
-    """
-
-    def __init__(self, message: str, *, result: RestoreResult) -> None:
-        """Bind the failure message to the executed restore result."""
-        super().__init__(message)
-        self.result = result
-
-
-class _RestorePostReplacementError(_primitives.BackupStageError):
-    """A restore step failed after ``pg_restore`` already replaced the database.
-
-    Carries the executed result so the routed adapter can report a
-    completed restore with a do-not-rerun warning instead of a
-    retryable failure, independently of the diagnostic text the
-    failing step produced.  Other callers keep the raised-error
-    behaviour (this type remains a stage error).
-    """
-
-    def __init__(self, message: str, *, result: RestoreResult) -> None:
-        """Bind the failure message to the executed restore result."""
-        super().__init__(message)
-        self.result = result
-
-
-class _SnapshotDumpNotLinkedError(BackupRestoreBlocked):
-    """A present, non-deleted snapshot has no authoritative dump linked yet.
-
-    A capture interrupted after its pending snapshot row was written, or a
-    restore interrupted after the database was replaced but before artifact
-    metadata was re-recorded, leaves exactly this state.  It is distinct
-    from a deletion tombstone: catalog admission refuses it before any
-    engine invocation, while a tombstoned snapshot keeps refusing in
-    every mode.  Only a snapshot genuinely absent from the target
-    catalog takes the explicit saved-report route.
-    """
-
-
-def _resolve_authoritative_snapshot_dump(snapshot_id: str) -> Any:
-    """Resolve a snapshot id to its authoritative database dump artifact."""
-    snapshot = _state.get_backup_snapshot(snapshot_id)
-    if snapshot.status == "deleted":
-        raise BackupRestoreBlocked(
-            f"Restore blocked because snapshot '{snapshot.snapshot_id}' has been deleted or pruned."
-        )
-
-    artifact = snapshot.authoritative_dump
-    if artifact is None:
-        raise _SnapshotDumpNotLinkedError(
-            "Restore blocked because the requested snapshot does not have an "
-            "authoritative database dump artifact. The snapshot row is "
-            "present in this catalog, so the saved-report route does not "
-            "apply: if a restore already replaced the database, keep "
-            "deployment blocked and follow the interrupted-restore runbook "
-            "(with the orgs module: reconcile with `quickscale_orgs_reconcile_restore`; without it: keep deployment blocked and escalate to the rollback owner) to decide "
-            "the manual next step before retrying; otherwise capture a "
-            "fresh recovery point. A reconciliation retry instruction "
-            "does not prove this catalog can admit the source; if the "
-            "retry refuses the same way, stop and escalate instead of "
-            "retrying again."
-        )
-
-    return artifact
-
-
-def _ensure_postgresql_18_restore_runtime(current_engine: str) -> None:
-    """Require the current restore runtime — delegates to core + Django-backed checker."""
-    from quickscale_core.dr_engine.recovery import (
-        _ensure_postgresql_18_restore_runtime as _core_ensure_runtime,
-    )
-
-    _core_ensure_runtime(
-        current_engine,
-        require_contract=_metadata._require_postgresql_18_contract,
-    )
-
-
-def _restore_execution_allowed(*, allow_restore: bool = False) -> bool:
-    """Return whether destructive restore execution is permitted (Django-backed).
-
-    *allow_restore* is the owning module's destructive-restore decision for
-    this request; the engine itself never reads that module's environment.
-    """
-    return _core_restore_execution_allowed(
-        is_debug=_conf.settings.DEBUG, allow_restore=allow_restore
-    )
-
-
-def _validated_restore_source(
-    restore_source: ResolvedRestoreSource,
-    confirmation: str,
-) -> None:
-    """Reject an unconfirmed or invalid source before the archive copy."""
-    _core_require_restore_source_confirmation(restore_source, confirmation)
-    source_issues = _core_get_restore_source_validation_issues(restore_source)
-    if source_issues:
-        raise BackupRestoreBlocked(
-            "Restore blocked because backup validation failed: "
-            + "; ".join(source_issues)
-        )
 
 
 def _run_with_attempt_evidence(
@@ -458,6 +310,11 @@ def _execute_restore_for_resolved_source(
         if note:
             error.add_note(f"The restore-attempt evidence was not recorded: {note}")
 
+    def _mark_finalizing_on_lease() -> None:
+        """Mark finalization as running on the held lease."""
+        nonlocal finalizing_on_lease
+        finalizing_on_lease = True
+
     def _run() -> RestoreResult:
         nonlocal purge_history, finalizing_on_lease, post_replacement_result
         nonlocal replay_completed
@@ -501,35 +358,12 @@ def _execute_restore_for_resolved_source(
             # raised it.  The callsite binds this result to the typed
             # error so classification never depends on message text.
             post_replacement_result = result
-
-        if result.executed:
             try:
-                # The history table is preserved while the migration recorder is
-                # restored from the archive; reconcile it before a forward
-                # migration would try to recreate it.
-                _purge_replay.prepare_recorded_purge_history()
-                if post_restore is not None:
-                    # A forward restore replaces the schema with the recovery
-                    # point's older one.  Advance it before current-model purge
-                    # logic or persistence touches tables that may not have
-                    # caught up yet.
-                    post_restore()
-                # A purge can complete on the source while pg_restore runs; it is
-                # not covered by the target's advisory lock.  Re-read the source
-                # once the database is replaced, before re-applying the union, so
-                # the latest recorded purge still wins.
-                try:
-                    purge_history = _purge_replay.merge_purge_history(
-                        purge_history,
-                        cross_database_history.refresh(),
-                    )
-                except BackupRestoreBlocked as exc:
-                    raise _primitives.BackupStageError(
-                        "The database restore completed, but the source database "
-                        "purge history could not be re-read. Keep traffic off and "
-                        "run `manage.py quickscale_orgs_reconcile_restore`; retry "
-                        "only when its report names it."
-                    ) from exc
+                purge_history = _prepare_recorded_history_and_advance(
+                    purge_history=purge_history,
+                    cross_database_history=cross_database_history,
+                    post_restore=post_restore,
+                )
             except Exception as exc:
                 # A step after pg_restore failed.  The database may already
                 # contain a purged organization, so re-apply every purge that
@@ -537,40 +371,16 @@ def _execute_restore_for_resolved_source(
                 # even when that fallback replay succeeds: a failed source
                 # re-read may have missed a purge, so only a complete retry
                 # may clear it.
-                if purge_history:
-                    try:
-                        _purge_replay.reapply_recorded_purges(purge_history)
-                    except _primitives.BackupError as replay_exc:
-                        replay_exc.add_note(
-                            "An earlier post-restore step also failed; its raw "
-                            "diagnostics are withheld."
-                        )
-                        raise replay_exc from exc
+                _fallback_reapply_before_reraise(purge_history, exc)
                 raise
-            if purge_history:
-                # The restore replaced the database with the recovery point, so
-                # a purge recorded after that point is no longer reflected in
-                # it.  Re-apply every recorded purge before the restore is
-                # reported complete.
-                _purge_replay.reapply_recorded_purges(purge_history)
-            if captured_pins:
-                reapply_lookup = getattr(_persistence, "reapply_rollback_pins", None)
-                if reapply_lookup is not None:
-                    reapply_lookup(captured_pins)
-            # A failed finalization leaves the pre-existing evidence intact:
-            # do not run the separate failure writer on another connection.
-            finalizing_on_lease = True
-            if attempt is None:
-                raise _primitives.BackupError(
-                    "Restore returned without recording its replay marker."
-                )
-            with _require_lease().verified_transaction() as cursor:
-                _purge_replay.clear_replay_pending(
-                    purge_history,
-                    marker_tokens,
-                    attempt.attempt_id,
-                    lease_cursor=cursor,
-                )
+            _finalize_replay(
+                lease=lease,
+                purge_history=purge_history,
+                marker_tokens=marker_tokens,
+                attempt=attempt,
+                captured_pins=captured_pins,
+                mark_finalizing_on_lease=_mark_finalizing_on_lease,
+            )
             # Replay evidence may claim success only from here on: a
             # failure above (including in the re-applier itself) never
             # completed the replay it describes.
@@ -582,65 +392,28 @@ def _execute_restore_for_resolved_source(
             source_lost=cross_database_history.source_lost_database is not None,
         )
         if replay_warnings:
-            result = replace(
-                result,
-                warnings=(*replay_warnings, *result.warnings),
-            )
+            result = _prepend_restore_warnings(result, replay_warnings)
 
         if result.executed and restore_source.artifact is not None:
             restored_at = _django_timezone.now()
-            try:
-                restore_warnings = _persist_restore_artifact_metadata(
-                    restore_source.artifact,
+
+            def _metadata_updates() -> dict[str, Any] | None:
+                return _source_lost_restore_record(
+                    cross_database_history,
+                    source_lost_window,
                     restored_at=restored_at,
-                    snapshot=restore_snapshot,
-                    metadata_updates=_source_lost_restore_record(
-                        cross_database_history,
-                        source_lost_window,
-                        restored_at=restored_at,
-                    ),
                 )
-            except Exception as relink_exc:
-                # The replacement already executed and the replay marker
-                # already cleared above, so this failure must not read as a
-                # retryable failed restore: bind the executed result to a
-                # typed error the routed adapter turns into a
-                # completed-with-warning surface.  The provider's atomic
-                # recreate/relink rolled back together, leaving the
-                # snapshot present but unlinked for manual reconciliation.
-                # The message is authored and carries no provider text: a
-                # persistence diagnostic may embed a restored row value, so
-                # it stays on the exception chain only.  Media and
-                # lost-source warnings are normally prepended after _run
-                # returns; attach them here so the completed result the
-                # adapter reports keeps them.
-                relink_result = result
-                if media_warnings:
-                    relink_result = replace(
-                        relink_result,
-                        warnings=(*media_warnings, *relink_result.warnings),
-                    )
-                if source_lost_warnings:
-                    relink_result = replace(
-                        relink_result,
-                        warnings=(*source_lost_warnings, *relink_result.warnings),
-                    )
-                raise _RestoreRelinkFailedError(
-                    "The database restore completed and the database was "
-                    "replaced, but the checked artifact relink after the "
-                    "catalog rewind could not be proved. "
-                    "Keep deployment blocked and reconcile the restored "
-                    "catalog by hand (with the orgs module: "
-                    "`quickscale_orgs_reconcile_restore`; without it: keep "
-                    "deployment blocked and escalate to the rollback owner) "
-                    "before recording any completion. Do not re-run the restore.",
-                    result=relink_result,
-                ) from relink_exc
-            if restore_warnings:
-                result = replace(
-                    result,
-                    warnings=(*result.warnings, *restore_warnings),
-                )
+
+            result = _persist_restored_artifact_or_raise_relink(
+                result=result,
+                artifact=restore_source.artifact,
+                snapshot=restore_snapshot,
+                restored_at=restored_at,
+                metadata_updates_factory=_metadata_updates,
+                persist=_persist_restore_artifact_metadata,
+                media_warnings=media_warnings,
+                source_lost_warnings=source_lost_warnings,
+            )
         return result
 
     result: RestoreResult | None = None
@@ -673,60 +446,18 @@ def _execute_restore_for_resolved_source(
                 # comes from the executed flag, not the diagnostic
                 # text: bind the executed result (with the warnings
                 # normally prepended after _run) to the typed error.
-                converted_result = post_replacement_result
-                if replay_completed:
-                    replay_warnings = _purge_replay.purge_replay_warnings(
-                        purge_history,
-                        executed=True,
-                        cross_database=cross_database_history.cross_database,
-                        source_lost=(
-                            cross_database_history.source_lost_database is not None
-                        ),
-                    )
-                    if replay_warnings:
-                        converted_result = replace(
-                            converted_result,
-                            warnings=(*replay_warnings, *converted_result.warnings),
-                        )
-                if media_warnings:
-                    converted_result = replace(
-                        converted_result,
-                        warnings=(*media_warnings, *converted_result.warnings),
-                    )
-                if source_lost_warnings:
-                    converted_result = replace(
-                        converted_result,
-                        warnings=(*source_lost_warnings, *converted_result.warnings),
-                    )
-                # Classify the original failure through the safe
-                # diagnostic boundary before it becomes the trusted
-                # stage message: engine-authored backup errors keep
-                # their (address-redacted) message, while arbitrary
-                # exception text (a pin ORM error carrying row detail)
-                # is withheld and stays on the chain only.
-                from quickscale_core.dr_engine._safe_failures import (
-                    safe_restore_failure_message,
-                )
-                from quickscale_core.runtime.redaction import redact_addresses
-
-                if isinstance(post_exc, _primitives.BackupError):
-                    safe_text = redact_addresses(
-                        _primitives._redact_database_connection_urls(str(post_exc))
-                    )
-                else:
-                    safe_text = safe_restore_failure_message(post_exc)
-
-                raise _RestorePostReplacementError(
-                    safe_text,
-                    result=converted_result,
+                raise _convert_post_replacement_error(
+                    post_exc,
+                    result=post_replacement_result,
+                    replay_completed=replay_completed,
+                    purge_history=purge_history,
+                    cross_database_history=cross_database_history,
+                    media_warnings=media_warnings,
+                    source_lost_warnings=source_lost_warnings,
                 ) from post_exc
 
     assert result is not None  # noqa: S101 - both branches assign a result
-    if media_warnings:
-        result = replace(result, warnings=(*media_warnings, *result.warnings))
-    if source_lost_warnings:
-        result = replace(result, warnings=(*source_lost_warnings, *result.warnings))
-    return result
+    return _prepend_restore_warnings(result, media_warnings, source_lost_warnings)
 
 
 def restore_backup_source(
@@ -868,29 +599,4 @@ def restore_backup_artifact(
         policy=policy,
         remote_materializer=remote_materializer,
         source_lost_confirmation=source_lost_confirmation,
-    )
-
-
-def _persist_restore_artifact_metadata(
-    artifact: Any,
-    *,
-    restored_at: datetime,
-    snapshot: Any = None,
-    metadata_updates: dict[str, Any] | None = None,
-) -> tuple[RestoreWarning, ...]:
-    """Persist the restored artifact and snapshot metadata.
-
-    The provider recreates the artifact row the restored database no longer
-    contains and relinks its snapshot.  *metadata_updates* records a
-    request-specific restore decision on the recreated artifact.  A metadata
-    failure raises; it is never reported as a warning on an otherwise
-    successful restore.
-
-    Delegates to the persistence provider.
-    """
-    return _persistence.update_artifact_after_restore(
-        artifact,
-        restored_at=restored_at,
-        snapshot=snapshot,
-        metadata_updates=metadata_updates,
     )

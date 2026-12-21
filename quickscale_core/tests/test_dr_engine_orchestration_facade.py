@@ -22,6 +22,7 @@ import quickscale_core.dr_engine._lock as _lock
 import quickscale_core.dr_engine._media as _media
 import quickscale_core.dr_engine._capture as _capture
 import quickscale_core.dr_engine._restore as _restore
+import quickscale_core.dr_engine._restore_resolution as _restore_resolution
 
 import sys
 from contextlib import nullcontext
@@ -235,10 +236,10 @@ class TestFacadePatchTargets:
         assert runtime["backend"] == "local"
 
     def test_restore_guard_resolves_core_seam_through_the_facade(self) -> None:
-        """Patching the restore sibling's core guard reaches the wrapper."""
+        """Patching the resolution sibling's core guard reaches the wrapper."""
         with (
             patch.object(
-                _restore,
+                _restore_resolution,
                 "_core_restore_execution_allowed",
                 return_value=True,
             ) as guard,

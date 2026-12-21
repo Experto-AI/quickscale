@@ -59,6 +59,8 @@ rules are binding and use MUST / MUST NOT wording. decisions.md wins any conflic
 - [planning/module-extension-standardization.md](planning/module-extension-standardization.md): one extension model for modules: settings, templates, base classes and a per-module extension class
 - [planning/saas-organization-policy-discovery.md](planning/saas-organization-policy-discovery.md): caller matrix and first-creation contract for SaaS organizations
 - [planning/post-release-update-evidence.md](planning/post-release-update-evidence.md): migrated-v0.90 update-delivery evidence and fixture recreation commands
+- [planning/build-evidence-plan.md](planning/build-evidence-plan.md): owned build-integration boundaries: Dockerfile/Compose managed-region slices, successor steps and Docker proof gates
+- [planning/structured-evidence.md](planning/structured-evidence.md): structured-evidence design: evidence kinds, gate shape and identity, and slice order
 - [others/e2e-performance-analysis.md](others/e2e-performance-analysis.md): parallel E2E run-time analysis and the warm Poetry cache follow-up
 - [others/validation-lanes-baseline.md](others/validation-lanes-baseline.md): validation-lane timing baseline (2026-12-07) and the re-measure procedure for the validation-lane tickets
 

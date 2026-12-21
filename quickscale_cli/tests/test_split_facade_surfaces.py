@@ -504,7 +504,7 @@ SURFACES: dict[str, dict[str, object]] = {
             "login_railway_cli_browserless": "quickscale_cli.utils.railway_utils",
             "record_confirmed_adoption": "quickscale_cli.commands.contract_vintage",
             "run_railway_command": "quickscale_cli.utils.railway_utils",
-            "runtime_database_url": "quickscale_cli.commands._deploy_service_config",
+            "runtime_database_url": "quickscale_cli.commands._deploy_env_config",
             "set_railway_variables_batch": "quickscale_cli.utils.railway_utils",
             "upgrade_railway_cli": "quickscale_cli.utils.railway_utils",
             "verify_dockerfile": "quickscale_cli.utils.railway_utils",
