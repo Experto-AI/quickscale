@@ -271,7 +271,7 @@ Next ready work: none ready
 | 1 | QST82 | in progress in `quickscale-wt-track1` (dirty tree) | — | task + vintage + focused fixtures + sealed Forms/journal-removal controls | clean review in queue | — |
 | 2 | QST80 | in progress in `quickscale-wt-track2` (dirty tree) | yes: resume note `ba1b09ad7dface5cbee20e39348c0db561193354` | roadmap controls + reviewed browser plan | clean review in queue | — |
 | 3 | QST52 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note `6a046f449bc4c8c16df1b7f95c3f01197b499823` | task + simulated Railway status matrix | after a clean review of `80edb31eeda52600a07f4286386942ea0a3873c0..HEAD`, serialized queue | — |
-| 4 | QST83 | in progress in `quickscale-wt-track4` (3 commits ahead) | — | task + vintage + focused reader/gate fixtures | clean review in queue | QST82 |
+| 4 | QST83 | no: QST82 | — | task + vintage + focused reader/gate fixtures | clean review in queue | QST82 |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track until its commits are preserved on an archive branch and the track
