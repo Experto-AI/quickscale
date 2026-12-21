@@ -18,6 +18,15 @@ from quickscale_cli.commands import _module_update_journal as journal
 from quickscale_cli.commands import _module_update_ownership as ownership
 from quickscale_cli.commands import contract_vintage as _contract_vintage
 import quickscale_cli.commands._contract_vintage_support as _vintage_support
+from quickscale_cli.commands._module_update_target import _prove_sealed_delivery
+import quickscale_core.utils.git_tags as _git_tags
+from quickscale_core.contracts._adoption_contains import (
+    CHECK_FAILED,
+    ContentCheckResult,
+)
+from quickscale_core.contracts.adoption_verification import (
+    without_sealed_delivery_failures,
+)
 from quickscale_core.manifest import (
     ContentCheckTarget,
     ContractContentCheck,
@@ -1207,3 +1216,770 @@ def test_finalize_module_witness_refusal_directs_to_sealed_candidate(
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
     assert reloaded.modules["backups"].version == "0.91.0"
+
+
+# Captured at import, before the autouse seal stub replaces them: the
+# sealed-delivery tests restore the real tag resolution they prove.
+_REAL_RESOLVE_REMOTE_TAG = _git_tags.resolve_remote_tag
+
+
+def _restore_real_tag_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Undo the autouse seal stub so tag lookup reaches the local remote."""
+    monkeypatch.setattr(
+        "quickscale_core.utils.git_tags.resolve_remote_tag",
+        _REAL_RESOLVE_REMOTE_TAG,
+    )
+
+
+_CANDIDATE_SERVICES = "def typed_value(value):\n    return value\n"
+_BASELINE_SERVICES = "def _typed_value_error(value):\n    return value\n"
+_PATH_PIN = '{path = "../../quickscale_core"}'
+_BASELINE_PIN = '">=0.90.0,<0.91.0"'
+
+
+def _forms_pyproject(*, core_dependency: str, version: str = "0.91.0") -> str:
+    """Return one Forms module pyproject with the given core pin form."""
+    return (
+        "[project]\n"
+        'name = "quickscale-module-forms"\n'
+        f'version = "{version}"\n'
+        'requires-python = ">=3.14,<3.15"\n\n'
+        "[tool.poetry.dependencies]\n"
+        'python = ">=3.14,<3.15"\n'
+        f"quickscale-core = {core_dependency}\n"
+    )
+
+
+def _forms_candidate_pyproject() -> str:
+    """Return the sealed candidate pyproject, path pin and all."""
+    return _forms_pyproject(core_dependency=_PATH_PIN)
+
+
+def _write_forms_tree(
+    root: Path,
+    *,
+    services: str,
+    pyproject: str,
+    version: str,
+    legacy: bool = False,
+) -> None:
+    """Write one Forms module tree at *root*."""
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "module.yml").write_text(f'name: forms\nversion: "{version}"\n')
+    (root / "services.py").write_text(services)
+    (root / "pyproject.toml").write_text(pyproject)
+    if legacy:
+        (root / "legacy.py").write_text("# stale local remnant\n")
+
+
+def _sealed_forms_remote(
+    tmp_path: Path, *, branch_moves: bool = False
+) -> tuple[Path, str, str]:
+    """Build a bare split remote; return (remote, candidate sha, branch sha)."""
+    split = tmp_path / "split-forms"
+    _init_repo(split)
+    _write_forms_tree(
+        split,
+        services=_CANDIDATE_SERVICES,
+        pyproject=_forms_candidate_pyproject(),
+        version="0.91.0",
+    )
+    _git(split, "add", "-A")
+    _git(split, "commit", "-qm", "sealed candidate")
+    candidate = _git(split, "rev-parse", "HEAD")
+    bare = tmp_path / "remote.git"
+    _git(tmp_path, "init", "--bare", "-q", str(bare))
+    _git(split, "tag", "-a", "splits/forms-module/0.91.0", "-m", "seal", candidate)
+    _git(
+        split,
+        "push",
+        "-q",
+        str(bare),
+        f"{candidate}:refs/heads/splits/forms-module",
+        "refs/tags/splits/forms-module/0.91.0",
+    )
+    branch_sha = candidate
+    if branch_moves:
+        (split / "services.py").write_text("# moved branch content\n")
+        _git(split, "add", "-A")
+        _git(split, "commit", "-qm", "branch moved after sealing")
+        branch_sha = _git(split, "rev-parse", "HEAD")
+        _git(
+            split,
+            "push",
+            "-q",
+            str(bare),
+            f"{branch_sha}:refs/heads/splits/forms-module",
+        )
+    return bare, candidate, branch_sha
+
+
+def _sealed_forms_project(
+    tmp_path: Path, bare: Path, recorded_sha: str
+) -> tuple[Path, Path, journal._UpdateJournal]:
+    """Build a project at the Forms baseline with a journaled sealed target."""
+    project = tmp_path / "project"
+    _init_repo(project)
+    module = project / "modules" / "forms"
+    _write_forms_tree(
+        module,
+        services=_BASELINE_SERVICES,
+        pyproject=_forms_pyproject(core_dependency=_BASELINE_PIN, version="0.90.0"),
+        version="0.90.0",
+        legacy=True,
+    )
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "baseline")
+    head = _git(project, "rev-parse", "HEAD")
+    _git(project, "fetch", "-q", str(bare), recorded_sha)
+    journal._write_update_journal(
+        project,
+        pre_update_head=head,
+        targets=(
+            journal._ModuleUpdateTarget(
+                "forms", "0.91.0", "splits/forms-module", recorded_sha
+            ),
+        ),
+    )
+    recorded = journal._load_update_journal(project)
+    assert recorded is not None
+    return project, module, recorded
+
+
+def _land_sealed_forms(
+    project: Path,
+    module: Path,
+    *,
+    services: str = _CANDIDATE_SERVICES,
+    pyproject: str | None = None,
+    keep_legacy: bool = False,
+) -> None:
+    """Land one final Forms image in the worktree and index."""
+    _write_forms_tree(
+        module,
+        services=services,
+        pyproject=pyproject or _forms_pyproject(core_dependency=_BASELINE_PIN),
+        version="0.91.0",
+        legacy=keep_legacy,
+    )
+    if not keep_legacy:
+        (module / "legacy.py").unlink(missing_ok=True)
+    _git(project, "add", "-A", "--", "modules/forms")
+
+
+def test_sealed_delivery_proves_after_upstream_helper_rename(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unchanged sealed result proves delivery despite the rename.
+
+    The sealed candidate renamed the helper the recorded text witness
+    names; the final tree still equals the seal apart from the preserved
+    baseline lockstep pin, which is the one enumerated managed
+    exception, so the proof passes.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module, recorded = _sealed_forms_project(tmp_path, bare, candidate)
+    _land_sealed_forms(project, module)
+
+    proof = _prove_sealed_delivery(
+        project, recorded.targets[0], recorded, remote=str(bare)
+    )
+
+    assert proof.proven
+    assert proof.divergent_paths == ()
+
+
+def test_sealed_delivery_stays_pending_for_edited_module_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A local edit inside the sealed tree is divergence, not delivery."""
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module, recorded = _sealed_forms_project(tmp_path, bare, candidate)
+    _land_sealed_forms(project, module, services=_CANDIDATE_SERVICES + "# local edit\n")
+
+    proof = _prove_sealed_delivery(
+        project, recorded.targets[0], recorded, remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/services.py",)
+
+
+def test_sealed_delivery_stays_pending_for_stale_local_merge_remnant(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A baseline file the seal dropped survives a stale merge as pending."""
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module, recorded = _sealed_forms_project(tmp_path, bare, candidate)
+    _land_sealed_forms(project, module, keep_legacy=True)
+
+    proof = _prove_sealed_delivery(
+        project, recorded.targets[0], recorded, remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/legacy.py",)
+
+
+def test_sealed_delivery_stays_pending_for_unknown_pyproject_exception(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pyproject divergence beyond the lockstep pin is not enumerated."""
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module, recorded = _sealed_forms_project(tmp_path, bare, candidate)
+    _land_sealed_forms(
+        project,
+        module,
+        pyproject=_forms_pyproject(core_dependency=_BASELINE_PIN)
+        + 'requests = "^2.32"\n',
+    )
+
+    proof = _prove_sealed_delivery(
+        project, recorded.targets[0], recorded, remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+
+def test_sealed_delivery_names_ignored_file_and_rejected_pin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ignored files and a rejected pin image name their exact paths.
+
+    The ignored entry already arrives project-relative, so the report
+    carries it once-prefixed, beside the pyproject path its rejected pin
+    divergence earns.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module, recorded = _sealed_forms_project(tmp_path, bare, candidate)
+    (project / ".gitignore").write_text(".env\n")
+    _git(project, "add", "-A", "--", ".gitignore")
+    _git(project, "commit", "-qm", "ignore env files")
+    _land_sealed_forms(
+        project,
+        module,
+        pyproject=_forms_pyproject(core_dependency=_BASELINE_PIN)
+        + 'requests = "^2.32"\n',
+    )
+    (module / ".env").write_text("SECRET=hidden\n")
+
+    proof = _prove_sealed_delivery(
+        project, recorded.targets[0], recorded, remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == (
+        "modules/forms/.env",
+        "modules/forms/pyproject.toml",
+    )
+
+
+def test_sealed_delivery_proves_recorded_intent_repin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The journal's recorded intended repin is the other managed exception.
+
+    Dependency sync planned this exact pin image before publishing it, so
+    the journal intent owns the divergence from the sealed candidate.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module, recorded = _sealed_forms_project(tmp_path, bare, candidate)
+    repin = _forms_pyproject(core_dependency='"^0.91"')
+    journal._record_update_journal_intents(
+        project,
+        {"modules/forms/pyproject.toml": journal._digest_bytes(repin.encode())},
+    )
+    recorded = journal._load_update_journal(project)
+    assert recorded is not None
+    _land_sealed_forms(project, module, pyproject=repin)
+
+    proof = _prove_sealed_delivery(
+        project, recorded.targets[0], recorded, remote=str(bare)
+    )
+
+    assert proof.proven
+    assert proof.divergent_paths == ()
+
+
+def test_sealed_delivery_stays_pending_when_branch_moved_from_seal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A recorded target the seal tag no longer carries stays unproven."""
+    _restore_real_tag_resolution(monkeypatch)
+    bare, _candidate, branch_sha = _sealed_forms_remote(tmp_path, branch_moves=True)
+    project, module, recorded = _sealed_forms_project(tmp_path, bare, branch_sha)
+    _land_sealed_forms(project, module)
+
+    proof = _prove_sealed_delivery(
+        project, recorded.targets[0], recorded, remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert "sealed tag" in proof.reason
+
+
+def test_sealed_delivery_filter_drops_only_proven_module_failures() -> None:
+    """Only failures under a proven module settle; everything else stays."""
+    proven_failure = ContentCheckResult(
+        step_id="fixture-forms",
+        path="modules/forms/services.py",
+        outcome=CHECK_FAILED,
+        reason="target does not contain the declared text",
+    )
+    host_failure = ContentCheckResult(
+        step_id="fixture-forms",
+        path="templates/forms/page.html",
+        outcome=CHECK_FAILED,
+        reason="target does not contain the declared text",
+    )
+    other_module_failure = ContentCheckResult(
+        step_id="fixture-blog",
+        path="modules/blog/views.py",
+        outcome=CHECK_FAILED,
+        reason="target does not contain the declared text",
+    )
+
+    kept = without_sealed_delivery_failures(
+        (proven_failure, host_failure, other_module_failure), ("forms",)
+    )
+
+    assert kept == (host_failure, other_module_failure)
+    assert without_sealed_delivery_failures((proven_failure,), ()) == (proven_failure,)
+
+
+def _fixture_forms_step(minimum: str = "0.89.0") -> ProjectContractStep:
+    return ProjectContractStep(
+        id="fixture-forms-witness",
+        minimum=minimum,
+        title="Temporary Forms witness step",
+        step_class="manual",
+        manual_adoption_steps=["Adopt the sealed Forms helper."],
+        content_check=ContractContentCheck(
+            targets=(
+                ContentCheckTarget(
+                    path="modules/forms/services.py",
+                    contains="_typed_value_error",
+                ),
+            )
+        ),
+    )
+
+
+def _forms_finalize_scenario(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    services: str,
+    sync_records_repin: bool = False,
+    step_minimum: str = "0.89.0",
+    project_contract: str = "0.89.0",
+    also_lockstep: bool = False,
+) -> tuple[Path, str, journal._ModuleUpdateTarget]:
+    """A recorded Forms witness at the finalize seam over a sealed remote."""
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module, recorded = _sealed_forms_project(tmp_path, bare, candidate)
+    _land_sealed_forms(project, module, services=services)
+    if also_lockstep:
+        _write_pin_state(
+            project,
+            pin=">=0.91.0,<0.92.0",
+            ui_pin=">=0.90.0,<0.91.0",
+            version="0.91.0",
+        )
+    else:
+        _write_pin_state(project, pin=">=0.90.0,<0.91.0", version="0.90.0")
+    step = _fixture_forms_step(step_minimum)
+    extra_steps = (_fixture_lockstep_step(),) if also_lockstep else ()
+    declared_steps = (step, *extra_steps)
+    state = QuickScaleState(
+        version="1",
+        project=ProjectState(
+            slug="project",
+            package="project",
+            theme="showcase_react",
+            project_contract=project_contract,
+            adopted_contract_steps=[item.id for item in declared_steps],
+        ),
+        modules={
+            "forms": ModuleState(
+                name="forms",
+                version="0.90.0",
+                commit_sha=recorded.pre_update_head,
+                prefix="modules/forms",
+                branch="splits/forms-module",
+                installed_at="2026-01-01T00:00:00",
+            )
+        },
+    )
+    StateManager(project).save(state)
+    _git(
+        project,
+        "add",
+        "-A",
+        "--",
+        "pyproject.toml",
+        "poetry.lock",
+        ".quickscale",
+        "modules/forms",
+    )
+    _git(project, "commit", "-qm", "pin baseline")
+    head = _git(project, "rev-parse", "HEAD")
+    # The journal still records the pre-update baseline the proof judges
+    # its pin exception against; only its head moves to the pin baseline.
+    journal._write_update_journal(
+        project,
+        pre_update_head=head,
+        targets=(
+            journal._ModuleUpdateTarget(
+                "forms", "0.91.0", "splits/forms-module", candidate
+            ),
+        ),
+    )
+    monkeypatch.setattr(_module_update, "_MODULE_UPDATE_REMOTE", str(bare))
+    monkeypatch.setattr(
+        _contract_vintage, "load_declared_project_steps", lambda: declared_steps
+    )
+    monkeypatch.setattr(
+        _vintage_support, "load_declared_project_steps", lambda: declared_steps
+    )
+    if sync_records_repin:
+
+        def _repin_sync(*args: object, **kwargs: object) -> bool:
+            repin = _forms_pyproject(core_dependency='"^0.91"')
+            path = Path(str(args[0])) / "modules/forms/pyproject.toml"
+            on_prepare = kwargs.get("on_prepare")
+            on_publish = kwargs.get("on_publish")
+            if callable(on_prepare):
+                on_prepare(path, repin.encode())
+            path.write_text(repin)
+            if callable(on_publish):
+                on_publish(path, repin.encode())
+            return True
+
+        sync_double: object = _repin_sync
+    else:
+        sync_double = lambda *args, **kwargs: True  # noqa: E731
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_embed._sync_module_dependencies",
+        sync_double,
+    )
+    monkeypatch.setattr(
+        _module_update_io,
+        "_prepare_update_lockfile",
+        lambda *args, **kwargs: (True, b"lock\n"),
+    )
+    monkeypatch.setattr(
+        _module_update_io, "_publish_update_bytes", lambda *args, **kwargs: None
+    )
+    monkeypatch.setattr(
+        _module_update, "_regenerate_update_wiring", lambda *a, **k: True
+    )
+    monkeypatch.setattr(
+        _module_update_io, "_commit_module_update_set", lambda *a, **k: None
+    )
+    target = journal._ModuleUpdateTarget(
+        "forms", "0.91.0", "splits/forms-module", candidate
+    )
+    return project, head, target
+
+
+def test_finalize_sealed_forms_delivery_proves_after_helper_rename(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A sealed Forms tree settles the renamed witness without a token write.
+
+    The recorded witness names the pre-rename helper, so the text check
+    fails on the sealed candidate; the delivery proof passes, finalization
+    publishes, and the recorded token set is untouched by the proof.
+    """
+    project, _head, target = _forms_finalize_scenario(
+        tmp_path, monkeypatch, services=_CANDIDATE_SERVICES
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    adopted_before = list(state.project.adopted_contract_steps or [])
+
+    outcome = _module_update_finalize._finalize_update_set(
+        project, state, [target], confirm_contract_adoption=False
+    )
+
+    assert outcome.failed_modules == []
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    assert reloaded.modules["forms"].version == "0.91.0"
+    assert reloaded.modules["forms"].commit_sha == target.commit_sha
+    assert list(reloaded.project.adopted_contract_steps or []) == adopted_before
+    # The proof excuses only the publication refusal: the still-failing
+    # text witness keeps the completion scalar from advancing.
+    assert not reloaded.project.contract_version
+
+
+def test_finalize_unproven_sealed_forms_refuses_with_guidance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An edited sealed Forms tree refuses and names its divergence.
+
+    The final tree carries a local edit past the sealed candidate, so no
+    proof settles the witness: finalization refuses before publication
+    with upstream/override guidance, state bytes unchanged, journal kept.
+    """
+    project, head, target = _forms_finalize_scenario(
+        tmp_path,
+        monkeypatch,
+        services=_CANDIDATE_SERVICES + "# local edit\n",
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    state_before = (project / ".quickscale" / "state.yml").read_bytes()
+
+    with pytest.raises(click.ClickException) as raised:
+        _module_update_finalize._finalize_update_set(
+            project, state, [target], confirm_contract_adoption=False
+        )
+
+    message = raised.value.format_message()
+    assert "fixture-forms-witness" in message
+    assert "diverges from its sealed tree" in message
+    assert "modules/forms/services.py" in message
+    assert "project-owned code outside the module tree" in message
+    # No acknowledged-resume publication offer: acknowledgement would
+    # refuse on the same unproven seal proof.
+    assert "An acknowledged resume publishes" not in message
+    assert "either resume with" not in message
+    assert "Restore every named target before retrying" not in message
+    assert (project / ".quickscale" / "state.yml").read_bytes() == state_before
+    assert journal._update_journal_path(project).exists()
+    assert _git(project, "rev-parse", "HEAD") == head
+
+
+def test_finalize_sealed_forms_repin_recorded_during_sync_proves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A repin dependency sync records during finalization is judged proven.
+
+    The sync publishes a new Forms pin and records its intent in the
+    journal after finalization loaded its snapshot; the proof reloads the
+    durable journal, so the same-run repin is the enumerated exception
+    while the index still holds the post-pull sealed image.
+    """
+    project, _head, target = _forms_finalize_scenario(
+        tmp_path,
+        monkeypatch,
+        services=_CANDIDATE_SERVICES,
+        sync_records_repin=True,
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+
+    outcome = _module_update_finalize._finalize_update_set(
+        project, state, [target], confirm_contract_adoption=False
+    )
+
+    assert outcome.failed_modules == []
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    assert reloaded.modules["forms"].version == "0.91.0"
+
+
+def test_finalize_divergent_forms_refuses_even_when_witness_passes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A diverged Forms tree stays pending even though the old witness passes.
+
+    The final tree keeps the pre-rename helper, so the recorded text
+    witness verifies; the seal proof still diverges, and finalization
+    refuses naming the divergence instead of publishing sealed
+    provenance for a tree the seal never carried.
+    """
+    project, head, target = _forms_finalize_scenario(
+        tmp_path, monkeypatch, services=_BASELINE_SERVICES
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    state_before = (project / ".quickscale" / "state.yml").read_bytes()
+
+    with pytest.raises(click.ClickException) as raised:
+        _module_update_finalize._finalize_update_set(
+            project, state, [target], confirm_contract_adoption=False
+        )
+
+    message = raised.value.format_message()
+    assert "did not prove the final module tree" in message
+    assert "modules/forms/services.py" in message
+    assert "project-owned code outside the module tree" in message
+    assert "git reset --mixed <pre_update_head>" in message
+    assert "preserve pre-existing ignored files such as .env" in message
+    assert "fresh transaction" in message
+    assert (project / ".quickscale" / "state.yml").read_bytes() == state_before
+    assert journal._update_journal_path(project).exists()
+    assert _git(project, "rev-parse", "HEAD") == head
+
+
+def test_finalize_confirmed_rename_refuses_at_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The seal proof never unlocks a confirmed recording.
+
+    A confirming finalize over the renamed witness refuses at the gate
+    exactly as it would without the proof, with every blocking witness
+    named: no token is recorded or minted through evidence the declared
+    check still fails, while the plain path above publishes on the
+    proof alone.
+    """
+    project, head, target = _forms_finalize_scenario(
+        tmp_path, monkeypatch, services=_CANDIDATE_SERVICES
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    state_before = (project / ".quickscale" / "state.yml").read_bytes()
+
+    with pytest.raises(click.ClickException) as raised:
+        _module_update_finalize._finalize_update_set(
+            project, state, [target], confirm_contract_adoption=True
+        )
+
+    message = raised.value.format_message()
+    assert "fixture-forms-witness" in message
+    assert "Restore every named target before retrying" not in message
+    assert "git reset --mixed <pre_update_head>" in message
+    assert "publish a corrected sealed candidate upstream" in message
+    assert "ship a new version after the candidate version has published" in message
+    assert "matching CLI" in message
+    assert (project / ".quickscale" / "state.yml").read_bytes() == state_before
+    assert journal._update_journal_path(project).exists()
+    assert _git(project, "rev-parse", "HEAD") == head
+
+
+def test_finalize_acknowledged_divergent_forms_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Acknowledgement bypasses witness gaps, never divergent delivery.
+
+    The final tree keeps the pre-rename helper so the legacy witness
+    verifies, but the seal proof diverges: an acknowledged finalize must
+    still refuse rather than publish sealed provenance for divergent
+    bytes, leaving state untouched and the journal retained.
+    """
+    project, head, target = _forms_finalize_scenario(
+        tmp_path, monkeypatch, services=_BASELINE_SERVICES
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    state_before = (project / ".quickscale" / "state.yml").read_bytes()
+
+    with pytest.raises(click.ClickException) as raised:
+        _module_update_finalize._finalize_update_set(
+            project,
+            state,
+            [target],
+            confirm_contract_adoption=False,
+            acknowledge_contract_vintage=True,
+        )
+
+    message = raised.value.format_message()
+    assert "did not prove the final module tree" in message
+    assert "modules/forms/services.py" in message
+    assert "ship a new version after the candidate version has published" in message
+    assert (project / ".quickscale" / "state.yml").read_bytes() == state_before
+    assert journal._update_journal_path(project).exists()
+    assert _git(project, "rev-parse", "HEAD") == head
+
+
+def test_sealed_delivery_names_staged_bytecode_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An explicitly staged bytecode entry diverges and is named as such.
+
+    The verdict and the divergent-path report use the same tree entries,
+    so a staged foreign bytecode file is reported at its exact path
+    instead of hiding behind a generic reason.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module, recorded = _sealed_forms_project(tmp_path, bare, candidate)
+    _land_sealed_forms(project, module)
+    (module / "foreign.pyc").write_text("bytecode\n")
+    _git(project, "add", "--", "modules/forms/foreign.pyc")
+
+    proof = _prove_sealed_delivery(
+        project, recorded.targets[0], recorded, remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/foreign.pyc",)
+
+
+def test_finalize_sealed_forms_at_floor_leaves_scalar_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A seal-excused publication never advances the completion scalar.
+
+    The ledger sits at the direct-upgrade floor with the 0.91.0 Forms
+    witness credited and broken by the sealed rename: plain finalization
+    publishes on the proof, but the stored scalar and marker stay exactly
+    as recorded instead of advancing through the failing witness.
+    """
+    project, _head, target = _forms_finalize_scenario(
+        tmp_path,
+        monkeypatch,
+        services=_CANDIDATE_SERVICES,
+        step_minimum="0.91.0",
+        project_contract="0.90.0",
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    assert not state.project.contract_version
+
+    outcome = _module_update_finalize._finalize_update_set(
+        project, state, [target], confirm_contract_adoption=False
+    )
+
+    assert outcome.failed_modules == []
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    assert reloaded.modules["forms"].version == "0.91.0"
+    assert not reloaded.project.contract_version
+    assert reloaded.project.project_contract == "0.90.0"
+
+
+def test_finalize_confirmed_reports_all_blocking_witnesses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A confirming refusal names every blocking witness, seal-proven or not.
+
+    The sealed Forms rename is proven, but confirmation still requires
+    the declared witness; combined with a recorded lockstep failure the
+    gate must report both failures and one recovery, never hide the
+    Forms witness behind the seal filter for the recorder to raise
+    undisclosed on retry.
+    """
+    project, head, target = _forms_finalize_scenario(
+        tmp_path,
+        monkeypatch,
+        services=_CANDIDATE_SERVICES,
+        also_lockstep=True,
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    state_before = (project / ".quickscale" / "state.yml").read_bytes()
+
+    with pytest.raises(click.ClickException) as raised:
+        _module_update_finalize._finalize_update_set(
+            project, state, [target], confirm_contract_adoption=True
+        )
+
+    message = raised.value.format_message()
+    assert "fixture-forms-witness" in message
+    assert "fixture-lockstep" in message
+    assert "Restore every named target before retrying" not in message
+    assert (project / ".quickscale" / "state.yml").read_bytes() == state_before
+    assert journal._update_journal_path(project).exists()
+    assert _git(project, "rev-parse", "HEAD") == head

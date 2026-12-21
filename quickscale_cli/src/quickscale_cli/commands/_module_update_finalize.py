@@ -10,6 +10,7 @@ no-op, or the resumed complete proof.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -21,7 +22,10 @@ from quickscale_cli.commands._contract_vintage_support import (
     report_contract_adoption,
 )
 from quickscale_cli.commands._module_shared import _apply_state_module_version
-from quickscale_cli.commands._module_update_helpers import _UpdateOutcome
+from quickscale_cli.commands._module_update_helpers import (
+    _MODULE_UPDATE_REMOTE,
+    _UpdateOutcome,
+)
 from quickscale_cli.commands._module_update_journal import (
     PHASE_COMMITTED,
     PHASE_FINISHING,
@@ -30,6 +34,8 @@ from quickscale_cli.commands._module_update_journal import (
     _UpdateJournalError,
 )
 from quickscale_cli.commands._module_update_target import (
+    _SealedDeliveryProof,
+    _prove_sealed_delivery,
     _record_update_intent,
     _record_update_outputs,
 )
@@ -144,6 +150,7 @@ def _finalize_contract_adoption(
     state: Any,
     confirm_contract_adoption: bool,
     acknowledge_contract_vintage: bool = False,
+    seal_proven_modules: Iterable[str] = (),
 ) -> Any:
     """Record the managed/region/package/verified steps the finalize proved."""
     if confirm_contract_adoption:
@@ -156,6 +163,7 @@ def _finalize_contract_adoption(
         state,
         project_path,
         acknowledged=acknowledge_contract_vintage,
+        seal_proven_modules=seal_proven_modules,
     )
 
 
@@ -269,12 +277,88 @@ def _finalize_commit_and_clear(
         )
 
 
+#: Modules whose sealed delivery the finalize gate proves before it
+#: judges their recorded text witnesses.  The pilot proves one module's
+#: delivery in read-only mode; other modules keep today's witness
+#: judgement until their own successor steps carry the seal proof.
+_SEAL_PROOF_PILOT_MODULES = frozenset({"forms"})
+
+
+def _interrupted_update_reset_restore() -> str:
+    """Return the manual sequence that returns tracked files to the baseline.
+
+    The sequence preserves pre-existing ignored files such as ``.env``
+    even when an attempt rewrote them, and removes only files the attempt
+    itself created that the baseline commit lacks.
+    """
+    return (
+        "git reset --mixed <pre_update_head> (the commit recorded in "
+        ".quickscale/update-journal.yml), git restore --staged "
+        "--worktree -- . to return every tracked file to that "
+        "baseline, remove the journal, .quickscale/update-staging/ "
+        "and any file the attempt itself created that the baseline "
+        "commit lacks (preserve pre-existing ignored files such as "
+        ".env, even if the attempt rewrote them)"
+    )
+
+
+def _without_restore_target_imperative(message: str) -> str:
+    """Drop the generic restore-the-target imperative from a refusal.
+
+    Recorded-evidence reports end with an instruction to restore every
+    named target before retrying.  Under a pending update journal that
+    repair would edit the pulled module tree, which resume ownership
+    refuses, so update refusals replace it with their own recovery
+    sequence while keeping the failed-target details.
+    """
+    return message.replace(
+        "Restore every named target before retrying. A recorded "
+        "step's check is re-verified on every contract check; "
+        "--confirm-contract-adoption never records over a failing "
+        "adopted check.",
+        "A recorded step's check is re-verified on every contract "
+        "check; --confirm-contract-adoption never records over a "
+        "failing adopted check.",
+    )
+
+
+def _seal_divergence_details(proofs: Iterable[_SealedDeliveryProof]) -> str:
+    """Return one diagnostic clause per unproven seal proof."""
+    return "; ".join(
+        f"{proof.module} diverges from its sealed tree at "
+        f"{', '.join(proof.divergent_paths)}"
+        if proof.divergent_paths
+        else f"{proof.module}: {proof.reason}"
+        for proof in proofs
+    )
+
+
+def _pilot_seal_proofs(
+    project_path: Path,
+    targets: list[_ModuleUpdateTarget],
+    journal: _UpdateJournal,
+) -> tuple[_SealedDeliveryProof, ...]:
+    """Prove sealed delivery for the pilot modules in *targets*.
+
+    The remote resolves through the update facade — the same selected
+    source the seal preflight and subtree pulls used — never through a
+    second constant binding that could drift from it.
+    """
+    remote = getattr(_facade(), "_MODULE_UPDATE_REMOTE", _MODULE_UPDATE_REMOTE)
+    return tuple(
+        _prove_sealed_delivery(project_path, target, journal, remote=remote)
+        for target in targets
+        if target.name in _SEAL_PROOF_PILOT_MODULES
+    )
+
+
 def _enforce_finalize_adoption_gate(
     project_path: Path,
     state: Any,
     *,
     confirm_contract_adoption: bool,
     acknowledge_contract_vintage: bool = False,
+    seal_proofs: Iterable[_SealedDeliveryProof] = (),
 ) -> None:
     """Recheck applicable installed targets before the locked publication.
 
@@ -293,28 +377,43 @@ def _enforce_finalize_adoption_gate(
     not for recorded lockstep.  Unrecorded gaps stay outstanding for the
     recorder to report, exactly as a fresh plain preflight would have
     named them before the first pull.
+
+    A pilot module whose sealed-delivery proof passed has its final
+    installed tree proven equal to the sealed candidate, so its adopted
+    module-target failures settle at this gate and do not refuse here;
+    host-action failures outside the proven module keep their refusal,
+    and the proof itself records no adoption token.  The settlement holds
+    only at this finalize gate and the automatic recorder's publication
+    refusal: apply, deploy and status keep verifying the declared text
+    witness until successor steps recast it.  An unproven pilot module
+    refuses publication here even when every legacy witness still
+    passes, and its diagnostic names the divergence from the seal;
+    acknowledgement keeps its witness and package bypass but never
+    publishes a divergent pilot delivery under sealed provenance.
     """
     if not isinstance(state, QuickScaleState):
         return
+    proofs = tuple(seal_proofs)
+    proven_modules = frozenset(proof.module for proof in proofs if proof.proven)
     try:
         if acknowledge_contract_vintage and not confirm_contract_adoption:
             _enforce_recorded_adoption_content_for_state(
                 state, project_path, lockstep_only=True
             )
-            return
-        _enforce_recorded_adoption_content_for_state(
-            state, project_path, check_module_mint=confirm_contract_adoption
-        )
+        else:
+            # Confirming runs report every blocking witness: the
+            # confirmed recorder still requires the declared witness, so
+            # filtering it here would hide a refusal the recorder then
+            # raises without the other failures named.  The seal filter
+            # applies only to the plain publication judgement.
+            _enforce_recorded_adoption_content_for_state(
+                state,
+                project_path,
+                check_module_mint=confirm_contract_adoption,
+                seal_proven_modules=() if confirm_contract_adoption else proven_modules,
+            )
     except _RecordedEvidenceError as error:
-        reset_restore = (
-            "git reset --mixed <pre_update_head> (the commit recorded in "
-            ".quickscale/update-journal.yml), git restore --staged "
-            "--worktree -- . to return every tracked file to that "
-            "baseline, remove the journal, .quickscale/update-staging/ "
-            "and any file the attempt itself created that the baseline "
-            "commit lacks (preserve pre-existing ignored files such as "
-            ".env, even if the attempt rewrote them)"
-        )
+        reset_restore = _interrupted_update_reset_restore()
         tail = (
             "Editing tracked files while the journal is pending is "
             "refused by resume ownership, so a plain retry over an "
@@ -331,13 +430,16 @@ def _enforce_finalize_adoption_gate(
             "failures naming targets under modules/ belong to the sealed "
             "candidate: do not edit or commit the pulled module tree — "
             "publish a corrected sealed candidate upstream and re-seal "
-            "it first"
+            "it first (recreate the seal tag before publication; ship a "
+            "new version after the candidate version has published, "
+            "with the matching CLI)"
         )
         module_failures = [
             failure
             for failure in error.failures
             if failure.path == "modules" or failure.path.startswith("modules/")
         ]
+        unproven = [proof for proof in proofs if not proof.proven]
         if module_failures and len(module_failures) == len(error.failures):
             # Every failed target sits in a sealed module tree: a local
             # edit committed there is drift the next update refuses, so
@@ -350,7 +452,7 @@ def _enforce_finalize_adoption_gate(
                 "the journal stays retained and blocks apply, deploy and "
                 f"remove. {tail}"
             )
-            if not error.lockstep_failures:
+            if not error.lockstep_failures and not unproven:
                 guidance += (
                     " An acknowledged resume publishes the recorded set "
                     "with these gaps outstanding where acknowledgement "
@@ -369,12 +471,18 @@ def _enforce_finalize_adoption_gate(
                     "editing the pulled tree locally."
                 )
         else:
-            guidance = (
-                "To recover this interrupted update, either resume with "  # noqa: S608 - operator diagnostic text, not SQL
-                "'quickscale update --acknowledge-contract-vintage' to "
-                "publish the recorded module set with this gap outstanding "
-                f"(status keeps naming it), or {manual}"
-            )
+            if unproven:
+                # An acknowledged resume would refuse on the unproven
+                # seal proof below, so offering it here would loop; the
+                # manual path plus the seal recovery text is the offer.
+                guidance = f"To recover this interrupted update, {manual}"
+            else:
+                guidance = (
+                    "To recover this interrupted update, either resume with "  # noqa: S608 - operator diagnostic text, not SQL
+                    "'quickscale update --acknowledge-contract-vintage' to "
+                    "publish the recorded module set with this gap outstanding "
+                    f"(status keeps naming it), or {manual}"
+                )
             if module_failures:
                 guidance += (
                     " Failures naming targets under modules/ belong to "
@@ -382,9 +490,45 @@ def _enforce_finalize_adoption_gate(
                     "candidate upstream and re-seal it rather than "
                     "editing the pulled tree locally."
                 )
+        if unproven:
+            guidance += (
+                f" Sealed-delivery proof: {_seal_divergence_details(unproven)}. "
+                "Publish a corrected sealed candidate upstream and re-seal "
+                "it (recreate the seal tag before publication; ship a new "
+                "version after the candidate version has published, with "
+                "the matching CLI), or move the local customization into "
+                "project-owned code outside the module tree; do not edit "
+                "the pulled tree in place."
+            )
         raise click.ClickException(
-            f"{error.message}\n{guidance}"  # noqa: S608 - operator diagnostic text, not SQL
+            f"{_without_restore_target_imperative(error.message)}\n{guidance}"  # noqa: S608 - operator diagnostic text, not SQL
         ) from error
+    # A divergent pilot delivery stays pending even when the legacy text
+    # witnesses it was judged against still pass: publishing would record
+    # sealed provenance for a tree the seal never carried.  This holds on
+    # the acknowledgement path too: its bypass covers witness and package
+    # gaps, never delivery integrity.
+    unproven = [proof for proof in proofs if not proof.proven]
+    if unproven:
+        raise click.ClickException(
+            "Cannot publish the updated module set: the sealed-delivery "
+            "proof did not prove the final module tree. "
+            f"Sealed-delivery proof: {_seal_divergence_details(unproven)}. "
+            "Publish a corrected sealed candidate upstream and re-seal "
+            "it (recreate the seal tag before publication; ship a new "
+            "version after the candidate version has published, with "
+            "the matching CLI), or move the local customization into "
+            "project-owned code outside the module tree; do not edit "
+            "the pulled tree in place. To recover this interrupted "
+            "update, reconcile "
+            f"manually: {_interrupted_update_reset_restore()}; then "
+            "re-run 'quickscale update' with the same options. A "
+            "corrected sealed candidate publishes only on that fresh "
+            "transaction: a resume still targets the recorded set the "
+            "journal names. The journal stays retained and blocks "
+            "apply, deploy and remove until the set resumes or the "
+            "operator reconciles manually."
+        )
 
 
 def _finalize_update_set(
@@ -432,16 +576,59 @@ def _finalize_update_set(
     if not _facade()._regenerate_update_wiring(project_path, state):
         return _UpdateOutcome([], [target.name for target in targets], False, True)
     _record_update_outputs(project_path, state, targets)
+    # The seal proof runs on every posture: acknowledgement bypasses
+    # witness and package gaps, but a divergent pilot delivery must not
+    # publish under sealed provenance on any path.  Dependency sync may
+    # have recorded pin intents after the journal snapshot this finalize
+    # loaded, so the proof judges against the durable transaction record
+    # reloaded here, not the stale copy.
+    current_journal = (
+        _module_update_journal._load_update_journal(project_path) or journal
+    )
+    seal_proofs = _pilot_seal_proofs(project_path, targets, current_journal)
     _enforce_finalize_adoption_gate(
         project_path,
         state,
         confirm_contract_adoption=confirm_contract_adoption,
         acknowledge_contract_vintage=acknowledge_contract_vintage,
+        seal_proofs=seal_proofs,
     )
 
-    adoption = _finalize_contract_adoption(
-        project_path, state, confirm_contract_adoption, acknowledge_contract_vintage
-    )
+    try:
+        adoption = _finalize_contract_adoption(
+            project_path,
+            state,
+            confirm_contract_adoption,
+            acknowledge_contract_vintage,
+            seal_proven_modules=frozenset(
+                proof.module for proof in seal_proofs if proof.proven
+            ),
+        )
+    except click.ClickException as error:
+        if not confirm_contract_adoption:
+            raise
+        # The confirmed recorder refuses a witness the finalize gate
+        # settled on the seal proof, and its generic restore-the-target
+        # advice would patch the pulled tree under a pending journal,
+        # which resume ownership refuses.  Drop that imperative (the
+        # failed-target details stay) and route the refusal through the
+        # update's own recovery instead.
+        message = _without_restore_target_imperative(error.format_message())
+        raise click.ClickException(
+            f"{message}\n"
+            "To recover this interrupted update, do not edit the pulled "
+            "module tree while the journal is pending. Either re-run "
+            "plain 'quickscale update' without "
+            "--confirm-contract-adoption, where the seal proof settles "
+            "the renamed Forms witness at finalization, or reconcile "
+            f"manually: {_interrupted_update_reset_restore()}; publish "
+            "a corrected sealed candidate upstream whose tree carries "
+            "the declared witness and re-seal it (recreate the seal tag "
+            "before publication; ship a new version after the candidate "
+            "version has published, with the matching CLI), then re-run "
+            "'quickscale update --confirm-contract-adoption' on the "
+            "fresh transaction."
+        ) from error
     _reconcile_required_cutover_options(project_path, state)
     _finalize_state(project_path, state, journal)
     _record_update_outputs(project_path, state, targets)
