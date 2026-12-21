@@ -245,7 +245,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST63 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: resume note `1404572d4b3f003751ea58f23273d5f9ee5f5b3e` | task + vintage + sealed Forms update fixtures | after a clean review of `e5befc712fd8a8a19f476e783900879d687bc0e5..HEAD`, serialized queue | — |
-| 2 | QST47 | in progress in `quickscale-wt-track2` (dirty tree) | QST47 checkpoint preserved on `archive/QST47-settings` | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | QST64, QST81 |
+| 2 | QST47 | no: QST64, QST81 | QST47 checkpoint preserved on `archive/QST47-settings` | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | QST64, QST81 |
 | 3 | QST52 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + simulated Railway status matrix | clean review in queue | — |
 | 4 | QST64 | no: QST63 | — | task + vintage + zone and negative declaration fixtures | clean review in queue | QST63 |
 
