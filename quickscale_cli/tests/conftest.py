@@ -240,7 +240,14 @@ def _stub_module_update_seal_preflight(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 _RAILWAY_LINK_STATE_MODULES = frozenset(
-    {"test_railway_utils.py", "test_railway_deploy_recovery.py"}
+    {
+        "test_railway_utils.py",
+        "test_railway_deploy_recovery.py",
+        # The facade identity controls compare re-exported objects with
+        # their defining modules' bindings; patching the defining
+        # binding would break that identity without changing behavior.
+        "test_split_facade_surfaces.py",
+    }
 )
 
 

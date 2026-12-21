@@ -275,6 +275,22 @@ class TestAmbiguousRailwayDeployRecovery:
         # checkpoint to clear (the fake checkpoint here does not).
         assert _marker(tmp_path) is not None
 
+    def test_positive_proof_stamp_skips_submit(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Format 3 is the operator's positive-proof stamp: the retry
+        # checkpoints step 14 without submitting again, wherever the
+        # cursor sits, so no Docker step is jumped without evidence.
+        _seed_ledger(tmp_path, submitted_at=None, tracking_format=3)
+        ctx = _ctx(tmp_path)
+        deploy = Mock(return_value=Mock(returncode=0, stdout="", stderr=""))
+        checkpointed: list[str] = []
+        with patch(_DEPLOY_PATCH, deploy):
+            _run_final_steps(ctx, checkpointed)
+
+        deploy.assert_not_called()
+        assert checkpointed == ["railway deploy"]
+
     def test_iac_present_legacy_marker_skips_without_submit(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -412,8 +428,9 @@ class TestLegacyDiscardAndStaleCursor:
         assert checkpointed == []
 
     def test_clearing_timestamp_only_allows_retry(self, tmp_path: Path) -> None:
-        # The prescribed proved-negative edit removes only the timestamp
-        # field; the tracking stamp stays, so the retry may submit.
+        # Clearing the timestamp on this bound-intent ledger lets the
+        # retry submit; submit-owing reconciled resumes instead take
+        # the format-2 stamp the guidance prescribes.
         _seed_ledger(tmp_path, submitted_at=_MARKER_TIME, tracking_format=1)
         from quickscale_core.apply import ApplyExecutor
 
@@ -1149,9 +1166,9 @@ class TestChangedIntentDiscardCarry:
             )
 
         # Operator follows the refusal guidance on the current ledger:
-        # dashboard proof recorded by setting the tracking format to 1.
+        # dashboard proof recorded by stamping the tracking format to 2.
         edited = _replace(
-            LedgerManager(tmp_path).load(), railway_deploy_tracking_format=1
+            LedgerManager(tmp_path).load(), railway_deploy_tracking_format=2
         )
         LedgerManager(tmp_path).save(edited)
         _apply_intent._discard_and_rebind(
@@ -1163,7 +1180,7 @@ class TestChangedIntentDiscardCarry:
         loaded = LedgerManager(tmp_path).load()
         assert loaded is not None and loaded.intent is not None
         assert loaded.intent.digest == new_record.digest
-        assert loaded.railway_deploy_tracking_format == 1
+        assert loaded.railway_deploy_tracking_format == 2
 
     def _production_ctx(self, tmp_path: Path, *, discard: bool) -> ApplyContext:
         config = QuickScaleConfig(
@@ -1365,10 +1382,12 @@ class TestChangedIntentDiscardCarry:
                 railway_deploy_tracking_format=0,
             )
         )
-        # Operator edit prescribed by the legacy refusal, on dashboard proof
-        # the old deployment exists: advance the cursor past step 14 and
-        # stamp the tracking format. The plain retry must finish the old
-        # operation without submitting again.
+        # Compatibility encoding, not the current prescription: on
+        # dashboard proof the old deployment exists, this fixture
+        # advances the cursor past step 14 under format 1.  Current
+        # guidance stamps format 3 and leaves the cursor unchanged;
+        # the plain retry must finish the old operation without
+        # submitting again either way.
         edited = _replace(
             LedgerManager(tmp_path).load(),
             resume_checkpoint=ResumeCheckpoint(
@@ -1454,7 +1473,7 @@ class TestChangedIntentDiscardCarry:
         # Proved-negative edit: stamp the format only, cursor stays at the
         # deploy step; the plain retry may submit to the bound target.
         edited = _replace(
-            LedgerManager(tmp_path).load(), railway_deploy_tracking_format=1
+            LedgerManager(tmp_path).load(), railway_deploy_tracking_format=2
         )
         LedgerManager(tmp_path).save(edited)
         deploy = Mock(return_value=Mock(returncode=0, stdout="", stderr=""))
@@ -1536,7 +1555,7 @@ class TestChangedIntentDiscardCarry:
             )
         )
         edited = _replace(
-            LedgerManager(tmp_path).load(), railway_deploy_tracking_format=1
+            LedgerManager(tmp_path).load(), railway_deploy_tracking_format=2
         )
         LedgerManager(tmp_path).save(edited)
         deploy = Mock(return_value=Mock(returncode=0, stdout="", stderr=""))
@@ -1591,11 +1610,12 @@ class TestChangedIntentDiscardCarry:
         assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
 
     def test_reconciled_negative_retry_rebinds_bound_target(
-        self, tmp_path: Path
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         from dataclasses import replace as _replace
 
         ctx = self._production_ctx(tmp_path, discard=False)
+        ctx.acknowledge_contract_vintage = True
         old_record = build_apply_intent(
             ctx.qs_config, deploy_requested=True
         ).to_record()
@@ -1607,10 +1627,11 @@ class TestChangedIntentDiscardCarry:
                 ),
                 intent=old_record,
                 railway_deploy_tracking_format=0,
+                operation_token="op-token",
             )
         )
         edited = _replace(
-            LedgerManager(tmp_path).load(), railway_deploy_tracking_format=1
+            LedgerManager(tmp_path).load(), railway_deploy_tracking_format=2
         )
         LedgerManager(tmp_path).save(edited)
         _apply_intent.enforce_apply_intent(
@@ -1630,6 +1651,602 @@ class TestChangedIntentDiscardCarry:
         assert loaded.intent.digest == expected.digest
         assert loaded.resume_checkpoint is not None
         assert loaded.resume_checkpoint.resume_step_id == "railway deploy"
+        # The adoption flags this retry adds are persisted together with
+        # the bound target, and the cursor and operation token survive.
+        assert loaded.confirm_contract_adoption is True
+        assert loaded.acknowledge_contract_vintage is True
+        assert loaded.operation_token == "op-token"
+        assert ctx.apply_operation_token == "op-token"
+
+        # A retry that drops either newly added flag refuses before any
+        # write, leaving the bound ledger untouched.
+        ctx.confirm_contract_adoption = False
+        ctx.acknowledge_contract_vintage = False
+        with pytest.raises(click.Abort):
+            _apply_intent.enforce_apply_intent(
+                ctx,
+                no_modules=False,
+                no_docker=False,
+                split_ref_overrides=None,
+            )
+
+        assert "--confirm-contract-adoption" in capsys.readouterr().err
+        still_loaded = LedgerManager(tmp_path).load()
+        assert still_loaded is not None and still_loaded.intent is not None
+        assert still_loaded.intent.digest == expected.digest
+        assert still_loaded.confirm_contract_adoption is True
+        assert still_loaded.acknowledge_contract_vintage is True
+
+    def test_unidentified_reconciled_retry_persists_added_flag_with_bound_intent(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from dataclasses import replace as _replace
+
+        ctx = self._production_ctx(tmp_path, discard=False)
+        ctx.delta.has_changes = False
+        LedgerManager(tmp_path).save(
+            RecoveryLedger(
+                git_index_checkpoint="tree-id",
+                resume_checkpoint=ResumeCheckpoint(
+                    resume_step_id="railway deploy", checkpoint_tree_id="tree-id"
+                ),
+                railway_deploy_tracking_format=0,
+                operation_token="op-token",
+            )
+        )
+        edited = _replace(
+            LedgerManager(tmp_path).load(), railway_deploy_tracking_format=2
+        )
+        LedgerManager(tmp_path).save(edited)
+        _apply_intent.enforce_apply_intent(
+            ctx,
+            no_modules=False,
+            no_docker=False,
+            split_ref_overrides=None,
+        )
+
+        loaded = LedgerManager(tmp_path).load()
+        assert loaded is not None and loaded.intent is not None
+        expected = build_apply_intent(
+            ctx.qs_config,
+            deploy_requested=True,
+            deploy_target=("project-1", "production", "service-1"),
+        ).to_record()
+        assert loaded.intent.digest == expected.digest
+        assert loaded.confirm_contract_adoption is True
+        assert loaded.operation_token == "op-token"
+        assert loaded.resume_checkpoint is not None
+        assert loaded.resume_checkpoint.resume_step_id == "railway deploy"
+
+        ctx.confirm_contract_adoption = False
+        with pytest.raises(click.Abort):
+            _apply_intent.enforce_apply_intent(
+                ctx,
+                no_modules=False,
+                no_docker=False,
+                split_ref_overrides=None,
+            )
+
+        assert "--confirm-contract-adoption" in capsys.readouterr().err
+        still_loaded = LedgerManager(tmp_path).load()
+        assert still_loaded is not None
+        assert still_loaded.confirm_contract_adoption is True
+
+    def test_unidentified_ambiguity_guidance_routes_through_discard(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from dataclasses import replace as _replace
+
+        ctx = self._production_ctx(tmp_path, discard=True)
+        # An unidentified pre-tracking ledger with real desired work: a
+        # plain retry can never finish it, even after the dashboard
+        # edit, so the guidance must route through --discard-recovery.
+        LedgerManager(tmp_path).save(
+            RecoveryLedger(
+                git_index_checkpoint="tree-id",
+                resume_checkpoint=ResumeCheckpoint(
+                    resume_step_id="railway deploy", checkpoint_tree_id="tree-id"
+                ),
+                railway_deploy_tracking_format=0,
+            )
+        )
+        with pytest.raises(click.Abort):
+            _apply_intent.enforce_recorded_apply_intent(
+                ctx,
+                no_modules=False,
+                no_docker=False,
+                split_ref_overrides=None,
+            )
+
+        guidance = capsys.readouterr().err
+        assert "re-run 'quickscale apply --discard-recovery'" in guidance
+        assert "without --discard-recovery" not in guidance
+
+        # After the prescribed stamp, the plain retry still refuses the
+        # unidentified ledger over changed work, while the reviewed
+        # discard the guidance names is admitted and rebinds.
+        edited = _replace(
+            LedgerManager(tmp_path).load(), railway_deploy_tracking_format=2
+        )
+        LedgerManager(tmp_path).save(edited)
+        with pytest.raises(click.Abort):
+            _apply_intent.enforce_apply_intent(
+                SimpleNamespace(
+                    qs_config=ctx.qs_config,
+                    output_path=tmp_path,
+                    delta=ctx.delta,
+                    manifests={},
+                    discard_recovery=False,
+                    confirm_contract_adoption=True,
+                    acknowledge_contract_vintage=False,
+                    had_existing_state=True,
+                ),
+                no_modules=False,
+                no_docker=False,
+                split_ref_overrides=None,
+            )
+        _apply_intent.enforce_apply_intent(
+            ctx,
+            no_modules=False,
+            no_docker=False,
+            split_ref_overrides=None,
+        )
+        loaded = LedgerManager(tmp_path).load()
+        assert loaded is not None and loaded.intent is not None
+        expected = build_apply_intent(
+            ctx.qs_config,
+            deploy_requested=True,
+            deploy_target=("project-1", "production", "service-1"),
+        ).to_record()
+        assert loaded.intent.digest == expected.digest
+
+    def test_identified_ambiguity_guidance_keeps_plain_retry(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        ctx = self._production_ctx(tmp_path, discard=True)
+        old_record = build_apply_intent(
+            ctx.qs_config, deploy_requested=True
+        ).to_record()
+        LedgerManager(tmp_path).save(
+            RecoveryLedger(
+                git_index_checkpoint="tree-id",
+                resume_checkpoint=ResumeCheckpoint(
+                    resume_step_id="railway deploy", checkpoint_tree_id="tree-id"
+                ),
+                intent=old_record,
+                railway_deploy_tracking_format=0,
+            )
+        )
+        with pytest.raises(click.Abort):
+            _apply_intent.enforce_recorded_apply_intent(
+                ctx,
+                no_modules=False,
+                no_docker=False,
+                split_ref_overrides=None,
+            )
+
+        guidance = capsys.readouterr().err
+        assert "without --discard-recovery" in guidance
+        # Negative proof leaves the dispatch pending on a plain retry.
+        assert "re-binds the proved current target and submits" in guidance
+        assert "verify the current link is still the project and" in guidance
+
+    def test_recorded_marker_guidance_surfaces_on_plain_retry(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        ctx = self._production_ctx(tmp_path, discard=False)
+        old_record = build_apply_intent(
+            ctx.qs_config, deploy_requested=True
+        ).to_record()
+        LedgerManager(tmp_path).save(
+            RecoveryLedger(
+                git_index_checkpoint="tree-id",
+                resume_checkpoint=ResumeCheckpoint(
+                    resume_step_id="railway deploy", checkpoint_tree_id="tree-id"
+                ),
+                intent=old_record,
+                railway_deploy_submitted_at=_MARKER_TIME,
+                railway_deploy_tracking_format=1,
+            )
+        )
+        deploy = Mock(return_value=Mock(returncode=0, stdout="", stderr=""))
+        with (
+            self._locked_entry_patches(deploy, patch_refresh=True),
+            pytest.raises(click.Abort),
+        ):
+            _steps._execute_apply_steps(
+                ctx,
+                force=False,
+                no_docker=False,
+                no_modules=False,
+            )
+
+        deploy.assert_not_called()
+        assert _marker(tmp_path) == _MARKER_TIME
+        guidance = capsys.readouterr().err
+        assert "dashboard" in guidance
+        assert "railway_deploy_submitted_at" in guidance
+        # Only a pre-target-binding digest re-binds on a plain retry;
+        # negative proof still owes the dispatch to the bound target.
+        assert "predates deploy-target binding" in guidance
+        assert "already binds the current target unchanged" in guidance
+        assert "submits once to that target" in guidance
+        assert "submits once to it" in guidance
+        assert "verify the current link is still the project and" in guidance
+        assert "only to a proved, currently linked target" in guidance
+
+    def test_recorded_marker_guidance_surfaces_when_provider_unknown(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        _override_link_state(monkeypatch, _railway_cli, RailwayLinkState.UNKNOWN)
+        ctx = self._production_ctx(tmp_path, discard=False)
+        bound_record = build_apply_intent(
+            ctx.qs_config,
+            deploy_requested=True,
+            deploy_target=("project-1", "production", "service-1"),
+        ).to_record()
+        LedgerManager(tmp_path).save(
+            RecoveryLedger(
+                git_index_checkpoint="tree-id",
+                resume_checkpoint=ResumeCheckpoint(
+                    resume_step_id="railway deploy", checkpoint_tree_id="tree-id"
+                ),
+                intent=bound_record,
+                railway_deploy_submitted_at=_MARKER_TIME,
+                railway_deploy_tracking_format=1,
+            )
+        )
+        deploy = Mock(return_value=Mock(returncode=0, stdout="", stderr=""))
+        with (
+            self._locked_entry_patches(deploy, patch_refresh=True),
+            pytest.raises(click.Abort),
+        ):
+            _steps._execute_apply_steps(
+                ctx,
+                force=False,
+                no_docker=False,
+                no_modules=False,
+            )
+
+        deploy.assert_not_called()
+        assert _marker(tmp_path) == _MARKER_TIME
+        guidance = capsys.readouterr().err
+        assert "dashboard" in guidance
+        assert "railway_deploy_submitted_at" in guidance
+
+    def test_offline_discard_surfaces_marker_guidance(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        _override_link_state(monkeypatch, _railway_cli, RailwayLinkState.UNKNOWN)
+        ctx = self._production_ctx(tmp_path, discard=True)
+        bound_record = build_apply_intent(
+            ctx.qs_config,
+            deploy_requested=True,
+            deploy_target=("project-1", "production", "service-1"),
+        ).to_record()
+        LedgerManager(tmp_path).save(
+            RecoveryLedger(
+                git_index_checkpoint="tree-id",
+                resume_checkpoint=ResumeCheckpoint(
+                    resume_step_id="railway deploy", checkpoint_tree_id="tree-id"
+                ),
+                intent=bound_record,
+                railway_deploy_submitted_at=_MARKER_TIME,
+                railway_deploy_tracking_format=1,
+                first_provision=False,
+            )
+        )
+        ledger_bytes = (tmp_path / ".quickscale" / "apply-recovery.yml").read_bytes()
+        deploy = Mock(return_value=Mock(returncode=0, stdout="", stderr=""))
+        with (
+            self._locked_entry_patches(deploy, patch_refresh=True),
+            pytest.raises(click.Abort),
+        ):
+            _steps._execute_apply_steps(
+                ctx,
+                force=False,
+                no_docker=False,
+                no_modules=False,
+            )
+
+        deploy.assert_not_called()
+        assert (tmp_path / ".quickscale" / "apply-recovery.yml").read_bytes() == (
+            ledger_bytes
+        )
+        guidance = capsys.readouterr().err
+        assert "dashboard" in guidance
+        assert "railway_deploy_submitted_at" in guidance
+
+    def test_no_cursor_positive_proof_stamp3_skips_submit(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from dataclasses import replace as _replace
+
+        ctx = self._production_ctx(tmp_path, discard=False)
+        bound_intent = build_apply_intent(
+            ctx.qs_config,
+            deploy_requested=True,
+            deploy_target=("project-1", "production", "service-1"),
+        )
+        LedgerManager(tmp_path).save(
+            RecoveryLedger(
+                git_index_checkpoint="tree-id",
+                resume_checkpoint=ResumeCheckpoint(
+                    resume_step_id="railway deploy", checkpoint_tree_id="tree-id"
+                ),
+                intent=bound_intent.to_record(),
+                railway_deploy_submitted_at=_MARKER_TIME,
+                railway_deploy_tracking_format=1,
+                first_provision=False,
+            )
+        )
+        # A same-intent discard interrupted right after rebinding leaves
+        # a marker-carrying ledger with no cursor at all.
+        previous = LedgerManager(tmp_path).load()
+        assert previous is not None
+        _apply_intent._discard_and_rebind(
+            SimpleNamespace(had_existing_state=True, output_path=tmp_path),  # type: ignore[arg-type]
+            bound_intent,
+            previous=previous,
+        )
+        loaded = LedgerManager(tmp_path).load()
+        assert loaded is not None
+        assert loaded.resume_checkpoint is None
+        assert loaded.railway_deploy_submitted_at == _MARKER_TIME
+
+        # The plain-retry refusal prescribes the format-3 stamp and no
+        # cursor jump, so a cursorless ledger needs no added block.
+        with pytest.raises(click.Abort):
+            _apply_intent.enforce_recorded_apply_intent(
+                ctx,
+                no_modules=False,
+                no_docker=False,
+                split_ref_overrides=None,
+            )
+        guidance = capsys.readouterr().err
+        assert "railway_deploy_tracking_format to 3" in guidance
+        assert "resume_checkpoint:\n" not in guidance
+
+        # The positive-proof edit the guidance names: clear only the
+        # timestamp and stamp 3, leaving the (absent) cursor unchanged.
+        LedgerManager(tmp_path).save(
+            _replace(
+                loaded,
+                railway_deploy_submitted_at=None,
+                railway_deploy_tracking_format=3,
+            )
+        )
+        deploy = Mock(return_value=Mock(returncode=0, stdout="", stderr=""))
+        with self._locked_entry_patches(deploy, patch_refresh=True):
+            _steps._execute_apply_steps(
+                ctx,
+                force=False,
+                no_docker=False,
+                no_modules=False,
+            )
+
+        deploy.assert_not_called()
+
+    def test_untouched_format1_ledger_never_rebinds_changed_target(
+        self, tmp_path: Path
+    ) -> None:
+        ctx = self._production_ctx(tmp_path, discard=False)
+        old_record = build_apply_intent(
+            ctx.qs_config, deploy_requested=True
+        ).to_record()
+        # An untouched ledger from a tracking CLI: format 1 from its
+        # fresh bind, no submission timestamp, cursor at deploy.  That
+        # shape alone is not operator reconciliation, so a plain retry
+        # must not rebind it to the currently linked target and submit.
+        LedgerManager(tmp_path).save(
+            RecoveryLedger(
+                git_index_checkpoint="tree-id",
+                resume_checkpoint=ResumeCheckpoint(
+                    resume_step_id="railway deploy", checkpoint_tree_id="tree-id"
+                ),
+                intent=old_record,
+                railway_deploy_tracking_format=1,
+            )
+        )
+        deploy = Mock(return_value=Mock(returncode=0, stdout="", stderr=""))
+        with (
+            self._locked_entry_patches(deploy, patch_refresh=True),
+            pytest.raises(click.Abort),
+        ):
+            _steps._execute_apply_steps(
+                ctx,
+                force=False,
+                no_docker=False,
+                no_modules=False,
+            )
+
+        deploy.assert_not_called()
+
+    def test_cursorless_negative_proof_admits_after_format2_stamp(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from dataclasses import replace as _replace
+
+        ctx = self._production_ctx(tmp_path, discard=False)
+        old_record = build_apply_intent(
+            ctx.qs_config, deploy_requested=True
+        ).to_record()
+        # A cursorless pre-target-binding ledger carrying a marker, as
+        # a same-intent discard on the old CLI leaves behind.
+        LedgerManager(tmp_path).save(
+            RecoveryLedger(
+                git_index_checkpoint="tree-id",
+                intent=old_record,
+                railway_deploy_submitted_at=_MARKER_TIME,
+                railway_deploy_tracking_format=1,
+            )
+        )
+        with pytest.raises(click.Abort):
+            _apply_intent.enforce_recorded_apply_intent(
+                ctx,
+                no_modules=False,
+                no_docker=False,
+                split_ref_overrides=None,
+            )
+        assert "set the format to 2" in capsys.readouterr().err
+
+        # Negative proof per the guidance: clear only the timestamp and
+        # stamp format 2; no cursor is added, yet the plain retry is
+        # admitted and re-binds the proved target.
+        edited = _replace(
+            LedgerManager(tmp_path).load(),  # type: ignore[arg-type]
+            railway_deploy_submitted_at=None,
+            railway_deploy_tracking_format=2,
+        )
+        LedgerManager(tmp_path).save(edited)
+        _apply_intent.enforce_apply_intent(
+            ctx,
+            no_modules=False,
+            no_docker=False,
+            split_ref_overrides=None,
+        )
+
+        loaded = LedgerManager(tmp_path).load()
+        assert loaded is not None and loaded.intent is not None
+        assert loaded.resume_checkpoint is None
+        expected = build_apply_intent(
+            ctx.qs_config,
+            deploy_requested=True,
+            deploy_target=("project-1", "production", "service-1"),
+        ).to_record()
+        assert loaded.intent.digest == expected.digest
+
+    def test_iac_legacy_discard_proceeds_without_dashboard_proof(
+        self, tmp_path: Path
+    ) -> None:
+        # An IaC checkout never submits through apply, so a format-0
+        # ledger with no timestamp carries no submission to reconcile:
+        # the documented discard proceeds instead of demanding Railway
+        # dashboard proof.  A recorded marker still refuses.
+        railway_dir = tmp_path / ".railway"
+        railway_dir.mkdir()
+        (railway_dir / "railway.py").write_text("# IaC\n", encoding="utf-8")
+        _seed_ledger(tmp_path, submitted_at=None, tracking_format=0)
+        previous = LedgerManager(tmp_path).load()
+        assert previous is not None and previous.intent is not None
+        new_record = ApplyIntentRecord(digest="b" * 64)
+        intent = Mock()
+        intent.digest = new_record.digest
+        intent.to_record.return_value = new_record
+        ctx = SimpleNamespace(had_existing_state=True, output_path=tmp_path)
+        _apply_intent._discard_and_rebind(ctx, intent, previous=previous)  # type: ignore[arg-type]
+
+        loaded = LedgerManager(tmp_path).load()
+        assert loaded is not None and loaded.intent is not None
+        assert loaded.intent.digest == new_record.digest
+
+        from dataclasses import replace as _dc_replace
+
+        marked = _dc_replace(
+            LedgerManager(tmp_path).load(),  # type: ignore[arg-type]
+            intent=ApplyIntentRecord(digest="c" * 64),
+            railway_deploy_submitted_at=_MARKER_TIME,
+        )
+        LedgerManager(tmp_path).save(marked)
+        with pytest.raises(click.Abort):
+            _apply_intent._discard_and_rebind(
+                ctx,
+                intent,
+                previous=marked,  # type: ignore[arg-type]
+            )
+        assert _marker(tmp_path) == _MARKER_TIME
+
+    def test_same_intent_discard_preserves_positive_proof_stamp(
+        self, tmp_path: Path
+    ) -> None:
+        from dataclasses import replace as _replace
+
+        ctx = self._production_ctx(tmp_path, discard=True)
+        bound_intent = build_apply_intent(
+            ctx.qs_config,
+            deploy_requested=True,
+            deploy_target=("project-1", "production", "service-1"),
+        )
+        LedgerManager(tmp_path).save(
+            RecoveryLedger(
+                git_index_checkpoint="tree-id",
+                resume_checkpoint=ResumeCheckpoint(
+                    resume_step_id="railway deploy", checkpoint_tree_id="tree-id"
+                ),
+                intent=bound_intent.to_record(),
+                railway_deploy_submitted_at=_MARKER_TIME,
+                railway_deploy_tracking_format=1,
+                first_provision=False,
+            )
+        )
+        # Positive proof per the guidance: clear the marker, stamp 3,
+        # leave the cursor.  A same-intent discard replay must keep
+        # that proof instead of resubmitting to the same target.
+        stamped = _replace(
+            LedgerManager(tmp_path).load(),  # type: ignore[arg-type]
+            railway_deploy_submitted_at=None,
+            railway_deploy_tracking_format=3,
+        )
+        LedgerManager(tmp_path).save(stamped)
+        _apply_intent.enforce_apply_intent(
+            ctx,
+            no_modules=False,
+            no_docker=False,
+            split_ref_overrides=None,
+        )
+        loaded = LedgerManager(tmp_path).load()
+        assert loaded is not None
+        assert loaded.railway_deploy_tracking_format == 3
+
+        retry_ctx = self._production_ctx(tmp_path, discard=False)
+        deploy = Mock(return_value=Mock(returncode=0, stdout="", stderr=""))
+        with self._locked_entry_patches(deploy, patch_refresh=True):
+            _steps._execute_apply_steps(
+                retry_ctx,
+                force=False,
+                no_docker=False,
+                no_modules=False,
+            )
+        deploy.assert_not_called()
+
+    def test_iac_legacy_entry_discard_completes_without_dashboard_proof(
+        self, tmp_path: Path
+    ) -> None:
+        railway_dir = tmp_path / ".railway"
+        railway_dir.mkdir()
+        (railway_dir / "railway.py").write_text("# IaC\n", encoding="utf-8")
+        (railway_dir / "legacy-link").write_text("{}\n", encoding="utf-8")
+        ctx = self._production_ctx(tmp_path, discard=True)
+        old_record = build_apply_intent(
+            ctx.qs_config, deploy_requested=True
+        ).to_record()
+        LedgerManager(tmp_path).save(
+            RecoveryLedger(
+                git_index_checkpoint="tree-id",
+                resume_checkpoint=ResumeCheckpoint(
+                    resume_step_id="railway deploy", checkpoint_tree_id="tree-id"
+                ),
+                intent=old_record,
+                railway_deploy_tracking_format=0,
+                first_provision=False,
+            )
+        )
+        deploy = Mock(return_value=Mock(returncode=0, stdout="", stderr=""))
+        with self._locked_entry_patches(deploy, patch_refresh=True):
+            _steps._execute_apply_steps(
+                ctx,
+                force=False,
+                no_docker=False,
+                no_modules=False,
+            )
+
+        deploy.assert_not_called()
 
     def test_same_intent_discard_still_carries_submission(self, tmp_path: Path) -> None:
         _seed_ledger(tmp_path, submitted_at=_MARKER_TIME)

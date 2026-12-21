@@ -1308,8 +1308,9 @@ class TestLegacyRecoveryPreflight:
         state = self._state()
         StateManager(tmp_path).save(state)
         self._legacy_ledger(tmp_path)
-        # Operator edit prescribed by the changed-intent discard refusal:
-        # dashboard proof recorded as tracking format 1 on the old ledger.
+        # A tracking-format ledger (the format-1 fresh-bind shape)
+        # for the changed-intent discard path; the format-2 stamp
+        # governs submit-owing reconciled resumes, not this discard.
         from dataclasses import replace as _replace
 
         LedgerManager(tmp_path).save(
@@ -2798,8 +2799,9 @@ class TestApplyEntryGate:
                 }
             },
             "git_index_checkpoint": "abc123",
-            # Operator edit prescribed by the changed-intent discard
-            # refusal: dashboard proof recorded as tracking format 1.
+            # A tracking-format ledger (the format-1 fresh-bind shape)
+            # for the changed-intent discard path, not a submit-owing
+            # reconciled resume (which requires the format-2 stamp).
             "railway_deploy_tracking_format": 1,
         }
         (tmp_path / ".quickscale" / "apply-recovery.yml").write_text(
@@ -2899,8 +2901,9 @@ class TestApplyEntryGate:
                 }
             },
             "git_index_checkpoint": "abc123",
-            # Operator edit prescribed by the changed-intent discard
-            # refusal: dashboard proof recorded as tracking format 1.
+            # A tracking-format ledger (the format-1 fresh-bind shape)
+            # for the changed-intent discard path, not a submit-owing
+            # reconciled resume (which requires the format-2 stamp).
             "railway_deploy_tracking_format": 1,
         }
         (tmp_path / ".quickscale" / "apply-recovery.yml").write_text(

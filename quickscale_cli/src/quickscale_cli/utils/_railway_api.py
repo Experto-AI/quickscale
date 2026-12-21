@@ -277,10 +277,14 @@ def _prove_linked_environment(
     return linked_environment, environment_id, environment_name, environments
 
 
-def _prove_service_list(service_id: str, app_service: str) -> None:
+def _prove_service_list(
+    service_id: str, app_service: str, project_path: Path | None = None
+) -> None:
     """Prove the linked service list still names the same app service."""
     services_payload = _json_command(
-        ["service", "list", "--json"], "read the linked Railway services"
+        ["service", "list", "--json"],
+        "read the linked Railway services",
+        project_path,
     )
     if not isinstance(services_payload, list) or not all(
         isinstance(row, dict) for row in services_payload
@@ -301,6 +305,13 @@ def _prove_service_list(service_id: str, app_service: str) -> None:
         raise RailwayApiError(
             "The linked Railway service changed while the deploy read it; "
             "re-run the deploy so it applies settings to the service it proved."
+        )
+    if str(service_rows[0].get("name", "")).casefold() != app_service.casefold():
+        raise RailwayApiError(
+            "The linked Railway service list no longer names the app "
+            f"service {app_service!r} it proved by id; the service changed "
+            "while the deploy read it. Re-run the deploy so it applies "
+            "settings to the service it proved."
         )
 
 
@@ -335,8 +346,8 @@ def prove_railway_deploy_target(
 ) -> RailwayLink:
     """Prove the linked project, environment and service an upload is bound to.
 
-    The proof shares standalone deploy's project and linked-environment
-    reads, taken at *project_path* when given.  Unlike
+    The proof shares standalone deploy's project, linked-environment
+    and service-list reads, taken at *project_path* when given.  Unlike
     :func:`resolve_railway_link` it applies no settings-write confinement:
     the caller pins the returned selectors on its upload, which confines
     the upload to that one environment without spanning the project, so
@@ -379,6 +390,12 @@ def prove_railway_deploy_target(
             "target; the two reads disagree. Re-run after relinking the "
             "project."
         )
+    # The service identity comes from the single status read above: a
+    # delayed status response can still name the previously linked
+    # service after the app service was replaced.  The independent
+    # service-list read must agree on the same service id, or the
+    # proof refuses instead of binding an upload to a stale service.
+    _prove_service_list(service_id, app_service, project_path)
     return RailwayLink(
         project_id=project_id,
         environment_id=environment_id,

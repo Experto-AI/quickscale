@@ -46,7 +46,6 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
-from typing import NoReturn
 
 import click
 
@@ -60,6 +59,18 @@ import quickscale_core.utils.git_errors as _git_errors
 import quickscale_core.utils.git_naming as _git_naming
 from quickscale_cli.commands._types import ApplyContext
 from quickscale_core.manifest.loader_errors import ManifestError
+from quickscale_cli.commands._apply_intent_recovery import (
+    _abort,
+    _abort_unresolved_railway_submission,
+    _acknowledges_contract_vintage,
+    _confirms_contract_adoption,
+    _cursor_at_or_before_deploy,
+    _reconciled_shape_admits,
+    _is_reconciled_legacy_resume,
+    _persist_added_adoption_flags,
+    _refuse_changed_intent_ambiguous_carry,
+    _refuse_dropped_adoption_flags,
+)
 from quickscale_core.schema.config_schema import (
     ConfigValidationError,
     QuickScaleConfig,
@@ -113,8 +124,9 @@ def enforce_apply_intent(
         # provider state for an invocation that will not run steps.
         return
 
-    intent = _build_invocation_intent(
+    intent = _build_intent_or_marker_refusal(
         ctx,
+        ledger,
         no_modules=no_modules,
         no_docker=no_docker,
         split_refs=split_ref_overrides,
@@ -147,7 +159,7 @@ def enforce_apply_intent(
         _refuse_dropped_adoption_flags(ctx, ledger)
         _persist_added_adoption_flags(ctx, ledger)
         if _cursor_at_or_before_deploy(ledger):
-            _persist_bound_intent(ctx, ledger, intent)
+            _persist_bound_intent(ctx, intent)
         ctx.apply_operation_token = ledger.operation_token
         return
 
@@ -163,7 +175,7 @@ def enforce_apply_intent(
 
     if (
         match is _apply.IntentMatch.LEGACY
-        and _has_reconciled_legacy_shape(ledger)
+        and _reconciled_shape_admits(ledger)
         and not _delta_has_changes(ctx)
     ):
         # An unidentified ledger proves nothing about the desired
@@ -171,11 +183,14 @@ def enforce_apply_intent(
         # work left to misreport: with changes pending, step skipping
         # would publish the old snapshot and claim completion over work
         # that never ran.  Changed work goes through --discard-recovery.
+        _refuse_dropped_adoption_flags(ctx, ledger)
+        _persist_added_adoption_flags(ctx, ledger)
         if _cursor_at_or_before_deploy(ledger):
-            _persist_bound_intent(ctx, ledger, intent)
+            _persist_bound_intent(ctx, intent)
         ctx.apply_operation_token = ledger.operation_token
         return
 
+    _abort_unresolved_railway_submission(ledger)
     _refuse(match)
 
 
@@ -248,28 +263,36 @@ def enforce_recorded_apply_intent(
     ledger = _load_ledger(ctx)
     if ledger is None:
         return
+    if not _discards_recovery(ctx):
+        # A recorded submission is unresolved until the operator
+        # reconciles it in the dashboard: surface that procedure here,
+        # before provider or intent diagnostics can mask it behind a
+        # connectivity or generic mismatch refusal.
+        _abort_unresolved_railway_submission(ledger)
     if ledger.intent is None:
         if _discards_recovery(ctx):
             # A pre-tracking legacy ledger is unresolved ambiguity under an
             # unidentified intent: refuse a changed-intent discard here,
             # while this gate is still read-only and before the locked
             # sequence can publish the legacy snapshot into state.yml.
-            legacy_intent = _build_invocation_intent(
+            legacy_intent = _build_intent_or_marker_refusal(
                 ctx,
+                ledger,
                 no_modules=no_modules,
                 no_docker=no_docker,
                 split_refs=split_ref_overrides,
                 split_refs_from_branches=split_refs_from_branches,
             )
             if legacy_intent is not None:
-                _refuse_changed_intent_ambiguous_carry(ledger, legacy_intent)
+                _refuse_changed_intent_ambiguous_carry(ctx, ledger, legacy_intent)
             _refuse_changed_intent_carry(ctx, _apply.IntentMatch.LEGACY)
             return
-        if _has_reconciled_legacy_shape(ledger) and not _delta_has_changes(ctx):
+        if _reconciled_shape_admits(ledger) and not _delta_has_changes(ctx):
             return
         _refuse(_apply.IntentMatch.LEGACY)
-    intent = _build_invocation_intent(
+    intent = _build_intent_or_marker_refusal(
         ctx,
+        ledger,
         no_modules=no_modules,
         no_docker=no_docker,
         split_refs=split_ref_overrides,
@@ -289,7 +312,7 @@ def enforce_recorded_apply_intent(
         # read-only: the locked sequence publishes a deferred legacy
         # snapshot only after this check, so a refused discard leaves
         # state.yml byte-identical instead of publishing first.
-        _refuse_changed_intent_ambiguous_carry(ledger, intent)
+        _refuse_changed_intent_ambiguous_carry(ctx, ledger, intent)
         _refuse_changed_intent_carry(ctx, match)
         return
     if _is_reconciled_legacy_resume(ledger, intent):
@@ -347,7 +370,7 @@ def enforce_legacy_recovery_before_refresh(ctx: ApplyContext) -> None:
 
     ledger = _load_ledger(ctx)
     if ledger is not None and ledger.intent is None:
-        if _has_reconciled_legacy_shape(ledger) and not _delta_has_changes(ctx):
+        if _reconciled_shape_admits(ledger) and not _delta_has_changes(ctx):
             # The operator reconciled this unidentified ledger on the
             # dashboard and edited it to finish: the snapshot migration
             # and finish are the old operation's own effects, not reused
@@ -413,6 +436,37 @@ def _build_invocation_intent(
             f"{error}. No apply step ran; fix the configuration or module "
             "manifest and re-run 'quickscale apply'.",
         )
+
+
+def _build_intent_or_marker_refusal(
+    ctx: ApplyContext,
+    ledger: _apply.RecoveryLedger | None,
+    *,
+    no_modules: bool,
+    no_docker: bool,
+    split_refs: Mapping[str, str] | None,
+    split_refs_from_branches: bool,
+) -> _apply.ApplyIntent | None:
+    """Build the invocation intent, surfacing an unresolved marker first.
+
+    Building reads provider state, whose refusal (for example an
+    unknown link state while offline) must not mask the dashboard
+    reconciliation a recorded submission requires — on the discard
+    path as on a plain retry.  A ledger without a marker re-raises the
+    build refusal unchanged.
+    """
+    try:
+        return _build_invocation_intent(
+            ctx,
+            no_modules=no_modules,
+            no_docker=no_docker,
+            split_refs=split_refs,
+            split_refs_from_branches=split_refs_from_branches,
+        )
+    except click.Abort:
+        if ledger is not None:
+            _abort_unresolved_railway_submission(ledger)
+        raise
 
 
 def _railway_deploy_requested(ctx: ApplyContext, output_path: Path) -> bool:
@@ -545,86 +599,6 @@ def _discards_recovery(ctx: ApplyContext) -> bool:
     return getattr(ctx, "discard_recovery", False) is True
 
 
-def _confirms_contract_adoption(ctx: ApplyContext) -> bool:
-    """Return whether this invocation confirms contract adoption."""
-    return getattr(ctx, "confirm_contract_adoption", False) is True
-
-
-def _acknowledges_contract_vintage(ctx: ApplyContext) -> bool:
-    """Return whether this invocation acknowledges the contract vintage."""
-    return getattr(ctx, "acknowledge_contract_vintage", False) is True
-
-
-def _refuse_dropped_adoption_flags(
-    ctx: ApplyContext, ledger: _apply.RecoveryLedger
-) -> None:
-    """Refuse a same-intent retry that drops a recorded adoption flag.
-
-    The flags change how adoption is recorded and whether the post-write
-    gate stops a plain run, so losing one mid-recovery would silently
-    resume as a different kind of run.  Adding a flag the bound run did
-    not pass stays allowed, and a ledger without the markers (``None``)
-    predates them and grants no refusal.
-    """
-    dropped: list[str] = []
-    if ledger.confirm_contract_adoption is True and not _confirms_contract_adoption(
-        ctx
-    ):
-        dropped.append("--confirm-contract-adoption")
-    if (
-        ledger.acknowledge_contract_vintage is True
-        and not _acknowledges_contract_vintage(ctx)
-    ):
-        dropped.append("--acknowledge-contract-vintage")
-    if not dropped:
-        return
-    flags = " and ".join(dropped)
-    _abort(
-        "Cannot resume this apply: the interrupted run passed "
-        f"{flags}, which this invocation drops.",
-        "The recovery ledger records the contract-adoption flag(s) the "
-        "interrupted run relied on; resuming without them would lose the "
-        "confirmation and could stop or record adoption differently. "
-        f"Re-run 'quickscale apply' with {flags} (and the original "
-        "configuration and options), or reconcile prior effects before "
-        "running 'quickscale apply --discard-recovery' to start a fresh "
-        "plan. No project state was changed.",
-    )
-
-
-def _persist_added_adoption_flags(
-    ctx: ApplyContext, ledger: _apply.RecoveryLedger
-) -> None:
-    """Persist flags this admitted retry adds beyond the bound invocation.
-
-    A flag first supplied on retry becomes binding once this invocation
-    advances recovery: the ledger rewrite preserves the checkpoint,
-    progress, digest and operation token, and only raises a recorded
-    ``False``/absent marker to ``True``.  Dropping a recorded flag is
-    refused by the caller before this runs.
-    """
-    confirm = ledger.confirm_contract_adoption
-    acknowledge = ledger.acknowledge_contract_vintage
-    new_confirm = True if _confirms_contract_adoption(ctx) else confirm
-    new_acknowledge = True if _acknowledges_contract_vintage(ctx) else acknowledge
-    if new_confirm == confirm and new_acknowledge == acknowledge:
-        return
-    updated = replace(
-        ledger,
-        confirm_contract_adoption=new_confirm,
-        acknowledge_contract_vintage=new_acknowledge,
-    )
-    try:
-        _state._get_apply_recovery_manager(ctx.output_path).save(updated)
-    except _apply.LedgerError, OSError:
-        _abort(
-            "Failed to record the apply intent",
-            "QuickScale could not write .quickscale/apply-recovery.yml. "
-            "No apply step ran; fix the project path or permissions and re-run "
-            "'quickscale apply'.",
-        )
-
-
 def _bind_fresh_intent(
     ctx: ApplyContext,
     intent: _apply.ApplyIntent,
@@ -676,43 +650,8 @@ def _bind_fresh_intent(
         )
 
 
-def _has_reconciled_legacy_shape(ledger: _apply.RecoveryLedger) -> bool:
-    """Return whether *ledger* carries the operator's dashboard reconciliation.
-
-    The prescribed edit stamps the tracking format and removes any
-    submission timestamp, leaving the cursor wherever the interrupted run
-    stopped (at or before the deploy step for a proved-negative retry that
-    may still submit, past it for a proved deployment that only finishes).
-    That shape — and only that shape — is distinguishable from an untouched
-    pre-tracking ledger, whose ambiguity must still refuse.
-    """
-    if ledger.railway_deploy_submitted_at is not None:
-        return False
-    if ledger.railway_deploy_tracking_format < 1:
-        return False
-    checkpoint = ledger.resume_checkpoint
-    if checkpoint is None:
-        return False
-    try:
-        return checkpoint.resume_step_id in _RECONCILED_CURSOR_STEP_IDS
-    except KeyError:
-        return False
-
-
-# Cursor positions an operator reconciliation edit can legitimately leave:
-# every step up to and including authoritative state persistence.  A cursor
-# past that point names no resumable work, and an unknown step id proves
-# nothing about where the interrupted run stopped.
-_RECONCILED_CURSOR_STEP_IDS = frozenset(
-    step.step_id
-    for step in _apply.APPLY_STEPS
-    if step.order <= _apply.step_by_id("authoritative state persistence").order
-)
-
-
 def _persist_bound_intent(
     ctx: ApplyContext,
-    ledger: _apply.RecoveryLedger,
     intent: _apply.ApplyIntent,
 ) -> None:
     """Record *intent* on the reconciled ledger before any new submission.
@@ -721,10 +660,25 @@ def _persist_bound_intent(
     target it is about to submit to: the submission marker written at
     dispatch then belongs to this intent, so dashboard proof recorded
     against it can never finish a later, differently-targeted retry.
+
+    The current ledger is reloaded before its intent is replaced, so
+    writes already persisted by this retry — the adoption flags it adds —
+    survive together with the cursor and operation token recorded on
+    disk, instead of being silently dropped by a stale caller-held
+    object.  A ledger that vanished since it was loaded refuses rather
+    than being resurrected from that stale object.
     """
+    current = _load_ledger(ctx)
+    if current is None:
+        _abort(
+            "Failed to record the apply intent",
+            "QuickScale could not write .quickscale/apply-recovery.yml. "
+            "No apply step ran; fix the project path or permissions and "
+            "re-run 'quickscale apply'.",
+        )
     try:
         _state._get_apply_recovery_manager(ctx.output_path).save(
-            replace(ledger, intent=intent.to_record())
+            replace(current, intent=intent.to_record())
         )
     except _apply.LedgerError, OSError:
         _abort(
@@ -733,102 +687,6 @@ def _persist_bound_intent(
             "No apply step ran; fix the project path or permissions and "
             "re-run 'quickscale apply'.",
         )
-
-
-def _cursor_at_or_before_deploy(ledger: _apply.RecoveryLedger) -> bool:
-    """Return whether the ledger cursor still owes the Railway deploy step."""
-    checkpoint = ledger.resume_checkpoint
-    if checkpoint is None:
-        return True
-    try:
-        return (
-            _apply.step_by_id(checkpoint.resume_step_id).order
-            <= _apply.step_by_id("railway deploy").order
-        )
-    except KeyError:
-        return True
-
-
-def _is_reconciled_legacy_resume(
-    ledger: _apply.RecoveryLedger,
-    intent: _apply.ApplyIntent,
-) -> bool:
-    """Return whether *ledger* is an operator-reconciled pre-target-binding resume.
-
-    The operator followed the step-14 guidance after dashboard proof: the
-    tracking format is stamped and no submission timestamp remains, with
-    the cursor at the deploy step (proved no deployment — the retry may
-    submit) or past it (proved deployment — the retry only finishes).  The
-    recorded digest predates the
-    deploy-target keys, so it matches the current intent with those keys
-    removed and nothing else changed.  Only that shape may finish: a
-    reconciled cursor under any other mismatch still refuses, so proof
-    about one operation never advances a different configuration.
-    """
-    if not _has_reconciled_legacy_shape(ledger):
-        return False
-    payload = intent.to_payload()
-    execution = dict(payload["execution"])
-    for key in ("deploy_project_id", "deploy_environment_id", "deploy_service_id"):
-        execution.pop(key, None)
-    without_target = _apply.ApplyIntent(
-        desired_inputs=payload["desired"],
-        execution_choices=execution,
-    )
-    return (
-        _apply.classify_intent(ledger.intent, without_target) is _apply.IntentMatch.SAME
-    )
-
-
-def _refuse_changed_intent_ambiguous_carry(
-    previous: _apply.RecoveryLedger | None,
-    intent: _apply.ApplyIntent,
-) -> None:
-    """Refuse rebinding an unresolved submission onto a different intent.
-
-    A recorded submission marker — and, for a pre-tracking ledger, the
-    ambiguity its missing marker leaves — belongs to the *previous*
-    intent, including its proved Railway target.  Carrying either onto a
-    changed intent would let dashboard proof about the old target advance
-    the new intent's recovery cursor past step 14 without ever submitting
-    to the new target.  The operator reconciles the old submission in the
-    Railway dashboard first and edits the marker fields on the current
-    ledger; only then may a changed intent discard and rebind.  A
-    same-intent discard keeps carrying the ambiguity under the intent it
-    belongs to.
-    """
-    if previous is None:
-        return
-    unresolved = (
-        previous.railway_deploy_submitted_at is not None
-        or previous.railway_deploy_tracking_format < 1
-    )
-    if not unresolved:
-        return
-    if previous.intent is not None and previous.intent.digest == intent.digest:
-        return
-    _abort(
-        "Cannot discard recovery while an earlier Railway submission "
-        "is unresolved under a different intent",
-        "The recovery ledger records a Railway deploy submission (or a "
-        "pre-tracking ledger that cannot prove none happened) made "
-        "under the interrupted run's intent, and this invocation's "
-        "intent differs — including a relinked project, environment "
-        "or service. Reconciling that submission's outcome must not "
-        "advance this new intent past its deploy step. Check the "
-        "service's deployments in the Railway dashboard for a "
-        "deployment created by the interrupted apply, then edit "
-        ".quickscale/apply-recovery.yml on the current ledger: on "
-        "dashboard proof a deployment exists, advance "
-        "resume_checkpoint.resume_step_id to 'authoritative state "
-        "persistence', remove only railway_deploy_submitted_at if "
-        "present, and set railway_deploy_tracking_format to 1; on "
-        "proof none exists, remove only the timestamp if present and "
-        "set the format to 1. Then re-run 'quickscale apply' without "
-        "--discard-recovery to finish the reconciled operation without "
-        "submitting again; do not relink to a different project or "
-        "environment before that retry. No project state was changed.",
-    )
 
 
 def _discard_and_rebind(
@@ -849,7 +707,7 @@ def _discard_and_rebind(
     marker also survives, so the fresh run proves or refuses that submission
     before step 14 submits anything.
     """
-    _refuse_changed_intent_ambiguous_carry(previous, intent)
+    _refuse_changed_intent_ambiguous_carry(ctx, previous, intent)
     _bind_fresh_intent(
         ctx,
         intent,
@@ -865,7 +723,17 @@ def _discard_and_rebind(
             previous.railway_deploy_submitted_at if previous is not None else None
         ),
         railway_deploy_tracking_format=(
-            previous.railway_deploy_tracking_format if previous is not None else None
+            # A positive-proof stamp carries forward only into a
+            # same-intent replay of the operation it proved; a changed
+            # intent's fresh plan must submit normally, never skip
+            # step 14 on proof recorded for another intent.
+            1
+            if previous is not None
+            and previous.railway_deploy_tracking_format >= 3
+            and (previous.intent is None or previous.intent.digest != intent.digest)
+            else previous.railway_deploy_tracking_format
+            if previous is not None
+            else None
         ),
     )
     click.secho(
@@ -906,13 +774,6 @@ def _refuse(match: _apply.IntentMatch) -> None:
         "--discard-recovery' to start a fresh plan. No local or remote effect "
         "is rolled back.",
     )
-
-
-def _abort(title: str, detail: str) -> NoReturn:
-    """Print a fail-closed recovery refusal and abort the command."""
-    click.secho(f"\n❌ {title}", fg="red", bold=True, err=True)
-    click.echo(f"{detail}", err=True)
-    raise click.Abort()
 
 
 __all__ = [
