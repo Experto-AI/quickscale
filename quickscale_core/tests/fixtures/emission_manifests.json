@@ -109,6 +109,7 @@
       "runtime-environment-ownership": "Regenerated 2026-11-21 \u2014 generated launchers and settings read every QuickScale environment variable through quickscale_core.runtime.env: the launcher critical-variable lists, the pre-deploy runtime URL and the generated settings reads no longer name the runtime URL. 8 fixture hashes updated per variant: start.sh, predeploy.sh, testproject/settings/base.py, testproject/settings/local.py, testproject/settings/production.py, README.md, OPERATIONS.md, .env.example. All unrelated paths, hashes, and modes remain authoritative.",
       "sa493": "Regenerated 2026-11-22 \u2014 the generated gunicorn.conf.py binds Gunicorn access output to the shared JSON formatter and redaction policy through the generated start.sh, and its bounded format carries method, path, status, bytes sent, request time and client address without the raw request line, query string, referrer or user agent (SA493). New path in all three variants: gunicorn.conf.py; re-hashed per variant: start.sh, README.md, OPERATIONS.md. All unrelated paths, hashes, and modes remain authoritative.",
       "sa495": "Regenerated 2026-11-22 \u2014 the generated readiness probe shares the effective cache bootstrap prerequisite with predeploy.sh: readiness now fails while the selected database cache table is absent, and predeploy.sh lets Django's createcachetable read the CACHES selection instead of repeating a REDIS_URL condition (SA495). 5 fixture hashes updated per variant: Dockerfile, predeploy.sh, README.md, OPERATIONS.md and testproject/urls.py. All unrelated paths, hashes, and modes remain authoritative.",
+      "generated-performance-budget-formatting": "Regenerated 2026-12-21 \u2014 Ruff formatting of the middleware condition in tests/test_performance_budgets.py updates one hash in each variant. Query budgets and every unrelated path, hash and mode remain authoritative.",
       "removal-recovery-ignores": "Regenerated 2026-11-29 \u2014 the generated .gitignore and .dockerignore exclude the .quickscale/remove-recovery/ preimage store, and both hashes are updated in all three variants. All unrelated paths, hashes and modes remain authoritative."
     },
     "description": "Independent exact path/hash/mode manifests for three React-only generator variants.  Not derived from get_generator_emission_mapping or production output at test runtime.  Built from current template generation, normalized to deterministic project/package inputs (project_name=\"testproject\").  poetry.lock is excluded \u2014 it is a dynamically generated artifact whose content varies per environment.  Regenerate this fixture when deliberate template changes alter emitted output.",
@@ -533,7 +534,7 @@
     },
     "tests/test_performance_budgets.py": {
       "mode": "644",
-      "sha256": "13193977566fde9a8968ea74a0facf2e749c7de9c2c0aa017b92999817c991e9"
+      "sha256": "5376fde1a108a671d647b6a02d6f886744767e680b153e32ecaf1390970dbfc0"
     },
     "tests/test_public_caching.py": {
       "mode": "644",
@@ -899,7 +900,7 @@
     },
     "tests/test_performance_budgets.py": {
       "mode": "644",
-      "sha256": "13193977566fde9a8968ea74a0facf2e749c7de9c2c0aa017b92999817c991e9"
+      "sha256": "5376fde1a108a671d647b6a02d6f886744767e680b153e32ecaf1390970dbfc0"
     },
     "tests/test_public_caching.py": {
       "mode": "644",
@@ -1269,7 +1270,7 @@
     },
     "tests/test_performance_budgets.py": {
       "mode": "644",
-      "sha256": "13193977566fde9a8968ea74a0facf2e749c7de9c2c0aa017b92999817c991e9"
+      "sha256": "5376fde1a108a671d647b6a02d6f886744767e680b153e32ecaf1390970dbfc0"
     },
     "tests/test_public_caching.py": {
       "mode": "644",

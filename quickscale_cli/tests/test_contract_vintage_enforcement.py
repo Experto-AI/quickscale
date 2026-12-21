@@ -4620,11 +4620,11 @@ def test_every_declared_manual_check_passes_on_a_generated_project(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Every backfilled manual check targets the current generated project.
+    """Every active manual check targets the current generated project.
 
     A refreshed template can silently invalidate a historical step's check;
     generating the full module set and regenerating its managed wiring proves
-    the whole declaration still describes what the generator emits.
+    the active obligations describe what the generator emits.
     """
     from quickscale_cli.utils.module_wiring_manager import regenerate_managed_wiring
     from quickscale_core.contracts.adoption_checks import failed_content_checks
@@ -4645,79 +4645,33 @@ def test_every_declared_manual_check_passes_on_a_generated_project(
     )
     assert success, message
 
-    steps = load_project_contract_vintage().steps
-    failures = failed_content_checks(
-        steps,
-        project,
-        package="example",
-        installed_modules=modules,
+    declaration = load_project_contract_vintage()
+    steps = active_contract_steps(
+        declaration.steps,
+        declaration.direct_upgrade_floor,
+        declaration.direct_upgrade_floor,
     )
-
-    # A check on an embedded module's own manifest or source
-    # (``modules/<name>/...``) cannot exist in a generated project before
-    # ``apply`` embeds it; verify the shipped module tree that
-    # `quickscale update` installs instead.
+    # Populate the actual shipped targets before checking all applicable
+    # obligations. Checking only the first target for each path can hide a
+    # second failing predicate on the same file.
     repository_root = Path(__file__).parents[2]
-    for failure in failures:
-        step = next(step for step in steps if step.id == failure.step_id)
-        parts = failure.path.split("/")
-        assert parts[0] == "modules" and len(parts) >= 3, failure
-        check = step.content_check
-        assert check is not None
-        target = next(
-            target
-            for target in check.targets
-            if target.path.replace("{package}", "example") == failure.path
-        )
-        assert target.sha256 is None
-        source = repository_root / "quickscale_modules" / "/".join(parts[1:])
-        assert source.is_file(), failure
-        if target.manifest_enabled_setting is not None:
-            manifest = load_manifest_from_path(source, require_vintage_id=False)
-            assert (
-                manifest.get_django_settings_mapping()["enabled"]
-                == target.manifest_enabled_setting
-            )
+    for step in steps:
+        if step.content_check is None:
             continue
-        if target.manifest_dependency is not None:
-            manifest = load_manifest_from_path(source, require_vintage_id=False)
-            assert target.manifest_dependency in manifest.dependencies
-            continue
-        if target.toml_dependency is not None:
-            from quickscale_core.contracts._adoption_modes import (
-                toml_dependency_problem,
-            )
+        for target in step.content_check.targets:
+            parts = target.path.split("/")
+            if parts[0] != "modules" or parts[1] not in modules:
+                continue
+            source = repository_root / "quickscale_modules" / Path(*parts[1:])
+            destination = project / target.path
+            if source.is_file():
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(source.read_bytes())
 
-            assert (
-                toml_dependency_problem(
-                    source.read_text(encoding="utf-8"), target.toml_dependency
-                )
-                is None
-            )
-            continue
-        if target.python_ast_contains is not None:
-            from quickscale_core.contracts._adoption_modes import (
-                python_ast_contains_problem,
-            )
-
-            assert (
-                python_ast_contains_problem(
-                    source.read_text(encoding="utf-8"), target.python_ast_contains
-                )
-                is None
-            )
-            continue
-        if target.contains_any is not None:
-            text = source.read_text(encoding="utf-8")
-            assert any(alternative in text for alternative in target.contains_any)
-            continue
-        assert target.contains is not None
-        assert target.contains in source.read_text(encoding="utf-8")
-
-    unverified = tuple(
-        failure for failure in failures if not failure.path.startswith("modules/")
+    failures = failed_content_checks(
+        steps, project, package="example", installed_modules=modules
     )
-    assert unverified == ()
+    assert failures == ()
 
 
 def test_email_fallback_check_distinguishes_the_fixed_block() -> None:

@@ -356,6 +356,13 @@ TENANT_TABLE_REGISTRY: list[TenantTableEntry] = [
         status=TenantTableStatus.EXCLUDED_REVIEWED,
         reason="Provider delivery event history — not tenant-scoped.",
     ),
+    # -- UI kit --
+    TenantTableEntry(
+        app_label="quickscale_ui",
+        model_name="ClientReportBudget",
+        status=TenantTableStatus.EXCLUDED_REVIEWED,
+        reason="Operational report throttle budget — global, not tenant-scoped.",
+    ),
     # -- Abstract base models --
     # -- Test-only models --
     TenantTableEntry(

@@ -235,6 +235,35 @@ def _latest_execute_surface_payloads(
     return carried_payloads
 
 
+def _normalized_media_endpoint(endpoint_raw: str) -> str | None:
+    """Reduce a resolved HTTP endpoint while refusing ambiguous forms."""
+    try:
+        parsed = urlparse(endpoint_raw.strip())
+        hostname = parsed.hostname
+        port = parsed.port
+        has_credentials_form = bool(
+            parsed.query or parsed.fragment or parsed.username or parsed.password
+        )
+    except ValueError:
+        return None
+    if has_credentials_form:
+        # A query/fragment/userinfo-bearing endpoint is a form the S3
+        # client cannot resolve for uploads; stripping it would invent
+        # proof for a different destination than the configured one.
+        return None
+    if not hostname:
+        return None
+    scheme = (parsed.scheme or "https").lower()
+    if scheme not in {"http", "https"}:
+        # The S3 client resolves http/https endpoints only; any other
+        # scheme proves no destination the transfer can write to.
+        return None
+    port_part = f":{port}" if port else ""
+    path_part = parsed.path.rstrip("/")
+    host_part = f"[{hostname.lower()}]" if ":" in hostname else hostname.lower()
+    return f"{scheme}://{host_part}{port_part}{path_part}"
+
+
 def _normalize_media_destination(raw: Any) -> dict[str, str] | None:
     """Reduce a transfer-reported media destination to its nonsecret proof.
 
@@ -264,34 +293,13 @@ def _normalize_media_destination(raw: Any) -> dict[str, str] | None:
     endpoint_raw = raw.get("endpoint_url")
     if not bucket_name or not isinstance(endpoint_raw, str) or not endpoint_raw.strip():
         return None
-    try:
-        parsed = urlparse(endpoint_raw.strip())
-        hostname = parsed.hostname
-        port = parsed.port
-        has_credentials_form = bool(
-            parsed.query or parsed.fragment or parsed.username or parsed.password
-        )
-    except ValueError:
+    endpoint = _normalized_media_endpoint(endpoint_raw)
+    if endpoint is None:
         return None
-    if has_credentials_form:
-        # A query/fragment/userinfo-bearing endpoint is a form the S3
-        # client cannot resolve for uploads; stripping it would invent
-        # proof for a different destination than the configured one.
-        return None
-    if not hostname:
-        return None
-    scheme = (parsed.scheme or "https").lower()
-    if scheme not in {"http", "https"}:
-        # The S3 client resolves http/https endpoints only; any other
-        # scheme proves no destination the transfer can write to.
-        return None
-    port_part = f":{port}" if port else ""
-    path_part = parsed.path.rstrip("/")
-    host_part = f"[{hostname.lower()}]" if ":" in hostname else hostname.lower()
     return {
         "backend": backend,
         "bucket_name": bucket_name,
-        "endpoint_url": f"{scheme}://{host_part}{port_part}{path_part}",
+        "endpoint_url": endpoint,
         "location": str(raw.get("location") or ""),
     }
 
