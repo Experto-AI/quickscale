@@ -241,7 +241,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST49 | in progress in `quickscale-wt-track1` (dirty tree) | — | task + vintage + update journal tests | clean review in queue | — |
-| 2 | QST47 | in progress in `quickscale-wt-track2` (1 commits ahead) | — | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | — |
+| 2 | QST47 | in progress in `quickscale-wt-track2` (2 commits ahead) | — | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | — |
 | 3 | QST41 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note c3439259c1fd2d5dc06f2fb7eefe75baee067127 | task + isolated Backups PostgreSQL drill and CLI resume tests | after a clean review of 5660ba89916c623bf305fed1343d7b5d6a25f373..HEAD, serialized queue | — |
 | 4 | QST54 | in progress in `quickscale-wt-track4` (dirty tree) | — | Task + Social PostgreSQL integration | clean review in queue | — |
 
