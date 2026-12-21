@@ -198,7 +198,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST75 | Normalize CRM, Forms, Listings and Notifications flags | 2 | QST58 | Required |
 | QST41 | Reconcile routed restore before issuing a receipt | 3 | — | Required |
 | QST63 | Prove installed module delivery before credit | 1 | QST31 | Required |
-| QST54 | Isolate missing Social relations inside tenant transactions | 3 | — | Required |
+| QST54 | Isolate missing Social relations inside tenant transactions | 4 | — | Required |
 | QST62 | Replace the local vintage history walk | 4 | QST50 | Required |
 | QST59 | Complete scalar reader enforcement across all modules | 2 | QST75, QST54 | Required |
 | QST51 | Preserve unapplied options after a partial embed | 3 | — | Required |
@@ -226,24 +226,24 @@ Run shared validation on the merged baseline.
 |---|---|---|---|
 | 1 | — | QST49 → QST50 → QST31 → QST63 → QST65 → QST66 → QST67 → QST71 | QST72 |
 | 2 | — | QST47 → QST58 → QST75 → QST59 → QST60 | QST74 |
-| 3 | — | QST41 → QST54 → QST51 → QST52 | QST73 |
-| 4 | — | QST62 → QST64 → QST19 | QST29 |
+| 3 | — | QST41 → QST51 → QST52 | QST73 |
+| 4 | — | QST54 → QST62 → QST64 → QST19 | QST29 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST49 → QST50 … QST71 ► QST72
 Track 2: — ► QST47 → QST58 … QST60 ► QST74
-Track 3: — ► QST41 → QST54 … QST52 ► QST73
-Track 4: — ► QST62 → QST64 … QST19 ► QST29
-Next ready work: none ready
+Track 3: — ► QST41 → QST51 … QST52 ► QST73
+Track 4: — ► QST54 → QST62 … QST19 ► QST29
+Next ready work: QST49 (Track 1), QST54 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST49 | in progress in `quickscale-wt-track1` (dirty tree) | yes: resume note 550953e7e | task + vintage + staged apply recovery | after a clean review of ecf316ecd..HEAD, serialized queue | — |
+| 1 | QST49 | yes: no open dependency | — | task + vintage + update journal tests | clean review in queue | — |
 | 2 | QST47 | in progress in `quickscale-wt-track2` (1 commits ahead) | — | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | — |
 | 3 | QST41 | in progress in `quickscale-wt-track3` (1 commits ahead) | no: user triage of the open findings | task + isolated Backups PostgreSQL drill and CLI resume tests | after a clean review of 5660ba89916c623bf305fed1343d7b5d6a25f373..HEAD, serialized queue | — |
-| 4 | QST62 | no: QST50 | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | QST50 |
+| 4 | QST54 | yes: no open dependency | — | Task + Social PostgreSQL integration | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track. Restart its review from the merged prerequisite changes before resuming.
@@ -260,7 +260,7 @@ checkpoint reserves its track. Restart its review from the merged prerequisite c
 | QST75 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-fast | 2 | QST58 | H |
 | QST41 | arch `dr-execute-receipts-after-effects` | 2-full | 3 | — | H |
 | QST63 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST31 | I |
-| QST54 | tech `social-missing-table-savepoint` | 2-full | 3 | — | I |
+| QST54 | tech `social-missing-table-savepoint` | 2-full | 4 | — | I |
 | QST62 | arch `upgrade-path-manual-ledger` | 2-full | 4 | QST50 | I |
 | QST59 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-fast | 2 | QST75, QST54 | J |
 | QST51 | tech `apply-partial-embed-advances-options` | 2-full | 3 | — | J |
@@ -291,12 +291,12 @@ delivery. The optional passes use that fixed candidate. These are the complete t
   proof for Track 4’s QST64. Track 1 then issues successors starting with QST65.
 - Track 2 owns baseline repairs, the project resolver, public pages and module conventions.
   Hand off `_context.py` to Track 1 after QST36.
-  The final settings sweep waits for Track 3’s Social fix and feeds QST65.
-- Track 3 owns manual staging, retention, recovery commands, Social savepoints and apply retries.
+  The final settings sweep waits for Track 4’s Social fix and feeds QST65.
+- Track 3 owns manual staging, retention, recovery commands and apply retries.
   Keep publication fixtures separate from Track 4’s hosted workflows. Use QST35’s provider
   outcome rules in QST52.
-- Track 4 owns Railway, module selection and guides, CI and vintage gates, and the optional
-  three-way merge study. Hand off `deployment_commands.py` to Track 1 after QST35.
+- Track 4 owns Railway, module selection and guides, CI and vintage gates, Social
+  savepoints, and the optional three-way merge study. Hand off `deployment_commands.py` to Track 1 after QST35.
 - Track N uses `wt-trackN` at `../quickscale-wt-trackN` for N from 1 through 4. Keep databases,
   fake remotes, build output, ports, Compose projects and browser profiles isolated. Never read a
   sibling's mutable output. Use merged fixtures and serialize shared integration checks.
@@ -520,15 +520,6 @@ policy. The default threat model in Rules applies throughout.
   **Resume** Read `git log -1 c3439259c1fd2d5dc06f2fb7eefe75baee067127` first. The next delivery reviews `5660ba89916c623bf305fed1343d7b5d6a25f373..HEAD` as one delta, checkpoint included.
   why → arch `dr-execute-receipts-after-effects`
 
-- [ ] **QST54 — Isolate missing Social relations inside tenant transactions. Tier 2-full, Track 3.**
-  Before publication. **Scope** Place each optional relation read in a nested savepoint. Classify missing-table errors after rollback and keep partition locking.
-  **Files** `quickscale_modules/social/src/quickscale_modules_social/services.py`, `quickscale_modules/social/tests/test_services.py`.
-  **Acceptance** Both builders return empty on cache miss inside org_scope with a missing table. A subsequent query succeeds. Other errors propagate and populated cache behavior holds.
-  **Dependencies** Independent.
-  **Sizing** Requires PostgreSQL transaction evidence.
-  **Gate** Task + Social PostgreSQL integration.
-  why → tech `social-missing-table-savepoint`
-
 - [ ] **QST51 — Preserve unapplied options after a partial embed. Tier 2-full, Track 3.**
   Before publication. **Scope** Record only verified embed references on failure. Preserve previous options until wiring succeeds and keep the existing recovery path.
   **Files** `quickscale_cli/src/quickscale_cli/commands/_steps.py`, `quickscale_cli/src/quickscale_cli/commands/_state.py`, `quickscale_cli/tests/test_apply_command_extended.py`.
@@ -572,6 +563,15 @@ policy. The default threat model in Rules applies throughout.
 - [x] **QST56 — Remove duplicate harness runs and derive provisioning counts. Tier 2-full, Track 4.**
 
 - [x] **QST68 — Publish reproducible gate guidance. Tier 2-fast, Track 4.**
+
+- [ ] **QST54 — Isolate missing Social relations inside tenant transactions. Tier 2-full, Track 4.**
+  Before publication. **Scope** Place each optional relation read in a nested savepoint. Classify missing-table errors after rollback and keep partition locking.
+  **Files** `quickscale_modules/social/src/quickscale_modules_social/services.py`, `quickscale_modules/social/tests/test_services.py`.
+  **Acceptance** Both builders return empty on cache miss inside org_scope with a missing table. A subsequent query succeeds. Other errors propagate and populated cache behavior holds.
+  **Dependencies** Independent.
+  **Sizing** Requires PostgreSQL transaction evidence.
+  **Gate** Task + Social PostgreSQL integration.
+  why → tech `social-missing-table-savepoint`
 
 - [ ] **QST62 — Replace the local vintage history walk. Tier 2-full, Track 4.**
   Before publication. **Scope** Use the base-to-head diff and published tags from 0.90.0. Preserve staged checks, emission/runtime discovery, module coverage, supersession, reviewed prose exceptions and alias ambiguity refusals. Remove redundant history helpers and reconcile exceptions.
