@@ -2,7 +2,7 @@
 Git plumbing and ref selection for the gate-script split ``check_project_contract_vintage`` split.
 
 Every revision question the vintage gate asks — tree existence, file contents
-at a commit or in the index, parents, merge resolutions, ancestry, and the
+at a commit or in the index, endpoint diffs, ancestry, and the
 selected range base — resolves here.  The facade and the other siblings import
 these names from this defining sibling, never through the facade
 (decisions.md, Split-Facade Seams).  Behavior is unchanged from the pre-split
@@ -92,10 +92,6 @@ def _tree_entry_exists(commit: str, path: str) -> bool:
     return result.returncode == 0
 
 
-def _commit_paths(commit: str) -> tuple[str, ...]:
-    return _git_refs.commit_paths(commit, VintageError)
-
-
 def _path_exists_at(commit: str, path: str) -> bool:
     output = _git_bytes("ls-tree", "-z", "--name-only", commit, "--", path)
     return path in os.fsdecode(output).split("\0")
@@ -146,21 +142,38 @@ def _staged_paths() -> tuple[str, ...]:
     return _git_refs.staged_paths(VintageError, no_renames=True)
 
 
-def _parents(commit: str) -> tuple[str, ...]:
-    fields = _git("rev-list", "--parents", "-n", "1", commit).split()
-    return tuple(fields[1:])
-
-
-def _first_parent(commit: str) -> str | None:
-    parents = _git("rev-list", "--parents", "-n", "1", commit).split()
-    return parents[1] if len(parents) > 1 else None
-
-
-def _merge_resolution_paths(commit: str) -> tuple[str, ...]:
-    """Paths a merge commit changed against every parent (combined diff)."""
-    output = _git_bytes("diff-tree", "-r", "-c", "-z", "--name-only", "--no-commit-id", commit)
+def _diff_paths(base: str, head: str) -> tuple[str, ...]:
+    """Paths whose content differs between two trees (the endpoint diff)."""
+    output = _git_bytes("diff", "--name-only", "-z", "--no-renames", base, head)
     return tuple(line for line in os.fsdecode(output).split("\0") if line)
 
 
+def _commits_touching(start: str | None, end: str, paths: tuple[str, ...]) -> tuple[str, ...]:
+    """List commits in ``start..end`` touching paths (all history when start is None)."""
+    rev = end if start is None else f"{start}..{end}"
+    output = _git("log", "--full-history", "--format=%H", rev, "--", *paths)
+    return tuple(line for line in output.splitlines() if line)
+
+
+def _tag_commit(tag: str) -> str | None:
+    """Return the commit a tag names, or None when the tag does not resolve."""
+    result = subprocess.run(
+        ["git", "rev-parse", "-q", "--verify", f"refs/tags/{tag}^{{commit}}"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    return result.stdout.strip() or None
+
+
+_ANCESTOR_CACHE: dict[tuple[str, str], bool] = {}
+
+
 def _is_ancestor(commit: str, descendant: str) -> bool:
-    return _git_refs.is_ancestor(commit, descendant, VintageError)
+    key = (commit, descendant)
+    if key not in _ANCESTOR_CACHE:
+        _ANCESTOR_CACHE[key] = _git_refs.is_ancestor(commit, descendant, VintageError)
+    return _ANCESTOR_CACHE[key]

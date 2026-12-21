@@ -33,6 +33,8 @@ DECLARATION_PATH = "quickscale_core/src/quickscale_core/data/project_contract.ym
 DECLARATION_RELEASES_PATH = "quickscale_core/src/quickscale_core/data/contract_steps"
 
 _DECLARATION_PATHS_AT: dict[str, tuple[str, ...]] = {}
+_DECLARATION_CONTENTS_AT: dict[str, list[tuple[str, str]]] = {}
+_VALIDATED_CONTENTS_AT: set[str] = set()
 
 # libyaml parses the declaration an order of magnitude faster than the pure
 # Python loader and builds the same safe data; fall back when it is absent.
@@ -107,11 +109,22 @@ def _content_has_inline_steps(content: str, label: str) -> bool:
     return "steps" in data
 
 
-def _declaration_contents_at(commit: str) -> list[tuple[str, str]]:
+def _declaration_contents_at(commit: str, *, validate: bool = True) -> list[tuple[str, str]]:
     """Return the (path, content) declaration sources at ``commit``."""
+    cached = _DECLARATION_CONTENTS_AT.get(commit)
+    if cached is not None:
+        if validate and commit not in _VALIDATED_CONTENTS_AT:
+            _validate_split_contents(
+                _file_at_commit(commit, DECLARATION_PATH), cached, f"at {commit[:12]}"
+            )
+            _VALIDATED_CONTENTS_AT.add(commit)
+        return cached
     index_content = _file_at_commit(commit, DECLARATION_PATH)
     if _content_has_inline_steps(index_content, f"at {commit[:12]}"):
-        return [(DECLARATION_PATH, index_content)]
+        contents = [(DECLARATION_PATH, index_content)]
+        _DECLARATION_CONTENTS_AT[commit] = contents
+        _VALIDATED_CONTENTS_AT.add(commit)
+        return contents
     paths = _declaration_paths_at(commit)
     if not index_content and paths:
         raise VintageError(
@@ -124,7 +137,10 @@ def _declaration_contents_at(commit: str) -> list[tuple[str, str]]:
             f"no inline steps and no files under {DECLARATION_RELEASES_PATH}/"
         )
     contents = [(path, _file_at_commit(commit, path)) for path in paths]
-    _validate_split_contents(index_content, contents, f"at {commit[:12]}")
+    if validate:
+        _validate_split_contents(index_content, contents, f"at {commit[:12]}")
+        _VALIDATED_CONTENTS_AT.add(commit)
+    _DECLARATION_CONTENTS_AT[commit] = contents
     return contents
 
 
@@ -251,7 +267,7 @@ def _report(violations: tuple[Any, ...]) -> None:
         )
     print(
         f"\n{declare}"
-        "in the same commit, give the changed module step a new id, or "
+        "in the same change, give the changed module step a new id, or "
         "bind a shipped-module runtime change to its embedded module evidence "
         "(see an existing manual step with a content-check target under "
         "modules/<module>/ for an example).",

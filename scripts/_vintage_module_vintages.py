@@ -25,17 +25,24 @@ from _vintage_declaration import (
     DECLARATION_RELEASES_PATH,
     _declaration_contents_at,
     _declaration_contents_in_index,
+    _declaration_paths_at,
     _is_declaration_path,
     _safe_load,
 )
-from _vintage_git import VintageError, _file_in_index, _git, _staged_paths
+from _vintage_git import (
+    VintageError,
+    _commits_touching,
+    _file_at_commit,
+    _file_in_index,
+    _is_ancestor,
+    _staged_paths,
+)
 from _vintage_manifest import (
+    MODULE_MANIFEST_ROOTS,
     ModuleVintage,
     Violation,
     _is_module_manifest_path,
-    _manifest_declared_ids_at,
     _manifest_module_name,
-    _manifest_paths_at,
     _manifest_paths_present_at,
     _manifest_vintage_at,
     _module_vintage,
@@ -43,11 +50,10 @@ from _vintage_manifest import (
 )
 
 #: Per-revision aggregate caches: a revision's tree never changes, and the
-#: range walk revisits the same revisions from several roots.
+#: sweep revisits the same revisions from several roots.
 _TREE_MODULE_VINTAGES_AT: dict[str, dict[str, tuple[ModuleVintage, ...]]] = {}
 _RELEASE_MODULE_VINTAGES_AT: dict[str, dict[str, tuple[ModuleVintage, ...]]] = {}
-_HISTORICAL_MODULE_IDS: dict[tuple[str, str], frozenset[str]] = {}
-_HISTORICAL_RELEASE_MODULES: dict[str, dict[str, frozenset[str]]] = {}
+_EVER_MODULE_MAP: dict[tuple[str | None, str], dict[str, frozenset[str]]] = {}
 
 
 def _vintage_sort_key(vintage: ModuleVintage) -> tuple[str, str, tuple[str, ...]]:
@@ -139,6 +145,19 @@ def _aggregate_module_vintages(
     return {module: _sorted_vintages(vintages) for module, vintages in grouped.items() if vintages}
 
 
+def _sweep_module_vintages_at(
+    sha: str,
+) -> dict[str, tuple[ModuleVintage, ...]]:
+    """Return one revision's module vintages without split-declaration validation."""
+    manifests: dict[str, set[ModuleVintage]] = {}
+    for path in _manifest_paths_present_at(sha):
+        vintage = _manifest_vintage_at(sha, path)
+        if vintage is not None:
+            manifests.setdefault(_manifest_module_name(path), set()).add(vintage)
+    contents = [(path, _file_at_commit(sha, path)) for path in _declaration_paths_at(sha)]
+    return _aggregate_module_vintages(manifests, contents)
+
+
 def _tree_module_vintages_at(commit: str) -> dict[str, tuple[ModuleVintage, ...]]:
     """Every module's logical vintages declared in one revision's tree."""
     cached = _TREE_MODULE_VINTAGES_AT.get(commit)
@@ -180,48 +199,36 @@ def _release_module_vintages_at(commit: str) -> dict[str, tuple[ModuleVintage, .
     return cached
 
 
-def _historical_release_modules(commit: str) -> dict[str, frozenset[str]]:
-    """Every id each module's release-file entries declared at or before ``commit``."""
-    cached = _HISTORICAL_RELEASE_MODULES.get(commit)
-    if cached is None:
-        output = _git(
-            "log",
-            "--full-history",
-            "--format=%H",
-            commit,
-            "--",
-            DECLARATION_RELEASES_PATH,
-        )
-        grouped: dict[str, set[str]] = {}
-        for sha in output.splitlines():
-            if not sha:
-                continue
-            for module, vintages in _release_module_vintages_at(sha).items():
-                grouped.setdefault(module, set()).update(
-                    vintage.id for vintage in vintages if vintage.id is not None
-                )
-        cached = {module: frozenset(ids) for module, ids in grouped.items()}
-        _HISTORICAL_RELEASE_MODULES[commit] = cached
+def _ever_module_map(rev: str, start: str | None) -> dict[str, frozenset[str]]:
+    """
+    Return every module id declared at ``rev`` or in ``start..rev`` by module.
+
+    The sweep walks only manifest/release-touching revisions in the bounded
+    range, mirroring ``_ever_step_ids`` for project steps, so ids of modules
+    retired inside the range stay in the alias namespace.
+    """
+    key = (start, rev)
+    cached = _EVER_MODULE_MAP.get(key)
+    if cached is not None:
+        return cached
+    grouped: dict[str, set[str]] = {}
+
+    def absorb(sha: str) -> None:
+        for module, vintages in _sweep_module_vintages_at(sha).items():
+            grouped.setdefault(module, set()).update(
+                vintage.id for vintage in vintages if vintage.id is not None
+            )
+
+    absorb(rev)
+    if start is not None and start != rev:
+        absorb(start)
+    for sha in _commits_touching(start, rev, (*MODULE_MANIFEST_ROOTS, DECLARATION_RELEASES_PATH)):
+        if start is not None and not _is_ancestor(start, sha):
+            continue
+        absorb(sha)
+    cached = {module: frozenset(ids) for module, ids in grouped.items()}
+    _EVER_MODULE_MAP[key] = cached
     return cached
-
-
-def _historical_module_ids(commit: str, module_name: str) -> frozenset[str]:
-    """Every id a module declared at or before ``commit``, from either source."""
-    key = (commit, module_name)
-    cached = _HISTORICAL_MODULE_IDS.get(key)
-    if cached is None:
-        ids = set(_manifest_declared_ids_at(commit, module_name))
-        ids |= _historical_release_modules(commit).get(module_name, frozenset())
-        cached = frozenset(ids)
-        _HISTORICAL_MODULE_IDS[key] = cached
-    return cached
-
-
-def _declared_module_names(commit: str) -> set[str]:
-    """Every module that ever declared a vintage at or before ``commit``."""
-    names = {_manifest_module_name(path) for path in _manifest_paths_at(commit)}
-    names |= set(_historical_release_modules(commit))
-    return names
 
 
 def _tree_manifest_modules_at(commit: str) -> set[str]:
@@ -248,6 +255,48 @@ def _module_paths(changed_paths: tuple[str, ...], module: str) -> tuple[str, ...
         or _is_declaration_path(path)
     )
     return paths
+
+
+def _published_module_violations(
+    commit: str,
+    subject: str,
+    current_map: dict[str, tuple[ModuleVintage, ...]],
+    current_manifest_modules: set[str],
+    *,
+    floor: object = None,
+    identity_since: object = None,
+    head_rev: str | tuple[str, ...] | None = None,
+) -> list[Violation]:
+    """
+    Return violations for published module vintages missing at the head.
+
+    A module vintage shipped by an eligible tag keeps its exact tuple
+    (id, minimum, text) across manifest and release-file sources: replacing
+    it in place, even under a fresh id, edits a released obligation.  A
+    module retired wholesale (no manifest and no entry) is exempt.
+    """
+    from _vintage_manifest import _eligible_tag_stems  # noqa: PLC0415
+
+    violations: list[Violation] = []
+    for stem, tag_commit in _eligible_tag_stems(floor, identity_since, head_rev):
+        for module, vintages in sorted(_tree_module_vintages_at(tag_commit).items()):
+            if module not in current_manifest_modules and module not in current_map:
+                continue
+            current = current_map.get(module, ())
+            for vintage in vintages:
+                if vintage not in current:
+                    violations.append(
+                        Violation(
+                            commit,
+                            subject,
+                            (_source_reference_path(module),),
+                            reason=(
+                                f"published module vintage {stem}/{module}/{vintage.id} "
+                                "removed or replaced in a released declaration"
+                            ),
+                        )
+                    )
+    return violations
 
 
 def _module_vintages_violations(

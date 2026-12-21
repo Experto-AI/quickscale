@@ -42,7 +42,7 @@ check-csrf-exempt:
 check-commit-testimony:
 	@$(PYTHON) scripts/check_commit_testimony.py
 
-# Inspect every non-merge commit in the selected base-to-head range.  A change
+# Compare the selected base and head trees (the endpoint diff, not every commit between them).  A change
 # to any template the generator emits (the watched set derives from the
 # generator's emission mapping), a generator change that alters the emitted
 # file set, a change to a public module of quickscale_core.runtime (the runtime
@@ -50,7 +50,7 @@ check-commit-testimony:
 # runtime tree (quickscale_modules/<name>/src/, which reaches a project through
 # the embedded copy), or a module vintage step (a manifest block or a release-file module entry)
 # whose text changes without a new id requires a fresh adoption step id in the
-# same commit (the project declaration or the module's release-file entry), so
+# same change (the project declaration or the module's release-file entry), so
 # a generated-project contract change
 # cannot ship without its adoption steps.  A runtime change may not declare
 # `informational`: a core runtime change is `package` or `manual`, while a

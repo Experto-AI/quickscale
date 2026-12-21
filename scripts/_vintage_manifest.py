@@ -6,7 +6,7 @@ entry) and the project contract declaration share one
 adopted legacy-id namespace in this layout: project steps moved to append-only
 ``contract_steps/<release>.yml`` files beside the ``project_contract.yml`` index, and this
 sibling aggregates the sources ``_vintage_declaration`` enumerates (inline ``steps:`` for legacy
-revisions, else the release files) at every revision. It parses both, keeps the historical id
+revisions, else the release files) at every revision. It parses both, keeps the sweep id
 sets, and decides when an edit lacks a fresh identity. The facade imports these names from this
 defining sibling, never through the facade (decisions.md, Split-Facade Seams). Behavior is
 unchanged from the pre-split module apart from the step-identity rule, which parses each step's
@@ -22,7 +22,6 @@ import yaml
 from _vintage_declaration import (
     DECLARATION_PATH,
     DECLARATION_RELEASES_PATH,
-    _any_declaration_path,
     _declaration_contents_at,
     _declaration_contents_in_index,
     _is_declaration_path,
@@ -30,10 +29,13 @@ from _vintage_declaration import (
 )
 from _vintage_git import (
     VintageError,
+    _commits_touching,
     _file_at_commit,
-    _first_parent,
+    _file_in_index,
     _git,
+    _is_ancestor,
     _path_exists_at,
+    _tag_commit,
 )
 
 MODULE_MANIFEST_ROOTS = (
@@ -41,26 +43,21 @@ MODULE_MANIFEST_ROOTS = (
     "quickscale_core/src/quickscale_core/data/manifests/",
 )
 MODULE_MANIFEST_FILENAME = "module.yml"
-#: Declaration key that activates the runtime watch.
+#: Declaration keys that activate rules from the revision that declares them.
 RUNTIME_WATCH_FIELD = "runtime_watch_since"
-#: Declaration key that activates the step-class rule.
 STEP_CLASSES_FIELD = "step_classes_since"
-_RUNTIME_WATCH_BASELINES: dict[str, str | None] = {}
-_STEP_CLASS_BASELINES: dict[str, str | None] = {}
+RUNTIME_ADOPTION_FIELD = "runtime_adoption_since"
+DIRECT_UPGRADE_FLOOR_FIELD = "direct_upgrade_floor"
 
 _MANIFEST_VINTAGES_AT: dict[tuple[str, str], ModuleVintage | None] = {}
 _MANIFEST_PATHS_AT: dict[str, tuple[str, ...]] = {}
-_EVER_PRESENT_MANIFEST_PATHS: dict[str, tuple[str, ...]] = {}
-_DECLARATION_IDS_AT: dict[str, frozenset[str]] = {}
 _DECLARATION_STEPS_AT: dict[str, dict[str, DeclaredStep]] = {}
-# Per-revision parse caches for the declaration.  A revision's content never
-# changes, and the release range revisits the same few hundred revisions from
-# every commit that touches the declaration: without these the gate re-parsed
-# the whole declaration history per commit and ran for hours on 0.89..0.90.
+# Per-revision parse caches for the declaration: a revision's content never
+# changes, and the bounded sweep revisits the declaration-touching revisions
+# between the floor tag and the compared revision.
 _DECLARED_STEP_IDS_AT: dict[str, frozenset[str]] = {}
-_HISTORICAL_STEP_IDS: dict[str, frozenset[str]] = {}
-
-_MANIFEST_DECLARED_IDS_AT: dict[tuple[str, str], frozenset[str]] = {}
+_EVER_STEP_IDS: dict[tuple[str | None, str], frozenset[str]] = {}
+_DECLARATION_VALUES_AT: dict[tuple[str, str], object] = {}
 
 
 @dataclass(frozen=True)
@@ -102,6 +99,7 @@ class DeclaredStep:
     supersedes: object = None
     prose_only: object = None
     body: object = None
+    source: str = ""
 
 
 def _is_module_manifest_path(path: str) -> bool:
@@ -144,7 +142,7 @@ def _module_vintage(content: str, label: str) -> ModuleVintage | None:
 
 
 def _manifest_vintage_at(commit: str, path: str) -> ModuleVintage | None:
-    # Memoized: the historical-id lookups revisit the same (commit, path)
+    # Memoized: the sweep lookups revisit the same (commit, path)
     # pairs from several roots, and every miss costs a YAML parse.
     key = (commit, path)
     if key not in _MANIFEST_VINTAGES_AT:
@@ -157,16 +155,6 @@ def _manifest_vintage_at(commit: str, path: str) -> ModuleVintage | None:
 def _manifest_ids_at(commit: str, path: str) -> set[str]:
     vintage = _manifest_vintage_at(commit, path)
     return {vintage.id} if vintage is not None and vintage.id is not None else set()
-
-
-def _historical_manifest_ids(commit: str, path: str) -> set[str]:
-    """Every step id the manifest has declared at or before ``commit``."""
-    output = _git("log", "--full-history", "--format=%H", commit, "--", path)
-    step_ids: set[str] = set()
-    for sha in output.splitlines():
-        if sha:
-            step_ids |= _manifest_ids_at(sha, path)
-    return step_ids
 
 
 def _manifest_module_name(path: str) -> str:
@@ -183,59 +171,337 @@ def _manifest_paths_present_at(commit: str) -> tuple[str, ...]:
     return cached
 
 
-def _manifest_paths_at(commit: str) -> tuple[str, ...]:
+def _declaration_exists_at(commit: str) -> bool:
+    """Return whether the declaration index exists in ``commit``'s tree."""
+    return _path_exists_at(commit, DECLARATION_PATH)
+
+
+def _declaration_value_at(commit: str, field: str) -> object:
+    """Return one declaration-index value at ``commit`` (None when absent)."""
+    key = (commit, field)
+    if key not in _DECLARATION_VALUES_AT:
+        content = _file_at_commit(commit, DECLARATION_PATH)
+        if not content:
+            _DECLARATION_VALUES_AT[key] = None
+        else:
+            try:
+                data = _safe_load(content)
+            except yaml.YAMLError as error:
+                raise VintageError(
+                    f"cannot parse {DECLARATION_PATH} at {commit[:12]}: {error}"
+                ) from None
+            if not isinstance(data, dict):
+                raise VintageError(f"{DECLARATION_PATH} at {commit[:12]} must be a mapping")
+            _DECLARATION_VALUES_AT[key] = data.get(field)
+    return _DECLARATION_VALUES_AT[key]
+
+
+def _declaration_field_at(commit: str, field: str) -> bool:
+    """Return whether ``commit``'s declaration activates ``field``'s rule."""
+    return _declaration_value_at(commit, field) is not None
+
+
+def _index_declares_field(field: str) -> bool:
+    """Return whether the staged declaration index activates ``field``'s rule."""
+    content = _file_in_index(DECLARATION_PATH)
+    if not content:
+        return False
+    try:
+        data = _safe_load(content)
+    except yaml.YAMLError as error:
+        raise VintageError(f"cannot parse {DECLARATION_PATH} in the index: {error}") from None
+    if not isinstance(data, dict):
+        raise VintageError(f"{DECLARATION_PATH} in the index must be a mapping")
+    return field in data
+
+
+def _effective_floor(head: str) -> str | None:
     """
-    Return every manifest path the history at or before ``commit`` ever carried.
+    Return the review-boundary floor for ``head``.
 
-    A retired module's manifest still owns the ids projects adopted while it
-    existed, so those historical paths stay in the collision lookup.
+    The declared direct-upgrade floor wins; a head predating the field
+    falls back to the literal 0.90.0 boundary when its tag resolves.  One
+    effective floor drives endpoint admission, alias sweeps, and published
+    snapshot selection alike.
     """
-    cached = _EVER_PRESENT_MANIFEST_PATHS.get(commit)
-    if cached is None:
-        output = _git(
-            "log",
-            "--format=",
-            "--name-only",
-            "--diff-filter=A",
-            commit,
-            "--",
-            "quickscale_modules",
-            "quickscale_core/src/quickscale_core/data/manifests",
-        )
-        paths = {line for line in output.splitlines() if _is_module_manifest_path(line)}
-        paths.update(_manifest_paths_present_at(commit))
-        cached = tuple(sorted(paths))
-        _EVER_PRESENT_MANIFEST_PATHS[commit] = cached
+    declared = _declaration_value_at(head, DIRECT_UPGRADE_FLOOR_FIELD)
+    if isinstance(declared, str) and declared:
+        return declared
+    return "0.90.0" if _cached_tag_commit("0.90.0") is not None else None
+
+
+def _sweep_start(revision: str, head: str) -> str | None:
+    """
+    Return the oldest revision the ever-declared sweep may read for ``revision``.
+
+    The sweep starts at the effective floor's published tag when that tag
+    is an ancestor of both the compared revision and ``head``, and only
+    descendants of the floor are read.  Without a resolvable floor tag (a
+    fixture) it reads from the root; the range walker refuses a declared
+    floor whose tag is unavailable or whose base predates it.
+    """
+    floor = _effective_floor(head)
+    if floor is None:
+        return None
+    tag = _cached_tag_commit(floor)
+    if tag is None or not _is_ancestor(tag, head):
+        return None
+    return tag if _is_ancestor(tag, revision) else revision
+
+
+_TAG_COMMITS: dict[str, str | None] = {}
+_ALL_TAGS: frozenset[str] | None = None
+
+
+def _cached_tag_commit(tag: str) -> str | None:
+    """Return the commit ``tag`` names, memoized (tags are immutable here)."""
+    global _ALL_TAGS
+    if tag not in _TAG_COMMITS:
+        if _ALL_TAGS is None:
+            _ALL_TAGS = frozenset(_git("tag", "--list").splitlines())
+        _TAG_COMMITS[tag] = _tag_commit(tag) if tag in _ALL_TAGS else None
+    return _TAG_COMMITS[tag]
+
+
+def _dotted_version(value: object) -> tuple[int, ...] | None:
+    """Return ``value`` as a version tuple, or None when it is not dotted-numeric."""
+    if not isinstance(value, str) or not value:
+        return None
+    parts = value.split(".")
+    if any(not part.isdigit() for part in parts):
+        return None
+    return tuple(int(part) for part in parts)
+
+
+def _step_minimum(step: DeclaredStep) -> object:
+    """Return a step body's declared ``minimum`` value."""
+    return step.body.get("minimum") if isinstance(step.body, dict) else None
+
+
+def _superseded_bare_ids(bodies: dict[str, DeclaredStep]) -> set[str]:
+    """Return bare step ids another declared step supersedes."""
+    superseded: set[str] = set()
+    for step in bodies.values():
+        raw = step.supersedes
+        if not isinstance(raw, list):
+            continue
+        for entry in raw:
+            if isinstance(entry, str) and entry:
+                bare = entry.split("/")[-1]
+                if bare != step.id:
+                    superseded.add(bare)
+    return superseded
+
+
+def _eligible_tag_stems(
+    floor: object = None,
+    identity_since: object = None,
+    head_rev: str | tuple[str, ...] | None = None,
+) -> list[tuple[str, str]]:
+    """
+    Return ``(stem, tag commit)`` for eligible published tag snapshots.
+
+    Only dotted-version tags at or after the direct-upgrade floor (and the
+    step-identity boundary, when known) and ancestral to ``head_rev``
+    qualify: obligations from releases before the floor retire with the
+    floor, and a head that predates a tag cannot owe it anything.
+    """
+    global _ALL_TAGS
+    if _ALL_TAGS is None:
+        _ALL_TAGS = frozenset(_git("tag", "--list").splitlines())
+    thresholds = [
+        value
+        for value in (_dotted_version(floor), _dotted_version(identity_since))
+        if value is not None
+    ]
+    threshold = max(thresholds) if thresholds else None
+    eligible: list[tuple[str, str]] = []
+    for stem in sorted(_ALL_TAGS):
+        stem_tuple = _dotted_version(stem)
+        if stem_tuple is None:
+            continue
+        if threshold is not None and stem_tuple < threshold:
+            continue
+        tag_commit = _cached_tag_commit(stem)
+        if tag_commit is None:
+            continue
+        if head_rev is not None:
+            heads = (head_rev,) if isinstance(head_rev, str) else head_rev
+            if not any(_is_ancestor(tag_commit, rev) for rev in heads):
+                continue
+        eligible.append((stem, tag_commit))
+    return eligible
+
+
+def _shipping_stem(
+    present_stems: set[str],
+    version: str | None,
+    head_rev: str | tuple[str, ...] | None = None,
+    *,
+    exact_tag: bool = True,
+) -> str | None:
+    """
+    Return the release stem currently shipping, or None when none qualifies.
+
+    The shipping release is ``VERSION`` itself while its file is untagged,
+    and also when the compared head is exactly its tagged candidate; before
+    the version stamp it is the smallest untagged stem above ``VERSION``
+    (the release in progress).  With no ``VERSION`` (fixtures) it is the
+    smallest untagged stem present.
+    """
+    if exact_tag and version and head_rev and _cached_tag_commit(version) == head_rev:
+        # The compared head is the exact tagged candidate: its own release
+        # file ships at this head even though the tag now exists.
+        return version
+
+    def _published_at(stem: str) -> bool:
+        tag = _cached_tag_commit(stem)
+        if tag is None:
+            return False
+        # A tag on a descendant does not publish the stem yet at this head:
+        # replaying the verified pre-tag tip keeps its credit.  For a staged
+        # merge every parent counts: a tag reachable from any parent is
+        # already published for the resolution.
+        if head_rev is None:
+            return True
+        heads = (head_rev,) if isinstance(head_rev, str) else head_rev
+        return any(_is_ancestor(tag, rev) for rev in heads)
+
+    untagged = {s for s in present_stems if not _published_at(s)}
+    if not untagged:
+        return None
+    version_tuple = _dotted_version(version) if version else None
+    if version_tuple is None:
+        return min(untagged, key=lambda s: _dotted_version(s) or ())
+    if version in untagged:
+        return version
+    above = [s for s in untagged if (_dotted_version(s) or ()) > version_tuple]
+    return min(above, key=lambda s: _dotted_version(s) or ()) if above else None
+
+
+def _eligible_step_ids(
+    bodies: dict[str, DeclaredStep],
+    *,
+    version: str | None,
+    floor: object,
+    present_stems: set[str] | None = None,
+    head_rev: str | tuple[str, ...] | None = None,
+    exact_tag: bool = True,
+) -> set[str]:
+    """
+    Return ids of steps that may credit a contract change.
+
+    A credited step must be active in the shipping release: filed in the
+    shipping release file (never a published/tagged one, except the exact
+    tagged candidate at its own head), at or above the direct-upgrade
+    floor, and not superseded by another declared step.  Inline legacy
+    declarations have no release file, so only the floor and supersession
+    tests apply.
+    """
+    superseded = _superseded_bare_ids(bodies)
+    floor_tuple = _dotted_version(floor)
+    if present_stems is None:
+        present_stems = {
+            Path(step.source).stem
+            for step in bodies.values()
+            if step.source and step.source != DECLARATION_PATH
+        }
+    shipping = _shipping_stem(present_stems, version, head_rev, exact_tag=exact_tag)
+    eligible: set[str] = set()
+    for step_id, step in bodies.items():
+        if step_id in superseded:
+            continue
+        if step.source and step.source != DECLARATION_PATH:
+            if shipping is None or Path(step.source).stem != shipping:
+                continue
+        minimum = _dotted_version(_step_minimum(step))
+        if floor_tuple is not None and minimum is not None and minimum < floor_tuple:
+            continue
+        eligible.add(step_id)
+    return eligible
+
+
+def _published_step_ids(bodies: dict[str, DeclaredStep]) -> set[str]:
+    """
+    Return ids declared in a published release.
+
+    A step is published when its release file's stem names a tag in this
+    repository, or (inline layout) its ``minimum`` release is tagged.
+    """
+    published: set[str] = set()
+    for step_id, step in bodies.items():
+        if step.source and step.source != DECLARATION_PATH:
+            if _cached_tag_commit(Path(step.source).stem) is not None:
+                published.add(step_id)
+        else:
+            minimum = _step_minimum(step)
+            if isinstance(minimum, str) and _cached_tag_commit(minimum) is not None:
+                published.add(step_id)
+    return published
+
+
+def _index_declaration_value(field: str) -> object:
+    """Return one declaration-index value from the staged index."""
+    content = _file_in_index(DECLARATION_PATH)
+    if not content:
+        return None
+    try:
+        data = _safe_load(content)
+    except yaml.YAMLError as error:
+        raise VintageError(f"cannot parse {DECLARATION_PATH} in the index: {error}") from None
+    if not isinstance(data, dict):
+        raise VintageError(f"{DECLARATION_PATH} in the index must be a mapping")
+    return data.get(field)
+
+
+def _release_of_step(step: DeclaredStep) -> str | None:
+    """Return the release naming a step: its file stem, else its minimum."""
+    if step.source and step.source != DECLARATION_PATH:
+        return Path(step.source).stem
+    minimum = _step_minimum(step)
+    return minimum if isinstance(minimum, str) else None
+
+
+def _published_tag_steps(
+    floor: object = None, identity_since: object = None, head_rev: str | None = None
+) -> dict[tuple[str, str], DeclaredStep]:
+    """
+    Return ``(release, bare id) -> step`` for every eligible published snapshot.
+
+    Each eligible tag's tree is parsed once (cached per revision) and
+    filtered to the steps that release shipped.
+    """
+    snapshot: dict[tuple[str, str], DeclaredStep] = {}
+    for stem, tag_commit in _eligible_tag_stems(floor, identity_since, head_rev):
+        for step_id, step in _declared_step_bodies_at(tag_commit).items():
+            if _release_of_step(step) == stem:
+                snapshot[(stem, step_id)] = step
+    return snapshot
+
+
+def _ever_step_ids(commit: str, start: str | None) -> frozenset[str]:
+    """
+    Return every project step id declared at ``commit`` or in ``start..commit``.
+
+    The sweep walks only declaration-touching revisions in the bounded range
+    (from the floor tag when available), so a retired id stays in the alias
+    namespace without reading pre-floor history.
+    """
+    key = (start, commit)
+    cached = _EVER_STEP_IDS.get(key)
+    if cached is not None:
+        return cached
+    ids: set[str] = set(_declared_step_ids_at(commit))
+    if start is not None and start != commit:
+        ids.update(_declared_step_ids_at(start))
+    for sha in _commits_touching(start, commit, (DECLARATION_PATH, DECLARATION_RELEASES_PATH)):
+        if start is not None and not _is_ancestor(start, sha):
+            continue
+        for path, content in _declaration_contents_at(sha, validate=False):
+            ids.update(_declared_step_bodies(content, f"{path} at {sha[:12]}"))
+    cached = frozenset(ids)
+    _EVER_STEP_IDS[key] = cached
     return cached
-
-
-def _declaration_ids_at(commit: str) -> frozenset[str]:
-    cached = _DECLARATION_IDS_AT.get(commit)
-    if cached is None:
-        cached = frozenset(_historical_step_ids(commit))
-        _DECLARATION_IDS_AT[commit] = cached
-    return cached
-
-
-def _manifest_declared_ids_at(commit: str, module_name: str) -> frozenset[str]:
-    """Every id a module's manifests have declared at or before ``commit``."""
-    key = (commit, module_name)
-    cached = _MANIFEST_DECLARED_IDS_AT.get(key)
-    if cached is None:
-        ids: set[str] = set()
-        for manifest_path in _manifest_paths_at(commit):
-            if _manifest_module_name(manifest_path) == module_name:
-                ids |= _historical_manifest_ids(commit, manifest_path)
-        cached = frozenset(ids)
-        _MANIFEST_DECLARED_IDS_AT[key] = cached
-    return cached
-
-
-def _module_declared_ids_at(commit: str, module_name: str) -> frozenset[str]:
-    """Every id a module declared at or before ``commit``, from either source."""
-    from _vintage_module_vintages import _historical_module_ids  # noqa: PLC0415
-
-    return _historical_module_ids(commit, module_name)
 
 
 def _tree_declared_module_ids_at(
@@ -266,52 +532,31 @@ def _index_declared_module_ids(*, exclude_module: str | None = None) -> frozense
     )
 
 
-def _foreign_declared_step_ids(commit: str, path: str) -> frozenset[str]:
+def _foreign_declared_step_ids(commit: str, path: str, start: str | None = None) -> frozenset[str]:
     """
-    Every step id another source has declared at or before ``commit``.
+    Every step id another source has declared at or within the sweep to ``commit``.
 
     Applied state may carry adopted legacy ids from older writers in one
     namespace, so an id another declaration ever used cannot name a new step:
     a project that adopted the other step would pass the new one without
     doing it (new writers record release-keyed version keys).
     """
-    from _vintage_module_vintages import _declared_module_names  # noqa: PLC0415
+    from _vintage_module_vintages import _ever_module_map  # noqa: PLC0415
 
-    module_names = _declared_module_names(commit)
+    module_ids = _ever_module_map(commit, start)
     if _is_declaration_path(path):
-        ids: set[str] = set()
-        for module_name in module_names:
-            ids |= _module_declared_ids_at(commit, module_name)
-        return frozenset(ids)
+        return frozenset(step_id for ids in module_ids.values() for step_id in ids)
     own_module = _manifest_module_name(path)
-    ids = set(_declaration_ids_at(commit))
-    for module_name in module_names:
+    ids: set[str] = set(_ever_step_ids(commit, start))
+    for module_name, module_step_ids in module_ids.items():
         if module_name != own_module:
-            ids |= _module_declared_ids_at(commit, module_name)
+            ids.update(module_step_ids)
     return frozenset(ids)
 
 
 def _declared_step_ids(content: str, label: str) -> set[str]:
     """Parse a declaration's step ids; a malformed declaration fails closed."""
-    if not content:
-        return set()
-    try:
-        data = _safe_load(content)
-    except yaml.YAMLError as error:
-        raise VintageError(f"cannot parse {DECLARATION_PATH} {label}: {error}") from None
-    if not isinstance(data, dict):
-        raise VintageError(f"{DECLARATION_PATH} {label} must be a mapping")
-    steps = data.get("steps")
-    if steps is None and "module_steps" in data:
-        steps = []
-    if not isinstance(steps, list):
-        raise VintageError(f"{DECLARATION_PATH} {label} must declare a 'steps' list")
-
-    step_ids: set[str] = set()
-    for step in steps:
-        if isinstance(step, dict) and isinstance(step.get("id"), str) and step["id"]:
-            step_ids.add(step["id"])
-    return step_ids
+    return set(_declared_step_bodies(content, label))
 
 
 def _declared_step_bodies(content: str, label: str) -> dict[str, DeclaredStep]:
@@ -372,24 +617,18 @@ def _aggregate_step_bodies(
                     f"step id {step_id!r} is declared twice in the {DECLARATION_PATH} "
                     f"declaration {label_suffix} (again in {path})"
                 )
+            step = DeclaredStep(
+                id=step.id,
+                step_class=step.step_class,
+                content_check=step.content_check,
+                package_minimum=step.package_minimum,
+                supersedes=step.supersedes,
+                prose_only=step.prose_only,
+                body=step.body,
+                source=path,
+            )
             declared[step_id] = step
     return declared
-
-
-def _aggregate_step_ids(contents: list[tuple[str, str]], label_suffix: str) -> set[str]:
-    """Merge step ids across declaration sources, failing on a duplicate id."""
-    step_ids: set[str] = set()
-    for path, content in contents:
-        ids = _declared_step_ids(content, f"{path} {label_suffix}")
-        overlap = step_ids & ids
-        if overlap:
-            duplicate = sorted(overlap)[0]
-            raise VintageError(
-                f"step id {duplicate!r} is declared twice in the {DECLARATION_PATH} "
-                f"declaration {label_suffix} (again in {path})"
-            )
-        step_ids |= ids
-    return step_ids
 
 
 def _declared_step_bodies_at(commit: str) -> dict[str, DeclaredStep]:
@@ -404,226 +643,27 @@ def _index_declared_step_bodies() -> dict[str, DeclaredStep]:
     return _aggregate_step_bodies(_declaration_contents_in_index(), "in the index")
 
 
-def _new_declaration_step_ids(commit: str) -> set[str]:
-    """Return the ids a commit declares that its parent's history never did."""
-    parent = _first_parent(commit)
-    if parent is None:
-        return set()
-    return set(_declared_step_bodies_at(commit)) - _historical_step_ids(parent)
-
-
-def _merge_new_declaration_step_ids(commit: str, parents: tuple[str, ...]) -> set[str]:
-    """Return the ids a merge resolution declares that no parent history did."""
+def _index_new_declaration_step_ids(
+    revisions: tuple[str, ...], starts: tuple[str | None, ...] | None = None
+) -> set[str]:
+    """Return the ids the index declares that no compared revision ever did (within sweep)."""
     historical: set[str] = set()
-    for parent in parents:
-        historical |= _historical_step_ids(parent)
-    return set(_declared_step_bodies_at(commit)) - historical
-
-
-def _index_new_declaration_step_ids(revisions: tuple[str, ...]) -> set[str]:
-    """Return the ids the index declares that no compared revision history did."""
-    historical: set[str] = set()
-    for revision in revisions:
-        historical |= _historical_step_ids(revision)
+    for index, revision in enumerate(revisions):
+        start = starts[index] if starts is not None else None
+        historical |= _ever_step_ids(revision, start)
     return set(_index_declared_step_bodies()) - historical
 
 
 def _declared_step_ids_at(commit: str) -> set[str]:
     cached = _DECLARED_STEP_IDS_AT.get(commit)
     if cached is None:
-        cached = frozenset(
-            _aggregate_step_ids(_declaration_contents_at(commit), f"at {commit[:12]}")
-        )
+        cached = frozenset(_declared_step_bodies_at(commit))
         _DECLARED_STEP_IDS_AT[commit] = cached
     return set(cached)
 
 
 def _index_declared_step_ids() -> set[str]:
-    return _aggregate_step_ids(_declaration_contents_in_index(), "in the index")
-
-
-def _declares_vintage(commit: str, paths: tuple[str, ...]) -> bool:
-    """Return True when the commit edits the declaration without deleting it."""
-    if not _any_declaration_path(paths):
-        return False
-    return _path_exists_at(commit, DECLARATION_PATH)
-
-
-def _historical_step_ids(commit: str) -> set[str]:
-    """
-    Every step id the declaration has declared at or before ``commit``.
-
-    ``--full-history`` keeps declarations made and removed on a merged branch,
-    which default path-history simplification can prune; reusing such an id
-    must not count as a new step, or projects that recorded the old id would
-    pass without adopting the changed contract.
-    """
-    cached = _HISTORICAL_STEP_IDS.get(commit)
-    if cached is None:
-        output = _git(
-            "log",
-            "--full-history",
-            "--format=%H",
-            commit,
-            "--",
-            DECLARATION_PATH,
-            DECLARATION_RELEASES_PATH,
-        )
-        step_ids: set[str] = set()
-        for sha in output.splitlines():
-            if sha:
-                step_ids |= _declared_step_ids_at(sha)
-        cached = frozenset(step_ids)
-        _HISTORICAL_STEP_IDS[commit] = cached
-    return set(cached)
-
-
-def _declares_new_step(commit: str) -> bool:
-    """Return True when the commit declares a step id never declared before it."""
-    parent = _first_parent(commit)
-    if parent is None:
-        return True
-    return bool(_declared_step_ids_at(commit) - _historical_step_ids(parent))
-
-
-def _merge_declares_new_step(commit: str, parents: tuple[str, ...]) -> bool:
-    """Return True when a merge resolution declares an id no parent's history ever declared."""
-    historical: set[str] = set()
-    for parent in parents:
-        historical |= _historical_step_ids(parent)
-    return bool(_declared_step_ids_at(commit) - historical)
-
-
-def _introduction_commit(head: str) -> str | None:
-    """
-    Earliest commit reachable from ``head`` that added the declaration.
-
-    The introduction is a monotonic baseline: everything before it predates
-    the rule and is exempt, and deleting the declaration later cannot switch
-    enforcement back off.
-    """
-    output = _git(
-        "log",
-        "--reverse",
-        "--format=%H",
-        "--diff-filter=A",
-        head,
-        "--",
-        DECLARATION_PATH,
-    )
-    lines = [line for line in output.splitlines() if line]
-    return lines[0] if lines else None
-
-
-def _declares_runtime_watch(commit: str) -> bool:
-    """Return whether the declaration at ``commit`` activates the runtime watch."""
-    content = _file_at_commit(commit, DECLARATION_PATH)
-    if not content:
-        return False
-    try:
-        data = yaml.safe_load(content)
-    except yaml.YAMLError as error:
-        raise VintageError(f"cannot parse {DECLARATION_PATH} at {commit[:12]}: {error}") from None
-    if not isinstance(data, dict):
-        raise VintageError(f"{DECLARATION_PATH} at {commit[:12]} must be a mapping")
-    return RUNTIME_WATCH_FIELD in data
-
-
-def _runtime_watch_introduction(head: str) -> str | None:
-    """
-    Earliest commit reachable from ``head`` whose declaration carries the boundary.
-
-    The runtime watch applies from this commit onward: commits before it were
-    reviewed under the template-only rule and stay exempt, so a release pull
-    request that carries historical runtime changes still passes.  The field is
-    read from the declaration bytes, not a revision list, so a later deletion
-    cannot move the boundary forward and silence enforcement.
-    """
-    cached = _RUNTIME_WATCH_BASELINES.get(head)
-    if cached is not None or head in _RUNTIME_WATCH_BASELINES:
-        return cached
-    output = _git(
-        "log",
-        "--reverse",
-        "--full-history",
-        "--format=%H",
-        head,
-        "--",
-        DECLARATION_PATH,
-    )
-    baseline: str | None = None
-    for sha in output.splitlines():
-        if sha and _declares_runtime_watch(sha):
-            baseline = sha
-            break
-    _RUNTIME_WATCH_BASELINES[head] = baseline
-    return baseline
-
-
-def _declares_step_classes(commit: str) -> bool:
-    """Return whether the declaration at ``commit`` activates the class rule."""
-    content = _file_at_commit(commit, DECLARATION_PATH)
-    if not content:
-        return False
-    try:
-        data = yaml.safe_load(content)
-    except yaml.YAMLError as error:
-        raise VintageError(f"cannot parse {DECLARATION_PATH} at {commit[:12]}: {error}") from None
-    if not isinstance(data, dict):
-        raise VintageError(f"{DECLARATION_PATH} at {commit[:12]} must be a mapping")
-    return STEP_CLASSES_FIELD in data
-
-
-def _step_class_introduction(head: str) -> str | None:
-    """
-    Earliest commit reachable from ``head`` whose declaration carries the class rule.
-
-    The rule is not retroactive: commits before the boundary were reviewed
-    against the id-only declaration and stay exempt.  The field is read from
-    the declaration bytes, so deleting it later cannot silence enforcement.
-    """
-    cached = _STEP_CLASS_BASELINES.get(head)
-    if cached is not None or head in _STEP_CLASS_BASELINES:
-        return cached
-    output = _git(
-        "log",
-        "--reverse",
-        "--full-history",
-        "--format=%H",
-        head,
-        "--",
-        DECLARATION_PATH,
-    )
-    baseline: str | None = None
-    for sha in output.splitlines():
-        if sha and _declares_step_classes(sha):
-            baseline = sha
-            break
-    _STEP_CLASS_BASELINES[head] = baseline
-    return baseline
-
-
-def _declaration_id_collision(commit: str) -> set[str]:
-    """Return new declaration ids that another source has already declared."""
-    parent = _first_parent(commit)
-    if parent is None:
-        return set()
-    new_ids = _declared_step_ids_at(commit) - _historical_step_ids(parent)
-    return new_ids & set(_foreign_declared_step_ids(commit, DECLARATION_PATH))
-
-
-def _merged_tree_declared_ids(
-    commit: str,
-) -> dict[str, frozenset[str]]:
-    """Return the current step ids per source in the revision's tree."""
-    from _vintage_module_vintages import _tree_module_vintages_at  # noqa: PLC0415
-
-    current: dict[str, set[str]] = {"": set(_declared_step_ids_at(commit))}
-    for module, vintages in _tree_module_vintages_at(commit).items():
-        current.setdefault(module, set()).update(
-            vintage.id for vintage in vintages if vintage.id is not None
-        )
-    return {source: frozenset(ids) for source, ids in current.items()}
+    return set(_index_declared_step_bodies())
 
 
 def _source_reference_path(module_name: str) -> str:
@@ -631,44 +671,3 @@ def _source_reference_path(module_name: str) -> str:
     if not module_name:
         return DECLARATION_PATH
     return f"quickscale_modules/{module_name}/{MODULE_MANIFEST_FILENAME}"
-
-
-def _merge_combined_id_violations(commit: str, parents: tuple[str, ...]) -> list[Violation]:
-    """
-    Fail merged-tree ids another source declares or has ever declared.
-
-    A clean merge can combine an id declared on one branch with the same id
-    declared (or retired) on the other, so the namespace is checked over the
-    whole merged tree, not only the resolution paths.
-    """
-    current = _merged_tree_declared_ids(commit)
-    if all(_merged_tree_declared_ids(parent) == current for parent in parents):
-        # The merge added and removed no declaration: nothing new to combine.
-        return []
-    collisions: set[tuple[str, str]] = set()
-    for source, ids in current.items():
-        foreign = _foreign_declared_step_ids(commit, _source_reference_path(source))
-        for step_id in ids & foreign:
-            collisions.add((step_id, source))
-    if not collisions:
-        return []
-    subject = _git("show", "-s", "--format=%s", commit).strip()
-    return [
-        Violation(
-            commit,
-            subject,
-            (_source_reference_path(source),),
-            reason=f"step id collides with another declaration ({step_id})",
-        )
-        for step_id, source in sorted(collisions)
-    ]
-
-
-def _merge_declaration_id_collision(commit: str, parents: tuple[str, ...]) -> set[str]:
-    """Return resolution-added declaration ids another source has declared."""
-    historical: set[str] = set()
-    foreign: set[str] = set(_tree_declared_module_ids_at(commit))
-    for parent in parents:
-        historical |= _historical_step_ids(parent)
-        foreign |= set(_foreign_declared_step_ids(parent, DECLARATION_PATH))
-    return (_declared_step_ids_at(commit) - historical) & foreign
