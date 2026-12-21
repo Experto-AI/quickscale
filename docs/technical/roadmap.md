@@ -235,7 +235,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST63 | in progress in `quickscale-wt-track1` (dirty tree) | — | task + vintage + sealed Forms update fixtures | clean review in queue | — |
-| 2 | QST47 | in progress in `quickscale-wt-track2` (dirty tree) | yes: resume note 1fac314f3010eac05d50eeb8640caa0f08fbd76e | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | — |
+| 2 | QST47 | in progress in `quickscale-wt-track2` (1 commits ahead) | no: user triage of the open findings | task + `make check-module-conventions` and Blog/Billing settings tests | after a clean review of afec8a10c..HEAD, serialized queue | — |
 | 3 | QST52 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + simulated Railway status matrix | clean review in queue | — |
 | 4 | QST62 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | — |
 
@@ -385,19 +385,19 @@ policy. The default threat model in Rules applies throughout.
 
 - [ ] **QST47 — Guard ordinary settings reads in Blog and Billing. Tier 2-full, Track 2.**
   Before publication. **Scope** Reuse snapshot scalar detection in the ordinary-reader guard. Enable it first for Blog and Billing. Remove redundant casts around flags and upload limits.
-  **Files** `scripts/module_conventions/_settings_reads.py`, `scripts/module_conventions/_settings_snapshots.py`, `quickscale_modules/blog/src/quickscale_modules_blog/services.py`, `quickscale_modules/blog/src/quickscale_modules_blog/checks.py`, `quickscale_modules/billing/src/quickscale_modules_billing/_settings.py`, `quickscale_modules/billing/src/quickscale_modules_billing/apps.py`.
+  **Files** `scripts/module_conventions/_settings_reads.py`, `scripts/module_conventions/_settings_snapshots.py`, `scripts/module_conventions/rules_settings.py`, `quickscale_modules/blog/src/quickscale_modules_blog/services.py`, `quickscale_modules/blog/src/quickscale_modules_blog/checks.py`, `quickscale_modules/billing/src/quickscale_modules_billing/_settings.py`, `quickscale_modules/billing/src/quickscale_modules_billing/apps.py`.
   **Acceptance** Reproduce the 22 sites on the audit basis. Reject wrapped manifest scalars, accept direct values, derived operations and tuple copies. Keep startup rejection, upload limits and service types.
   **Dependencies** Independent.
-  **Sizing** Remaining work (declaration, close-out, re-review of the checkpoint delta) fits one Tier 2-full dispatch.
+  **Sizing** Remaining work (evidence form per triage, declaration, close-out, re-review of `afec8a10c..HEAD`) fits one Tier 2-full dispatch once triage lands.
   **Gate** Task + `make check-module-conventions` and Blog/Billing settings tests.
-  **Progress** Checkpoint `7a343b76c487ea3dc920104a717f19756f3eab91` on `wt-track2`, not merged, red: project-contract-vintage hook — the previous cycles found no compliant contract-evidence form pre-QST64 (substring and hash targets on embedded source fail the ownership decision; the hash form also rejects CRLF checkouts). User retriage (2026-12-21): keep all parts, superseding the earlier whole-delivery deferral. Resume now for one delivery/review cycle to resolve the evidence requirement within QST47; retain the checkpoint and all gates. Seek a compliant bounded declaration; if no form fits, report the remaining blocker and return for triage.
-  **Closure criteria** Ship only with scoped delivery evidence satisfying both the ownership decision and the vintage gate and accepting both Git checkout representations. Close the kept Blog/Billing declarations in this delivery; preserve the ownership of QST62/QST63/QST64 and recheck all required gates; then close per the done form (body/row/edges retired, sync, CHANGELOG line, audit census to 15 sites in 10 modules).
-  **Resume** Read `git log -1 7a343b76c487ea3dc920104a717f19756f3eab91` first. The next delivery reviews `5660ba89916c623bf305fed1343d7b5d6a25f373..HEAD` as one delta, checkpoint included.
+  **Progress** Checkpoint `5cee45bc5ad63f82eb1c76e33047485f2b7cda65` on `wt-track2`, not merged, red: project-contract-vintage staged gate (EXIT=1); focused checks green (`test_settings.py` 30 passed, `make check-module-conventions` pass, Blog/Billing focused settings tests pass). No compliant bounded evidence form exists pre-QST63/QST64: `contains`/`python_ast_contains` on embedded source fail the ownership decision, `sha256` also rejects CRLF checkouts, and manifest/TOML seam modes pass only on unchanged keys (a stale embed satisfies them). Awaiting user triage of the evidence form; checkpoint reserves Track 2.
+  **Closure criteria** Ship only with scoped delivery evidence satisfying both the ownership decision and the vintage gate and accepting both Git checkout representations, or with a recorded user-triage exception naming the accepted evidence form. Preserve the ownership of QST62/QST63/QST64 and recheck all required gates; then close per the done form (body/row/edges retired, sync, CHANGELOG line, audit census to 15 sites in 10 modules).
+  **Resume** Read `git log -1 5cee45bc5ad63f82eb1c76e33047485f2b7cda65` first. The next delivery reviews `afec8a10cd435bd1de522fce2e13deabd3a3408a..HEAD` as one delta, checkpoint included.
   why → coherence `settings-reader-coercion-defaults` · guard 52
 
 - [ ] **QST58 — Normalize Analytics, Auth and Backups flags. Tier 2-full, Track 2.**
   Before publication. **Scope** Extend the tested scalar rule to Analytics, Auth and Backups. Normalize the enabled readers and Backups check.
-  **Files** `scripts/module_conventions/_settings_reads.py`, `quickscale_modules/analytics/src/quickscale_modules_analytics/services.py`, `quickscale_modules/auth/src/quickscale_modules_auth/services.py`, `quickscale_modules/backups/src/quickscale_modules_backups/services.py`, `quickscale_modules/backups/src/quickscale_modules_backups/checks.py`.
+  **Files** `scripts/module_conventions/_settings_reads.py`, `scripts/module_conventions/rules_settings.py`, `quickscale_modules/analytics/src/quickscale_modules_analytics/services.py`, `quickscale_modules/auth/src/quickscale_modules_auth/services.py`, `quickscale_modules/backups/src/quickscale_modules_backups/services.py`, `quickscale_modules/backups/src/quickscale_modules_backups/checks.py`.
   **Acceptance** Invalid configuration still fails startup. Direct reads preserve typed flags. A cast reintroduced in a service or startup check fails the guard.
   **Dependencies** QST47.
   **Sizing** Known edits behind the tested rule; module integration and shared convention checks.
@@ -406,7 +406,7 @@ policy. The default threat model in Rules applies throughout.
 
 - [ ] **QST75 — Normalize CRM, Forms, Listings and Notifications flags. Tier 2-full, Track 2.**
   Before publication. **Scope** Extend ordinary scalar checks to these four modules and remove their enabled-flag wrappers.
-  **Files** `scripts/module_conventions/_settings_reads.py`, `quickscale_modules/crm/src/quickscale_modules_crm/services.py`, `quickscale_modules/forms/src/quickscale_modules_forms/services.py`, `quickscale_modules/listings/src/quickscale_modules_listings/services.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/_settings.py`.
+  **Files** `scripts/module_conventions/_settings_reads.py`, `scripts/module_conventions/rules_settings.py`, `quickscale_modules/crm/src/quickscale_modules_crm/services.py`, `quickscale_modules/forms/src/quickscale_modules_forms/services.py`, `quickscale_modules/listings/src/quickscale_modules_listings/services.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/_settings.py`.
   **Acceptance** Enabled and disabled configurations keep their service behavior. Provider settings survive Notifications disablement. A wrapped boolean fails the guard.
   **Dependencies** QST58.
   **Sizing** Shared convention checks and module integration across four modules.
@@ -415,7 +415,7 @@ policy. The default threat model in Rules applies throughout.
 
 - [ ] **QST59 — Complete scalar reader enforcement across all modules. Tier 2-fast, Track 2.**
   Before publication. **Scope** Finish Orgs, Social and Storage including URL reads. Discover every shipped module by default and remove transitional scoping.
-  **Files** `scripts/module_conventions/_settings_reads.py`, `quickscale_modules/orgs/src/quickscale_modules_orgs/services.py`, `quickscale_modules/social/src/quickscale_modules_social/services.py`, `quickscale_modules/storage/src/quickscale_modules_storage/services.py`, `quickscale_modules/storage/src/quickscale_modules_storage/checks.py`.
+  **Files** `scripts/module_conventions/_settings_reads.py`, `scripts/module_conventions/rules_settings.py`, `quickscale_modules/orgs/src/quickscale_modules_orgs/services.py`, `quickscale_modules/social/src/quickscale_modules_social/services.py`, `quickscale_modules/storage/src/quickscale_modules_storage/services.py`, `quickscale_modules/storage/src/quickscale_modules_storage/checks.py`.
   **Acceptance** Reconcile all 22 original sites against the current tree. A new module with a wrapped flag fails. Preserve typed values, immutable sequences and Blog/Social snapshot controls.
   **Dependencies** QST75.
   **Sizing** Repeated mechanical edits share a single tested predicate.
@@ -722,6 +722,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
   current tree at the PostHog host requirement; the same failures reproduce outside this
   delivery. (found in QST56)
 - The copied public-pages detached-failure control matches a relative report-endpoint override as a substring instead of resolving it against the document base URL; resolve it if a project mounts the report view at a relative path. (found in QST45)
+- Rule 3's scalar clause attributes only direct reads and same-scope simple aliases; cross-scope, receiver, walrus/container and multi-setting aliases of a manifest-typed read escape it, and no shipped Blog/Billing reader uses those shapes. (found in QST47)
 
 **Additional activation watches.** Automated restore fencing, concurrent retention and
 unattended multi-surface DR retry stay out of scope under Operating Scale (see the operator
