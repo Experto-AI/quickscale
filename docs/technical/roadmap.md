@@ -265,12 +265,12 @@ Track 1: — ► QST82 → QST65 … QST71 ► QST72
 Track 2: — ► QST80 → QST47 … QST111 ► QST74
 Track 3: — ► QST52 → QST102 … QST106 ► QST73
 Track 4: — ► QST101 → QST103 … QST99 ► QST29
-Next ready work: none ready
+Next ready work: QST82 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST82 | in progress in `quickscale-wt-track1` (dirty tree) | — | task + vintage + focused fixtures + sealed Forms/journal-removal controls | clean review in queue | — |
+| 1 | QST82 | yes: no open dependency | — | task + vintage + focused fixtures + sealed Forms/journal-removal controls | clean review in queue | — |
 | 2 | QST80 | in progress in `quickscale-wt-track2` (2 commits ahead) | yes: resume note `ba1b09ad7dface5cbee20e39348c0db561193354` | roadmap controls + reviewed browser plan | clean review in queue | — |
 | 3 | QST52 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note `6a046f449bc4c8c16df1b7f95c3f01197b499823` | task + simulated Railway status matrix | after a clean review of `80edb31eeda52600a07f4286386942ea0a3873c0..HEAD`, serialized queue | — |
 | 4 | QST101 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + Railway plan matrix + `make quality` | clean review in queue | — |
