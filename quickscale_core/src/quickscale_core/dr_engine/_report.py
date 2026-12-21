@@ -534,6 +534,11 @@ def build_backup_snapshot_report(
             "created_at": authoritative_dump.created_at.astimezone(
                 timezone.utc
             ).isoformat(),
+            "restored_at": (
+                authoritative_dump.restored_at.astimezone(timezone.utc).isoformat()
+                if getattr(authoritative_dump, "restored_at", None) is not None
+                else None
+            ),
         }
 
     sidecar_summary: dict[str, dict[str, str]] = {}
@@ -565,6 +570,37 @@ def build_backup_snapshot_report(
                     filename,
                 )
             )
+        except _sidecar.BackupSidecarNotFoundError as exc:
+            if filename == _primitives._PROMOTION_VERIFICATION_FILENAME:
+                # The verification append boundary distinguishes a
+                # genuinely absent sidecar from a missing-but-recorded
+                # one; the report carries the same classification so
+                # absent history reads as empty instead of unreadable.
+                recorded_key = _verification_publication._recorded_sidecar_remote_key(
+                    snapshot, filename
+                )
+                if recorded_key:
+                    sidecar_payload_errors[filename] = (
+                        f"Snapshot sidecar '{filename}' is missing locally "
+                        "but a private-remote copy is recorded; restore "
+                        "the local copy before appending verification reports"
+                    )
+                else:
+                    descriptor = _verification_publication._snapshot_sidecar_descriptor(
+                        snapshot, filename
+                    )
+                    if (
+                        descriptor is not None
+                        and str(descriptor.get("checksum_sha256", "")).strip()
+                    ):
+                        sidecar_payload_errors[filename] = (
+                            f"Snapshot sidecar '{filename}' is missing "
+                            "locally but a recorded local generation "
+                            "exists; restore the local copy before "
+                            "appending verification reports"
+                        )
+            else:
+                sidecar_payload_errors[filename] = str(exc)
         except _primitives.BackupError as exc:
             sidecar_payload_errors[filename] = str(exc)
 

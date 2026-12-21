@@ -10,6 +10,7 @@ import quickscale_cli.commands._dr_env_sync as _dr_env_sync
 import quickscale_cli.commands.dr_output as _dr_output
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock, call, patch
 
 import click
@@ -1254,6 +1255,2930 @@ def test_execute_check_failed_completed_database_fails_run_but_resume_skips_it()
     assert second_failure is False
     mocked_again.assert_not_called()
     assert second_resume_payload["database"] == database_result
+
+
+def test_execute_relink_failed_completed_database_fails_run_but_resume_skips_it() -> (
+    None
+):
+    """A completed database whose checked relink failed is do-not-rerun evidence.
+
+    The adapter returns the replaced database as ``completed`` with a
+    ``restore_relink_failed`` warning; the run still fails nonzero,
+    media is not attempted, the aggregate is ``partial``, and resume
+    skips the destructive replacement while running only media.
+    """
+    from quickscale_cli.commands import dr_commands as _dr_commands
+
+    runner = CliRunner()
+    context = _context()
+    snapshot_report = {"snapshot_id": "snap-123", "sidecar_payloads": {}}
+    database_result = {
+        "status": "completed",
+        "restore_message": "Restore executed.",
+        "warnings": [
+            {
+                "code": "restore_relink_failed",
+                "message": (
+                    "The database restore completed and the database was "
+                    "replaced, but the checked artifact relink after the "
+                    "catalog rewind could not be proved. Do not re-run "
+                    "the restore."
+                ),
+                "details": None,
+            }
+        ],
+    }
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore",
+            return_value=database_result,
+        ) as mocked_db,
+        patch("quickscale_cli.commands._dr_adapter._run_media_sync") as mocked_media,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-develop",
+                "--database",
+                "--media",
+            ],
+        )
+
+    assert result.exit_code == 1
+    mocked_db.assert_called_once()
+    mocked_media.assert_not_called()
+    payload = mocked_record.call_args.kwargs["payload"]
+    assert payload["status"] == "partial"
+    assert payload["database"]["status"] == "completed"
+    assert payload["database"]["warnings"][0]["code"] == "restore_relink_failed"
+    assert payload["media"]["status"] == "incomplete"
+
+    resume_payload: dict[str, object] = {
+        "database": payload["database"],
+        "media": payload["media"],
+    }
+    with patch.object(
+        _dr_commands,
+        "_execute_one_surface",
+        return_value={"status": "completed", "copied_count": 1},
+    ) as mocked_surface:
+        failure = _dr_commands._execute_selected_surfaces(
+            context,
+            snapshot_id="snap-123",
+            snapshot_report=snapshot_report,
+            selected_surfaces=("database", "media"),
+            latest_execute_record={"payload": payload},
+            env_sync_plan={},
+            resume=True,
+            execute_payload=resume_payload,
+            source_lost_confirmation=None,
+        )
+
+    assert failure is False
+    mocked_surface.assert_called_once()
+    assert mocked_surface.call_args.args[1] == "media"
+    assert resume_payload["database"] == database_result
+
+
+def test_execute_receipt_failure_after_completed_database_preserves_aggregate() -> None:
+    """A receipt append failure after completion keeps the aggregate visible.
+
+    With no surface failure the run still echoes the payload (text and
+    JSON), classifies the record outcome, names manual reconciliation
+    instead of a fresh execute, and exits nonzero.
+    """
+    runner = CliRunner()
+    context = _context()
+    snapshot_report = {"snapshot_id": "snap-123", "sidecar_payloads": {}}
+
+    def _invoke(as_json: bool) -> Any:
+        args = [
+            "execute",
+            "--route",
+            "local-to-railway-develop",
+            "--snapshot-id",
+            "snap-123",
+            "--target-service",
+            "myapp-develop",
+            "--database",
+        ]
+        if as_json:
+            args.append("--json")
+        with (
+            patch(
+                "quickscale_cli.commands._dr_context._build_context",
+                return_value=context,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+                return_value=snapshot_report,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+                return_value={
+                    "portable_candidates": [],
+                    "manual_requirements": [],
+                    "portable_conflicts": [],
+                },
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._execute_database_restore",
+                return_value={
+                    "status": "completed",
+                    "restore_message": "Restore executed.",
+                },
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._record_verification",
+                side_effect=click.ClickException("receipt unavailable"),
+            ),
+        ):
+            return runner.invoke(dr, args)
+
+    text_result = _invoke(as_json=False)
+    json_result = _invoke(as_json=True)
+
+    assert text_result.exit_code == 1
+    assert "receipt unavailable" in text_result.output
+    assert "do not re-run the restore blindly" in text_result.output
+    assert json_result.exit_code == 1
+    payload = json.loads(json_result.output)
+    assert payload["status"] == "partial"
+    assert payload["database"]["status"] == "completed"
+    assert payload["verification_record_error"] == "receipt unavailable"
+    assert payload["verification_record_unconfirmed"] is True
+    assert "do not re-run the restore blindly" in payload["manual_reconciliation"]
+
+
+def test_execute_interrupted_receipt_append_preserves_aggregate() -> None:
+    """Interrupting the verification append keeps the completed aggregate visible."""
+    runner = CliRunner()
+    context = _context()
+    snapshot_report = {"snapshot_id": "snap-123", "sidecar_payloads": {}}
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore",
+            return_value={
+                "status": "completed",
+                "restore_message": "Restore executed.",
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification",
+            side_effect=KeyboardInterrupt,
+        ),
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-develop",
+                "--database",
+                "--json",
+            ],
+        )
+
+    assert result.exit_code == 1
+    payload = json.loads(result.output)
+    assert payload["database"]["status"] == "completed"
+    assert payload["verification_record_unconfirmed"] is True
+    assert "Interrupted while recording" in payload["verification_record_error"]
+    assert "do not re-run the restore blindly" in payload["manual_reconciliation"]
+
+
+def test_execute_unconfirmed_database_outcome_is_do_not_rerun_evidence() -> None:
+    """A lost adapter response after dispatch is never a retryable failure.
+
+    The bridge outcome is unconfirmed, so the database surface records
+    manual do-not-rerun evidence and a sequential bare resume must not
+    dispatch the replacement again.
+    """
+    runner = CliRunner()
+    context = _context()
+    snapshot_report = {"snapshot_id": "snap-123", "sidecar_payloads": {}}
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore",
+            side_effect=_dr_adapter._UnconfirmedAdapterOutcome(
+                "DR adapter 'execute_database_restore' call failed; "
+                "raw diagnostics are withheld."
+            ),
+        ),
+        patch("quickscale_cli.commands._dr_adapter._run_media_sync") as mocked_media,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-develop",
+                "--database",
+                "--media",
+                "--json",
+            ],
+        )
+
+    assert result.exit_code == 1
+    mocked_media.assert_not_called()
+    payload = json.loads(result.output)
+    assert payload["status"] == "partial"
+    assert payload["database"]["status"] == "manual_required"
+    assert payload["database"]["do_not_rerun"] is True
+    assert payload["database"]["error_type"] == "UnconfirmedAdapterOutcome"
+    assert "may already have replaced" in payload["database"]["error"]
+    assert mocked_record.call_args.kwargs["payload"]["database"]["do_not_rerun"] is True
+    assert _dr_report._resolve_execute_surface_selection(
+        latest_execute_record={"payload": payload},
+        database=False,
+        media=False,
+        env_vars=False,
+        resume=True,
+    ) == ("media",)
+
+
+def test_execute_resume_refuses_stale_receipt_after_restored_dump() -> None:
+    """A stale failed receipt cannot re-dispatch a replacement already proved.
+
+    When the latest stored record still reads database ``failed`` but
+    the current catalog dump already stands ``restored``, the earlier
+    attempt's replacement completed after that receipt was stored;
+    resume refuses before any dispatch.
+    """
+    runner = CliRunner()
+    context = _context()
+    snapshot_report = {
+        "snapshot_id": "snap-123",
+        "authoritative_dump": {
+            "status": "validated",
+            "filename": "snap-123.dump",
+            "checksum_sha256": "checksum-123",
+            "restored_at": "2026-12-21T00:00:00+00:00",
+        },
+        "sidecar_payloads": {
+            "promotion-verification.json": {
+                "reports": [
+                    {
+                        "route": "local-to-railway-develop",
+                        "phase": "execute",
+                        "recorded_at": "2026-12-20T00:00:00+00:00",
+                        "payload": _matching_execute_payload(
+                            {
+                                "database": {
+                                    "status": "failed",
+                                    "error": "earlier attempt failed",
+                                },
+                                "media": {"status": "skipped"},
+                                "env_vars": {"status": "skipped"},
+                            }
+                        ),
+                    }
+                ]
+            }
+        },
+    }
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore"
+        ) as mocked_db,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-develop",
+                "--database",
+                "--resume",
+            ],
+        )
+
+    assert result.exit_code == 1
+    assert "stale receipt" in result.output
+    mocked_db.assert_not_called()
+    mocked_record.assert_not_called()
+
+
+def test_stale_database_receipt_uses_restored_at_evidence() -> None:
+    """The stale guard keys on restored_at, not the mutable dump status.
+
+    A receipt that predates the dump's restore is stale even when it
+    never selected the database or the dump was later validated; a
+    receipt recorded after the restore keeps its proved pre-effect
+    retry.
+    """
+    skipped_record = {
+        "recorded_at": "2026-12-20T00:00:00+00:00",
+        "payload": {"database": {"status": "skipped"}},
+    }
+    validated_dump = {
+        "authoritative_dump": {
+            "status": "validated",
+            "restored_at": "2026-12-21T00:00:00+00:00",
+        }
+    }
+    assert _dr_report._stale_database_receipt(skipped_record, validated_dump) is True
+
+    later_failure = {
+        "recorded_at": "2026-12-22T00:00:00+00:00",
+        "payload": {"database": {"status": "failed"}},
+    }
+    assert _dr_report._stale_database_receipt(later_failure, validated_dump) is False
+
+    completed = {
+        "recorded_at": "2026-12-20T00:00:00+00:00",
+        "payload": {"database": {"status": "completed"}},
+    }
+    # A completed receipt that predates the dump's current restored_at
+    # proves an earlier replacement, not the newer one: stale.
+    assert _dr_report._stale_database_receipt(completed, validated_dump) is True
+
+    current_completed = {
+        "recorded_at": "2026-12-22T00:00:00+00:00",
+        "payload": {"database": {"status": "completed"}},
+    }
+    assert (
+        _dr_report._stale_database_receipt(current_completed, validated_dump) is False
+    )
+
+    never_restored = {
+        "status": "validated",
+        "restored_at": None,
+    }
+    failed_record = {
+        "recorded_at": "2026-12-20T00:00:00+00:00",
+        "payload": {"database": {"status": "failed"}},
+    }
+    assert (
+        _dr_report._stale_database_receipt(
+            failed_record, {"authoritative_dump": never_restored}
+        )
+        is False
+    )
+
+    # Status-only proof (restored status, null timestamp) still proves
+    # replacement for no-evidence and retryable receipts; a completed
+    # receipt without either timestamp keeps its legacy credit.
+    status_only_dump = {
+        "authoritative_dump": {"status": "restored", "restored_at": None}
+    }
+    skipped_record = {
+        "recorded_at": "2026-12-22T00:00:00+00:00",
+        "payload": {"database": {"status": "skipped"}},
+    }
+    assert _dr_report._stale_database_receipt(skipped_record, status_only_dump) is True
+    assert _dr_report._stale_database_receipt(failed_record, status_only_dump) is True
+    assert _dr_report._stale_database_receipt(completed, status_only_dump) is False
+
+
+def test_execute_sequential_resumes_cannot_launder_stale_database_evidence() -> None:
+    """A media-only resume cannot refresh a database failure past its restore.
+
+    Sequence: refusal recorded → resumed replacement completes but its
+    append fails → media-only resume republishes the old failure → bare
+    resume must refuse from the stale receipt instead of dispatching
+    the replacement a second time.
+    """
+    from copy import deepcopy
+
+    runner = CliRunner()
+    context = _context()
+    stored_records: list[dict[str, Any]] = []
+    record_times = iter(
+        [
+            "2026-12-20T00:00:00+00:00",
+            "2026-12-22T00:00:00+00:00",
+            "2026-12-23T00:00:00+00:00",
+        ]
+    )
+
+    def _report(dump: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "snapshot_id": "snap-123",
+            "authoritative_dump": dump,
+            "sidecar_payloads": {
+                "promotion-verification.json": {"reports": list(stored_records)}
+            },
+        }
+
+    def _invoke(
+        report: dict[str, Any],
+        args: list[str],
+        *,
+        database: Any,
+        record_fails: bool = False,
+    ) -> Any:
+        def _record(*_args: Any, **kwargs: Any) -> None:
+            if record_fails:
+                raise click.ClickException("receipt unavailable")
+            stored_records.append(
+                {
+                    "route": "local-to-railway-develop",
+                    "phase": "execute",
+                    "recorded_at": next(record_times),
+                    "payload": deepcopy(kwargs["payload"]),
+                }
+            )
+
+        with (
+            patch(
+                "quickscale_cli.commands._dr_context._build_context",
+                return_value=context,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+                return_value=report,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+                return_value={
+                    "portable_candidates": [],
+                    "manual_requirements": [],
+                    "portable_conflicts": [],
+                },
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._execute_database_restore",
+                database,
+            ) as mocked_db,
+            patch(
+                "quickscale_cli.commands._dr_adapter._run_media_sync",
+                return_value={
+                    "status": "completed",
+                    "copied_count": 1,
+                    "target_destination": dict(_DEFAULT_MEDIA_DESTINATION),
+                },
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._record_verification",
+                side_effect=_record,
+            ),
+        ):
+            result = runner.invoke(dr, args)
+        return result, mocked_db
+
+    base_args = [
+        "execute",
+        "--route",
+        "local-to-railway-develop",
+        "--snapshot-id",
+        "snap-123",
+        "--target-service",
+        "myapp-target",
+    ]
+    ready_dump = {"status": "ready", "restored_at": None}
+    restored_dump = {
+        "status": "restored",
+        "restored_at": "2026-12-21T00:00:00+00:00",
+    }
+
+    first, _ = _invoke(
+        _report(ready_dump),
+        [*base_args, "--database"],
+        database=Mock(side_effect=click.ClickException("pre-effect refusal")),
+    )
+    assert first.exit_code == 1
+    assert len(stored_records) == 1
+
+    second, second_db = _invoke(
+        _report(ready_dump),
+        [*base_args, "--database", "--resume"],
+        database=Mock(return_value={"status": "completed", "restore_message": "done"}),
+        record_fails=True,
+    )
+    assert second.exit_code == 1
+    second_db.assert_called_once()
+    assert len(stored_records) == 1
+
+    third, third_db = _invoke(
+        _report(restored_dump),
+        [*base_args, "--media", "--resume"],
+        database=Mock(),
+    )
+    assert third.exit_code == 0
+    third_db.assert_not_called()
+    assert len(stored_records) == 2
+    assert (
+        stored_records[-1]["payload"]["database"]["_evidence_recorded_at"]
+        == "2026-12-20T00:00:00+00:00"
+    )
+
+    # A second media-only carry must keep the original evidence time,
+    # not overwrite it with the fresher receipt time.
+    third_b, third_b_db = _invoke(
+        _report(restored_dump),
+        [*base_args, "--media", "--resume"],
+        database=Mock(),
+    )
+    assert third_b.exit_code == 0
+    third_b_db.assert_not_called()
+    assert len(stored_records) == 3
+    assert (
+        stored_records[-1]["payload"]["database"]["_evidence_recorded_at"]
+        == "2026-12-20T00:00:00+00:00"
+    )
+
+    fourth, fourth_db = _invoke(
+        _report(restored_dump),
+        [*base_args, "--resume"],
+        database=Mock(return_value={"status": "completed", "restore_message": "done"}),
+    )
+    assert fourth.exit_code == 1
+    assert "stale receipt" in fourth.output
+    fourth_db.assert_not_called()
+
+
+def test_execute_bare_resume_cannot_recredit_stale_completed_receipt() -> None:
+    """A newer restore must not be credited to an earlier completion.
+
+    Sequence: first deliberate restore completes and records →
+    second deliberate restore completes but its receipt append fails →
+    bare resume must publish partial manual-reconciliation evidence
+    without dispatching the database, and a second bare resume must
+    keep that stop instead of laundering the evidence age.
+    """
+    from copy import deepcopy
+
+    runner = CliRunner()
+    context = _context()
+    stored_records: list[dict[str, Any]] = []
+    record_times = iter(
+        [
+            "2026-12-21T01:00:00+00:00",
+            "2026-12-23T00:00:00+00:00",
+            "2026-12-24T00:00:00+00:00",
+        ]
+    )
+
+    def _report(dump: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "snapshot_id": "snap-123",
+            "authoritative_dump": dump,
+            "sidecar_payloads": {
+                "promotion-verification.json": {"reports": list(stored_records)}
+            },
+        }
+
+    def _invoke(
+        report: dict[str, Any],
+        args: list[str],
+        *,
+        database: Any,
+        record_fails: bool = False,
+    ) -> Any:
+        def _record(*_args: Any, **kwargs: Any) -> None:
+            if record_fails:
+                raise click.ClickException("receipt unavailable")
+            stored_records.append(
+                {
+                    "route": "local-to-railway-develop",
+                    "phase": "execute",
+                    "recorded_at": next(record_times),
+                    "payload": deepcopy(kwargs["payload"]),
+                }
+            )
+
+        with (
+            patch(
+                "quickscale_cli.commands._dr_context._build_context",
+                return_value=context,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+                return_value=report,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+                return_value={
+                    "portable_candidates": [],
+                    "manual_requirements": [],
+                    "portable_conflicts": [],
+                },
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._execute_database_restore",
+                database,
+            ) as mocked_db,
+            patch(
+                "quickscale_cli.commands._dr_adapter._run_media_sync",
+                return_value={
+                    "status": "completed",
+                    "copied_count": 1,
+                    "target_destination": dict(_DEFAULT_MEDIA_DESTINATION),
+                },
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._record_verification",
+                side_effect=_record,
+            ),
+        ):
+            result = runner.invoke(dr, args)
+        return result, mocked_db
+
+    base_args = [
+        "execute",
+        "--route",
+        "local-to-railway-develop",
+        "--snapshot-id",
+        "snap-123",
+        "--target-service",
+        "myapp-target",
+    ]
+    ready_dump = {"status": "ready", "restored_at": None}
+    second_restore_dump = {
+        "status": "restored",
+        "restored_at": "2026-12-22T00:00:00+00:00",
+    }
+
+    first, first_db = _invoke(
+        _report(ready_dump),
+        [*base_args, "--database"],
+        database=Mock(return_value={"status": "completed", "restore_message": "done"}),
+    )
+    assert first.exit_code == 0
+    first_db.assert_called_once()
+    assert len(stored_records) == 1
+    assert stored_records[-1]["payload"]["database"]["status"] == "completed"
+
+    second, second_db = _invoke(
+        _report(second_restore_dump),
+        [*base_args, "--database"],
+        database=Mock(return_value={"status": "completed", "restore_message": "done"}),
+        record_fails=True,
+    )
+    assert second.exit_code == 1
+    second_db.assert_called_once()
+    assert len(stored_records) == 1
+
+    for _ in range(2):
+        bare, bare_db = _invoke(
+            _report(second_restore_dump),
+            [*base_args, "--resume"],
+            database=Mock(
+                return_value={"status": "completed", "restore_message": "done"}
+            ),
+        )
+        assert bare.exit_code == 1
+        bare_db.assert_not_called()
+        payload = stored_records[-1]["payload"]
+        assert payload["status"] == "partial"
+        assert payload["database"]["status"] == "completed"
+        assert payload["database"]["_evidence_recorded_at"] == (
+            "2026-12-21T01:00:00+00:00"
+        )
+        assert "already restored" in payload["manual_reconciliation"]
+
+
+def test_execute_bare_resume_stops_on_stale_do_not_rerun_evidence() -> None:
+    """Stale do-not-rerun manual evidence stops a bare resume like completed.
+
+    Resume selection treats ``manual_required`` with ``do_not_rerun``
+    as completed work, so a newer proved replacement makes that
+    carried evidence stale: bare resume must publish the partial
+    manual stop (never a successful republication of the old
+    diagnosis), preserve the original evidence age, dispatch nothing,
+    and keep stopping on a second bare resume.
+    """
+    from copy import deepcopy
+
+    runner = CliRunner()
+    context = _context()
+    stored_records: list[dict[str, Any]] = [
+        {
+            "route": "local-to-railway-develop",
+            "phase": "execute",
+            "recorded_at": "2026-12-20T00:00:00+00:00",
+            "payload": _matching_execute_payload(
+                {
+                    "database": {
+                        "status": "manual_required",
+                        "do_not_rerun": True,
+                        "error": "restore outcome unconfirmed",
+                    },
+                    "media": {"status": "skipped"},
+                    "env_vars": {"status": "skipped"},
+                }
+            ),
+        }
+    ]
+    record_times = iter(["2026-12-23T00:00:00+00:00", "2026-12-24T00:00:00+00:00"])
+
+    def _record(*_args: Any, **kwargs: Any) -> None:
+        stored_records.append(
+            {
+                "route": "local-to-railway-develop",
+                "phase": "execute",
+                "recorded_at": next(record_times),
+                "payload": deepcopy(kwargs["payload"]),
+            }
+        )
+
+    snapshot_report = {
+        "snapshot_id": "snap-123",
+        "authoritative_dump": {
+            "status": "restored",
+            "restored_at": "2026-12-21T00:00:00+00:00",
+        },
+        "sidecar_payloads": {
+            "promotion-verification.json": {"reports": list(stored_records)}
+        },
+    }
+
+    def _invoke() -> tuple[Any, Any]:
+        # The report sees the records stored so far, including any
+        # republication from an earlier bare resume in this sequence.
+        snapshot_report["sidecar_payloads"] = {
+            "promotion-verification.json": {"reports": list(stored_records)}
+        }
+        with (
+            patch(
+                "quickscale_cli.commands._dr_context._build_context",
+                return_value=context,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+                return_value=snapshot_report,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+                return_value={
+                    "portable_candidates": [],
+                    "manual_requirements": [],
+                    "portable_conflicts": [],
+                },
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._execute_database_restore",
+                Mock(return_value={"status": "completed", "restore_message": "done"}),
+            ) as mocked_db,
+            patch(
+                "quickscale_cli.commands._dr_adapter._record_verification",
+                side_effect=_record,
+            ),
+        ):
+            result = runner.invoke(
+                dr,
+                [
+                    "execute",
+                    "--route",
+                    "local-to-railway-develop",
+                    "--snapshot-id",
+                    "snap-123",
+                    "--target-service",
+                    "myapp-target",
+                    "--resume",
+                ],
+            )
+        return result, mocked_db
+
+    for _ in range(2):
+        bare, bare_db = _invoke()
+        assert bare.exit_code == 1
+        bare_db.assert_not_called()
+        payload = stored_records[-1]["payload"]
+        assert payload["status"] == "partial"
+        assert payload["database"]["status"] == "manual_required"
+        assert payload["database"]["do_not_rerun"] is True
+        assert payload["database"]["_evidence_recorded_at"] == (
+            "2026-12-20T00:00:00+00:00"
+        )
+        assert "already restored" in payload["manual_reconciliation"]
+
+
+def test_execute_resume_stops_on_current_unresolved_do_not_rerun_evidence() -> None:
+    """Current do-not-rerun database evidence keeps a database resume nonzero.
+
+    The evidence is not stale (no newer proved replacement), but the
+    database outcome is still unconfirmed: bare and explicit database
+    resumes dispatch nothing, publish partial manual-reconciliation
+    evidence with the original evidence age, and exit nonzero.  A
+    media-only resume does not request the database surface and keeps
+    its ordinary follow-up reporting.
+    """
+    from copy import deepcopy
+
+    runner = CliRunner()
+    context = _context()
+
+    def _seed(media_status: str) -> dict[str, Any]:
+        return {
+            "route": "local-to-railway-develop",
+            "phase": "execute",
+            "recorded_at": "2026-12-20T00:00:00+00:00",
+            "payload": _matching_execute_payload(
+                {
+                    "database": {
+                        "status": "manual_required",
+                        "do_not_rerun": True,
+                        "error": "restore outcome unconfirmed",
+                    },
+                    "media": {"status": media_status},
+                    "env_vars": {"status": "skipped"},
+                }
+            ),
+        }
+
+    def _run(
+        seed: dict[str, Any], args: list[str]
+    ) -> tuple[Any, Any, Any, list[dict[str, Any]]]:
+        stored_records = [deepcopy(seed)]
+        record_times = iter(["2026-12-23T00:00:00+00:00", "2026-12-24T00:00:00+00:00"])
+
+        def _record(*_args: Any, **kwargs: Any) -> None:
+            stored_records.append(
+                {
+                    "route": "local-to-railway-develop",
+                    "phase": "execute",
+                    "recorded_at": next(record_times),
+                    "payload": deepcopy(kwargs["payload"]),
+                }
+            )
+
+        snapshot_report = {
+            "snapshot_id": "snap-123",
+            "authoritative_dump": {
+                "status": "validated",
+                "restored_at": "2026-12-19T00:00:00+00:00",
+            },
+            "sidecar_payloads": {
+                "promotion-verification.json": {"reports": list(stored_records)}
+            },
+        }
+        with (
+            patch(
+                "quickscale_cli.commands._dr_context._build_context",
+                return_value=context,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+                return_value=snapshot_report,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+                return_value={
+                    "portable_candidates": [],
+                    "manual_requirements": [],
+                    "portable_conflicts": [],
+                },
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._execute_database_restore",
+                Mock(return_value={"status": "completed", "restore_message": "done"}),
+            ) as mocked_db,
+            patch(
+                "quickscale_cli.commands._dr_adapter._run_media_sync",
+                return_value={
+                    "status": "completed",
+                    "copied_count": 1,
+                    "target_destination": dict(_DEFAULT_MEDIA_DESTINATION),
+                },
+            ) as mocked_media,
+            patch(
+                "quickscale_cli.commands._dr_adapter._record_verification",
+                side_effect=_record,
+            ),
+        ):
+            result = runner.invoke(
+                dr,
+                [
+                    "execute",
+                    "--route",
+                    "local-to-railway-develop",
+                    "--snapshot-id",
+                    "snap-123",
+                    "--target-service",
+                    "myapp-target",
+                    *args,
+                ],
+            )
+        return result, mocked_db, mocked_media, stored_records
+
+    for args in (["--resume"], ["--database", "--resume"]):
+        result, mocked_db, _mocked_media, stored_records = _run(_seed("skipped"), args)
+        assert result.exit_code == 1, args
+        mocked_db.assert_not_called()
+        payload = stored_records[-1]["payload"]
+        assert payload["status"] == "partial"
+        assert payload["database"]["status"] == "manual_required"
+        assert payload["database"]["do_not_rerun"] is True
+        assert payload["database"]["_evidence_recorded_at"] == (
+            "2026-12-20T00:00:00+00:00"
+        )
+        assert "unconfirmed" in payload["manual_reconciliation"]
+        assert "do not re-run the restore blindly" in payload["manual_reconciliation"]
+
+    result, mocked_db, mocked_media, stored_records = _run(
+        _seed("failed"), ["--media", "--resume"]
+    )
+    assert result.exit_code == 0
+    mocked_db.assert_not_called()
+    mocked_media.assert_called_once()
+    payload = stored_records[-1]["payload"]
+    assert payload["database"]["status"] == "manual_required"
+    assert "manual_reconciliation" not in payload
+
+
+def test_execute_dispatched_retry_outcome_is_not_carried_evidence() -> None:
+    """A dispatched retry's fresh uncertainty is not stamped as carried.
+
+    Sequence: recorded pre-effect failure → ``--database --resume``
+    dispatches and loses the response → the fresh do-not-rerun payload
+    must not claim the surface was not run and must not inherit the
+    prior failure's evidence time.  A later bare resume then carries
+    that fresh evidence genuinely and stops without dispatch.
+    """
+    from copy import deepcopy
+
+    runner = CliRunner()
+    context = _context()
+    stored_records: list[dict[str, Any]] = [
+        {
+            "route": "local-to-railway-develop",
+            "phase": "execute",
+            "recorded_at": "2026-12-20T00:00:00+00:00",
+            "payload": _matching_execute_payload(
+                {
+                    "database": {
+                        "status": "failed",
+                        "error": "pre-effect refusal",
+                    },
+                    "media": {"status": "skipped"},
+                    "env_vars": {"status": "skipped"},
+                }
+            ),
+        }
+    ]
+    record_times = iter(["2026-12-23T00:00:00+00:00", "2026-12-24T00:00:00+00:00"])
+
+    def _record(*_args: Any, **kwargs: Any) -> None:
+        stored_records.append(
+            {
+                "route": "local-to-railway-develop",
+                "phase": "execute",
+                "recorded_at": next(record_times),
+                "payload": deepcopy(kwargs["payload"]),
+            }
+        )
+
+    snapshot_report = {
+        "snapshot_id": "snap-123",
+        "authoritative_dump": {
+            "status": "validated",
+            "restored_at": "2026-12-19T00:00:00+00:00",
+        },
+        "sidecar_payloads": {
+            "promotion-verification.json": {"reports": list(stored_records)}
+        },
+    }
+
+    def _invoke(args: list[str]) -> tuple[Any, Any]:
+        snapshot_report["sidecar_payloads"] = {
+            "promotion-verification.json": {"reports": list(stored_records)}
+        }
+        with (
+            patch(
+                "quickscale_cli.commands._dr_context._build_context",
+                return_value=context,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+                return_value=snapshot_report,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+                return_value={
+                    "portable_candidates": [],
+                    "manual_requirements": [],
+                    "portable_conflicts": [],
+                },
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._execute_database_restore",
+                side_effect=_dr_adapter._UnconfirmedAdapterOutcome(
+                    "DR adapter 'execute_database_restore' call failed; "
+                    "raw diagnostics are withheld."
+                ),
+            ) as mocked_db,
+            patch(
+                "quickscale_cli.commands._dr_adapter._record_verification",
+                side_effect=_record,
+            ),
+        ):
+            result = runner.invoke(
+                dr,
+                [
+                    "execute",
+                    "--route",
+                    "local-to-railway-develop",
+                    "--snapshot-id",
+                    "snap-123",
+                    "--target-service",
+                    "myapp-target",
+                    *args,
+                ],
+            )
+        return result, mocked_db
+
+    dispatched, dispatched_db = _invoke(["--database", "--resume"])
+    assert dispatched.exit_code == 1
+    dispatched_db.assert_called_once()
+    payload = stored_records[-1]["payload"]
+    assert payload["database"]["status"] == "manual_required"
+    assert payload["database"]["do_not_rerun"] is True
+    assert "_evidence_recorded_at" not in payload["database"]
+    assert "was not run in this execution" not in json.dumps(payload)
+
+    bare, bare_db = _invoke(["--resume"])
+    assert bare.exit_code == 1
+    bare_db.assert_not_called()
+    payload = stored_records[-1]["payload"]
+    assert payload["status"] == "partial"
+    assert payload["database"]["_evidence_recorded_at"] == ("2026-12-23T00:00:00+00:00")
+    assert "was not run in this execution" in payload["manual_reconciliation"]
+
+
+def test_execute_resume_treats_omitted_database_surface_as_no_evidence() -> None:
+    """An env-only receipt proves no database outcome against a restored dump.
+
+    The omitted database surface reads exactly like a skipped one:
+    a bare resume publishes the partial manual stop instead of a
+    synthetic completed skip, and an explicit database resume refuses
+    the stale receipt instead of dispatching another replacement.
+    """
+    from copy import deepcopy
+
+    runner = CliRunner()
+    context = _context()
+
+    def _seed() -> dict[str, Any]:
+        return {
+            "route": "local-to-railway-develop",
+            "phase": "execute",
+            "recorded_at": "2026-12-22T00:00:00+00:00",
+            "payload": _matching_execute_payload(
+                {
+                    "env_vars": {
+                        "status": "completed",
+                        "copied": [],
+                        "failed": [],
+                        "manual_requirements": [],
+                        "portable_conflicts": [],
+                    },
+                    "media": {"status": "completed", "copied_count": 1},
+                }
+            ),
+        }
+
+    def _invoke(args: list[str]) -> tuple[Any, Any, Any, list[dict[str, Any]]]:
+        stored_records = [_seed()]
+
+        def _record(*_args: Any, **kwargs: Any) -> None:
+            stored_records.append(
+                {
+                    "route": "local-to-railway-develop",
+                    "phase": "execute",
+                    "recorded_at": "2026-12-23T00:00:00+00:00",
+                    "payload": deepcopy(kwargs["payload"]),
+                }
+            )
+
+        snapshot_report = {
+            "snapshot_id": "snap-123",
+            "authoritative_dump": {
+                "status": "restored",
+                "restored_at": "2026-12-21T00:00:00+00:00",
+            },
+            "sidecar_payloads": {
+                "promotion-verification.json": {"reports": list(stored_records)}
+            },
+        }
+        with (
+            patch(
+                "quickscale_cli.commands._dr_context._build_context",
+                return_value=context,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+                return_value=snapshot_report,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+                return_value={
+                    "portable_candidates": [],
+                    "manual_requirements": [],
+                    "portable_conflicts": [],
+                },
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._execute_database_restore",
+                Mock(return_value={"status": "completed", "restore_message": "done"}),
+            ) as mocked_db,
+            patch(
+                "quickscale_cli.commands._dr_adapter._run_media_sync",
+                return_value={
+                    "status": "completed",
+                    "copied_count": 1,
+                    "target_destination": dict(_DEFAULT_MEDIA_DESTINATION),
+                },
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._record_verification",
+                side_effect=_record,
+            ) as mocked_record,
+        ):
+            result = runner.invoke(
+                dr,
+                [
+                    "execute",
+                    "--route",
+                    "local-to-railway-develop",
+                    "--snapshot-id",
+                    "snap-123",
+                    "--target-service",
+                    "myapp-target",
+                    *args,
+                ],
+            )
+        return result, mocked_db, mocked_record, stored_records
+
+    bare, bare_db, _bare_record, stored = _invoke(["--resume"])
+    assert bare.exit_code == 1
+    bare_db.assert_not_called()
+    payload = stored[-1]["payload"]
+    assert payload["status"] == "partial"
+    assert payload["database"]["status"] == "skipped"
+    assert payload["database"]["_evidence_recorded_at"] == ("2026-12-22T00:00:00+00:00")
+    assert "already restored" in payload["manual_reconciliation"]
+
+    explicit, explicit_db, explicit_record, _stored = _invoke(
+        ["--database", "--resume"]
+    )
+    assert explicit.exit_code == 1
+    assert "stale receipt" in explicit.output
+    explicit_db.assert_not_called()
+    explicit_record.assert_not_called()
+
+
+def test_execute_stale_stop_survives_receipt_append_failure() -> None:
+    """A persistent append failure must not overwrite the stale diagnosis."""
+    runner = CliRunner()
+    context = _context()
+    snapshot_report = {
+        "snapshot_id": "snap-123",
+        "authoritative_dump": {
+            "status": "restored",
+            "restored_at": "2026-12-21T00:00:00+00:00",
+        },
+        "sidecar_payloads": {
+            "promotion-verification.json": {
+                "reports": [
+                    {
+                        "route": "local-to-railway-develop",
+                        "phase": "execute",
+                        "recorded_at": "2026-12-20T00:00:00+00:00",
+                        "payload": _matching_execute_payload(
+                            {
+                                "database": {
+                                    "status": "completed",
+                                    "restore_message": "Restore executed.",
+                                },
+                                "media": {"status": "skipped"},
+                                "env_vars": {"status": "skipped"},
+                            }
+                        ),
+                    }
+                ]
+            }
+        },
+    }
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore",
+            Mock(return_value={"status": "completed", "restore_message": "done"}),
+        ) as mocked_db,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification",
+            side_effect=click.ClickException("receipt unavailable"),
+        ),
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+                "--resume",
+                "--json",
+            ],
+        )
+
+    assert result.exit_code == 1
+    mocked_db.assert_not_called()
+    payload = json.loads(result.output)
+    assert payload["status"] == "partial"
+    assert "already restored outside" in payload["manual_reconciliation"]
+    assert (
+        "already completed before the verification record failed"
+        not in payload["manual_reconciliation"]
+    )
+    assert payload["verification_record_error"] == "receipt unavailable"
+
+
+def test_execute_resume_distinguishes_proved_replacement_evidence() -> None:
+    """Proved-replacement do-not-rerun guidance never reads as unconfirmed."""
+    from copy import deepcopy
+
+    runner = CliRunner()
+    context = _context()
+
+    def _run(record_fails: bool) -> dict[str, Any]:
+        stored_records: list[dict[str, Any]] = []
+
+        def _record(*_args: Any, **kwargs: Any) -> None:
+            if record_fails:
+                raise click.ClickException("receipt unavailable")
+            stored_records.append(deepcopy(kwargs["payload"]))
+
+        snapshot_report = {
+            "snapshot_id": "snap-123",
+            "authoritative_dump": {
+                "status": "validated",
+                "restored_at": "2026-12-19T00:00:00+00:00",
+            },
+            "sidecar_payloads": {
+                "promotion-verification.json": {
+                    "reports": [
+                        {
+                            "route": "local-to-railway-develop",
+                            "phase": "execute",
+                            "recorded_at": "2026-12-20T00:00:00+00:00",
+                            "payload": _matching_execute_payload(
+                                {
+                                    "database": {
+                                        "status": "manual_required",
+                                        "do_not_rerun": True,
+                                        "error_type": ("PostReplacementAdapterFailure"),
+                                        "error": (
+                                            "The database restore already "
+                                            "replaced the target database "
+                                            "before this failure."
+                                        ),
+                                    },
+                                    "media": {"status": "skipped"},
+                                    "env_vars": {"status": "skipped"},
+                                }
+                            ),
+                        }
+                    ]
+                }
+            },
+        }
+        with (
+            patch(
+                "quickscale_cli.commands._dr_context._build_context",
+                return_value=context,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+                return_value=snapshot_report,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+                return_value={
+                    "portable_candidates": [],
+                    "manual_requirements": [],
+                    "portable_conflicts": [],
+                },
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._execute_database_restore",
+                Mock(return_value={"status": "completed", "restore_message": "done"}),
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._record_verification",
+                side_effect=_record,
+            ),
+        ):
+            result = runner.invoke(
+                dr,
+                [
+                    "execute",
+                    "--route",
+                    "local-to-railway-develop",
+                    "--snapshot-id",
+                    "snap-123",
+                    "--target-service",
+                    "myapp-target",
+                    "--resume",
+                    "--json",
+                ],
+            )
+        assert result.exit_code == 1
+        if record_fails:
+            return json.loads(result.output)
+        return stored_records[-1]
+
+    payload = _run(record_fails=False)
+    assert "already replaced the target" in payload["manual_reconciliation"]
+    assert "unconfirmed" not in payload["manual_reconciliation"]
+
+    payload = _run(record_fails=True)
+    # The retained no-dispatch guidance keeps the proved wording; the
+    # publication failure rides verification_record_error separately.
+    assert "already replaced the target" in payload["manual_reconciliation"]
+    assert "uncertain" not in payload["manual_reconciliation"]
+    assert payload["verification_record_error"] == "receipt unavailable"
+
+
+def test_execute_aborted_run_preserves_omitted_database_stop() -> None:
+    """An abort before dispatch must not turn omitted evidence retryable.
+
+    Sequence: env-only receipt against an already-restored dump →
+    fresh env+database run aborts in env sync before dispatch → the
+    stored database marker stays the synthetic skipped stop (stamped),
+    never a retryable incomplete → bare and explicit database resumes
+    refuse without dispatching the replacement.
+    """
+    from copy import deepcopy
+
+    runner = CliRunner()
+    context = _context()
+    stored_records: list[dict[str, Any]] = [
+        {
+            "route": "local-to-railway-develop",
+            "phase": "execute",
+            "recorded_at": "2026-12-22T00:00:00+00:00",
+            "payload": _matching_execute_payload(
+                {
+                    "env_vars": {
+                        "status": "completed",
+                        "copied": [],
+                        "failed": [],
+                        "manual_requirements": [],
+                        "portable_conflicts": [],
+                    },
+                    "media": {"status": "completed", "copied_count": 1},
+                }
+            ),
+        }
+    ]
+    record_times = iter(["2026-12-23T00:00:00+00:00", "2026-12-24T00:00:00+00:00"])
+
+    def _record(*_args: Any, **kwargs: Any) -> None:
+        stored_records.append(
+            {
+                "route": "local-to-railway-develop",
+                "phase": "execute",
+                "recorded_at": next(record_times),
+                "payload": deepcopy(kwargs["payload"]),
+            }
+        )
+
+    def _invoke(args: list[str]) -> tuple[Any, Any, Any]:
+        snapshot_report = {
+            "snapshot_id": "snap-123",
+            "authoritative_dump": {
+                "status": "restored",
+                "restored_at": "2026-12-21T00:00:00+00:00",
+            },
+            "sidecar_payloads": {
+                "promotion-verification.json": {"reports": list(stored_records)}
+            },
+        }
+        with (
+            patch(
+                "quickscale_cli.commands._dr_context._build_context",
+                return_value=context,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+                return_value=snapshot_report,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+                return_value={
+                    "portable_candidates": ["DEBUG"],
+                    "manual_requirements": [],
+                    "portable_conflicts": [],
+                },
+            ),
+            patch(
+                "quickscale_cli.commands._dr_env_sync._execute_portable_env_sync",
+                side_effect=click.ClickException("env exploded"),
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._execute_database_restore",
+                Mock(return_value={"status": "completed", "restore_message": "done"}),
+            ) as mocked_db,
+            patch(
+                "quickscale_cli.commands._dr_adapter._run_media_sync",
+                return_value={
+                    "status": "completed",
+                    "copied_count": 1,
+                    "target_destination": dict(_DEFAULT_MEDIA_DESTINATION),
+                },
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._record_verification",
+                side_effect=_record,
+            ) as mocked_record,
+        ):
+            result = runner.invoke(
+                dr,
+                [
+                    "execute",
+                    "--route",
+                    "local-to-railway-develop",
+                    "--snapshot-id",
+                    "snap-123",
+                    "--target-service",
+                    "myapp-target",
+                    *args,
+                ],
+            )
+        return result, mocked_db, mocked_record
+
+    aborted, aborted_db, _aborted_record = _invoke(["--env-vars", "--database"])
+    assert aborted.exit_code == 1
+    aborted_db.assert_not_called()
+    assert stored_records[-1]["payload"]["database"]["status"] == "skipped"
+    assert stored_records[-1]["payload"]["database"]["_evidence_recorded_at"] == (
+        "2026-12-22T00:00:00+00:00"
+    )
+
+    bare, bare_db, _bare_record = _invoke(["--resume"])
+    assert bare.exit_code == 1
+    bare_db.assert_not_called()
+    assert stored_records[-1]["payload"]["status"] == "partial"
+
+    explicit, explicit_db, explicit_record = _invoke(["--database", "--resume"])
+    assert explicit.exit_code == 1
+    assert "stale receipt" in explicit.output
+    explicit_db.assert_not_called()
+    explicit_record.assert_not_called()
+
+
+def test_execute_receipt_failure_keeps_unfinished_wording_for_post_replacement() -> (
+    None
+):
+    """A completed status with an unfinished warning never reads finalized."""
+    runner = CliRunner()
+    context = _context()
+    snapshot_report = {"snapshot_id": "snap-123", "sidecar_payloads": {}}
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore",
+            return_value={
+                "status": "completed",
+                "restore_message": "done",
+                "warnings": [
+                    {
+                        "code": "restore_post_replacement_failed",
+                        "message": (
+                            "The database restore completed and the "
+                            "database was replaced, but a later restore "
+                            "step failed; the restore did not finalize."
+                        ),
+                    }
+                ],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification",
+            side_effect=click.ClickException("receipt unavailable"),
+        ),
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+                "--database",
+                "--json",
+            ],
+        )
+
+    assert result.exit_code == 1
+    payload = json.loads(result.output)
+    assert payload["status"] == "partial"
+    assert "did not finalize" in payload["manual_reconciliation"]
+    assert (
+        "already completed before the verification record failed"
+        not in payload["manual_reconciliation"]
+    )
+
+
+def test_execute_aborted_first_run_preserves_stop_without_prior_receipt() -> None:
+    """No prior receipt: an abort must not manufacture retry permission.
+
+    The dump was already restored outside the routed CLI (no execute
+    receipt exists).  A first routed env+database run aborts in env
+    sync before dispatch: the stored database marker must be the
+    non-retryable skipped stop, never a fresh incomplete a bare
+    resume would dispatch against the proved replacement.
+    """
+    from copy import deepcopy
+
+    runner = CliRunner()
+    context = _context()
+    stored_records: list[dict[str, Any]] = []
+
+    def _record(*_args: Any, **kwargs: Any) -> None:
+        stored_records.append(
+            {
+                "route": "local-to-railway-develop",
+                "phase": "execute",
+                "recorded_at": "2026-12-23T00:00:00+00:00",
+                "payload": deepcopy(kwargs["payload"]),
+            }
+        )
+
+    def _invoke(args: list[str]) -> tuple[Any, Any, Any]:
+        snapshot_report = {
+            "snapshot_id": "snap-123",
+            "authoritative_dump": {
+                "status": "restored",
+                "restored_at": "2026-12-21T00:00:00+00:00",
+            },
+            "sidecar_payloads": {
+                "promotion-verification.json": {"reports": list(stored_records)}
+            },
+        }
+        with (
+            patch(
+                "quickscale_cli.commands._dr_context._build_context",
+                return_value=context,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+                return_value=snapshot_report,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+                return_value={
+                    "portable_candidates": ["DEBUG"],
+                    "manual_requirements": [],
+                    "portable_conflicts": [],
+                },
+            ),
+            patch(
+                "quickscale_cli.commands._dr_env_sync._execute_portable_env_sync",
+                side_effect=click.ClickException("env exploded"),
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._execute_database_restore",
+                Mock(return_value={"status": "completed", "restore_message": "done"}),
+            ) as mocked_db,
+            patch(
+                "quickscale_cli.commands._dr_adapter._run_media_sync",
+                return_value={
+                    "status": "completed",
+                    "copied_count": 1,
+                    "target_destination": dict(_DEFAULT_MEDIA_DESTINATION),
+                },
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._record_verification",
+                side_effect=_record,
+            ) as mocked_record,
+        ):
+            result = runner.invoke(
+                dr,
+                [
+                    "execute",
+                    "--route",
+                    "local-to-railway-develop",
+                    "--snapshot-id",
+                    "snap-123",
+                    "--target-service",
+                    "myapp-target",
+                    *args,
+                ],
+            )
+        return result, mocked_db, mocked_record
+
+    aborted, aborted_db, _record_mock = _invoke(["--env-vars", "--database"])
+    assert aborted.exit_code == 1
+    aborted_db.assert_not_called()
+    assert stored_records[-1]["payload"]["database"] == {"status": "skipped"}
+
+    bare, bare_db, _bare_record = _invoke(["--resume"])
+    assert bare.exit_code == 1
+    bare_db.assert_not_called()
+    assert stored_records[-1]["payload"]["status"] == "partial"
+
+    explicit, explicit_db, explicit_record = _invoke(["--database", "--resume"])
+    assert explicit.exit_code == 1
+    assert "stale receipt" in explicit.output
+    explicit_db.assert_not_called()
+    explicit_record.assert_not_called()
+
+
+def test_execute_aborted_first_run_preserves_status_only_stop() -> None:
+    """Status-only catalog proof (null timestamp) stops resumes the same way."""
+    from copy import deepcopy
+
+    runner = CliRunner()
+    context = _context()
+    stored_records: list[dict[str, Any]] = []
+
+    def _record(*_args: Any, **kwargs: Any) -> None:
+        stored_records.append(
+            {
+                "route": "local-to-railway-develop",
+                "phase": "execute",
+                "recorded_at": "2026-12-23T00:00:00+00:00",
+                "payload": deepcopy(kwargs["payload"]),
+            }
+        )
+
+    def _invoke(args: list[str]) -> tuple[Any, Any, Any]:
+        snapshot_report = {
+            "snapshot_id": "snap-123",
+            "authoritative_dump": {"status": "restored", "restored_at": None},
+            "sidecar_payloads": {
+                "promotion-verification.json": {"reports": list(stored_records)}
+            },
+        }
+        with (
+            patch(
+                "quickscale_cli.commands._dr_context._build_context",
+                return_value=context,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+                return_value=snapshot_report,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+                return_value={
+                    "portable_candidates": ["DEBUG"],
+                    "manual_requirements": [],
+                    "portable_conflicts": [],
+                },
+            ),
+            patch(
+                "quickscale_cli.commands._dr_env_sync._execute_portable_env_sync",
+                side_effect=click.ClickException("env exploded"),
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._execute_database_restore",
+                Mock(return_value={"status": "completed", "restore_message": "done"}),
+            ) as mocked_db,
+            patch(
+                "quickscale_cli.commands._dr_adapter._run_media_sync",
+                return_value={
+                    "status": "completed",
+                    "copied_count": 1,
+                    "target_destination": dict(_DEFAULT_MEDIA_DESTINATION),
+                },
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._record_verification",
+                side_effect=_record,
+            ) as mocked_record,
+        ):
+            result = runner.invoke(
+                dr,
+                [
+                    "execute",
+                    "--route",
+                    "local-to-railway-develop",
+                    "--snapshot-id",
+                    "snap-123",
+                    "--target-service",
+                    "myapp-target",
+                    *args,
+                ],
+            )
+        return result, mocked_db, mocked_record
+
+    aborted, aborted_db, _aborted_record = _invoke(["--env-vars", "--database"])
+    assert aborted.exit_code == 1
+    aborted_db.assert_not_called()
+    assert stored_records[-1]["payload"]["database"] == {"status": "skipped"}
+
+    bare, bare_db, _bare_record = _invoke(["--resume"])
+    assert bare.exit_code == 1
+    bare_db.assert_not_called()
+    assert stored_records[-1]["payload"]["status"] == "partial"
+    assert "already restored" in stored_records[-1]["payload"]["manual_reconciliation"]
+
+    explicit, explicit_db, explicit_record = _invoke(["--database", "--resume"])
+    assert explicit.exit_code == 1
+    assert "stale receipt" in explicit.output
+    explicit_db.assert_not_called()
+    explicit_record.assert_not_called()
+
+
+def test_execute_aborted_run_keeps_retry_when_no_replacement_proved() -> None:
+    """Without catalog proof of replacement, an aborted marker stays retryable."""
+    from copy import deepcopy
+
+    runner = CliRunner()
+    context = _context()
+    stored_records: list[dict[str, Any]] = []
+    env_effects: list[Any] = [
+        click.ClickException("env exploded"),
+        {
+            "status": "completed",
+            "copied": ["DEBUG"],
+            "failed": [],
+            "manual_requirements": [],
+            "portable_conflicts": [],
+        },
+    ]
+
+    def _record(*_args: Any, **kwargs: Any) -> None:
+        stored_records.append(
+            {
+                "route": "local-to-railway-develop",
+                "phase": "execute",
+                "recorded_at": "2026-12-23T00:00:00+00:00",
+                "payload": deepcopy(kwargs["payload"]),
+            }
+        )
+
+    def _env_side_effect(*_args: Any, **_kwargs: Any) -> Any:
+        effect = env_effects.pop(0)
+        if isinstance(effect, BaseException):
+            raise effect
+        return effect
+
+    def _invoke(args: list[str]) -> tuple[Any, Any]:
+        snapshot_report = {
+            "snapshot_id": "snap-123",
+            "authoritative_dump": {"status": "ready", "restored_at": None},
+            "sidecar_payloads": {
+                "promotion-verification.json": {"reports": list(stored_records)}
+            },
+        }
+        with (
+            patch(
+                "quickscale_cli.commands._dr_context._build_context",
+                return_value=context,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+                return_value=snapshot_report,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+                return_value={
+                    "portable_candidates": ["DEBUG"],
+                    "manual_requirements": [],
+                    "portable_conflicts": [],
+                },
+            ),
+            patch(
+                "quickscale_cli.commands._dr_env_sync._execute_portable_env_sync",
+                side_effect=_env_side_effect,
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._execute_database_restore",
+                Mock(return_value={"status": "completed", "restore_message": "done"}),
+            ) as mocked_db,
+            patch(
+                "quickscale_cli.commands._dr_adapter._run_media_sync",
+                return_value={
+                    "status": "completed",
+                    "copied_count": 1,
+                    "target_destination": dict(_DEFAULT_MEDIA_DESTINATION),
+                },
+            ),
+            patch(
+                "quickscale_cli.commands._dr_adapter._record_verification",
+                side_effect=_record,
+            ),
+        ):
+            result = runner.invoke(
+                dr,
+                [
+                    "execute",
+                    "--route",
+                    "local-to-railway-develop",
+                    "--snapshot-id",
+                    "snap-123",
+                    "--target-service",
+                    "myapp-target",
+                    *args,
+                ],
+            )
+        return result, mocked_db
+
+    aborted, aborted_db = _invoke(["--env-vars", "--database"])
+    assert aborted.exit_code == 1
+    aborted_db.assert_not_called()
+    assert stored_records[-1]["payload"]["database"]["status"] == "incomplete"
+
+    bare, bare_db = _invoke(["--resume"])
+    assert bare.exit_code == 0
+    bare_db.assert_called_once()
+
+
+def test_malformed_verification_history_is_classified_before_effects() -> None:
+    """Malformed stored reports refuse execute with evidence preserved."""
+    for payloads in (
+        {"promotion-verification.json": {"reports": None}},
+        {"promotion-verification.json": {"reports": "unavailable"}},
+        {"promotion-verification.json": {}},
+        {"promotion-verification.json": ["not-a-mapping"]},
+        ["not-a-mapping"],
+    ):
+        with pytest.raises(click.ClickException, match="malformed"):
+            _dr_report._build_route_report(
+                {"snapshot_id": "snap-123", "sidecar_payloads": payloads},
+                route="local-to-railway-develop",
+            )
+
+    # The producer-shaped unreadable sidecar arrives as a load error
+    # with no payload at all: absent payloads must not read as absent
+    # history when the core report names the load failure.
+    with pytest.raises(click.ClickException, match="malformed"):
+        _dr_report._build_route_report(
+            {
+                "snapshot_id": "snap-123",
+                "sidecar_payloads": {},
+                "sidecar_payload_errors": {
+                    "promotion-verification.json": "corrupt sidecar"
+                },
+            },
+            route="local-to-railway-develop",
+        )
+    # Genuinely absent history (no payload, no load error) stays empty.
+    absent = _dr_report._build_route_report(
+        {"snapshot_id": "snap-123", "sidecar_payloads": {}},
+        route="local-to-railway-develop",
+    )
+    assert absent["verification_records"] == []
+
+    runner = CliRunner()
+    context = _context()
+    snapshot_reports = [
+        {
+            "snapshot_id": "snap-123",
+            "sidecar_payloads": {"promotion-verification.json": {"reports": None}},
+        },
+        {
+            "snapshot_id": "snap-123",
+            "sidecar_payloads": {},
+            "sidecar_payload_errors": {
+                "promotion-verification.json": "corrupt sidecar"
+            },
+        },
+    ]
+    for snapshot_report in snapshot_reports:
+        for extra_args in (["--media"], ["--media", "--resume"]):
+            with (
+                patch(
+                    "quickscale_cli.commands._dr_context._build_context",
+                    return_value=context,
+                ),
+                patch(
+                    "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+                    return_value=snapshot_report,
+                ),
+                patch(
+                    "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+                    return_value={
+                        "portable_candidates": [],
+                        "manual_requirements": [],
+                        "portable_conflicts": [],
+                    },
+                ),
+                patch(
+                    "quickscale_cli.commands._dr_adapter._run_media_sync",
+                ) as mocked_media,
+                patch(
+                    "quickscale_cli.commands._dr_adapter._record_verification",
+                ) as mocked_record,
+            ):
+                result = runner.invoke(
+                    dr,
+                    [
+                        "execute",
+                        "--route",
+                        "local-to-railway-develop",
+                        "--snapshot-id",
+                        "snap-123",
+                        "--target-service",
+                        "myapp-target",
+                        *extra_args,
+                    ],
+                )
+            assert result.exit_code == 1
+            assert "malformed" in result.output
+            assert "verification" in result.output
+            mocked_media.assert_not_called()
+            mocked_record.assert_not_called()
+
+
+def test_execute_undecodable_receipt_response_preserves_aggregate() -> None:
+    """An undecodable verification response is unconfirmed, never silent."""
+    runner = CliRunner()
+    context = _context()
+    snapshot_report = {"snapshot_id": "snap-123", "sidecar_payloads": {}}
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore",
+            return_value={
+                "status": "completed",
+                "restore_message": "Restore executed.",
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification",
+            side_effect=UnicodeDecodeError(
+                "utf-8", b"\xff", 0, 1, "invalid start byte"
+            ),
+        ),
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-develop",
+                "--database",
+                "--json",
+            ],
+        )
+
+    assert result.exit_code == 1
+    payload = json.loads(result.output)
+    assert payload["status"] == "partial"
+    assert payload["verification_record_unconfirmed"] is True
+    assert payload["verification_record_error"] == (
+        "verification response could not be decoded"
+    )
+    assert "do not re-run the restore blindly" in payload["manual_reconciliation"]
+
+
+def test_execute_interrupted_database_with_refused_receipt_stays_uncertain() -> None:
+    """An interrupted replace plus a refused append never claims completion."""
+    runner = CliRunner()
+    context = _context()
+    snapshot_report = {"snapshot_id": "snap-123", "sidecar_payloads": {}}
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore",
+            side_effect=KeyboardInterrupt,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification",
+            side_effect=click.ClickException(
+                "Cannot record verification for snapshot 'snap-123' because "
+                "its capture has not produced a database dump yet."
+            ),
+        ),
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-develop",
+                "--database",
+                "--json",
+            ],
+        )
+
+    assert result.exit_code == 1
+    payload = json.loads(result.output)
+    assert payload["status"] == "partial"
+    assert payload["database"]["status"] == "manual_required"
+    guidance = payload["manual_reconciliation"]
+    assert "may already have completed" in guidance
+    assert "already completed before" not in guidance.replace(
+        "may already have completed before", ""
+    )
+
+
+def test_execute_framed_post_replacement_failure_is_do_not_rerun() -> None:
+    """A framed migration failure after replacement is manual evidence.
+
+    The database was already replaced when the forward migration
+    failed, so the surface records do-not-rerun manual evidence with
+    reconciliation guidance instead of a retryable failure.
+    """
+    runner = CliRunner()
+    context = _context()
+    snapshot_report = {"snapshot_id": "snap-123", "sidecar_payloads": {}}
+    framed = (
+        "DR adapter 'execute_database_restore' failed: "
+        "Post-restore forward migration failed for target db (exit 1); "
+        "raw diagnostics are withheld."
+    )
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore",
+            side_effect=click.ClickException(framed),
+        ),
+        patch("quickscale_cli.commands._dr_adapter._run_media_sync") as mocked_media,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+                "--database",
+                "--media",
+                "--json",
+            ],
+        )
+
+    assert result.exit_code == 1
+    mocked_media.assert_not_called()
+    payload = json.loads(result.output)
+    assert payload["database"]["status"] == "manual_required"
+    assert payload["database"]["do_not_rerun"] is True
+    assert "already replaced" in payload["database"]["error"]
+    assert "quickscale_orgs_reconcile_restore" in payload["database"]["error"]
+    assert payload["media"]["status"] == "incomplete"
+    recorded = mocked_record.call_args.kwargs["payload"]
+    assert recorded["database"]["do_not_rerun"] is True
+
+
+def test_execute_uncertain_pg_restore_failure_is_do_not_rerun() -> None:
+    """A pg_restore failure without proved outcome is uncertain evidence."""
+    runner = CliRunner()
+    context = _context()
+    snapshot_report = {"snapshot_id": "snap-123", "sidecar_payloads": {}}
+    framed = (
+        "DR adapter 'execute_database_restore' failed: "
+        "Database restore failed for target db from recovery point snap-123: "
+        "connection dropped."
+    )
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore",
+            side_effect=click.ClickException(framed),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+                "--database",
+                "--json",
+            ],
+        )
+
+    assert result.exit_code == 1
+    payload = json.loads(result.output)
+    assert payload["database"]["status"] == "manual_required"
+    assert payload["database"]["do_not_rerun"] is True
+    assert "without proving" in payload["database"]["error"]
+    assert mocked_record.call_args.kwargs["payload"]["database"]["do_not_rerun"] is True
+
+
+def test_execute_fresh_media_cannot_supersede_database_evidence() -> None:
+    """A fresh media-only execute carries prior database evidence forward.
+
+    Its receipt keeps the old database failure stamped with the
+    original evidence time, so a later database resume refuses from
+    the stale receipt instead of dispatching the completed replacement.
+    """
+    from copy import deepcopy
+
+    runner = CliRunner()
+    context = _context()
+    first_record = {
+        "route": "local-to-railway-develop",
+        "phase": "execute",
+        "recorded_at": "2026-12-20T00:00:00+00:00",
+        "payload": _matching_execute_payload(
+            {
+                "database": {"status": "failed", "error": "pre-effect refusal"},
+                "media": {"status": "skipped"},
+                "env_vars": {"status": "skipped"},
+            }
+        ),
+    }
+    restored_dump = {
+        "status": "restored",
+        "filename": "snap-123.dump",
+        "checksum_sha256": "checksum-123",
+        "restored_at": "2026-12-21T00:00:00+00:00",
+    }
+
+    def _report(record: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "snapshot_id": "snap-123",
+            "authoritative_dump": dict(restored_dump),
+            "sidecar_payloads": {"promotion-verification.json": {"reports": [record]}},
+        }
+
+    stored: list[dict[str, Any]] = []
+
+    def _record(*_args: Any, **kwargs: Any) -> None:
+        stored.append(
+            {
+                "route": "local-to-railway-develop",
+                "phase": "execute",
+                "recorded_at": "2026-12-22T00:00:00+00:00",
+                "payload": deepcopy(kwargs["payload"]),
+            }
+        )
+
+    base_args = [
+        "execute",
+        "--route",
+        "local-to-railway-develop",
+        "--snapshot-id",
+        "snap-123",
+        "--target-service",
+        "myapp-target",
+    ]
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=_report(first_record),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._run_media_sync",
+            return_value={
+                "status": "completed",
+                "copied_count": 1,
+                "target_destination": dict(_DEFAULT_MEDIA_DESTINATION),
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification",
+            side_effect=_record,
+        ),
+    ):
+        fresh = runner.invoke(dr, [*base_args, "--media"])
+
+    assert fresh.exit_code == 0
+    assert len(stored) == 1
+    carried = stored[0]["payload"]["database"]
+    assert carried["status"] == "failed"
+    assert carried["_evidence_recorded_at"] == "2026-12-20T00:00:00+00:00"
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=_report(stored[0]),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore"
+        ) as mocked_db,
+        patch(
+            "quickscale_cli.commands._dr_adapter._run_media_sync",
+            return_value={"target_destination": dict(_DEFAULT_MEDIA_DESTINATION)},
+        ),
+        patch("quickscale_cli.commands._dr_adapter._record_verification"),
+    ):
+        resumed = runner.invoke(dr, [*base_args, "--database", "--resume"])
+
+    assert resumed.exit_code == 1
+    assert "stale receipt" in resumed.output
+    mocked_db.assert_not_called()
+
+
+def test_execute_aborted_before_database_preserves_completed_evidence() -> None:
+    """An aborted run before dispatch cannot erase a completed database.
+
+    A fresh env+database execute interrupted at env sync records the
+    carried completed database payload unchanged, so the following
+    bare resume skips the replacement instead of dispatching it.
+    """
+    from copy import deepcopy
+
+    runner = CliRunner()
+    context = _context()
+    completed_database = {
+        "status": "completed",
+        "restore_message": "Restore executed.",
+    }
+    first_record = {
+        "route": "local-to-railway-develop",
+        "phase": "execute",
+        "recorded_at": "2026-12-20T00:00:00+00:00",
+        "payload": _matching_execute_payload(
+            {
+                "database": dict(completed_database),
+                "media": {"status": "skipped"},
+                "env_vars": {"status": "skipped"},
+            }
+        ),
+    }
+    restored_dump = {
+        "status": "restored",
+        "filename": "snap-123.dump",
+        "checksum_sha256": "checksum-123",
+        "restored_at": "2026-12-19T00:00:00+00:00",
+    }
+    stored: list[dict[str, Any]] = []
+
+    def _report(record: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "snapshot_id": "snap-123",
+            "authoritative_dump": dict(restored_dump),
+            "sidecar_payloads": {"promotion-verification.json": {"reports": [record]}},
+        }
+
+    def _record(*_args: Any, **kwargs: Any) -> None:
+        stored.append(
+            {
+                "route": "local-to-railway-develop",
+                "phase": "execute",
+                "recorded_at": "2026-12-22T00:00:00+00:00",
+                "payload": deepcopy(kwargs["payload"]),
+            }
+        )
+
+    base_args = [
+        "execute",
+        "--route",
+        "local-to-railway-develop",
+        "--snapshot-id",
+        "snap-123",
+        "--target-service",
+        "myapp-target",
+    ]
+    env_plan = {
+        "portable_candidates": ["DEBUG"],
+        "manual_requirements": [],
+        "portable_conflicts": [],
+    }
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=_report(first_record),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value=dict(env_plan),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._execute_portable_env_sync",
+            side_effect=click.ClickException("env exploded"),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore"
+        ) as mocked_db,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification",
+            side_effect=_record,
+        ),
+    ):
+        aborted = runner.invoke(dr, [*base_args, "--env-vars", "--database"])
+
+    assert aborted.exit_code == 1
+    mocked_db.assert_not_called()
+    assert len(stored) == 1
+    assert stored[0]["payload"]["database"] == {
+        **completed_database,
+        "_evidence_recorded_at": "2026-12-20T00:00:00+00:00",
+    }
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=_report(stored[0]),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value=dict(env_plan),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._execute_portable_env_sync",
+            return_value={"status": "completed"},
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore"
+        ) as mocked_db_resume,
+        patch("quickscale_cli.commands._dr_adapter._record_verification"),
+    ):
+        resumed = runner.invoke(dr, [*base_args, "--resume"])
+
+    assert resumed.exit_code == 0
+    mocked_db_resume.assert_not_called()
+
+
+def test_execute_aborted_with_skipped_prior_keeps_database_pending() -> None:
+    """An aborted selection over a skipped marker stays pending for resume.
+
+    A skipped database marker proves no effects, so an aborted
+    env+database run keeps its incomplete database evidence and the
+    following bare resume still dispatches the selected restore.
+    """
+    from copy import deepcopy
+
+    runner = CliRunner()
+    context = _context()
+    first_record = {
+        "route": "local-to-railway-develop",
+        "phase": "execute",
+        "recorded_at": "2026-12-20T00:00:00+00:00",
+        "payload": _matching_execute_payload(
+            {
+                "database": {"status": "skipped"},
+                "media": {"status": "skipped"},
+                "env_vars": {"status": "skipped"},
+            }
+        ),
+    }
+    never_restored_dump = {
+        "status": "ready",
+        "filename": "snap-123.dump",
+        "checksum_sha256": "checksum-123",
+        "restored_at": None,
+    }
+    stored: list[dict[str, Any]] = []
+
+    def _report(record: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "snapshot_id": "snap-123",
+            "authoritative_dump": dict(never_restored_dump),
+            "sidecar_payloads": {"promotion-verification.json": {"reports": [record]}},
+        }
+
+    def _record(*_args: Any, **kwargs: Any) -> None:
+        stored.append(
+            {
+                "route": "local-to-railway-develop",
+                "phase": "execute",
+                "recorded_at": "2026-12-21T00:00:00+00:00",
+                "payload": deepcopy(kwargs["payload"]),
+            }
+        )
+
+    base_args = [
+        "execute",
+        "--route",
+        "local-to-railway-develop",
+        "--snapshot-id",
+        "snap-123",
+        "--target-service",
+        "myapp-target",
+    ]
+    env_plan = {
+        "portable_candidates": ["DEBUG"],
+        "manual_requirements": [],
+        "portable_conflicts": [],
+    }
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=_report(first_record),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value=dict(env_plan),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._execute_portable_env_sync",
+            side_effect=click.ClickException("env exploded"),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore"
+        ) as mocked_db,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification",
+            side_effect=_record,
+        ),
+    ):
+        aborted = runner.invoke(dr, [*base_args, "--env-vars", "--database"])
+
+    assert aborted.exit_code == 1
+    mocked_db.assert_not_called()
+    assert stored[0]["payload"]["database"]["status"] == "incomplete"
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=_report(stored[0]),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value=dict(env_plan),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._execute_portable_env_sync",
+            return_value={"status": "completed"},
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore",
+            return_value={"status": "completed", "restore_message": "done"},
+        ) as mocked_db_resume,
+        patch("quickscale_cli.commands._dr_adapter._record_verification"),
+    ):
+        resumed = runner.invoke(dr, [*base_args, "--resume"])
+
+    assert resumed.exit_code == 0
+    mocked_db_resume.assert_called_once()
+
+
+def test_execute_aborted_with_stale_skipped_prior_preserves_refusal() -> None:
+    """An abort over a stale skipped marker keeps the stale refusal.
+
+    The dump was already restored after the skipped receipt; the
+    aborted run republishes the skipped evidence instead of a fresh
+    incomplete marker, so bare resume never dispatches and an explicit
+    database resume refuses from the stale receipt.
+    """
+    from copy import deepcopy
+
+    runner = CliRunner()
+    context = _context()
+    first_record = {
+        "route": "local-to-railway-develop",
+        "phase": "execute",
+        "recorded_at": "2026-12-20T00:00:00+00:00",
+        "payload": _matching_execute_payload(
+            {
+                "database": {"status": "skipped"},
+                "media": {"status": "skipped"},
+                "env_vars": {"status": "skipped"},
+            }
+        ),
+    }
+    restored_dump = {
+        "status": "restored",
+        "filename": "snap-123.dump",
+        "checksum_sha256": "checksum-123",
+        "restored_at": "2026-12-21T00:00:00+00:00",
+    }
+    stored: list[dict[str, Any]] = []
+
+    def _report(record: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "snapshot_id": "snap-123",
+            "authoritative_dump": dict(restored_dump),
+            "sidecar_payloads": {"promotion-verification.json": {"reports": [record]}},
+        }
+
+    def _record(*_args: Any, **kwargs: Any) -> None:
+        stored.append(
+            {
+                "route": "local-to-railway-develop",
+                "phase": "execute",
+                "recorded_at": "2026-12-22T00:00:00+00:00",
+                "payload": deepcopy(kwargs["payload"]),
+            }
+        )
+
+    base_args = [
+        "execute",
+        "--route",
+        "local-to-railway-develop",
+        "--snapshot-id",
+        "snap-123",
+        "--target-service",
+        "myapp-target",
+    ]
+    env_plan = {
+        "portable_candidates": ["DEBUG"],
+        "manual_requirements": [],
+        "portable_conflicts": [],
+    }
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=_report(first_record),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value=dict(env_plan),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._execute_portable_env_sync",
+            side_effect=click.ClickException("env exploded"),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore"
+        ) as mocked_db,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification",
+            side_effect=_record,
+        ),
+    ):
+        aborted = runner.invoke(dr, [*base_args, "--env-vars", "--database"])
+
+    assert aborted.exit_code == 1
+    mocked_db.assert_not_called()
+    assert stored[0]["payload"]["database"]["status"] == "skipped"
+
+    resumed_payloads: list[dict[str, Any]] = []
+
+    def _record_resumed(*_args: Any, **kwargs: Any) -> None:
+        resumed_payloads.append(deepcopy(kwargs["payload"]))
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=_report(stored[0]),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value=dict(env_plan),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._execute_portable_env_sync",
+            return_value={"status": "completed"},
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore"
+        ) as mocked_db_resume,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification",
+            side_effect=_record_resumed,
+        ),
+    ):
+        resumed = runner.invoke(dr, [*base_args, "--resume"])
+        explicit = runner.invoke(dr, [*base_args, "--database", "--resume"])
+
+    # Bare resume republishes the stop instead of a plain completed
+    # skip: aggregate partial, env work intact, guidance recorded.
+    assert resumed.exit_code == 1
+    assert resumed_payloads[0]["status"] == "partial"
+    assert resumed_payloads[0]["env_vars"]["status"] == "completed"
+    assert resumed_payloads[0]["database"]["status"] == "skipped"
+    assert "already restored" in resumed_payloads[0]["manual_reconciliation"]
+    assert explicit.exit_code == 1
+    assert "stale receipt" in explicit.output
+    mocked_db_resume.assert_not_called()
+
+
+def test_execute_interrupted_database_is_do_not_rerun_manual_evidence() -> None:
+    """Interrupting the database surface records manual, non-replayable evidence.
+
+    The payload is recorded with the database ``manual_required`` and
+    ``do_not_rerun``, remaining surfaces are incomplete, and neither
+    bare resume selection nor an explicit resume re-runs the restore.
+    """
+    from quickscale_cli.commands import dr_commands as _dr_commands
+
+    runner = CliRunner()
+    context = _context()
+    snapshot_report = {"snapshot_id": "snap-123", "sidecar_payloads": {}}
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore",
+            side_effect=KeyboardInterrupt,
+        ),
+        patch("quickscale_cli.commands._dr_adapter._run_media_sync") as mocked_media,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-develop",
+                "--database",
+                "--media",
+                "--json",
+            ],
+        )
+
+    assert result.exit_code == 1
+    mocked_media.assert_not_called()
+    payload = json.loads(result.output)
+    assert payload["status"] == "partial"
+    assert payload["database"]["status"] == "manual_required"
+    assert payload["database"]["do_not_rerun"] is True
+    assert "reconcile" in payload["database"]["error"]
+    assert payload["media"]["status"] == "incomplete"
+    recorded = mocked_record.call_args.kwargs["payload"]
+    assert recorded["database"]["do_not_rerun"] is True
+
+    assert _dr_report._resolve_execute_surface_selection(
+        latest_execute_record={"payload": payload},
+        database=False,
+        media=False,
+        env_vars=False,
+        resume=True,
+    ) == ("media",)
+
+    resume_payload: dict[str, object] = {
+        "database": payload["database"],
+        "media": payload["media"],
+    }
+    with patch.object(
+        _dr_commands,
+        "_execute_one_surface",
+        return_value={"status": "completed"},
+    ) as mocked_surface:
+        failure = _dr_commands._execute_selected_surfaces(
+            context,
+            snapshot_id="snap-123",
+            snapshot_report=snapshot_report,
+            selected_surfaces=("database", "media"),
+            latest_execute_record={"payload": payload},
+            env_sync_plan={},
+            resume=True,
+            execute_payload=resume_payload,
+            source_lost_confirmation=None,
+        )
+
+    assert failure is False
+    mocked_surface.assert_called_once()
+    assert mocked_surface.call_args.args[1] == "media"
+    assert resume_payload["database"]["status"] == "manual_required"
 
 
 def test_execute_json_failure_returns_nonzero_and_persists_the_printed_payload() -> (
@@ -2974,6 +5899,7 @@ def test_execute_bare_resume_treats_contradicted_legacy_env_completion_as_follow
     assert payload["database"] == {
         "status": "completed",
         "restore_message": "Restore executed.",
+        "_evidence_recorded_at": "2026-04-06T12:30:00+00:00",
     }
     assert payload["media"] == {
         "status": "completed",

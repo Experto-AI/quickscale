@@ -498,6 +498,22 @@ class _BackupArtifactPersistenceProvider(_SnapshotPersistenceMixin):
             )
             snapshot_id = str(metadata.get("snapshot_id") or "").strip()
         if not snapshot_id:
+            if snapshot is not None:
+                # A caller that expects a snapshot linkage ran the checked
+                # relink without an identity to check against.  Returning
+                # silently would leave the restored snapshot present but
+                # unlinked while the restore reads as successful, so the
+                # later verification append refuses with no receipt.  An
+                # artifact-only restore (no snapshot expected) keeps the
+                # no-op relink.
+                raise BackupError(
+                    "Restore executed, but the restored snapshot for "
+                    f"artifact {restored_artifact.pk} could not be "
+                    "identified: the expected snapshot records no "
+                    "snapshot_id and the artifact metadata records none; "
+                    "keep deployment blocked and reconcile the restored "
+                    "catalog by hand before recording any completion."
+                )
             return
 
         row = BackupSnapshot.objects.filter(snapshot_id=snapshot_id).first()

@@ -135,6 +135,40 @@ def _resolve_restore_source(
         yield restore_source
 
 
+class _RestoreRelinkFailedError(_primitives.BackupError):
+    """The database was replaced, but the checked artifact relink failed.
+
+    Raised only after ``pg_restore`` executed, purge replay and rollback-pin
+    re-application ran, and the replay marker cleared: the replacement is
+    complete even though the restored catalog could not prove the admitted
+    artifact's snapshot linkage.  Carries the executed :class:`RestoreResult`
+    so the routed adapter can report a completed restore with a
+    do-not-rerun warning instead of a retryable failure.  Other callers keep
+    the raised-error behaviour.
+    """
+
+    def __init__(self, message: str, *, result: RestoreResult) -> None:
+        """Bind the failure message to the executed restore result."""
+        super().__init__(message)
+        self.result = result
+
+
+class _RestorePostReplacementError(_primitives.BackupStageError):
+    """A restore step failed after ``pg_restore`` already replaced the database.
+
+    Carries the executed result so the routed adapter can report a
+    completed restore with a do-not-rerun warning instead of a
+    retryable failure, independently of the diagnostic text the
+    failing step produced.  Other callers keep the raised-error
+    behaviour (this type remains a stage error).
+    """
+
+    def __init__(self, message: str, *, result: RestoreResult) -> None:
+        """Bind the failure message to the executed restore result."""
+        super().__init__(message)
+        self.result = result
+
+
 class _SnapshotDumpNotLinkedError(BackupRestoreBlocked):
     """A present, non-deleted snapshot has no authoritative dump linked yet.
 
@@ -378,6 +412,8 @@ def _execute_restore_for_resolved_source(
     )
 
     attempt: RestoreAttempt | None = None
+    post_replacement_result: RestoreResult | None = None
+    replay_completed = False
     marker_tokens: dict[str, object] = {}
     finalizing_on_lease = False
 
@@ -423,7 +459,8 @@ def _execute_restore_for_resolved_source(
             error.add_note(f"The restore-attempt evidence was not recorded: {note}")
 
     def _run() -> RestoreResult:
-        nonlocal purge_history, finalizing_on_lease
+        nonlocal purge_history, finalizing_on_lease, post_replacement_result
+        nonlocal replay_completed
         _require_forward_restore_target_compatible(
             archive_path=execution_source.local_path,
             backup_format=execution_source.backup_format,
@@ -458,6 +495,12 @@ def _execute_restore_for_resolved_source(
             allow_forward=allow_forward,
             before_restore=None if dry_run else _record_replay_marker,
         )
+        if result.executed:
+            # From here on the replacement has happened: any later
+            # failure is a post-replacement failure, whatever step
+            # raised it.  The callsite binds this result to the typed
+            # error so classification never depends on message text.
+            post_replacement_result = result
 
         if result.executed:
             try:
@@ -528,6 +571,10 @@ def _execute_restore_for_resolved_source(
                     attempt.attempt_id,
                     lease_cursor=cursor,
                 )
+            # Replay evidence may claim success only from here on: a
+            # failure above (including in the re-applier itself) never
+            # completed the replay it describes.
+            replay_completed = True
         replay_warnings = _purge_replay.purge_replay_warnings(
             purge_history,
             executed=result.executed,
@@ -542,16 +589,53 @@ def _execute_restore_for_resolved_source(
 
         if result.executed and restore_source.artifact is not None:
             restored_at = _django_timezone.now()
-            restore_warnings = _persist_restore_artifact_metadata(
-                restore_source.artifact,
-                restored_at=restored_at,
-                snapshot=restore_snapshot,
-                metadata_updates=_source_lost_restore_record(
-                    cross_database_history,
-                    source_lost_window,
+            try:
+                restore_warnings = _persist_restore_artifact_metadata(
+                    restore_source.artifact,
                     restored_at=restored_at,
-                ),
-            )
+                    snapshot=restore_snapshot,
+                    metadata_updates=_source_lost_restore_record(
+                        cross_database_history,
+                        source_lost_window,
+                        restored_at=restored_at,
+                    ),
+                )
+            except Exception as relink_exc:
+                # The replacement already executed and the replay marker
+                # already cleared above, so this failure must not read as a
+                # retryable failed restore: bind the executed result to a
+                # typed error the routed adapter turns into a
+                # completed-with-warning surface.  The provider's atomic
+                # recreate/relink rolled back together, leaving the
+                # snapshot present but unlinked for manual reconciliation.
+                # The message is authored and carries no provider text: a
+                # persistence diagnostic may embed a restored row value, so
+                # it stays on the exception chain only.  Media and
+                # lost-source warnings are normally prepended after _run
+                # returns; attach them here so the completed result the
+                # adapter reports keeps them.
+                relink_result = result
+                if media_warnings:
+                    relink_result = replace(
+                        relink_result,
+                        warnings=(*media_warnings, *relink_result.warnings),
+                    )
+                if source_lost_warnings:
+                    relink_result = replace(
+                        relink_result,
+                        warnings=(*source_lost_warnings, *relink_result.warnings),
+                    )
+                raise _RestoreRelinkFailedError(
+                    "The database restore completed and the database was "
+                    "replaced, but the checked artifact relink after the "
+                    "catalog rewind could not be proved. "
+                    "Keep deployment blocked and reconcile the restored "
+                    "catalog by hand (with the orgs module: "
+                    "`quickscale_orgs_reconcile_restore`; without it: keep "
+                    "deployment blocked and escalate to the rollback owner) "
+                    "before recording any completion. Do not re-run the restore.",
+                    result=relink_result,
+                ) from relink_exc
             if restore_warnings:
                 result = replace(
                     result,
@@ -575,10 +659,67 @@ def _execute_restore_for_resolved_source(
                 cross_database_history=cross_database_history,
                 resolved_recovery_point=resolved_recovery_point,
             )
-            result = _run_with_attempt_evidence(
-                _run,
-                _record_attempt_failure,
-            )
+            try:
+                result = _run_with_attempt_evidence(
+                    _run,
+                    _record_attempt_failure,
+                )
+            except _RestoreRelinkFailedError, _RestorePostReplacementError:
+                raise
+            except Exception as post_exc:
+                if post_replacement_result is None:
+                    raise
+                # The replacement already happened, so classification
+                # comes from the executed flag, not the diagnostic
+                # text: bind the executed result (with the warnings
+                # normally prepended after _run) to the typed error.
+                converted_result = post_replacement_result
+                if replay_completed:
+                    replay_warnings = _purge_replay.purge_replay_warnings(
+                        purge_history,
+                        executed=True,
+                        cross_database=cross_database_history.cross_database,
+                        source_lost=(
+                            cross_database_history.source_lost_database is not None
+                        ),
+                    )
+                    if replay_warnings:
+                        converted_result = replace(
+                            converted_result,
+                            warnings=(*replay_warnings, *converted_result.warnings),
+                        )
+                if media_warnings:
+                    converted_result = replace(
+                        converted_result,
+                        warnings=(*media_warnings, *converted_result.warnings),
+                    )
+                if source_lost_warnings:
+                    converted_result = replace(
+                        converted_result,
+                        warnings=(*source_lost_warnings, *converted_result.warnings),
+                    )
+                # Classify the original failure through the safe
+                # diagnostic boundary before it becomes the trusted
+                # stage message: engine-authored backup errors keep
+                # their (address-redacted) message, while arbitrary
+                # exception text (a pin ORM error carrying row detail)
+                # is withheld and stays on the chain only.
+                from quickscale_core.dr_engine._safe_failures import (
+                    safe_restore_failure_message,
+                )
+                from quickscale_core.runtime.redaction import redact_addresses
+
+                if isinstance(post_exc, _primitives.BackupError):
+                    safe_text = redact_addresses(
+                        _primitives._redact_database_connection_urls(str(post_exc))
+                    )
+                else:
+                    safe_text = safe_restore_failure_message(post_exc)
+
+                raise _RestorePostReplacementError(
+                    safe_text,
+                    result=converted_result,
+                ) from post_exc
 
     assert result is not None  # noqa: S101 - both branches assign a result
     if media_warnings:

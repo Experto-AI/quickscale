@@ -315,8 +315,10 @@ def _execute_selected_surfaces(
             execute_payload[surface_name] = surface_payload
             if _dr_report._surface_result_failed(surface_payload):
                 surface_failure = True
-            elif surface_name == "database" and _dr_report._surface_result_check_failed(
-                surface_payload
+            elif surface_name == "database" and (
+                _dr_report._surface_result_completed_with_failure_warning(
+                    surface_payload
+                )
             ):
                 # The database was already replaced and finalized, so
                 # the saved completed surface must stand (resume skips
@@ -324,14 +326,130 @@ def _execute_selected_surfaces(
                 # remaining surfaces for this invocation.
                 surface_failure = True
                 abort_remaining = True
+        except _dr_adapter._PostReplacementAdapterFailure as exc:
+            # The core reported this failure after the replacement
+            # completed: proved do-not-rerun evidence with the authored
+            # message preserved, never a retryable failure.
+            execute_payload[surface_name] = {
+                "status": "manual_required",
+                "error": (
+                    "The database restore already replaced the target "
+                    "database before this failure. Do not re-run the "
+                    "restore: reconcile the current target state by "
+                    "hand first (with the orgs module: "
+                    "`quickscale_orgs_reconcile_restore`; without it: "
+                    "keep deployment blocked and escalate to the "
+                    f"rollback owner). {_primitives._redact_database_connection_urls(str(exc))}"
+                ),
+                "error_type": "PostReplacementAdapterFailure",
+                "do_not_rerun": True,
+            }
+            surface_failure = True
+            abort_remaining = True
+        except _dr_adapter._UnconfirmedAdapterOutcome as exc:
+            # The restore was dispatched but its outcome was never
+            # received: the replacement may already have happened.
+            # Record uncertain do-not-rerun evidence, never a retryable
+            # failure a bare resume would dispatch again.
+            execute_payload[surface_name] = {
+                "status": "manual_required",
+                "error": (
+                    "The database restore outcome is unconfirmed: the "
+                    "adapter response was lost after dispatch, so the "
+                    "restore may already have replaced the target "
+                    "database. Do not re-run the restore: reconcile the "
+                    "current target state by hand first (with the orgs "
+                    "module: `quickscale_orgs_reconcile_restore`; "
+                    "without it: keep deployment blocked and escalate "
+                    "to the rollback owner). "
+                    f"Bridge outcome: {exc}"
+                ),
+                "error_type": "UnconfirmedAdapterOutcome",
+                "do_not_rerun": True,
+            }
+            surface_failure = True
+            abort_remaining = True
         except click.ClickException as exc:
             # The bridge already classified its child output; the redaction is
             # a defence-in-depth pass for a CLI-authored message.
-            execute_payload[surface_name] = {
-                "status": "failed",
-                "error": _primitives._redact_database_connection_urls(str(exc)),
-                "error_type": exc.__class__.__name__,
+            if surface_name == "database" and (
+                _dr_adapter._database_failure_uncertain_outcome(str(exc))
+            ):
+                # pg_restore reported failure without proving commit or
+                # rollback: the replacement state is uncertain, so the
+                # surface is do-not-rerun manual evidence.
+                execute_payload[surface_name] = {
+                    "status": "manual_required",
+                    "error": (
+                        "The database restore outcome is unconfirmed: "
+                        "pg_restore reported failure without proving "
+                        "whether the target was replaced. Do not re-run "
+                        "the restore: reconcile the current target "
+                        "state by hand first (with the orgs module: "
+                        "`quickscale_orgs_reconcile_restore`; without "
+                        "it: keep deployment blocked and escalate to "
+                        f"the rollback owner). {_primitives._redact_database_connection_urls(str(exc))}"
+                    ),
+                    "error_type": exc.__class__.__name__,
+                    "do_not_rerun": True,
+                }
+            elif surface_name == "database" and (
+                _dr_adapter._database_failure_completed_effects(str(exc))
+            ):
+                # A framed post-replacement failure (for example the
+                # forward migration after pg_restore): the target was
+                # already replaced, so record do-not-rerun manual
+                # evidence instead of a retryable failure.
+                execute_payload[surface_name] = {
+                    "status": "manual_required",
+                    "error": (
+                        "The database restore already replaced the "
+                        "target database before this failure. Do not "
+                        "re-run the restore: reconcile the current "
+                        "target state by hand first (with the orgs "
+                        "module: `quickscale_orgs_reconcile_restore`; "
+                        "without it: keep deployment blocked and "
+                        f"escalate to the rollback owner). {_primitives._redact_database_connection_urls(str(exc))}"
+                    ),
+                    "error_type": exc.__class__.__name__,
+                    "do_not_rerun": True,
+                }
+            else:
+                execute_payload[surface_name] = {
+                    "status": "failed",
+                    "error": _primitives._redact_database_connection_urls(str(exc)),
+                    "error_type": exc.__class__.__name__,
+                }
+            surface_failure = True
+            abort_remaining = True
+        except KeyboardInterrupt:
+            # An interrupted surface may already have changed the target
+            # (a database restore may have replaced it).  Record the
+            # uncertainty as manual evidence instead of losing the run:
+            # for the database surface the payload is do-not-rerun, so a
+            # later resume can never repeat the replacement blindly.
+            interrupted_payload: dict[str, Any] = {
+                "status": "manual_required",
+                "error": (
+                    f"Interrupted during the {surface_name} surface. "
+                    "Reconcile the current target state by hand before "
+                    "any retry; never report this surface as completed "
+                    "or suggest blind replay."
+                ),
+                "error_type": "KeyboardInterrupt",
             }
+            if surface_name == "database":
+                interrupted_payload["do_not_rerun"] = True
+                interrupted_payload["error"] = (
+                    "Interrupted during the database surface; the "
+                    "restore may already have replaced the target "
+                    "database. Do not re-run the restore: reconcile the "
+                    "current target state by hand first (with the orgs "
+                    "module: `quickscale_orgs_reconcile_restore`; "
+                    "without it: keep deployment blocked and escalate "
+                    "to the rollback owner)."
+                )
+            execute_payload[surface_name] = interrupted_payload
             surface_failure = True
             abort_remaining = True
         except Exception as exc:
@@ -360,7 +478,7 @@ def _mark_partial_execute_payload(execute_payload: dict[str, Any]) -> None:
         if isinstance(surface, dict)
     ) or (
         isinstance(database_payload, dict)
-        and _dr_report._surface_result_check_failed(database_payload)
+        and _dr_report._surface_result_completed_with_failure_warning(database_payload)
     ):
         execute_payload["status"] = "partial"
 
@@ -462,18 +580,16 @@ def execute(
             _primitives._RELEASE_METADATA_FILENAME,
         ),
     )
-    latest_execute_record = (
-        _dr_report._latest_route_phase_record(
-            snapshot_report,
-            route=context.route.label,
-            phase="execute",
-        )
-        if resume
-        else None
+    latest_execute_record = _dr_report._latest_route_phase_record(
+        snapshot_report,
+        route=context.route.label,
+        phase="execute",
     )
     if resume and latest_execute_record is None:
         raise click.ClickException(
-            "Cannot resume execute because no prior execute record is stored for this route and snapshot."
+            "Cannot resume execute because no prior execute record is stored for this route and snapshot. "
+            "If a database restore may already have completed without a stored record, "
+            "reconcile the current target state by hand first instead of a fresh execute."
         )
     if resume and latest_execute_record is not None:
         # Bind carried results to this run's snapshot/route/source/target
@@ -528,6 +644,46 @@ def execute(
     if source_lost_confirmation is not None and "database" not in selected_surfaces:
         raise click.ClickException("--source-lost requires the --database surface.")
 
+    carry_database_evidence = False
+    latest_identity_ok = False
+    if not resume and latest_execute_record is not None:
+        # A fresh execute must not supersede prior database evidence for
+        # this identity with a newer receipt: when the database surface
+        # does not run below, its carried payload (stamped) is recorded
+        # instead.  An identity-mismatched record carries nothing and
+        # blocks nothing — the fresh run records only its own surfaces.
+        try:
+            _dr_report._require_execute_record_identity(
+                context,
+                latest_execute_record,
+                snapshot_id=snapshot_id,
+            )
+        except click.ClickException:
+            latest_identity_ok = False
+        else:
+            latest_identity_ok = True
+            carry_database_evidence = "database" not in selected_surfaces
+
+    if resume and latest_execute_record is not None and "database" in selected_surfaces:
+        # A receipt-storing failure on an earlier resumed attempt leaves
+        # the previous receipt latest: it can read ``failed`` (or even
+        # ``skipped``) while the replacement it would retry actually
+        # completed and relinked in that attempt.  The dump's restored
+        # timestamp in the current catalog proves that case regardless
+        # of a later artifact validation, so refuse instead of letting
+        # the stale receipt dispatch the replacement again.
+        if _dr_report._stale_database_receipt(latest_execute_record, snapshot_report):
+            raise click.ClickException(
+                "Cannot resume the database surface because the current "
+                "catalog proves this snapshot's dump was already restored "
+                "and the latest record's database evidence predates that "
+                "restore, never selected the database surface, or is not "
+                "proved current against the restored dump; refusing "
+                "to repeat the replacement from that stale receipt. "
+                "Reconcile the current target state by hand first; never "
+                "repeat a completed database restore from a refused receipt."
+            )
+
     rollback_pin_payload = snapshot_report.get("rollback_pin")
     existing_rollback_pin = (
         rollback_pin_payload if isinstance(rollback_pin_payload, dict) else None
@@ -574,9 +730,24 @@ def execute(
         "database": {"status": "skipped"},
         "media": {"status": "skipped"},
     }
-    execute_payload.update(
-        _dr_report._latest_execute_surface_payloads(latest_execute_record)
-    )
+    if resume:
+        execute_payload.update(
+            _dr_report._latest_execute_surface_payloads(latest_execute_record)
+        )
+    elif carry_database_evidence:
+        carried_payloads = _dr_report._latest_execute_surface_payloads(
+            latest_execute_record
+        )
+        if "database" in carried_payloads:
+            execute_payload["database"] = carried_payloads["database"]
+
+    carried_database_payload = None
+    if latest_execute_record is not None and (resume or latest_identity_ok):
+        carried_database_payload = _dr_report._latest_execute_surface_payloads(
+            latest_execute_record
+        ).get("database")
+
+    seeded_database_payload = execute_payload.get("database")
 
     surface_failure = _execute_selected_surfaces(
         context,
@@ -590,6 +761,168 @@ def execute(
         source_lost_confirmation=source_lost_confirmation,
     )
     _mark_partial_execute_payload(execute_payload)
+    database_evidence_carried = (
+        resume or carry_database_evidence
+    ) and "database" not in selected_surfaces
+    current_database = execute_payload.get("database")
+    carried_status = (
+        str(carried_database_payload.get("status") or "").strip()
+        if isinstance(carried_database_payload, dict)
+        else ""
+    )
+    current_dump = snapshot_report.get("authoritative_dump")
+    catalog_proves_replacement = isinstance(current_dump, dict) and (
+        _dr_report._parse_receipt_timestamp(current_dump.get("restored_at")) is not None
+        or str(current_dump.get("status") or "").strip() == "restored"
+    )
+    # No carried database payload (omitted surface, identity-mismatched
+    # record, or no prior receipt at all) plus a catalog-proved
+    # replacement: an abort before dispatch must not store a retryable
+    # marker a later resume would dispatch against.
+    omitted_database_evidence = (
+        carried_database_payload is None and catalog_proves_replacement
+    )
+    if (
+        (
+            carried_database_payload is not None
+            and (
+                carried_status != "skipped"
+                or _dr_report._stale_database_receipt(
+                    latest_execute_record, snapshot_report
+                )
+            )
+        )
+        or omitted_database_evidence
+    ) and (
+        isinstance(current_database, dict)
+        and str(current_database.get("status") or "").strip() == "incomplete"
+        and str(current_database.get("reason") or "").startswith("not attempted")
+    ):
+        # A skipped marker normally proves no effects: keep the
+        # incomplete selection pending for resume.  But when the
+        # current catalog already proves this dump restored, the
+        # skipped marker is the stale evidence itself — restoring it
+        # (below) preserves the refusal a bare resume must honor.
+        # The database was selected but an earlier surface aborted the
+        # run before dispatch: no new database evidence exists, so the
+        # carried payload (and its original age) stands instead of an
+        # incomplete marker that a later bare resume would retry.  An
+        # omitted or absent database surface is the same no-evidence
+        # marker: its synthetic skipped payload preserves the stop.
+        execute_payload["database"] = (
+            carried_database_payload
+            if carried_database_payload is not None
+            else {"status": "skipped"}
+        )
+        database_evidence_carried = True
+        _mark_partial_execute_payload(execute_payload)
+    stale_database_stop = False
+    if database_evidence_carried and latest_execute_record is not None:
+        carried_database_now = execute_payload.get("database")
+        carried_status_now = (
+            str(carried_database_now.get("status") or "").strip()
+            if isinstance(carried_database_now, dict)
+            else ""
+        )
+        is_do_not_rerun_evidence = (
+            carried_status_now == "manual_required"
+            and isinstance(carried_database_now, dict)
+            and carried_database_now.get("do_not_rerun") is True
+        )
+        if (
+            isinstance(carried_database_now, dict)
+            and (
+                carried_status_now in {"skipped", "completed"}
+                or is_do_not_rerun_evidence
+            )
+            and _dr_report._stale_database_receipt(
+                latest_execute_record, snapshot_report
+            )
+        ):
+            # A stale skipped marker, a completed receipt that predates
+            # the catalog's proved replacement, or stale do-not-rerun
+            # manual evidence (which resume selection treats as
+            # completed) republishes without a database attempt: the
+            # aggregate must keep the manual stop visible instead of
+            # publishing a plain completed skip, recrediting the
+            # earlier completion, or repeating the old diagnosis as a
+            # successful bare resume.
+            stale_database_stop = True
+            execute_payload["status"] = "partial"
+            execute_payload["manual_reconciliation"] = (
+                "The database surface was not run in this execution, "
+                "and the current catalog proves this snapshot's dump "
+                "was already restored outside the latest record's "
+                "database evidence. Reconcile the current target state "
+                "by hand before any fresh database execute; do not "
+                "re-run the restore blindly."
+            )
+    unresolved_database_stop = False
+    carried_database_current = execute_payload.get("database")
+    # Genuinely carried evidence is still the seeded payload object (or
+    # the abort-preserve restoration of the carried payload) after the
+    # loop; a dispatched attempt replaces it with a fresh payload.
+    database_genuinely_carried = carried_database_current is not None and any(
+        carried_database_current is candidate
+        for candidate in (seeded_database_payload, carried_database_payload)
+        if isinstance(candidate, dict)
+    )
+    database_resume_requested = resume and (
+        database or not (database or media or env_vars)
+    )
+    if (
+        database_resume_requested
+        and database_genuinely_carried
+        and not stale_database_stop
+        and isinstance(carried_database_current, dict)
+        and str(carried_database_current.get("status") or "").strip()
+        == "manual_required"
+        and carried_database_current.get("do_not_rerun") is True
+    ):
+        # Current (not stale) do-not-rerun evidence is never dispatched
+        # on resume, but its database outcome is still unresolved: a
+        # database resume or bare resume that does no database work
+        # must not read as success while that outcome is outstanding.
+        # A media-only resume does not request the database surface and
+        # keeps its ordinary follow-up reporting.
+        unresolved_database_stop = True
+        execute_payload["status"] = "partial"
+        if _dr_report._do_not_rerun_replacement_proved(carried_database_current):
+            execute_payload["manual_reconciliation"] = (
+                "The database surface was not run in this execution "
+                "because its latest record carries do-not-rerun "
+                "evidence from a restore that already replaced the "
+                "target. Reconcile the current target state by hand "
+                "before any fresh database execute; do not re-run the "
+                "restore blindly."
+            )
+        else:
+            execute_payload["manual_reconciliation"] = (
+                "The database surface was not run in this execution "
+                "because its latest record carries unresolved do-not-rerun "
+                "evidence: the restore outcome is unconfirmed and may "
+                "already have replaced the target. Reconcile the current "
+                "target state by hand before any fresh database execute; "
+                "do not re-run the restore blindly."
+            )
+    if (
+        database_evidence_carried or unresolved_database_stop
+    ) and latest_execute_record is not None:
+        # This run republishes the carried database surface without new
+        # database evidence.  Stamp it with the original receipt's
+        # recorded time so the stale-receipt guard compares the dump's
+        # restored_at against the evidence age, not this append's time.
+        carried_database = execute_payload.get("database")
+        evidence_recorded_at = latest_execute_record.get("recorded_at")
+        if (
+            isinstance(carried_database, dict)
+            and isinstance(evidence_recorded_at, str)
+            and evidence_recorded_at.strip()
+        ):
+            # Preserve-first: a second carry must keep the original
+            # evidence time already stamped on the surface, never the
+            # fresher append time of the receipt that carried it here.
+            carried_database.setdefault("_evidence_recorded_at", evidence_recorded_at)
     # The media surface reports its effective destination verbatim; the
     # receipt stores only the normalized nonsecret proof, in both the
     # surface payload and the top-level destination field.
@@ -616,19 +949,38 @@ def execute(
             status=execute_payload["status"],
             payload=execute_payload,
         )
+    except KeyboardInterrupt:
+        # A second interruption while recording leaves storage
+        # unconfirmed; the aggregate below is still echoed so completed
+        # or uncertain effects stay visible instead of vanishing with
+        # the interrupt.
+        record_error = (
+            "Interrupted while recording the verification receipt; "
+            "whether it was stored is unconfirmed."
+        )
+        record_unconfirmed = True
+        execute_payload["verification_record_error"] = record_error
+        execute_payload["verification_record_unconfirmed"] = True
+    except UnicodeDecodeError:
+        # Undecodable bridge output is withheld whole: storage stays
+        # unconfirmed and the aggregate below still prints with its
+        # manual stop instead of escaping with no output at all.
+        record_error = "verification response could not be decoded"
+        record_unconfirmed = True
+        execute_payload["verification_record_error"] = record_error
+        execute_payload["verification_record_unconfirmed"] = True
     except (click.ClickException, OSError) as exc:
-        if not surface_failure:
-            raise
-        # The primary surface refusal is already recorded in the payload
-        # (for example a present-but-unlinked snapshot another restore
-        # rewound, whose verification append refuses for the same
-        # reason).  Echo the payload below so that refusal and its
-        # manual next step stay visible instead of being masked by the
-        # record failure.  Only the classified unlinked-snapshot
-        # refusal proves nothing was stored; any other failure (a
-        # publication error after the local write, or a transport
-        # launch error whose request may never have arrived) leaves
-        # storage unconfirmed and is signalled as such.
+        # The aggregate is echoed below in every case: a completed
+        # database replacement whose receipt append fails must stay
+        # visible (with its surfaces and manual next step) instead of
+        # being masked by the record failure, and a surface refusal
+        # already recorded in the payload (for example a
+        # present-but-unlinked snapshot whose verification append
+        # refuses for the same reason) likewise.  Only the classified
+        # unlinked-snapshot refusal proves nothing was stored; any
+        # other failure (a publication error after the local write, or
+        # a transport launch error whose request may never have
+        # arrived) leaves storage unconfirmed and is signalled as such.
         # Proved non-storage is only the identifiable pre-write refusals
         # (verification append, restore admission, rollback pin), whose
         # authored messages lead the classified bridge frame.  Incidental
@@ -660,6 +1012,69 @@ def execute(
         execute_payload["verification_record_error"] = record_error
         if record_unconfirmed:
             execute_payload["verification_record_unconfirmed"] = True
+    if record_error:
+        # A receipt that was not (provably) stored is never a completed
+        # aggregate, whatever the surfaces did: the printed payload must
+        # not claim a completion no record proves.
+        execute_payload["status"] = "partial"
+    database_surface = execute_payload.get("database")
+    if (
+        record_error
+        and isinstance(database_surface, dict)
+        and (
+            str(database_surface.get("status") or "").strip() == "completed"
+            or database_surface.get("do_not_rerun") is True
+        )
+    ):
+        # The replacement already happened (or may have), so the missing
+        # receipt must never read as permission for a fresh execute:
+        # name the manual stop in the payload itself, where JSON readers
+        # see it, and in text output below.  Completed and uncertain
+        # effects keep different words: only a completed surface may be
+        # called completed.  A stale or unresolved no-dispatch stop
+        # already named its diagnosis above; retain it and let the
+        # verification_record_error fields report the publication
+        # failure separately instead of overwriting the stop.
+        if stale_database_stop or unresolved_database_stop:
+            pass
+        elif str(database_surface.get("status") or "").strip() == "completed" and (
+            isinstance(database_surface.get("warnings"), list)
+            and any(
+                isinstance(warning, dict)
+                and warning.get("code") == "restore_post_replacement_failed"
+                for warning in database_surface["warnings"]
+            )
+        ):
+            execute_payload["manual_reconciliation"] = (
+                "The database restore already replaced the target "
+                "before the verification record failed, but the "
+                "restore did not finalize. Keep deployment blocked and "
+                "reconcile the current target state by hand before any "
+                "fresh execute; do not re-run the restore blindly."
+            )
+        elif str(database_surface.get("status") or "").strip() == "completed":
+            execute_payload["manual_reconciliation"] = (
+                "The database restore already completed before the "
+                "verification record failed. Keep deployment blocked and "
+                "reconcile the current target state by hand before any "
+                "fresh execute; do not re-run the restore blindly."
+            )
+        elif _dr_report._do_not_rerun_replacement_proved(database_surface):
+            execute_payload["manual_reconciliation"] = (
+                "The database restore already replaced the target "
+                "before the verification record failed. Keep deployment "
+                "blocked and reconcile the current target state by hand "
+                "before any fresh execute; do not re-run the restore "
+                "blindly."
+            )
+        else:
+            execute_payload["manual_reconciliation"] = (
+                "The database restore may already have completed before "
+                "the verification record failed; treat its effects as "
+                "uncertain. Keep deployment blocked and reconcile the "
+                "current target state by hand before any fresh execute; "
+                "do not re-run the restore blindly."
+            )
     media_historical = _dr_output._media_guidance_is_historical(
         resume=resume,
         selected_surfaces=selected_surfaces,
@@ -682,7 +1097,15 @@ def execute(
                 )
             else:
                 click.echo(f"Verification record was not stored: {record_error}")
-    if surface_failure:
+        manual_reconciliation = execute_payload.get("manual_reconciliation")
+        if isinstance(manual_reconciliation, str) and manual_reconciliation:
+            click.echo(manual_reconciliation)
+    if (
+        surface_failure
+        or record_error
+        or stale_database_stop
+        or unresolved_database_stop
+    ):
         raise click.exceptions.Exit(1)
 
 
