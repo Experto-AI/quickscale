@@ -387,7 +387,10 @@ def _embed_modules_for_apply(
 
     # Persist successful partial embeds (explicit no-rollback contract).  A
     # checkpoint-commit failure keeps the modules whose checkpoints landed and
-    # the verified provenance collected before the stop.
+    # the verified provenance collected before the stop.  Only verified embed
+    # references are recorded: previous options stay until a later wiring
+    # step succeeds, so the next delta still computes the unapplied change
+    # once the operator removes only the failed request.
     if not _state._save_project_state(
         ctx.output_path,
         ctx.qs_config,
@@ -396,6 +399,7 @@ def _embed_modules_for_apply(
         ctx.delta,
         provenance_payloads=embed_result.provenance_payloads,
         verified_commit_shas=embed_result.verified_commit_shas,
+        preserve_existing_options=True,
     ):
         _finalize._print_apply_failure_summary(
             failed_step=_FAILED_STEP["authoritative state persistence"],
