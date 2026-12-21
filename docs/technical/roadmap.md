@@ -248,7 +248,7 @@ Next ready work: none ready
 | 1 | QST63 | in progress in `quickscale-wt-track1` (dirty tree) | — | task + vintage + sealed Forms update fixtures | clean review in queue | — |
 | 2 | QST78 | in progress in `quickscale-wt-track2` (2 commits ahead) | QST47 checkpoint preserved on `archive/QST47-settings` | task + vintage and timed diff/staged controls | clean review in queue | — |
 | 3 | QST52 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + simulated Railway status matrix | clean review in queue | — |
-| 4 | QST64 | in progress in `quickscale-wt-track4` (1 commits ahead) | — | task + vintage + zone and negative declaration fixtures | clean review in queue | QST63, QST78 |
+| 4 | QST64 | no: QST63, QST78 | — | task + vintage + zone and negative declaration fixtures | clean review in queue | QST63, QST78 |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track until its commits are preserved on an archive branch and the track
