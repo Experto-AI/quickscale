@@ -245,7 +245,7 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST63 | in progress in `quickscale-wt-track1` (1 commits ahead) | no: user triage of the open findings | task + vintage + sealed Forms update fixtures | after a clean review of `e5befc712fd8a8a19f476e783900879d687bc0e5..HEAD`, serialized queue | — |
+| 1 | QST63 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: resume note `1404572d4b3f003751ea58f23273d5f9ee5f5b3e` | task + vintage + sealed Forms update fixtures | after a clean review of `e5befc712fd8a8a19f476e783900879d687bc0e5..HEAD`, serialized queue | — |
 | 2 | QST78 | in progress in `quickscale-wt-track2` (2 commits ahead) | QST47 checkpoint preserved on `archive/QST47-settings` | task + vintage and timed diff/staged controls | clean review in queue | — |
 | 3 | QST52 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + simulated Railway status matrix | clean review in queue | — |
 | 4 | QST64 | no: QST63, QST78 | — | task + vintage + zone and negative declaration fixtures | clean review in queue | QST63, QST78 |
@@ -370,8 +370,8 @@ policy. The default threat model in Rules applies throughout.
   **Dependencies** Independent.
   **Sizing** Remaining work (mixed-refusal guidance fix, wrapper comment, re-review of the checkpoint delta as one delivery) fits one Tier 2-full dispatch.
   **Gate** Task + vintage + sealed Forms update fixtures.
-  **Progress** Checkpoint `1404572d4b3f003751ea58f23273d5f9ee5f5b3e` on `wt-track1`, not merged, green: ownership suite 47 passed on the checkpoint tree (full change tier red only on the two pre-existing base failures recorded under Deferred: blog routable-slug AST mismatch and the social witness-replacement fixture). Two Adaptive cycles ended without a clean round; resumption awaits the recorded user triage of the open findings.
-  **Closure criteria** The combined Forms-and-lockstep refusal recovery must tell the operator to repair the host pin, then start a fresh update with the matching CLI for a newly published candidate, preserving the unpublished-reseal option and the do-not-edit-the-pulled-tree warning, asserted in the combined confirming test.
+  **Progress** Checkpoint `1404572d4b3f003751ea58f23273d5f9ee5f5b3e` on `wt-track1`, not merged, green: ownership suite 47 passed on the checkpoint tree (full change tier red only on the two pre-existing base failures recorded under Deferred: blog routable-slug AST mismatch and the social witness-replacement fixture). Two Adaptive cycles ended without a clean round. User triage (2026-12-21): keep both open findings as closure criteria for one further cycle.
+  **Closure criteria** (1) The combined Forms-and-lockstep refusal recovery must tell the operator to repair the host pin, then start a fresh update with the matching CLI for a newly published candidate, preserving the unpublished-reseal option and the do-not-edit-the-pulled-tree warning, asserted in the combined confirming test. (2) The confirmed-recorder wrapper comment must describe its fallback role without claiming the confirming gate filters seal-proven failures.
   **Resume** Read `git log -1 1404572d4b3f003751ea58f23273d5f9ee5f5b3e` first. The next delivery reviews `e5befc712fd8a8a19f476e783900879d687bc0e5..HEAD` as one delta, checkpoint included.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · guard 90
 
@@ -804,9 +804,6 @@ In this naming batch, durable-record changes are limited to the accepted table r
   social-missing-relation-savepoint step landed, because its synthetic social services
   content does not carry the new step's declared statements; materialize that step's
   declared content in the fixture. (found in QST49)
-- The module-update finalize confirmed-recorder wrapper comment still describes
-  gate filtering that confirming runs no longer use; reword it as fallback-only
-  when that file is next owned. (found in QST63)
 - Two DR orchestration identity tests fail inside the full database lane but pass alone on
   this tree and on the base. (found in QST56)
 - The generated-project ruff format and lint controls and the release smoke plan fail on the
