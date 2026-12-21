@@ -3914,8 +3914,8 @@ class TestBackupLifecycle:
         ):
             with pytest.raises(
                 BackupError,
-                match="Restore executed, but the backup artifact and snapshot metadata",
-            ):
+                match="checked artifact relink after the catalog rewind",
+            ) as caught:
                 restore_backup_artifact(
                     postgresql_backup_artifact,
                     confirmation=postgresql_backup_artifact.filename,
@@ -3923,6 +3923,10 @@ class TestBackupLifecycle:
                     allow_restore=True,
                     shell_runner=cast(ShellCommandRunner, fake_runner),
                 )
+            assert (
+                "Restore executed, but the backup artifact and snapshot metadata"
+                in str(caught.value.__cause__)
+            )
 
         assert runner_calls
         postgresql_backup_artifact.refresh_from_db()
@@ -3950,8 +3954,8 @@ class TestBackupLifecycle:
 
         with pytest.raises(
             BackupError,
-            match="does not contain the snapshot row 'snap-missing-after-restore'",
-        ):
+            match="checked artifact relink after the catalog rewind",
+        ) as caught:
             restore_backup_artifact(
                 postgresql_backup_artifact,
                 confirmation=postgresql_backup_artifact.filename,
@@ -3959,6 +3963,9 @@ class TestBackupLifecycle:
                 allow_restore=True,
                 shell_runner=cast(ShellCommandRunner, fake_runner),
             )
+        assert "does not contain the snapshot row 'snap-missing-after-restore'" in str(
+            caught.value.__cause__
+        )
 
     def test_restore_dry_run_materializes_private_remote_artifact_when_local_file_is_missing(
         self,

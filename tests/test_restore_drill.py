@@ -1762,6 +1762,111 @@ def test_forward_restore_migrates_under_privileged_role_then_checks_serving_role
     finally:
         runtime_connection.close()
 
+    linked_pk, linked_filename, linked_checksum = _snapshot_dump_link(
+        database_url, str(report["snapshot_id"])
+    )
+    assert linked_pk is not None
+    assert linked_filename == report["authoritative_dump"]["filename"]
+    assert linked_checksum == report["authoritative_dump"]["checksum_sha256"]
+
+    appended = _record_verification_via_adapter(
+        snapshot_id=str(report["snapshot_id"]),
+        environment=environment,
+        payload={
+            "status": "completed",
+            "snapshot_id": str(report["snapshot_id"]),
+            "route": "local-to-railway-develop",
+            "source": {
+                "environment": "local",
+                "service": None,
+                "railway_environment": None,
+                "endpoint": None,
+            },
+            "target": {
+                "environment": "railway-develop",
+                "service": "drill-target",
+                "railway_environment": "develop",
+                "endpoint": {
+                    "project_id": "drill-project",
+                    "service_id": "drill-service",
+                    "environment_id": "drill-environment",
+                },
+            },
+            "database": {"status": "completed"},
+            "media": {"status": "skipped"},
+            "env_vars": {"status": "skipped"},
+        },
+    )
+    assert appended.returncode == 0, appended.stdout + appended.stderr
+    verification_report = json.loads(appended.stdout)
+    verification_payload = verification_report["sidecar_payloads"][
+        "promotion-verification.json"
+    ]
+    assert len(verification_payload["reports"]) == 1
+    assert verification_payload["reports"][0]["phase"] == "execute"
+
+    # The stored receipt is identity-valid for a reachable routed CLI
+    # context (explicit target service/environment selectors plus the
+    # resolved endpoint identity): proving it here is what lets a later
+    # resume skip the completed replacement without re-dispatching it.
+    from unittest.mock import patch as _mock_patch
+
+    from quickscale_cli.commands import _dr_context as cli_dr_context
+    from quickscale_cli.commands import _dr_report as cli_dr_report
+    from quickscale_cli.commands import dr_commands as cli_dr_commands
+    from quickscale_core.utils.project_identity import ProjectIdentity
+
+    latest_record = verification_payload["reports"][0]
+    routed_context = cli_dr_context.DisasterRecoveryContext(
+        route=cli_dr_context._DR_ROUTES["local-to-railway-develop"],
+        identity=ProjectIdentity(slug="drill", package="drill"),
+        source_service=None,
+        target_service="drill-target",
+        source_railway_environment=None,
+        target_railway_environment="develop",
+        source_runtime_variables={},
+        target_runtime_variables={},
+        source_endpoint=None,
+        target_endpoint={
+            "project_id": "drill-project",
+            "service_id": "drill-service",
+            "environment_id": "drill-environment",
+        },
+    )
+    cli_dr_report._require_execute_record_identity(
+        routed_context,
+        latest_record,
+        snapshot_id=str(report["snapshot_id"]),
+    )
+    assert (
+        cli_dr_report._resolve_execute_surface_selection(
+            latest_execute_record=latest_record,
+            database=False,
+            media=False,
+            env_vars=False,
+            resume=True,
+        )
+        == ()
+    )
+    resume_payload = cli_dr_report._latest_execute_surface_payloads(latest_record)
+    with _mock_patch.object(
+        cli_dr_commands,
+        "_execute_one_surface",
+        side_effect=AssertionError("database replacement dispatched on resume"),
+    ):
+        dispatch_failure = cli_dr_commands._execute_selected_surfaces(
+            routed_context,
+            snapshot_id=str(report["snapshot_id"]),
+            snapshot_report={},
+            selected_surfaces=("database",),
+            latest_execute_record=latest_record,
+            env_sync_plan={},
+            resume=True,
+            execute_payload=dict(resume_payload),
+            source_lost_confirmation=None,
+        )
+    assert dispatch_failure is False
+
     serving_check = _run_django(
         [
             "shell",
@@ -1779,6 +1884,582 @@ def test_forward_restore_migrates_under_privileged_role_then_checks_serving_role
     )
     assert serving_check.returncode == 0, serving_check.stdout + serving_check.stderr
     assert f"QS_RUNTIME_ROLE={runtime_role}|False|False" in serving_check.stdout
+
+
+def _record_verification_via_adapter(
+    *,
+    snapshot_id: str,
+    environment: dict[str, str],
+    payload: dict[str, Any],
+    status: str = "completed",
+) -> subprocess.CompletedProcess[str]:
+    return _run_django(
+        [
+            "quickscale_backups_dr_adapter_call",
+            "record_verification",
+            "--args-json",
+            json.dumps(
+                {
+                    "snapshot_id": snapshot_id,
+                    "route": "local-to-railway-develop",
+                    "phase": "execute",
+                    "status": status,
+                    "payload": payload,
+                }
+            ),
+        ],
+        environment=environment,
+    )
+
+
+def _snapshot_dump_link(
+    database_url: str, snapshot_id: str
+) -> tuple[int | None, str | None, str | None]:
+    """Return (dump pk, filename, checksum) for one restored snapshot row."""
+    connection = psycopg2.connect(database_url)
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT s.authoritative_dump_id, a.filename, a.checksum_sha256 "
+                "FROM quickscale_backups_backupsnapshot s "
+                "LEFT JOIN quickscale_backups_backupartifact a "
+                "ON a.id = s.authoritative_dump_id "
+                "WHERE s.snapshot_id = %s",
+                (snapshot_id,),
+            )
+            row = cursor.fetchone()
+            assert row is not None
+            return row[0], row[1], row[2]
+    finally:
+        connection.close()
+
+
+_FAIL_RELINK_SITECUSTOMIZE = """\
+import os
+
+if os.environ.get("_QS_DRILL_FAIL_RELINK"):
+    from quickscale_core.dr_engine import _restore
+    from quickscale_core.dr_engine._errors import BackupError
+
+    def _fail_relink(*_args: object, **_kwargs: object) -> None:
+        raise BackupError("simulated checked relink failure")
+
+    _restore._persist_restore_artifact_metadata = _fail_relink
+"""
+
+
+def _with_fail_relink_site(
+    environment: dict[str, str], tmp_path: Path
+) -> dict[str, str]:
+    directory = tmp_path / "fail-relink-site"
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "sitecustomize.py").write_text(
+        _FAIL_RELINK_SITECUSTOMIZE, encoding="utf-8"
+    )
+    child = dict(environment)
+    python_paths = [str(directory)]
+    if child.get("PYTHONPATH"):
+        python_paths.append(child["PYTHONPATH"])
+    child["PYTHONPATH"] = os.pathsep.join(python_paths)
+    child["_QS_DRILL_FAIL_RELINK"] = "1"
+    return child
+
+
+def test_routed_restore_relink_failure_reports_completed_and_stops_for_reconciliation(
+    drill_environment: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    """A failed checked relink after replacement is completed-with-warning evidence.
+
+    The routed adapter restore replaces the database, then the injected
+    relink failure must surface as a completed restore carrying
+    ``restore_relink_failed`` (never a retryable failure): the captured
+    data is back, the snapshot stays present but unlinked, the
+    verification append refuses with manual-reconciliation guidance,
+    and a repeat execute refuses instead of blindly replacing again.
+    """
+    environment = drill_environment["environment"]
+    database_url = drill_environment["database_url"]
+
+    created = _run_django(
+        ["quickscale_backups_create", "--json"], environment=environment
+    )
+    report = _read_snapshot_report(created)
+    snapshot_id = str(report["snapshot_id"])
+    _seed_project_note(database_url, title="post-capture note")
+    pinned = _run_django(
+        [
+            "quickscale_backups_pin",
+            snapshot_id,
+            "--hours",
+            "24",
+            "--reason",
+            "relink drill rollback point",
+            "--json",
+        ],
+        environment=environment,
+    )
+    assert pinned.returncode == 0, pinned.stdout + pinned.stderr
+    assert json.loads(pinned.stdout)["rollback_pin"]["active"] is True
+
+    restored = _execute_database_restore_via_adapter(
+        report,
+        environment=_with_fail_relink_site(environment, tmp_path),
+    )
+
+    assert restored.returncode == 0, restored.stdout + restored.stderr
+    payload = json.loads(restored.stdout)
+    assert payload["status"] == "completed"
+    warning_codes = [warning["code"] for warning in payload["warnings"]]
+    assert "restore_relink_failed" in warning_codes
+    relink_warning = next(
+        warning
+        for warning in payload["warnings"]
+        if warning["code"] == "restore_relink_failed"
+    )
+    assert "Do not re-run the restore." in relink_warning["message"]
+    assert "quickscale_orgs_reconcile_restore" in relink_warning["message"]
+    assert _project_note_titles(database_url) == ["captured note"]
+    dump_pk, _filename, _checksum = _snapshot_dump_link(database_url, snapshot_id)
+    assert dump_pk is None
+    pin_connection = psycopg2.connect(database_url)
+    try:
+        with pin_connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT rollback_pin_expires_at IS NOT NULL "
+                "FROM quickscale_backups_backupsnapshot WHERE snapshot_id = %s",
+                (snapshot_id,),
+            )
+            assert cursor.fetchone()[0] is True
+    finally:
+        pin_connection.close()
+
+    append = _record_verification_via_adapter(
+        snapshot_id=snapshot_id,
+        environment=environment,
+        payload={"status": "completed"},
+    )
+    assert append.returncode != 0
+    append_output = append.stdout + append.stderr
+    assert "does not have an authoritative dump" in append_output or (
+        "has not produced a database dump yet" in append_output
+    )
+    assert "quickscale_orgs_reconcile_restore" in append_output
+
+    repeated = _execute_database_restore_via_adapter(report, environment=environment)
+    assert repeated.returncode != 0
+    assert _project_note_titles(database_url) == ["captured note"]
+
+
+_FAIL_CHECK_SITECUSTOMIZE = """\
+import os
+
+if os.environ.get("_QS_DRILL_FAIL_CHECK"):
+    from quickscale_core.dr_engine import adapter as _adapter
+    from quickscale_core.dr_engine.primitives import BackupStageError
+
+    def _fail_check(*_args: object, **_kwargs: object) -> str:
+        raise BackupStageError("simulated post-restore check failure")
+
+    _adapter._run_post_restore_check = _fail_check
+"""
+
+_PAUSE_RELINK_SITECUSTOMIZE = """\
+import os
+import time
+from pathlib import Path
+
+_marker = os.environ.get("_QS_DRILL_PAUSE_RELINK_MARKER", "")
+if _marker:
+    from quickscale_core.dr_engine import _restore
+
+    def _paused_persist(*_args: object, **_kwargs: object) -> None:
+        Path(_marker).write_text("paused", encoding="utf-8")
+        time.sleep(120)
+
+    _restore._persist_restore_artifact_metadata = _paused_persist
+"""
+
+
+def _with_sitecustomize_source(
+    environment: dict[str, str],
+    tmp_path: Path,
+    *,
+    tag: str,
+    source: str,
+    extra_env: dict[str, str],
+) -> dict[str, str]:
+    directory = tmp_path / f"sitecustomize-{tag}"
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "sitecustomize.py").write_text(source, encoding="utf-8")
+    child = dict(environment)
+    python_paths = [str(directory)]
+    if child.get("PYTHONPATH"):
+        python_paths.append(child["PYTHONPATH"])
+    child["PYTHONPATH"] = os.pathsep.join(python_paths)
+    child.update(extra_env)
+    return child
+
+
+def test_routed_restore_post_check_failure_keeps_completed_receipt(
+    drill_environment: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    """A failed post-restore check keeps the completed surface and receipt.
+
+    The replacement and relink complete, the injected system check
+    fails, and the routed payload stays completed with a
+    ``post_restore_check_failed`` warning; the verification append
+    then records exactly one readable completion.
+    """
+    environment = drill_environment["environment"]
+    database_url = drill_environment["database_url"]
+
+    created = _run_django(
+        ["quickscale_backups_create", "--json"], environment=environment
+    )
+    report = _read_snapshot_report(created)
+    _seed_project_note(database_url, title="post-capture note")
+
+    restored = _execute_database_restore_via_adapter(
+        report,
+        environment=_with_sitecustomize_source(
+            environment,
+            tmp_path,
+            tag="fail-check",
+            source=_FAIL_CHECK_SITECUSTOMIZE,
+            extra_env={"_QS_DRILL_FAIL_CHECK": "1"},
+        ),
+    )
+
+    assert restored.returncode == 0, restored.stdout + restored.stderr
+    payload = json.loads(restored.stdout)
+    assert payload["status"] == "completed"
+    assert "post_restore_check_failed" in [
+        warning["code"] for warning in payload["warnings"]
+    ]
+    assert _project_note_titles(database_url) == ["captured note"]
+    dump_pk, _filename, _checksum = _snapshot_dump_link(
+        database_url, str(report["snapshot_id"])
+    )
+    assert dump_pk is not None
+
+    # Assemble the execute receipt the CLI would store for this real
+    # adapter result: aggregate partial, database surface completed
+    # carrying the check warning.
+    execute_payload = {
+        "status": "partial",
+        "snapshot_id": str(report["snapshot_id"]),
+        "route": "local-to-railway-develop",
+        "source": {
+            "environment": "local",
+            "service": None,
+            "railway_environment": None,
+            "endpoint": None,
+        },
+        "target": {
+            "environment": "railway-develop",
+            "service": "drill-target",
+            "railway_environment": "develop",
+            "endpoint": {
+                "project_id": "drill-project",
+                "service_id": "drill-service",
+                "environment_id": "drill-environment",
+            },
+        },
+        "database": payload,
+        "media": {"status": "skipped"},
+        "env_vars": {"status": "skipped"},
+    }
+    appended = _record_verification_via_adapter(
+        snapshot_id=str(report["snapshot_id"]),
+        environment=environment,
+        payload=execute_payload,
+        status="partial",
+    )
+    assert appended.returncode == 0, appended.stdout + appended.stderr
+    verification_report = json.loads(appended.stdout)
+    verification_payload = verification_report["sidecar_payloads"][
+        "promotion-verification.json"
+    ]
+    assert len(verification_payload["reports"]) == 1
+    stored_record = verification_payload["reports"][0]
+    assert stored_record["status"] == "partial"
+    assert stored_record["payload"]["status"] == "partial"
+    stored_database = stored_record["payload"]["database"]
+    assert stored_database["status"] == "completed"
+    assert "post_restore_check_failed" in [
+        warning["code"] for warning in stored_database["warnings"]
+    ]
+
+    from quickscale_cli.commands import _dr_report as cli_dr_report
+
+    assert (
+        cli_dr_report._resolve_execute_surface_selection(
+            latest_execute_record=stored_record,
+            database=False,
+            media=False,
+            env_vars=False,
+            resume=True,
+        )
+        == ()
+    )
+
+
+_FAIL_APPEND_SITECUSTOMIZE = """\
+import os
+
+if os.environ.get("_QS_DRILL_FAIL_APPEND"):
+    from quickscale_core.dr_engine import _sidecar
+    from quickscale_core.dr_engine._errors import BackupError
+
+    def _fail_append(*_args: object, **_kwargs: object) -> None:
+        raise BackupError("simulated verification append failure")
+
+    _sidecar._persist_snapshot_sidecar_payload = _fail_append
+"""
+
+
+def test_routed_restore_append_failure_after_relink_leaves_stale_receipt(
+    drill_environment: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    """A failed append after a proved relink leaves only the stale receipt.
+
+    An earlier real receipt stands latest after the failing append;
+    the linked restored dump's timestamp proves that receipt predates
+    the replacement, so resume refuses it instead of replacing again.
+    """
+    environment = drill_environment["environment"]
+    database_url = drill_environment["database_url"]
+
+    created = _run_django(
+        ["quickscale_backups_create", "--json"], environment=environment
+    )
+    report = _read_snapshot_report(created)
+    snapshot_id = str(report["snapshot_id"])
+
+    prior = _record_verification_via_adapter(
+        snapshot_id=snapshot_id,
+        environment=environment,
+        payload={
+            "status": "failed",
+            "database": {"status": "failed", "error": "earlier attempt"},
+        },
+        status="failed",
+    )
+    assert prior.returncode == 0, prior.stdout + prior.stderr
+
+    restored = _execute_database_restore_via_adapter(report, environment=environment)
+    assert restored.returncode == 0, restored.stdout + restored.stderr
+    dump_pk, _filename, _checksum = _snapshot_dump_link(database_url, snapshot_id)
+    assert dump_pk is not None
+
+    failed_append = _record_verification_via_adapter(
+        snapshot_id=snapshot_id,
+        environment=_with_sitecustomize_source(
+            environment,
+            tmp_path,
+            tag="fail-append",
+            source=_FAIL_APPEND_SITECUSTOMIZE,
+            extra_env={"_QS_DRILL_FAIL_APPEND": "1"},
+        ),
+        payload={"status": "completed"},
+    )
+    assert failed_append.returncode != 0
+
+    fetched = _run_django(
+        [
+            "quickscale_backups_dr_adapter_call",
+            "fetch_snapshot_report",
+            "--args-json",
+            json.dumps(
+                {
+                    "snapshot_id": snapshot_id,
+                    "sidecar_payloads": ["promotion-verification.json"],
+                }
+            ),
+        ],
+        environment=environment,
+    )
+    assert fetched.returncode == 0, fetched.stdout + fetched.stderr
+    fresh_report = json.loads(fetched.stdout)
+    verification_payload = fresh_report["sidecar_payloads"][
+        "promotion-verification.json"
+    ]
+    assert len(verification_payload["reports"]) == 1
+
+    from quickscale_cli.commands import _dr_report as cli_dr_report
+
+    latest_record = cli_dr_report._latest_route_phase_record(
+        fresh_report,
+        route="local-to-railway-develop",
+        phase="execute",
+    )
+    assert latest_record is not None
+    assert cli_dr_report._stale_database_receipt(latest_record, fresh_report) is True
+
+
+def test_routed_restore_killed_at_relink_stops_for_reconciliation(
+    drill_environment: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    """Killing the routed restore after replacement leaves manual evidence.
+
+    The child is paused inside the checked relink (after pg_restore
+    and replay finalization), then killed: the captured data is back,
+    the snapshot stays present but unlinked, the verification append
+    refuses with reconciliation guidance, and a repeat execute refuses
+    instead of replacing again.
+    """
+    environment = drill_environment["environment"]
+    database_url = drill_environment["database_url"]
+    marker = tmp_path / "relink-paused.marker"
+    pause_environment = _with_sitecustomize_source(
+        environment,
+        tmp_path,
+        tag="pause-relink",
+        source=_PAUSE_RELINK_SITECUSTOMIZE,
+        extra_env={"_QS_DRILL_PAUSE_RELINK_MARKER": str(marker)},
+    )
+
+    created = _run_django(
+        ["quickscale_backups_create", "--json"], environment=environment
+    )
+    report = _read_snapshot_report(created)
+    snapshot_id = str(report["snapshot_id"])
+    _seed_project_note(database_url, title="post-capture note")
+
+    process = subprocess.Popen(  # noqa: S603 - fixed argv list in a test
+        [
+            sys.executable,
+            "-m",
+            "django",
+            "quickscale_backups_dr_adapter_call",
+            "execute_database_restore",
+            "--args-json",
+            json.dumps({"snapshot_report": report}),
+        ],
+        cwd=_MODULE_ROOT,
+        env=pause_environment,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        deadline = time.monotonic() + 120
+        while not marker.exists():
+            if process.poll() is not None:
+                stdout, stderr = process.communicate()
+                raise AssertionError(
+                    "restore exited before the relink pause: "
+                    f"rc={process.returncode} {stdout} {stderr}"
+                )
+            if time.monotonic() >= deadline:
+                raise AssertionError("restore never reached the relink pause")
+            time.sleep(0.1)
+        process.kill()
+        process.wait(timeout=30)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=30)
+
+    assert _project_note_titles(database_url) == ["captured note"]
+    dump_pk, _filename, _checksum = _snapshot_dump_link(database_url, snapshot_id)
+    assert dump_pk is None
+
+    append = _record_verification_via_adapter(
+        snapshot_id=snapshot_id,
+        environment=environment,
+        payload={"status": "completed"},
+    )
+    assert append.returncode != 0
+    append_output = append.stdout + append.stderr
+    assert "quickscale_orgs_reconcile_restore" in append_output
+
+    repeated = _execute_database_restore_via_adapter(report, environment=environment)
+    assert repeated.returncode != 0
+    assert _project_note_titles(database_url) == ["captured note"]
+
+
+def test_routed_restore_replays_recorded_purge_in_disposable_drill(
+    maintenance_drill_environment: dict[str, Any],
+) -> None:
+    """A routed restore re-applies a purge recorded after its recovery point.
+
+    The organization exists in the capture; purging it afterwards
+    records history only in the live catalog.  The routed adapter
+    restore rewinds to the capture (organization present again), then
+    purge replay removes it and finalizes the attempt evidence, and
+    one verification append records the completion.
+    """
+    environment = maintenance_drill_environment["environment"]
+    database_url = maintenance_drill_environment["database_url"]
+    privileged = _privileged_environment(environment)
+
+    seeded = _run_django(
+        [
+            "shell",
+            "-c",
+            "from quickscale_modules_orgs.models import Organization; "
+            "org = Organization.objects.create(name='Replay Org', slug='replay-org'); "
+            "print(org.pk)",
+        ],
+        environment=privileged,
+    )
+    assert seeded.returncode == 0, seeded.stdout + seeded.stderr
+    organization_id = seeded.stdout.strip().splitlines()[-1].strip()
+
+    report = _maintenance_capture(environment)
+
+    purged = _run_django(
+        [
+            "quickscale_orgs_purge_organization",
+            "--organization-id",
+            organization_id,
+            "--confirm",
+            organization_id,
+        ],
+        environment=privileged,
+    )
+    assert purged.returncode == 0, purged.stdout + purged.stderr
+
+    restored = _execute_database_restore_via_adapter(report, environment=environment)
+    assert restored.returncode == 0, restored.stdout + restored.stderr
+    payload = json.loads(restored.stdout)
+    assert payload["status"] == "completed"
+    assert _project_note_titles(database_url) == ["captured note"]
+
+    connection = psycopg2.connect(database_url)
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT count(*) FROM quickscale_orgs_organization WHERE id = %s",
+                (organization_id,),
+            )
+            assert int(cursor.fetchone()[0]) == 0
+            cursor.execute(
+                "SELECT count(*) FROM quickscale_orgs_organizationpurgehistory "
+                "WHERE organization_id = %s AND NOT replay_pending",
+                (organization_id,),
+            )
+            assert int(cursor.fetchone()[0]) == 1
+    finally:
+        connection.close()
+
+    assert "purge_history_reapplied" in [
+        warning["code"] for warning in payload["warnings"]
+    ]
+    evidence = _restore_evidence(database_url)
+    assert evidence["pending"] == 0
+
+    appended = _record_verification_via_adapter(
+        snapshot_id=str(report["snapshot_id"]),
+        environment=environment,
+        payload={"status": "completed"},
+    )
+    assert appended.returncode == 0, appended.stdout + appended.stderr
 
 
 def test_forward_restore_allows_an_empty_database_and_restores(
@@ -1900,7 +2581,7 @@ def test_forward_restore_refuses_a_target_only_migrated_table(
 def test_forward_restore_migration_failure_preserves_target_and_output(
     forward_restore_environment: dict[str, Any],
 ) -> None:
-    """A failing forward migration propagates its target and full output."""
+    """A failing forward migration reports completed-with-warning evidence."""
     environment = forward_restore_environment["environment"]
     database_url = forward_restore_environment["database_url"]
     database_name = forward_restore_environment["database"]
@@ -1914,12 +2595,19 @@ def test_forward_restore_migration_failure_preserves_target_and_output(
 
     failed = _execute_database_restore_via_adapter(report, environment=environment)
 
-    assert failed.returncode != 0
-    output = failed.stdout + failed.stderr
+    assert failed.returncode == 0, failed.stdout + failed.stderr
+    payload = json.loads(failed.stdout)
+    assert payload["status"] == "completed"
+    warning_messages = [warning["message"] for warning in payload["warnings"]]
+    assert "restore_post_replacement_failed" in [
+        warning["code"] for warning in payload["warnings"]
+    ]
+    output = "\n".join(warning_messages)
     assert "Post-restore forward migration failed" in output
     assert f"{parameters['host']}:{parameters['port']}/{database_name}" in output
     assert "raw diagnostics are withheld" in output
     assert "forward migration exploded" not in output
+    assert "forward migration exploded" not in failed.stdout + failed.stderr
     assert _table_exists(database_url, "projectapp_projectnote") is True
     assert (
         _migration_recorded(database_url, "projectapp", "0002_projectnote_body")
