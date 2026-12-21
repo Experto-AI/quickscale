@@ -230,12 +230,12 @@ Track 1: — ► QST63 → QST65 … QST71 ► QST72
 Track 2: — ► QST47 → QST58 … QST60 ► QST74
 Track 3: — ► QST51 → QST52 ► QST73
 Track 4: — ► QST62 → QST64 … QST19 ► QST29
-Next ready work: none ready
+Next ready work: QST63 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST63 | in progress in `quickscale-wt-track1` (dirty tree) | — | task + vintage + sealed Forms update fixtures | clean review in queue | — |
+| 1 | QST63 | yes: no open dependency | — | task + vintage + sealed Forms update fixtures | clean review in queue | — |
 | 2 | QST47 | in progress in `quickscale-wt-track2` (dirty tree) | yes: resume note 1fac314f3010eac05d50eeb8640caa0f08fbd76e | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | — |
 | 3 | QST51 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + apply fault injection | clean review in queue | — |
 | 4 | QST62 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | — |
