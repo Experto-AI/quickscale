@@ -239,15 +239,15 @@ Track 1: — ► QST63 → QST80 … QST71 ► QST72
 Track 2: — ► QST78 → QST47 … QST59 ► QST74
 Track 3: — ► QST52 → QST79 … QST67 ► QST73
 Track 4: — ► QST77 → QST64 … QST76 ► QST29
-Next ready work: QST78 (Track 2), QST77 (Track 4)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST63 | in progress in `quickscale-wt-track1` (dirty tree) | — | task + vintage + sealed Forms update fixtures | clean review in queue | — |
-| 2 | QST78 | yes: no open dependency | QST47 checkpoint preserved on `archive/QST47-settings` | task + vintage and timed diff/staged controls | clean review in queue | — |
+| 2 | QST78 | in progress in `quickscale-wt-track2` (dirty tree) | QST47 checkpoint preserved on `archive/QST47-settings` | task + vintage and timed diff/staged controls | clean review in queue | — |
 | 3 | QST52 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + simulated Railway status matrix | clean review in queue | — |
-| 4 | QST77 | yes: no open dependency | — | roadmap controls and approved Plan block | clean review in queue | — |
+| 4 | QST77 | in progress in `quickscale-wt-track4` (dirty tree) | — | roadmap controls and approved Plan block | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track until its commits are preserved on an archive branch and the track
