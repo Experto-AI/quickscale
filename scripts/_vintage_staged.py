@@ -13,11 +13,8 @@ from __future__ import annotations
 
 import os
 import subprocess
+from pathlib import Path
 
-from _vintage_adoption import (
-    _index_declares_runtime_adoption,
-    _runtime_adoption_introduction,
-)
 from _vintage_classes import (
     _step_class_violations,
     region_changes_confined,
@@ -44,39 +41,64 @@ from _vintage_git import (
     _git_bytes,
     _path_exists_at,
     _path_exists_in_index,
+    _resolve_commit,
     _staged_paths,
 )
 from _vintage_identity import (
+    STEP_IDENTITY_FIELD,
     _staged_identity_checked,
     _staged_identity_violations,
 )
 from _vintage_manifest import (
+    DIRECT_UPGRADE_FLOOR_FIELD,
+    RUNTIME_ADOPTION_FIELD,
+    RUNTIME_WATCH_FIELD,
+    STEP_CLASSES_FIELD,
     Violation,
+    _declaration_exists_at,
+    _declaration_field_at,
+    _effective_floor,
+    _eligible_step_ids,
+    _ever_step_ids,
     _foreign_declared_step_ids,
-    _historical_step_ids,
+    _index_declaration_value,
     _index_declared_module_ids,
     _index_declared_step_bodies,
     _index_declared_step_ids,
+    _index_declares_field,
     _index_new_declaration_step_ids,
-    _introduction_commit,
     _is_module_manifest_path,
-    _runtime_watch_introduction,
     _source_reference_path,
-    _step_class_introduction,
+    _sweep_start,
 )
 from _vintage_module_runtime import (
     _module_runtime_contract_paths,
     _runtime_beyond_prose,
 )
 from _vintage_module_vintages import (
-    _historical_module_ids,
+    _ever_module_map,
     _index_manifest_modules,
     _index_manifest_paths,
     _index_module_vintages,
     _module_vintages_violations,
+    _published_module_violations,
     _tree_module_vintages_at,
     _tree_release_modules_at,
 )
+
+
+def _eligible_index_ids(revisions: tuple[str, ...] = ("HEAD",)) -> set[str]:
+    """Return staged step ids eligible to credit a staged contract change."""
+    version = _file_in_index("VERSION").strip() or None
+    resolved = tuple(_resolve_commit(revision) for revision in revisions)
+    return _eligible_step_ids(
+        _index_declared_step_bodies(),
+        version=version,
+        floor=_index_declaration_value(DIRECT_UPGRADE_FLOOR_FIELD),
+        present_stems={Path(path).stem for path in _declaration_paths_in_index()},
+        head_rev=resolved if len(resolved) > 1 else resolved[0],
+        exact_tag=False,
+    )
 
 
 def _staged_merge_contract_violations(
@@ -94,8 +116,12 @@ def _staged_merge_contract_violations(
                 reason="the declaration is absent from the merge resolution",
             )
         ]
-    historical = _historical_step_ids("HEAD") | _historical_step_ids(merge_head_sha)
-    if not _index_declared_step_ids() - historical:
+    historical = _ever_step_ids("HEAD", _sweep_start("HEAD", "HEAD")) | _ever_step_ids(
+        merge_head_sha, _sweep_start(merge_head_sha, merge_head_sha)
+    )
+    if not (
+        (_index_declared_step_ids() - historical) & _eligible_index_ids(("HEAD", merge_head_sha))
+    ):
         return [
             Violation(
                 "index",
@@ -116,8 +142,9 @@ def _staged_collision_violation(
     historical = set()
     foreign = set(_index_declared_module_ids())
     for revision in revisions:
-        historical |= _historical_step_ids(revision)
-        foreign |= set(_foreign_declared_step_ids(revision, DECLARATION_PATH))
+        start = _sweep_start(revision, revision)
+        historical |= _ever_step_ids(revision, start)
+        foreign |= set(_foreign_declared_step_ids(revision, DECLARATION_PATH, start))
     if (_index_declared_step_ids() - historical) & foreign:
         return Violation(
             "index",
@@ -149,13 +176,17 @@ def _staged_manifest_resolution_violations(
     def historical_for(module: str) -> set[str]:
         ids: set[str] = set()
         for revision in revisions:
-            ids |= _historical_module_ids(revision, module)
+            ids |= _ever_module_map(revision, _sweep_start(revision, revision)).get(
+                module, frozenset()
+            )
         return ids
 
     def foreign_for(module: str) -> frozenset[str]:
         foreign = index_step_ids | _index_declared_module_ids(exclude_module=module)
         for revision in revisions:
-            foreign |= _foreign_declared_step_ids(revision, _source_reference_path(module))
+            foreign |= _foreign_declared_step_ids(
+                revision, _source_reference_path(module), _sweep_start(revision, revision)
+            )
         return foreign
 
     try:
@@ -171,7 +202,7 @@ def _staged_manifest_resolution_violations(
     if is_merge:
         index_paths = _index_manifest_paths() + _declaration_paths_in_index() + (DECLARATION_PATH,)
         changed_paths = tuple(dict.fromkeys((*resolution_paths, *index_paths)))
-    return _module_vintages_violations(
+    violations = _module_vintages_violations(
         parent_maps=[_tree_module_vintages_at(revision) for revision in revisions],
         current_map=current_map,
         changed_paths=changed_paths,
@@ -186,6 +217,18 @@ def _staged_manifest_resolution_violations(
         if revisions
         else set(),
     )
+    violations.extend(
+        _published_module_violations(
+            "index",
+            "staged changes",
+            current_map,
+            _index_manifest_modules(),
+            floor=_effective_floor("HEAD"),
+            identity_since=_index_declaration_value(STEP_IDENTITY_FIELD),
+            head_rev=revisions,
+        )
+    )
+    return violations
 
 
 def _staged_class_violations(
@@ -205,7 +248,10 @@ def _staged_class_violations(
         commit="index",
         subject="staged changes",
         steps=_index_declared_step_bodies(),
-        new_ids=_index_new_declaration_step_ids(revisions),
+        new_ids=_index_new_declaration_step_ids(
+            revisions, tuple(_sweep_start(revision, revision) for revision in revisions)
+        )
+        & _eligible_index_ids(revisions),
         template_paths=template_paths,
         runtime_paths=runtime_paths,
         mapping_changed=False,
@@ -264,6 +310,7 @@ def _staged_contract_paths(
 def _staged_contract_path_violations(
     contract_paths: tuple[str, ...],
     paths: tuple[str, ...],
+    revisions: tuple[str, ...] = ("HEAD",),
 ) -> list[Violation]:
     """Return the staged contract-path violations for an ordinary change."""
     if not contract_paths:
@@ -278,7 +325,8 @@ def _staged_contract_path_violations(
                     reason="the declaration is staged for deletion",
                 )
             ]
-        if not _index_declared_step_ids() - _historical_step_ids("HEAD"):
+        _new = _index_declared_step_ids() - _ever_step_ids("HEAD", _sweep_start("HEAD", "HEAD"))
+        if not (_new & _eligible_index_ids(revisions)):
             return [
                 Violation(
                     "index",
@@ -364,7 +412,7 @@ def _staged_ordinary_violations(
         runtime_adoption_checked,
     )
     contract_paths = template_paths + runtime_paths + module_runtime_paths
-    violations.extend(_staged_contract_path_violations(contract_paths, paths))
+    violations.extend(_staged_contract_path_violations(contract_paths, paths, revisions))
     collision = _staged_collision_violation(paths, revisions)
     if collision is not None:
         violations.append(collision)
@@ -393,18 +441,24 @@ def _staged_violation() -> tuple[Violation, ...]:
     )
     merge_head_sha = merge_head.stdout.strip() if merge_head.returncode == 0 else None
 
-    if _introduction_commit("HEAD") is None:
-        # The history predates the declaration; the rule does not apply yet.
+    if not _declaration_exists_at("HEAD"):
+        # The checkout predates the declaration; the rule does not apply yet.
         return ()
 
     paths = _staged_paths()
     revisions = ("HEAD", merge_head_sha) if merge_head_sha is not None else ("HEAD",)
-    runtime_watched = _runtime_watch_introduction("HEAD") is not None
-    runtime_adoption_checked = _index_declares_runtime_adoption() or any(
-        _runtime_adoption_introduction(revision) is not None for revision in revisions
+    runtime_watched = _declaration_field_at("HEAD", RUNTIME_WATCH_FIELD) or _index_declares_field(
+        RUNTIME_WATCH_FIELD
     )
-    step_classes_checked = _step_class_introduction("HEAD") is not None
-    step_identity_checked = _staged_identity_checked(revisions)
+    runtime_adoption_checked = _index_declares_field(RUNTIME_ADOPTION_FIELD) or any(
+        _declaration_field_at(revision, RUNTIME_ADOPTION_FIELD) for revision in revisions
+    )
+    step_classes_checked = _declaration_field_at(
+        "HEAD", STEP_CLASSES_FIELD
+    ) or _index_declares_field(STEP_CLASSES_FIELD)
+    step_identity_checked = _staged_identity_checked(revisions) or _index_declares_field(
+        STEP_IDENTITY_FIELD
+    )
 
     if merge_head_sha is not None:
         return tuple(

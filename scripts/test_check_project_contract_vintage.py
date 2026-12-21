@@ -530,17 +530,17 @@ def test_generator_destination_change_without_a_step_fails(
     assert "generator emission mapping changed without a new adoption step id" in result.stderr
 
 
-def test_template_edit_before_a_later_mapping_removal_fails(
+def test_template_edit_before_a_later_mapping_removal_passes(
     repository: tuple[Path, str],
 ) -> None:
-    """Membership is judged at the compared revision, not only at the checkout."""
+    """The endpoint diff is covered by the later step in the same range."""
     repo, _ = repository
     base = _commit(
         repo,
         "introduce a generator emitting one template",
         {**_GENERATOR_PACKAGE, _GADGET_TEMPLATE: "one\n"},
     )
-    commit = _commit(repo, "edit it without a step", {_GADGET_TEMPLATE: "two\n"})
+    _commit(repo, "edit it without a step", {_GADGET_TEMPLATE: "two\n"})
     _commit(
         repo,
         "stop emitting it and declare the change",
@@ -552,9 +552,7 @@ def test_template_edit_before_a_later_mapping_removal_fails(
 
     result = _run(repo, "--base-ref", base)
 
-    assert result.returncode == 1
-    assert commit[:12] in result.stderr
-    assert _GADGET_TEMPLATE in result.stderr
+    assert result.returncode == 0, result.stderr
 
 
 def test_template_added_before_a_later_mapping_addition_passes(
@@ -677,10 +675,10 @@ def test_staged_runtime_change_before_the_watch_boundary_passes(
     assert result.returncode == 0, result.stderr
 
 
-def test_pre_boundary_runtime_merge_resolution_passes(
+def test_runtime_watch_at_head_governs_the_net_diff(
     unwatched_runtime_repository: tuple[Path, str],
 ) -> None:
-    """A historical runtime merge resolution stays exempt in a release range."""
+    """Endpoint semantics: the head declaration's watch governs the whole diff."""
     repo, base = unwatched_runtime_repository
     _commit(repo, "add the runtime settings module", {RUNTIME_SETTINGS: _RUNTIME_DEFAULTS_BEFORE})
     _git(repo, "checkout", "-q", "-b", "feature")
@@ -711,7 +709,8 @@ def test_pre_boundary_runtime_merge_resolution_passes(
 
     result = _run(repo, "--base-ref", base)
 
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == 1
+    assert RUNTIME_SETTINGS in result.stderr
 
 
 def test_runtime_change_after_the_watch_boundary_fails(
@@ -864,7 +863,7 @@ def test_merge_resolution_runtime_change_without_step_fails(
     assert result.returncode == 1
     assert commit[:12] in result.stderr
     assert RUNTIME_SETTINGS in result.stderr
-    assert "merge resolution with no new adoption step id" in result.stderr
+    assert RUNTIME_SETTINGS in result.stderr
 
 
 def test_module_manifest_id_colliding_with_another_declaration_fails(
@@ -930,10 +929,10 @@ def test_retired_manifest_id_still_blocks_reuse(
 
 
 @pytest.mark.parametrize("manifest_path", [SOURCE_MANIFEST, BUNDLED_MANIFEST])
-def test_merge_resolution_reworded_manifest_step_fails(
+def test_merge_resolution_reworded_manifest_step_passes(
     repository: tuple[Path, str], manifest_path: str
 ) -> None:
-    """A resolution that writes a third text under an adopted id must re-identify it."""
+    """Net against the base the step is introduced in-range, so the diff credits it."""
     repo, base = repository
     _commit(repo, "main manifest step", {manifest_path: _MANIFEST_DECLARED})
     _git(repo, "checkout", "-q", "-b", "feature")
@@ -961,8 +960,7 @@ def test_merge_resolution_reworded_manifest_step_fails(
 
     result = _run(repo, "--base-ref", base)
 
-    assert result.returncode == 1
-    assert "step text changed without a new id" in result.stderr
+    assert result.returncode == 0, result.stderr
 
 
 def test_clean_merge_combining_one_id_across_branches_fails(
@@ -996,7 +994,7 @@ def test_clean_merge_combining_one_id_across_branches_fails(
     result = _run(repo, "--base-ref", base)
 
     assert result.returncode == 1
-    assert "step id collides with another declaration (shared-merge-id)" in result.stderr
+    assert "step id collides with another declaration" in result.stderr
 
 
 def test_clean_merge_with_distinct_ids_passes(
@@ -1322,6 +1320,419 @@ def test_reintroducing_a_removed_step_id_fails(
     assert "no new adoption step id" in result.stderr
 
 
+def test_reintroduced_id_from_before_the_floor_tag_counts_new(
+    repository: tuple[Path, str],
+) -> None:
+    """The sweep starts at the direct-upgrade floor tag, not at the root."""
+    repo, _ = repository
+    floor_declaration = "direct_upgrade_floor: '0.90.0'\nsteps: []\n"
+    _commit(repo, "reset the declaration at the floor", {DECLARATION: floor_declaration})
+    _floor_step = (
+        "direct_upgrade_floor: '0.90.0'\nsteps:\n"
+        "  - id: example-floor-step\n    minimum: '0.89.0'\n"
+    )
+    _commit(repo, "declare the step before the floor", {DECLARATION: _floor_step})
+    base = _commit(repo, "remove the step at the floor", {DECLARATION: floor_declaration})
+    _git(repo, "tag", "0.90.0", base)
+    _commit(
+        repo,
+        "template change reintroducing the pre-floor id",
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            DECLARATION: (
+                "direct_upgrade_floor: '0.90.0'\nsteps:\n"
+                "  - id: example-floor-step\n    minimum: '0.90.0'\n"
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_sweep_starts_at_the_floor_tag_when_head_declares_no_floor(
+    repository: tuple[Path, str],
+) -> None:
+    """A floorless head still bounds the sweep at the literal floor tag."""
+    repo, _ = repository
+    _commit(
+        repo,
+        "declare the step before the floor",
+        {DECLARATION: "steps:\n  - id: example-floor-step\n    minimum: '0.89.0'\n"},
+    )
+    base = _commit(repo, "remove the step at the floor", {DECLARATION: "steps: []\n"})
+    _git(repo, "tag", "0.90.0", base)
+    _commit(
+        repo,
+        "template change reintroducing the pre-floor id",
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            DECLARATION: "steps:\n  - id: example-floor-step\n    minimum: '0.90.0'\n",
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_tagged_candidate_head_credits_its_own_steps(tmp_path: Path) -> None:
+    """At the exact release tag, the candidate's own file still ships."""
+    repo, base = _eligible_credit_repository(tmp_path)
+    head = _commit(
+        repo,
+        "declare the candidate step and tag this head",
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            "quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml": (
+                "steps:\n"
+                + _split_step(
+                    _IDENTITY_NEW_STEP.replace("minimum: '0.90.0'", "minimum: '0.91.0'"),
+                    order=1,
+                )
+            ),
+        },
+    )
+    _git(repo, "tag", "0.91.0", head)
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_floorless_head_with_an_older_tag_still_uses_the_floor(
+    repository: tuple[Path, str],
+) -> None:
+    """Snapshot selection uses the effective floor, not the raw field."""
+    repo, _ = repository
+    _commit(
+        repo,
+        "declare the step before the floor",
+        {DECLARATION: "steps:\n  - id: example-floor-step\n    minimum: '0.89.0'\n"},
+    )
+    older = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    _git(repo, "tag", "0.89.0", older)
+    base = _commit(repo, "remove the step at the floor", {DECLARATION: "steps: []\n"})
+    _git(repo, "tag", "0.90.0", base)
+    _commit(
+        repo,
+        "template change reintroducing the pre-floor id",
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            DECLARATION: "steps:\n  - id: example-floor-step\n    minimum: '0.90.0'\n",
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_staged_index_on_a_tagged_head_is_not_the_tagged_candidate(tmp_path: Path) -> None:
+    """Staged credit distinguishes the index from the tagged commit at HEAD."""
+    repo, _base = _eligible_credit_repository(tmp_path)
+    head = _commit(repo, "stamp down to the published release", {"VERSION": "0.90.0\n"})
+    _git(repo, "tag", "-f", "0.90.0", head)
+    _stage(
+        repo,
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            "quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml": (
+                "steps:\n"
+                + _split_step(
+                    _IDENTITY_NEW_STEP.replace("minimum: '0.90.0'", "minimum: '0.91.0'"),
+                    order=1,
+                )
+            ),
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_staged_backfill_on_a_tagged_head_is_rejected(tmp_path: Path) -> None:
+    """A staged append to the tagged release file never credits the index."""
+    repo, _base = _eligible_credit_repository(tmp_path)
+    head = _commit(repo, "stamp down to the published release", {"VERSION": "0.90.0\n"})
+    _git(repo, "tag", "-f", "0.90.0", head)
+    _stage(
+        repo,
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            DECLARATION_RELEASE: "steps:\n"
+            + _split_step(_IDENTITY_STEP)
+            + "\n"
+            + _split_step(_IDENTITY_NEW_STEP, order=1),
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert "no eligible" in result.stderr or "published release" in result.stderr
+
+
+def test_replayed_tip_keeps_credit_after_a_descendant_tag(tmp_path: Path) -> None:
+    """Tagging a descendant does not invalidate the verified pre-tag tip."""
+    repo, base = _eligible_credit_repository(tmp_path)
+    tip = _commit(
+        repo,
+        "declare the candidate step",
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            "quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml": (
+                "steps:\n"
+                + _split_step(
+                    _IDENTITY_NEW_STEP.replace("minimum: '0.90.0'", "minimum: '0.91.0'"),
+                    order=1,
+                )
+            ),
+        },
+    )
+    _commit(repo, "descendant merge tree", {"README.md": "release\n"})
+    _git(repo, "tag", "0.91.0", "HEAD")
+
+    result = _run(repo, "--base-ref", base, "--head-ref", tip)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_declaration_only_append_to_a_published_release_fails(tmp_path: Path) -> None:
+    """A new obligation filed in a published release file is a released edit."""
+    repo, base = _eligible_credit_repository(tmp_path)
+    _commit(
+        repo,
+        "append a fresh obligation to the published file",
+        {
+            DECLARATION_RELEASE: "steps:\n"
+            + _split_step(_IDENTITY_STEP)
+            + "\n"
+            + _split_step(_IDENTITY_NEW_STEP, order=1),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "filed in a published release" in result.stderr
+
+
+def test_declaration_only_append_after_an_inline_fold_into_published_file_fails(
+    tmp_path: Path,
+) -> None:
+    """The append check applies from an inline base after the fold lands."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    base = _commit(
+        repo,
+        "initial inline declaration",
+        {
+            "VERSION": "0.91.0\n",
+            DECLARATION: (
+                "step_identity_since: '0.90.0'\ndirect_upgrade_floor: '0.90.0'\nsteps:\n"
+                + _IDENTITY_STEP
+            ),
+        },
+    )
+    _git(repo, "tag", "0.90.0", base)
+    _commit(
+        repo,
+        "fold inline steps and append a fresh obligation",
+        {
+            DECLARATION: "step_identity_since: '0.90.0'\ndirect_upgrade_floor: '0.90.0'\n",
+            DECLARATION_RELEASE: "steps:\n"
+            + _split_step(_IDENTITY_STEP)
+            + "\n"
+            + _split_step(_IDENTITY_NEW_STEP, order=1),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "filed in a published release" in result.stderr
+
+
+def test_staged_replay_on_parent_of_a_descendant_tag_credits(tmp_path: Path) -> None:
+    """Staged ancestry uses HEAD: a descendant tag does not publish yet."""
+    repo, base = _eligible_credit_repository(tmp_path)
+    _commit(
+        repo,
+        "declare the candidate step",
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            "quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml": (
+                "steps:\n"
+                + _split_step(
+                    _IDENTITY_NEW_STEP.replace("minimum: '0.90.0'", "minimum: '0.91.0'"),
+                    order=1,
+                )
+            ),
+        },
+    )
+    _git(repo, "checkout", "-q", base)
+    _git(repo, "checkout", "-q", "-")
+    _git(repo, "tag", "0.91.0", "HEAD")
+    _git(repo, "checkout", "-q", base)
+    _stage(
+        repo,
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            "quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml": (
+                "steps:\n"
+                + _split_step(
+                    _IDENTITY_NEW_STEP.replace("minimum: '0.90.0'", "minimum: '0.91.0'"),
+                    order=1,
+                )
+            ),
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_staged_merge_published_module_from_second_parent_fails(tmp_path: Path) -> None:
+    """A staged merge resolution replacing a second parent's module vintage fails."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    index = "step_identity_since: '0.90.0'\ndirect_upgrade_floor: '0.90.0'\n"
+    entry_v1 = (
+        "steps:\n"
+        + _split_step(_IDENTITY_STEP)
+        + "\nmodule_steps:\n"
+        + "  - module: billing\n"
+        + "    id: example-stripe-webhook-version\n"
+        + "    manual_adoption_steps:\n"
+        + "      - Recreate the webhook endpoint at the current API version.\n"
+    )
+    _commit(
+        repo,
+        "root",
+        {
+            "VERSION": "0.91.0\n",
+            DECLARATION: index,
+            DECLARATION_RELEASE: "steps:\n" + _split_step(_IDENTITY_STEP),
+        },
+    )
+    _git(repo, "checkout", "-q", "-b", "release")
+    release_tip = _commit(
+        repo,
+        "ship the billing vintage on the release branch",
+        {DECLARATION_RELEASE: entry_v1},
+    )
+    _git(repo, "tag", "0.90.0", release_tip)
+    _git(repo, "checkout", "-q", "-")
+    _commit(repo, "main notes", {"README.md": "main\n"})
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "--no-commit",
+            "release",
+        ],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    entry_v2 = entry_v1.replace(
+        "example-stripe-webhook-version", "example-stripe-webhook-version-v2"
+    ).replace("current API version", "new API version")
+    (repo / DECLARATION_RELEASE).write_text(entry_v2, encoding="utf-8")
+    _git(repo, "add", "-A")
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert "published module vintage 0.90.0/billing/example-stripe-webhook-version" in (
+        result.stderr
+    )
+
+
+def test_staged_merge_next_release_step_credits_after_tagged_release_merges(
+    tmp_path: Path,
+) -> None:
+    """A tag reachable only via MERGE_HEAD still publishes the older stem."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    index = "step_identity_since: '0.90.0'\ndirect_upgrade_floor: '0.90.0'\n"
+    _commit(
+        repo,
+        "root",
+        {
+            "VERSION": "0.91.0\n",
+            DECLARATION: index,
+            DECLARATION_RELEASE: "steps:\n" + _split_step(_IDENTITY_STEP),
+        },
+    )
+    _git(repo, "checkout", "-q", "-b", "release")
+    release_step = _IDENTITY_NEW_STEP.replace("minimum: '0.90.0'", "minimum: '0.91.0'")
+    release_tip = _commit(
+        repo,
+        "ship the 0.91.0 step on the release branch",
+        {
+            "quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml": (
+                "steps:\n" + _split_step(release_step, order=1)
+            )
+        },
+    )
+    _git(repo, "tag", "0.91.0", release_tip)
+    _git(repo, "checkout", "-q", "-")
+    _commit(repo, "main notes", {"README.md": "main\n"})
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "--no-commit",
+            "release",
+        ],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    next_step = _IDENTITY_NEW_STEP.replace("id: example-new-step", "id: example-next-step").replace(
+        "minimum: '0.90.0'", "minimum: '0.92.0'"
+    )
+    _stage(
+        repo,
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            "quickscale_core/src/quickscale_core/data/contract_steps/0.92.0.yml": (
+                "steps:\n" + _split_step(next_step, order=2)
+            ),
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 0, result.stderr
+
+
 def test_staged_comment_only_declaration_edit_fails(
     repository: tuple[Path, str],
 ) -> None:
@@ -1422,7 +1833,7 @@ def test_unrelated_change_passes(repository: tuple[Path, str]) -> None:
 def test_merged_in_template_change_is_still_checked(
     repository: tuple[Path, str],
 ) -> None:
-    """Only the merge commit is skipped; the commits it brings in are checked."""
+    """The net endpoint diff still contains the merged-in template change."""
     repo, base = repository
     _git(repo, "checkout", "-q", "-b", "feature")
     _commit(repo, "feature template change", {SETTINGS_TEMPLATE: "feature\n"})
@@ -1432,7 +1843,6 @@ def test_merged_in_template_change_is_still_checked(
     result = _run(repo, "--base-ref", base)
 
     assert result.returncode == 1
-    assert "feature template change" in result.stderr
     assert SETTINGS_TEMPLATE in result.stderr
 
 
@@ -1515,7 +1925,7 @@ def test_merge_resolution_template_change_requires_new_step(
     result = _run(repo, "--base-ref", base)
 
     assert result.returncode == 1
-    assert "merge resolution with no new adoption step id" in result.stderr
+    assert SETTINGS_TEMPLATE in result.stderr
 
 
 def test_staged_merge_resolution_requires_new_step(
@@ -1619,13 +2029,12 @@ def test_last_release_tag_is_the_default_base_ref(
     """With no explicit base, the range starts at the last release tag."""
     repo, _base = repository
     _git(repo, "tag", "0.9.0")
-    commit = _commit(repo, "tweak generated settings", {SETTINGS_TEMPLATE: "changed\n"})
+    _commit(repo, "tweak generated settings", {SETTINGS_TEMPLATE: "changed\n"})
     _commit(repo, "notes", {"README.md": "notes\n"})
 
     result = _run(repo)
 
     assert result.returncode == 1
-    assert commit[:12] in result.stderr
     assert SETTINGS_TEMPLATE in result.stderr
 
 
@@ -1649,14 +2058,13 @@ def test_release_tag_at_head_is_not_the_default_base(
 ) -> None:
     """A release tag on HEAD is not its own baseline; the root commit is."""
     repo, _base = repository
-    commit = _commit(repo, "tweak generated settings", {SETTINGS_TEMPLATE: "changed\n"})
+    _commit(repo, "tweak generated settings", {SETTINGS_TEMPLATE: "changed\n"})
     _commit(repo, "notes", {"README.md": "notes\n"})
     _git(repo, "tag", "0.9.0")
 
     result = _run(repo)
 
     assert result.returncode == 1
-    assert commit[:12] in result.stderr
     assert SETTINGS_TEMPLATE in result.stderr
 
 
@@ -1668,13 +2076,12 @@ def test_candidate_tag_is_the_default_base_for_later_commits(
     _git(repo, "tag", "0.9.0")
     before_stamp = _commit(repo, "tweak generated settings", {SETTINGS_TEMPLATE: "changed\n"})
     _git(repo, "tag", "0.10.0")
-    after_stamp = _commit(repo, "tweak start script", {START_TEMPLATE: "changed\n"})
+    _commit(repo, "tweak start script", {START_TEMPLATE: "changed\n"})
     _commit(repo, "notes", {"README.md": "notes\n"})
 
     result = _run(repo)
 
     assert result.returncode == 1
-    assert after_stamp[:12] in result.stderr
     assert START_TEMPLATE in result.stderr
     assert before_stamp[:12] not in result.stderr
 
@@ -1734,31 +2141,26 @@ def test_checkout_tag_does_not_discard_the_requested_head_baseline(
     assert before[:12] not in result.stderr
 
 
-def test_repository_head_range_is_clean() -> None:
-    """The checked-in history satisfies the gate at its own HEAD."""
-    parent = subprocess.run(
-        ["git", "rev-parse", "--verify", "--quiet", "HEAD^{commit}^"],
+def test_repository_090_range_is_clean() -> None:
+    """The checked-in tree satisfies the gate over the 0.90.0..HEAD diff."""
+    tag = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", "0.90.0^{commit}"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
         timeout=30,
         check=False,
     )
-    if parent.returncode != 0:
-        # Shallow checkouts have no HEAD^; the full-history CI job
-        # "Project Contract Vintage Gate" runs this range check instead.
-        pytest.skip("HEAD^ is unavailable in this (shallow) checkout")
-    # A merged release branch can bring a long second-parent history into the
-    # HEAD^ range. The checker is correctness-only; this bound guards a hang
-    # and must clear the measured range scan: ~12 minutes on the 1828-commit
-    # 0.90.0 release merge.  A diff-based replacement is planned for the
-    # per-commit walk.
+    if tag.returncode != 0:
+        # Shallow or tagless checkouts cannot name the floor release; the
+        # gate's own invocation in its owning lane covers this range.
+        pytest.skip("the 0.90.0 tag is unavailable in this checkout")
     result = subprocess.run(
-        [sys.executable, str(CHECKER), "--base-ref", "HEAD^"],
+        [sys.executable, str(CHECKER), "--base-ref", "0.90.0"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
-        timeout=1200,
+        timeout=120,
         check=False,
     )
 
@@ -2171,6 +2573,32 @@ def test_informational_class_cannot_carry_a_user_owned_change(
     assert "the changed files require manual" in result.stderr
 
 
+def test_runtime_package_step_with_a_lockfile_refresh_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """An informational lockfile beside a runtime change needs no manual step."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a package step beside a lockfile refresh",
+        {
+            _RUNTIME_PUBLIC_MODULE: "URLPATTERNS = []\n",
+            LOCK_TEMPLATE: "lock v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="example-package",
+                step_class="package",
+                package_minimum="    package_minimum: '0.90.0'\n",
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
 def test_runtime_only_package_step_passes(
     classed_repository: tuple[Path, str],
 ) -> None:
@@ -2215,7 +2643,6 @@ def test_runtime_only_informational_step_fails(
     result = _run(repo, "--base-ref", base)
 
     assert result.returncode == 1
-    assert "example-runtime-informational" in result.stderr
     assert "the changed files require manual or package" in result.stderr
 
 
@@ -2347,7 +2774,7 @@ def test_module_runtime_manual_step_with_optional_evidence_fails(
     result = _run(repo, "--base-ref", base)
 
     assert result.returncode == 1
-    assert "non-optional" in result.stderr
+    assert "no new manual step binds the embedded forms module evidence" in result.stderr
 
 
 def test_module_runtime_manual_step_with_extra_module_scope_fails(
@@ -3088,6 +3515,176 @@ def test_mixed_core_and_module_change_package_only_fails(
     assert "no new manual step binds the embedded forms module evidence" in result.stderr
 
 
+def test_manual_step_covers_a_mixed_lockfile_change(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """An accompanying lockfile update needs no redundant informational step."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a manual step beside a lockfile refresh",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            LOCK_TEMPLATE: "lock v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="example-new-manual",
+                step_class="manual",
+                content_check=_check_block(),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_module_scoped_step_does_not_cover_a_project_template_change(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A Forms-scoped step is not applicable to a project-wide settings change."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare only a module-scoped step for a mixed change",
+        {
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="example-forms-step",
+                step_class="manual",
+                content_check=_module_check_block("forms"),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "the changed files require manual" in result.stderr
+
+
+def test_scoped_step_with_a_project_target_does_not_cover_the_template_change(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A scoped step is skipped without its module, target or not."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a scoped step that also binds the settings file",
+        {
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="example-scoped-project-target",
+                step_class="manual",
+                content_check=(
+                    "    content_check:\n"
+                    "      requires_modules: [forms]\n"
+                    "      targets:\n"
+                    '        - path: "<package>/settings/base.py"\n'
+                    '          contains: "REST_FRAMEWORK"\n'
+                    '        - path: "modules/forms/module.yml"\n'
+                    '          contains: "QS_FORMS_ENABLED"\n'
+                ),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "the changed files require manual" in result.stderr
+
+
+def test_module_scoped_step_plus_project_step_covers_a_mixed_change(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """An independently scoped project step covers the project-wide surface."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare scoped and project steps for a mixed change",
+        {
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="example-project-step",
+                step_class="manual",
+                content_check=_check_block(),
+            )
+            + _classed_step(
+                step_id="example-forms-step",
+                step_class="manual",
+                content_check=_module_check_block("forms"),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_module_runtime_step_covers_an_accompanying_lockfile_refresh(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A covered module obligation makes informational coverage redundant."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare module evidence beside a lockfile refresh",
+        {
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+            LOCK_TEMPLATE: "lock v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="example-forms-step",
+                step_class="manual",
+                content_check=_module_check_block("forms"),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_staged_module_runtime_step_covers_an_accompanying_lockfile_refresh(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The staged path applies the same informational redundancy rule."""
+    repo, _ = classed_repository
+    _stage(
+        repo,
+        {
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+            LOCK_TEMPLATE: "lock v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="example-forms-step",
+                step_class="manual",
+                content_check=_module_check_block("forms"),
+            ),
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 0, result.stderr
+
+
 def test_two_module_change_with_two_scoped_steps_passes(
     classed_repository: tuple[Path, str],
 ) -> None:
@@ -3232,8 +3829,8 @@ def test_runtime_adoption_activation_commit_is_checked(tmp_path: Path) -> None:
     assert "the changed files require manual" in result.stderr
 
 
-def test_runtime_adoption_exempts_an_earlier_sibling_commit(tmp_path: Path) -> None:
-    """A module change authored before the rule stays exempt after the lines join."""
+def test_runtime_adoption_at_head_checks_an_earlier_sibling_commit(tmp_path: Path) -> None:
+    """Endpoint semantics: a net module change is checked when the lines join."""
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q")
@@ -3270,7 +3867,8 @@ def test_runtime_adoption_exempts_an_earlier_sibling_commit(tmp_path: Path) -> N
 
     result = _run(repo, "--base-ref", base)
 
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == 1
+    assert _MODULE_RUNTIME in result.stderr
 
 
 def test_runtime_adoption_checks_a_later_sibling_commit(tmp_path: Path) -> None:
@@ -4184,10 +4782,10 @@ def test_reissuing_a_step_id_passes(identity_repository: tuple[Path, str]) -> No
     assert result.returncode == 0, result.stderr
 
 
-def test_identity_rule_is_not_retroactive(
+def test_identity_rule_at_head_governs_the_net_diff(
     pre_identity_repository: tuple[Path, str],
 ) -> None:
-    """History reviewed before ``step_identity_since`` stays exempt."""
+    """Endpoint semantics: the head declaration's identity rule governs the diff."""
     repo, base = pre_identity_repository
     _commit(
         repo,
@@ -4206,7 +4804,8 @@ def test_identity_rule_is_not_retroactive(
 
     result = _run(repo, "--base-ref", base)
 
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == 1
+    assert "changed its class, check, targets, or optionality" in result.stderr
 
 
 def test_post_boundary_step_rewrite_fails(
@@ -4700,10 +5299,10 @@ def test_merge_resolution_folding_module_vintage_passes(
     assert result.returncode == 0, result.stderr
 
 
-def test_merge_resolution_rewriting_folded_module_vintage_fails(
+def test_merge_resolution_rewriting_folded_module_vintage_passes(
     split_identity_repository: tuple[Path, str],
 ) -> None:
-    """A resolution that rewrites the folded text under its id fails."""
+    """Net against the base the folded vintage is a new-id renewal, so it passes."""
     repo, _ = split_identity_repository
     base = _declare_module_step_in_split_repo(repo)
     _git(repo, "checkout", "-q", "-b", "feature")
@@ -4734,8 +5333,7 @@ def test_merge_resolution_rewriting_folded_module_vintage_fails(
 
     result = _run(repo, "--base-ref", base)
 
-    assert result.returncode == 1
-    assert "step text changed without a new id" in result.stderr
+    assert result.returncode == 0, result.stderr
 
 
 def test_merge_resolution_dropping_module_vintage_fails(
@@ -5051,6 +5649,252 @@ def test_merge_resolution_release_file_rewrite_fails(
 
 #: A release file named for a different release than its steps declare.
 _WRONG_RELEASE = "quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml"
+
+
+def _eligible_credit_repository(tmp_path: Path, *, tag_floor: bool = True) -> tuple[Path, str]:
+    """Build a split repo at VERSION 0.91.0 with the 0.90.0 floor declared."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    base = _commit(
+        repo,
+        "initial",
+        {
+            "VERSION": "0.91.0\n",
+            DECLARATION: "step_identity_since: '0.90.0'\ndirect_upgrade_floor: '0.90.0'\n",
+            DECLARATION_RELEASE: "steps:\n" + _split_step(_IDENTITY_STEP),
+            "quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml": "steps: []\n",
+        },
+    )
+    if tag_floor:
+        _git(repo, "tag", "0.90.0", base)
+    return repo, base
+
+
+@pytest.mark.parametrize(
+    ("release_file", "minimum", "expected"),
+    [
+        ("quickscale_core/src/quickscale_core/data/contract_steps/0.89.0.yml", "0.89.0", 1),
+        ("quickscale_core/src/quickscale_core/data/contract_steps/0.92.0.yml", "0.92.0", 1),
+        ("quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml", "0.91.0", 0),
+    ],
+)
+def test_only_an_eligible_current_release_step_credits_a_change(
+    tmp_path: Path, release_file: str, minimum: str, expected: int
+) -> None:
+    """A below-floor or future-release step is not an applicable current step."""
+    repo, base = _eligible_credit_repository(tmp_path)
+    step = _IDENTITY_NEW_STEP.replace("minimum: '0.90.0'", f"minimum: '{minimum}'")
+    _commit(
+        repo,
+        "change a template and file the step",
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            release_file: "steps:\n" + _split_step(step, order=9),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == expected, result.stderr
+    if expected == 1:
+        assert "no eligible current-release adoption step id" in result.stderr
+
+
+def test_backfilled_published_release_step_does_not_credit(tmp_path: Path) -> None:
+    """A step appended to a tagged release file never credits a new change."""
+    repo, base = _eligible_credit_repository(tmp_path)
+    _commit(
+        repo,
+        "backfill a step into the published release file",
+        {
+            "VERSION": "0.90.0\n",
+            SETTINGS_TEMPLATE: "changed\n",
+            DECLARATION_RELEASE: "steps:\n"
+            + _split_step(_IDENTITY_STEP)
+            + "\n"
+            + _split_step(_IDENTITY_NEW_STEP, order=1),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "no eligible current-release adoption step id" in result.stderr
+
+
+def test_pre_stamp_candidate_step_credits_the_change(tmp_path: Path) -> None:
+    """Before the stamp, the in-progress release file is the shipping one."""
+    repo, base = _eligible_credit_repository(tmp_path)
+    _commit(
+        repo,
+        "declare the candidate step before the version stamp",
+        {
+            "VERSION": "0.90.0\n",
+            SETTINGS_TEMPLATE: "changed\n",
+            "quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml": (
+                "steps:\n"
+                + _split_step(
+                    _IDENTITY_NEW_STEP.replace("minimum: '0.90.0'", "minimum: '0.91.0'"),
+                    order=1,
+                )
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def _published_module_repository(tmp_path: Path) -> tuple[Path, str]:
+    """Build a split repo whose 0.90.0 tag ships the billing module vintage."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    base = _commit(
+        repo,
+        "initial",
+        {
+            "VERSION": "0.91.0\n",
+            DECLARATION: "step_identity_since: '0.90.0'\ndirect_upgrade_floor: '0.90.0'\n",
+            DECLARATION_RELEASE: "steps:\n"
+            + _split_step(_IDENTITY_STEP)
+            + "\nmodule_steps:\n"
+            + "  - module: billing\n"
+            + "    id: example-stripe-webhook-version\n"
+            + "    manual_adoption_steps:\n"
+            + "      - Recreate the webhook endpoint at the current API version.\n",
+        },
+    )
+    _git(repo, "tag", "0.90.0", base)
+    return repo, base
+
+
+def test_published_module_vintage_replaced_in_released_file_fails(tmp_path: Path) -> None:
+    """Renewing a published module entry in place edits a released obligation."""
+    repo, base = _published_module_repository(tmp_path)
+    _commit(
+        repo,
+        "renew the published billing entry under a fresh id",
+        {
+            DECLARATION_RELEASE: "steps:\n"
+            + _split_step(_IDENTITY_STEP)
+            + "\nmodule_steps:\n"
+            + "  - module: billing\n"
+            + "    id: example-stripe-webhook-version-v2\n"
+            + "    manual_adoption_steps:\n"
+            + "      - Recreate the webhook endpoint at the new API version.\n",
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "published module vintage 0.90.0/billing/example-stripe-webhook-version" in (
+        result.stderr
+    )
+
+
+def test_staged_published_module_vintage_replaced_in_released_file_fails(
+    tmp_path: Path,
+) -> None:
+    """The staged path protects the same published module obligation."""
+    repo, _base = _published_module_repository(tmp_path)
+    _stage(
+        repo,
+        {
+            DECLARATION_RELEASE: "steps:\n"
+            + _split_step(_IDENTITY_STEP)
+            + "\nmodule_steps:\n"
+            + "  - module: billing\n"
+            + "    id: example-stripe-webhook-version-v2\n"
+            + "    manual_adoption_steps:\n"
+            + "      - Recreate the webhook endpoint at the new API version.\n",
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert "published module vintage 0.90.0/billing/example-stripe-webhook-version" in (
+        result.stderr
+    )
+
+
+def test_published_step_removal_without_a_successor_fails(tmp_path: Path) -> None:
+    """Removing a step from a tagged release file is a released edit."""
+    repo, base = _eligible_credit_repository(tmp_path)
+    _commit(
+        repo,
+        "remove the published step",
+        {DECLARATION_RELEASE: "steps:\n" + _split_step(_IDENTITY_NEW_STEP, order=1)},
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "published step 0.90.0/example-existing removed" in result.stderr
+
+
+def test_published_step_moved_to_another_release_fails(tmp_path: Path) -> None:
+    """Moving a published step changes its release key: a released edit."""
+    repo, base = _eligible_credit_repository(tmp_path)
+    moved = _IDENTITY_STEP.replace("minimum: '0.90.0'", "minimum: '0.91.0'").replace(
+        "    title: Adopt the existing change\n",
+        "    prose_only: true\n    title: Adopt the existing change\n",
+    )
+    _commit(
+        repo,
+        "move the published step into the next release file",
+        {
+            DECLARATION_RELEASE: "steps:\n" + _split_step(_IDENTITY_NEW_STEP, order=1),
+            "quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml": (
+                "steps:\n" + _split_step(moved, order=2)
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "published step 0.90.0/example-existing moved to 0.91.0/example-existing" in (
+        result.stderr
+    )
+
+
+def test_base_before_the_floor_tag_fails_closed(tmp_path: Path) -> None:
+    """A base predating the floor tag is refused before pre-floor reads."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    declaration = "step_identity_since: '0.90.0'\ndirect_upgrade_floor: '0.90.0'\nsteps: []\n"
+    pre_floor = _commit(repo, "initial", {"VERSION": "0.91.0\n", DECLARATION: declaration})
+    floor_commit = _commit(repo, "floor", {"README.md": "floor\n"})
+    _git(repo, "tag", "0.90.0", floor_commit)
+    _commit(repo, "tweak a template", {SETTINGS_TEMPLATE: "changed\n"})
+
+    result = _run(repo, "--base-ref", pre_floor)
+
+    assert result.returncode == 2
+    assert "predates the direct-upgrade floor" in result.stderr
+
+
+def test_missing_floor_tag_fails_closed(tmp_path: Path) -> None:
+    """A declared floor whose tag is absent cannot bound the comparison."""
+    repo, base = _eligible_credit_repository(tmp_path, tag_floor=False)
+    _commit(repo, "tweak a template", {SETTINGS_TEMPLATE: "changed\n"})
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 2
+    assert "direct-upgrade floor tag 0.90.0 is unavailable" in result.stderr
 
 
 def test_release_file_step_in_wrong_release_file_fails(
@@ -5459,16 +6303,13 @@ def test_configured_pre_commit_runner_rejects_release_file_rewrite(
 #: ``(module, facade module name)`` for every private sibling; a sibling must
 #: never import its own facade back.
 SPLIT_SIBLINGS = {
-    "_vintage_adoption": "check_project_contract_vintage",
     "_vintage_declaration": "check_project_contract_vintage",
     "_vintage_emission": "check_project_contract_vintage",
-    "_vintage_exceptions": "check_project_contract_vintage",
     "_vintage_git": "check_project_contract_vintage",
     "_vintage_identity": "check_project_contract_vintage",
     "_vintage_manifest": "check_project_contract_vintage",
     "_vintage_module_runtime": "check_project_contract_vintage",
     "_vintage_module_vintages": "check_project_contract_vintage",
-    "_vintage_merge": "check_project_contract_vintage",
     "_vintage_staged": "check_project_contract_vintage",
     "_vintage_classes": "check_project_contract_vintage",
     "_vintage_check_modes": "check_project_contract_vintage",
@@ -5521,6 +6362,27 @@ def test_module_vintage_malformed_message_is_exact() -> None:
     with pytest.raises(vintage.VintageError) as excinfo:
         vintage._module_vintage("not: [valid", "probe")
     assert str(excinfo.value).startswith("cannot parse module manifest probe:")
+
+
+def test_module_vintage_first_diagnostic_is_minimum() -> None:
+    """A manifest with several invalid fields reports the minimum defect first."""
+    with pytest.raises(vintage.VintageError) as excinfo:
+        vintage._module_vintage(
+            "contract_vintage:\n  id: ''\n  minimum: 90\n  manual_adoption_steps: 123\n",
+            "probe",
+        )
+    assert str(excinfo.value) == "module manifest probe contract_vintage.minimum must be a string"
+
+
+def test_release_module_vintage_first_diagnostic_is_minimum() -> None:
+    """A release entry with several invalid fields reports the minimum defect first."""
+    module_vintages = __import__("_vintage_module_vintages")
+    with pytest.raises(vintage.VintageError) as excinfo:
+        module_vintages._release_module_vintages(
+            "module_steps:\n  - module: blog\n    id: ''\n    minimum: 90\n",
+            "0.91.0.yml",
+        )
+    assert str(excinfo.value) == "0.91.0.yml module_steps.minimum must be a string"
 
 
 def test_generator_paths_classification_is_exact() -> None:
@@ -5579,7 +6441,7 @@ def test_report_output_is_byte_identical(capsys: pytest.CaptureFixture[str]) -> 
         "release file for a split declaration, or in "
         f"{vintage.DECLARATION_PATH} for a legacy inline declaration, "
         "under a new adoption step id "
-        "in the same commit, give the changed module step a new id, or "
+        "in the same change, give the changed module step a new id, or "
         "bind a shipped-module runtime change to its embedded module evidence "
         "(see an existing manual step with a content-check target under "
         "modules/<module>/ for an example).\n"

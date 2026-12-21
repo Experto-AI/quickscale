@@ -244,12 +244,27 @@ def _build_project_state_snapshot(
     *,
     provenance_payloads: dict[str, ModuleEmbedProvenance] | None = None,
     verified_commit_shas: dict[str, str] | None = None,
+    preserve_existing_options: bool = False,
 ) -> QuickScaleState:
     """Build the state snapshot used for success or retry recovery.
 
     *verified_commit_shas* supplies refs proved from local checkpoint evidence
     for a module a retry carried instead of re-adding; a provenance payload
     still takes precedence because it records the same resolved ref.
+
+    With *preserve_existing_options* (the partial-embed failure save), modules
+    that already have applied state keep their previous options and the
+    desired mutable delta is not applied: wiring has not run, so advancing
+    options would make the next delta report convergence over values the
+    project never received.  A newly verified embed has no previous options:
+    its immutable options are embed-time facts recorded with the verified
+    reference, while its mutable options stay absent until wiring succeeds,
+    so the retry delta computes them as a mutable change — neither a false
+    convergence nor an immutable-change refusal.  A verified embed that omits
+    mutable options from desired configuration records no option delta for
+    them; a later apply reaches its wiring only when another change carries
+    the run past the delta gate, the pre-existing delta-driven limit this
+    mode leaves unchanged.
     """
     timestamp = datetime.now().isoformat()
 
@@ -307,6 +322,34 @@ def _build_project_state_snapshot(
             commit_sha = verified_commit_shas.get(module_name)
         if commit_sha is None and existing_module_state is not None:
             commit_sha = existing_module_state.commit_sha
+        if preserve_existing_options and existing_module_state is not None:
+            recorded_options = copy.deepcopy(existing_module_state.options)
+        elif preserve_existing_options:
+            # Brand-new verified embed: record only the immutable
+            # (embed-time) options alongside the verified reference.
+            # Mutable options have no previous applied value and wiring
+            # has not run, so they stay absent for the retry delta to
+            # compute as a mutable change.
+            sanitized_options = _module_options.sanitize_module_options(
+                module_name,
+                qs_config.modules[module_name].options,
+            )
+            embedded_manifest = _loader.get_manifest_for_module(
+                output_path, module_name
+            )
+            if embedded_manifest is None:
+                recorded_options = sanitized_options
+            else:
+                recorded_options = {
+                    option_name: option_value
+                    for option_name, option_value in sanitized_options.items()
+                    if not embedded_manifest.is_option_mutable(option_name)
+                }
+        else:
+            recorded_options = _module_options.sanitize_module_options(
+                module_name,
+                qs_config.modules[module_name].options,
+            )
         new_state.modules[module_name] = _state_schema.ModuleState(
             name=module_name,
             version=existing_module_state.version if existing_module_state else None,
@@ -316,13 +359,11 @@ def _build_project_state_snapshot(
                 if existing_module_state is not None
                 else timestamp
             ),
-            options=_module_options.sanitize_module_options(
-                module_name,
-                qs_config.modules[module_name].options,
-            ),
+            options=recorded_options,
         )
 
-    _config._update_module_config_in_state(new_state, qs_config, delta)
+    if not preserve_existing_options:
+        _config._update_module_config_in_state(new_state, qs_config, delta)
 
     for module_name, module_state in new_state.modules.items():
         manifest = _loader.get_manifest_for_module(output_path, module_name)
@@ -762,6 +803,7 @@ def _save_project_state(
     state_snapshot: QuickScaleState | None = None,
     provenance_payloads: dict[str, ModuleEmbedProvenance] | None = None,
     verified_commit_shas: dict[str, str] | None = None,
+    preserve_existing_options: bool = False,
 ) -> bool:
     """Save project state to .quickscale/state.yml.
 
@@ -781,6 +823,7 @@ def _save_project_state(
             delta,
             provenance_payloads=provenance_payloads,
             verified_commit_shas=verified_commit_shas,
+            preserve_existing_options=preserve_existing_options,
         )
 
         state_manager.save(new_state)

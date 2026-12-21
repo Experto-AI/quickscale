@@ -3603,6 +3603,318 @@ class TestSaveProjectState:
         project_data = state_data.get("project", {})
         assert project_data.get("project_contract") == "0.87.0"
 
+    @pytest.mark.parametrize(
+        "successful_addition",
+        [False, True],
+        ids=["zero-successful-additions", "one-successful-addition"],
+    )
+    def test_partial_embed_failure_preserves_options_until_retry_wires(
+        self, tmp_path, successful_addition: bool
+    ):
+        """A failed addition records verified embeds only, never unwired options.
+
+        The fixture is an established Blog project (its installed dependency
+        closure is already applied).  Blog's posts_per_page change (10 -> 20)
+        stays at its previous applied value after the failure and, when CRM
+        embeds successfully first, its mutable companies_per_page option
+        stays unwired while its verified reference is recorded.  Removing
+        only the failed Listings request leaves a mutable retry delta under
+        real config normalization; retry wiring materialises the generated
+        settings at the new values, the successful save persists them, and
+        a further apply is a no-op at the delta gate.
+        """
+        from types import SimpleNamespace
+
+        from quickscale_cli.commands.interaction import NoChangesRequired
+        from quickscale_core.contracts.resolvers import (
+            load_module_manifest_with_fallback,
+        )
+        from quickscale_core.schema.delta import compute_delta
+
+        closure_modules = ["auth", "blog", "notifications", "orgs", "storage"]
+        source_root = Path(__file__).resolve().parents[2] / "quickscale_modules"
+        embedded_fixture_modules = list(closure_modules)
+        if successful_addition:
+            # CRM's directory exists only once its embed succeeds; the
+            # zero-success variant never creates it.
+            embedded_fixture_modules.append("crm")
+        for module_name in embedded_fixture_modules:
+            module_dir = tmp_path / "modules" / module_name
+            module_dir.mkdir(parents=True, exist_ok=True)
+            (module_dir / "module.yml").write_text(
+                (source_root / module_name / "module.yml").read_text()
+            )
+
+        def _load_desired(modules: dict) -> Mock:
+            (tmp_path / "quickscale.yml").write_text(
+                yaml.safe_dump(
+                    {
+                        "version": "1",
+                        "project": {
+                            "slug": "myapp",
+                            "package": "myapp",
+                            "theme": "showcase_react",
+                        },
+                        "docker": {"start": False},
+                        "modules": modules,
+                    }
+                )
+            )
+            return _load_and_validate_config(
+                tmp_path / "quickscale.yml", write_normalized=False
+            )
+
+        desired_phase1 = {"blog": {"posts_per_page": 20}, "listings": {}}
+        if successful_addition:
+            desired_phase1["crm"] = {"companies_per_page": 25}
+        config = _load_desired(desired_phase1)
+        manifests = {
+            name: load_module_manifest_with_fallback(name) for name in config.modules
+        }
+
+        blog_sha = "b" * 40
+        existing_state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="myapp",
+                package="myapp",
+                theme="showcase_react",
+                created_at="2025-01-01T00:00:00",
+                last_applied="2025-01-01T00:00:00",
+            ),
+            modules={
+                name: ModuleState(
+                    name=name,
+                    version="0.90.0",
+                    commit_sha=blog_sha if name == "blog" else "d" * 40,
+                    options=(
+                        {"posts_per_page": 10}
+                        if name == "blog"
+                        else dict(config.modules[name].options or {})
+                    ),
+                )
+                for name in closure_modules
+            },
+        )
+
+        crm_sha = "c" * 40
+        phase_delta = compute_delta(config, existing_state, manifests)
+        assert phase_delta.modules_to_add == (
+            ["crm", "listings"] if successful_addition else ["listings"]
+        )
+        assert phase_delta.config_deltas["blog"].has_mutable_changes
+        assert phase_delta.has_immutable_config_changes is False
+
+        ctx = SimpleNamespace(
+            output_path=tmp_path,
+            qs_config=config,
+            existing_state=existing_state,
+            delta=phase_delta,
+        )
+        embed_result = EmbedModulesResult(
+            success=False,
+            embedded_modules=["crm"] if successful_addition else [],
+            failed_module="listings",
+            provenance_payloads=(
+                {
+                    "crm": ModuleEmbedProvenance(
+                        module_name="crm",
+                        prefix="modules/crm",
+                        tracking_branch="splits/crm-module",
+                        source_ref=crm_sha,
+                        installed_version="0.91.0",
+                    )
+                }
+                if successful_addition
+                else None
+            ),
+        )
+        with (
+            patch(
+                "quickscale_cli.utils.module_checkpoints"
+                ".first_provision_retry_verification",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_cli.commands._steps._split_scheduled_embeds",
+                side_effect=lambda _path, modules: (list(modules), {}),
+            ),
+            patch(
+                "quickscale_cli.commands._git_ops._commit_pending_config_changes",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_cli.commands._embedding._embed_modules_step",
+                return_value=embed_result,
+            ),
+        ):
+            with pytest.raises(click.Abort):
+                _embed_modules_for_apply(
+                    ctx, no_modules=False, split_ref_overrides=None
+                )
+
+        saved = StateManager(tmp_path).load()
+        assert saved is not None
+        assert saved.modules["blog"].options["posts_per_page"] == 10
+        assert saved.modules["blog"].commit_sha == blog_sha
+        assert "listings" not in saved.modules
+        if successful_addition:
+            assert saved.modules["crm"].commit_sha == crm_sha
+            # CRM declares no immutable options and its mutable option is
+            # unwired, so no option value is recorded as applied yet.
+            assert saved.modules["crm"].options == {}
+        else:
+            assert "crm" not in saved.modules
+        if successful_addition:
+            # CRM's own unwired mutable option alone drives a retry: no
+            # unrelated Blog change is needed for the delta to compute.
+            crm_only_config = _load_desired(
+                {"blog": {"posts_per_page": 10}, "crm": {"companies_per_page": 25}}
+            )
+            crm_delta = compute_delta(crm_only_config, saved, manifests)
+            assert crm_delta.has_changes is True
+            assert crm_delta.config_deltas["crm"].has_mutable_changes
+            assert crm_delta.has_immutable_config_changes is False
+
+        # Remove only the failed request and retry under the same real
+        # normalization, so closure modules materialize identically.
+        desired_phase2 = {
+            name: options
+            for name, options in desired_phase1.items()
+            if name != "listings"
+        }
+        config_retry = _load_desired(desired_phase2)
+        manifests_retry = {
+            name: load_module_manifest_with_fallback(name)
+            for name in config_retry.modules
+        }
+        retry_delta = compute_delta(config_retry, saved, manifests_retry)
+        assert retry_delta.modules_to_add == []
+        assert retry_delta.has_changes is True
+        assert retry_delta.has_immutable_config_changes is False
+        assert retry_delta.config_deltas["blog"].has_mutable_changes
+        if successful_addition:
+            assert retry_delta.config_deltas["crm"].has_mutable_changes
+        _handle_delta_and_existing_state(retry_delta, saved)
+
+        # Retry wiring takes its module set from the post-embed snapshot,
+        # exactly as the locked apply sequence runs it.
+        post_embed_state = _build_project_state_snapshot(
+            tmp_path, config_retry, saved, [], retry_delta
+        )
+        effective_modules = sorted(post_embed_state.modules)
+        (tmp_path / "myapp" / "settings").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "myapp" / "settings" / "__init__.py").write_text("")
+        wiring_ctx = SimpleNamespace(
+            output_path=tmp_path,
+            existing_state=saved,
+            delta=retry_delta,
+            qs_config=config_retry,
+        )
+        assert (
+            _regenerate_managed_wiring_for_apply(wiring_ctx, effective_modules) is True
+        )
+        generated_settings = (
+            tmp_path / "myapp" / "settings" / "modules.py"
+        ).read_text()
+        assert "'QS_BLOG_POSTS_PER_PAGE': 20" in generated_settings
+        if successful_addition:
+            assert "'QS_CRM_COMPANIES_PER_PAGE': 25" in generated_settings
+
+        # The successful retry save persists the wired values...
+        assert (
+            _save_project_state(tmp_path, config_retry, saved, [], retry_delta) is True
+        )
+        converged = StateManager(tmp_path).load()
+        assert converged is not None
+        assert converged.modules["blog"].options["posts_per_page"] == 20
+        if successful_addition:
+            assert converged.modules["crm"].options == {"companies_per_page": 25}
+
+        # ...and a further apply is a no-op at the real delta gate.
+        converged_delta = compute_delta(config_retry, converged, manifests_retry)
+        assert converged_delta.has_changes is False
+        with pytest.raises(NoChangesRequired):
+            _handle_delta_and_existing_state(converged_delta, converged)
+
+    def test_partial_embed_save_records_immutable_options_for_new_embed(self, tmp_path):
+        """A brand-new verified embed records immutable options only.
+
+        Mutable options are wiring-time facts: recording them at partial
+        embed would make the retry delta report convergence over settings
+        wiring never wrote.  Immutable options are embed-time facts recorded
+        alongside the verified reference.
+        """
+        source_root = Path(__file__).resolve().parents[2] / "quickscale_modules"
+        for module_name in ("blog", "auth"):
+            module_dir = tmp_path / "modules" / module_name
+            module_dir.mkdir(parents=True)
+            (module_dir / "module.yml").write_text(
+                (source_root / module_name / "module.yml").read_text()
+            )
+
+        existing_state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="myapp",
+                package="myapp",
+                theme="showcase_react",
+                created_at="2025-01-01T00:00:00",
+                last_applied="2025-01-01T00:00:00",
+            ),
+            modules={
+                "blog": ModuleState(
+                    name="blog",
+                    version="0.90.0",
+                    commit_sha="b" * 40,
+                    options={"posts_per_page": 10},
+                ),
+            },
+        )
+        config = Mock()
+        config.project.slug = "myapp"
+        config.project.package = "myapp"
+        config.project.theme = "showcase_react"
+        config.modules = {
+            "blog": Mock(options={"posts_per_page": 10}),
+            "auth": Mock(
+                options={
+                    "registration_enabled": False,
+                    "authentication_method": "username",
+                }
+            ),
+        }
+        delta = Mock()
+        delta.config_deltas = {}
+
+        auth_sha = "a" * 40
+        assert (
+            _save_project_state(
+                tmp_path,
+                config,
+                existing_state,
+                ["auth"],
+                delta,
+                provenance_payloads={
+                    "auth": ModuleEmbedProvenance(
+                        module_name="auth",
+                        prefix="modules/auth",
+                        tracking_branch="splits/auth-module",
+                        source_ref=auth_sha,
+                        installed_version="0.91.0",
+                    )
+                },
+                preserve_existing_options=True,
+            )
+            is True
+        )
+
+        saved = StateManager(tmp_path).load()
+        assert saved is not None
+        assert saved.modules["auth"].commit_sha == auth_sha
+        assert saved.modules["auth"].options == {"authentication_method": "username"}
+        assert saved.modules["blog"].options == {"posts_per_page": 10}
+
     def test_save_state_error(self, tmp_path):
         """Test state save error handling"""
         config = Mock()
@@ -4484,6 +4796,7 @@ class TestExecuteApplySteps:
             ctx.delta,
         )
         assert "state_snapshot" not in mock_save_state.call_args.kwargs
+        assert mock_save_state.call_args.kwargs["preserve_existing_options"] is True
         mock_save_recovery.assert_not_called()
         mock_regenerate_wiring.assert_not_called()
         mock_backups_gitignore.assert_not_called()

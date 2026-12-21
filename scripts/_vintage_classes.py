@@ -18,8 +18,8 @@ The runtime-adoption rule also watches the shipped modules' runtime trees.  A ch
 embedded module, not the core pin, so it is never ``informational`` or
 ``package``: the new step is ``manual`` and binds that module's update evidence
 with a content-check target under ``modules/<name>/``.  The runtime clause
-applies from the declaration's ``runtime_adoption_since`` boundary onward, so
-history reviewed under the earlier class rule stays exempt.
+applies from the declaration's ``runtime_adoption_since`` field when either compared declaration
+carries it.
 
 The vocabulary mirrors the authoritative path constants in
 ``quickscale_core`` (``DEFAULT_MANAGED_WIRING_PATHS``,
@@ -111,13 +111,6 @@ INFORMATIONAL_PREFIXES = (
     "frontend/src/test/",
     "frontend/e2e/",
 )
-
-#: Ownership precedence: the strongest ownership in a change decides its
-#: step class.  Same-rank destinations intersect their acceptable classes.
-_RANK_INFORMATIONAL = 0
-_RANK_MANAGED = 1
-_RANK_REGION = 2
-_RANK_MANUAL = 3
 
 _MANAGED_ACCEPTABLE = frozenset({STEP_CLASS_MANAGED, STEP_CLASS_REGION, STEP_CLASS_MANUAL})
 _REGION_ACCEPTABLE = frozenset({STEP_CLASS_REGION, STEP_CLASS_MANUAL})
@@ -249,26 +242,24 @@ def region_changes_confined(
     return True
 
 
-def _destination_requirement(
-    destination: str, *, region_confined: bool
-) -> tuple[int, frozenset[str]]:
-    """Return a destination's ownership rank and acceptable classes."""
+def _destination_requirement(destination: str, *, region_confined: bool) -> frozenset[str]:
+    """Return a destination's acceptable step classes."""
     if destination in REGION_DESTINATIONS:
         if destination == CI_WORKFLOW_DESTINATION and not region_confined:
             # A pin or quoting edit lives outside the marker pair; it changes
             # no generated-project runtime behavior.
-            return _RANK_INFORMATIONAL, _CI_OUTSIDE_ACCEPTABLE
+            return _CI_OUTSIDE_ACCEPTABLE
         if region_confined:
-            return _RANK_REGION, _REGION_ACCEPTABLE
-        return _RANK_MANUAL, _MANUAL_ACCEPTABLE
+            return _REGION_ACCEPTABLE
+        return _MANUAL_ACCEPTABLE
     if _is_managed_destination(destination):
-        return _RANK_MANAGED, _MANAGED_ACCEPTABLE
+        return _MANAGED_ACCEPTABLE
     if _is_informational_destination(destination):
-        return _RANK_INFORMATIONAL, _INFORMATIONAL_ACCEPTABLE
-    return _RANK_MANUAL, _MANUAL_ACCEPTABLE
+        return _INFORMATIONAL_ACCEPTABLE
+    return _MANUAL_ACCEPTABLE
 
 
-def acceptable_step_classes(
+def _category_requirements(
     *,
     template_destinations: Iterable[str] = (),
     mapping_destinations: Iterable[str] = (),
@@ -276,49 +267,36 @@ def acceptable_step_classes(
     module_runtime_paths: Iterable[str] = (),
     region_confined: bool = False,
     runtime_adoption_checked: bool = True,
-) -> frozenset[str] | None:
+) -> tuple[tuple[frozenset[str], ...], bool]:
     """
-    Return the classes a new step may declare for one emitted change.
+    Return one acceptable-class category per changed contract surface.
 
-    The strongest ownership among the changed destinations decides the class;
-    same-rank destinations intersect their accepted classes.  A lockfile-only
-    change is therefore informational and a user-owned change is manual, while
-    a manual declaration is still accepted for a managed change.  A core
-    runtime change is package-only or manual; a shipped module runtime change
-    is manual only, because the embedded module update is its evidence.
-    ``None`` means the emission mapping was unavailable, so the class cannot be
-    derived; the caller still validates the declared shape.  Before
-    ``runtime_adoption_since`` the prior acceptance is kept.
+    The endpoint diff names every surface the range changed at once, so a
+    new step covers the category its class satisfies and the caller requires
+    each category covered by some new step.  A core runtime change is
+    package-only or manual; a shipped module runtime change is manual only.
     """
     destinations = [*template_destinations, *mapping_destinations]
     has_runtime = bool(tuple(runtime_paths))
     module_paths = tuple(module_runtime_paths) if runtime_adoption_checked else ()
-    if not destinations and not has_runtime and not module_paths:
-        return None
-
-    requirements = [
+    categories = [
         _destination_requirement(destination, region_confined=region_confined)
         for destination in destinations
     ]
     if has_runtime:
-        runtime_acceptable = _RUNTIME_ONLY_ACCEPTABLE if not destinations else _RUNTIME_ACCEPTABLE
+        # An informational destination beside it does not make the runtime
+        # change a project-file change: the pin still proves the runtime
+        # part, and the informational part needs no step of its own.
+        substantive = [d for d in destinations if not _is_informational_destination(d)]
+        runtime_acceptable = _RUNTIME_ONLY_ACCEPTABLE if not substantive else _RUNTIME_ACCEPTABLE
         if not runtime_adoption_checked:
             runtime_acceptable = (
-                _LEGACY_RUNTIME_ONLY_ACCEPTABLE if not destinations else _LEGACY_RUNTIME_ACCEPTABLE
+                _LEGACY_RUNTIME_ONLY_ACCEPTABLE if not substantive else _LEGACY_RUNTIME_ACCEPTABLE
             )
-        requirements.append((_RANK_MANUAL, runtime_acceptable))
-    if module_paths and not has_runtime:
-        # A mixed commit may carry the core pin's package step plus one scoped
-        # manual step per changed module; the coverage rule still proves each
-        # module, so the package proof is not accepted on its own.
-        requirements.append((_RANK_MANUAL, _MODULE_RUNTIME_ACCEPTABLE))
-    strongest = max(rank for rank, _ in requirements)
-    acceptable: frozenset[str] | None = None
-    for rank, allowed in requirements:
-        if rank != strongest:
-            continue
-        acceptable = allowed if acceptable is None else acceptable & allowed
-    return acceptable
+        categories.append(runtime_acceptable)
+    # The module category is covered by the module-coverage rule below,
+    # which binds each changed module to its own scoped step.
+    return tuple(categories), bool(module_paths)
 
 
 def package_minimum_problem(raw_minimum: object) -> str | None:
@@ -393,6 +371,78 @@ def content_check_problem(raw_check: object) -> str | None:
     return None
 
 
+def _coverage_violations(
+    *,
+    commit: str,
+    subject: str,
+    steps: Mapping[str, DeclaredStep],
+    new_ids: set[str],
+    categories: tuple[frozenset[str], ...],
+    has_module_category: bool,
+) -> list[Violation]:
+    """
+    Return category-coverage violations for the new steps.
+
+    Only an unscoped step covers a project-wide surface: a module-scoped
+    step is skipped entirely for projects without its modules.  Purely
+    informational surfaces need no step of their own when another surface
+    (or a covered module obligation) already carries a valid obligation.
+    """
+    violations: list[Violation] = []
+
+    def _is_module_scoped(step: DeclaredStep) -> bool:
+        # A step scoped to embedded modules is skipped entirely for projects
+        # without them (the runtime ``check_applies`` gate), so it cannot
+        # cover a project-wide surface even when it names a project target.
+        check = step.content_check
+        if not isinstance(check, dict):
+            return False
+        required = check.get("requires_modules")
+        return isinstance(required, list) and bool(required)
+
+    # Purely informational surfaces need no step of their own when another
+    # surface in the same change already carries a valid obligation.
+    non_informational = [c for c in categories if c != _INFORMATIONAL_ACCEPTABLE]
+    if non_informational or has_module_category:
+        cover_categories = non_informational
+    else:
+        cover_categories = categories
+    covered_classes = {
+        steps[step_id].step_class
+        for step_id in new_ids
+        if step_id in steps
+        and isinstance(steps[step_id].step_class, str)
+        and not _is_module_scoped(steps[step_id])
+    }
+    for category in dict.fromkeys(cover_categories):
+        if not (covered_classes & category):
+            allowed = " or ".join(sorted(category))
+            violations.append(
+                Violation(
+                    commit,
+                    subject,
+                    (DECLARATION_PATH,),
+                    reason=f"the changed files require {allowed}",
+                )
+            )
+    if has_module_category:
+        any_classes = {
+            steps[step_id].step_class
+            for step_id in new_ids
+            if step_id in steps and isinstance(steps[step_id].step_class, str)
+        }
+        if not (any_classes & _MODULE_RUNTIME_ACCEPTABLE):
+            violations.append(
+                Violation(
+                    commit,
+                    subject,
+                    (DECLARATION_PATH,),
+                    reason="the changed files require manual",
+                )
+            )
+    return violations
+
+
 def _step_class_violations(
     *,
     commit: str,
@@ -426,14 +476,22 @@ def _step_class_violations(
     A changed shipped module runtime tree is evidence the core pin does not
     carry: its new step is manual, and each changed module needs a
     content-check target under ``modules/<module>/`` so the embedded update is
-    bound.  The clause applies from ``runtime_adoption_since`` onward.
+    bound.  The clause applies when either compared declaration carries it.
     """
     if not new_ids:
         return []
 
-    acceptable = acceptable_step_classes(
+    mapping_destinations: tuple[str, ...] = ()
+    if (
+        mapping_changed
+        and len(revisions) >= 2
+        and revisions[0] is not None
+        and revisions[-1] is not None
+    ):
+        mapping_destinations = _mapping_changed_destinations(revisions[0], revisions[-1])
+    categories, _has_module_category = _category_requirements(
         template_destinations=_destinations_for_template_paths(template_paths, revisions),
-        mapping_destinations=(_mapping_changed_destinations(commit) if mapping_changed else ()),
+        mapping_destinations=mapping_destinations,
         runtime_paths=runtime_paths,
         module_runtime_paths=module_runtime_paths,
         region_confined=region_confined,
@@ -452,11 +510,21 @@ def _step_class_violations(
                 subject=subject,
                 step_id=step_id,
                 step=step,
-                acceptable=acceptable,
                 module_runtime_paths=module_runtime_paths,
                 runtime_adoption_checked=runtime_adoption_checked,
             )
         )
+
+    violations.extend(
+        _coverage_violations(
+            commit=commit,
+            subject=subject,
+            steps=steps,
+            new_ids=new_ids,
+            categories=categories,
+            has_module_category=_has_module_category,
+        )
+    )
     violations.extend(
         _module_coverage_violations(
             commit=commit,
@@ -497,10 +565,13 @@ def _module_evidence_violations(
     )
     targets = _content_check_target_entries(check)
     if not any(
-        isinstance(target.get("path"), str) and target["path"].startswith("modules/")
+        isinstance(target.get("path"), str)
+        and target["path"].startswith("modules/")
+        and target.get("optional") is not True
         for target in targets
     ):
-        # A project-wide manual step is independent evidence; the module
+        # A project-wide manual step (or one whose module targets are all
+        # optional witnesses) does not claim the binding; the module
         # coverage check still requires a scoped step for every changed module.
         return []
     if len(requires) != 1:
@@ -592,7 +663,6 @@ def _one_step_class_violations(
     subject: str,
     step_id: str,
     step: DeclaredStep,
-    acceptable: frozenset[str] | None,
     module_runtime_paths: tuple[str, ...],
     runtime_adoption_checked: bool,
 ) -> list[Violation]:
@@ -666,17 +736,4 @@ def _one_step_class_violations(
             runtime_adoption_checked=runtime_adoption_checked,
         )
     )
-    if acceptable is not None and step_class not in acceptable:
-        allowed = " or ".join(sorted(acceptable))
-        violations.append(
-            Violation(
-                commit,
-                subject,
-                (DECLARATION_PATH,),
-                reason=(
-                    f"new step {step_id} declares class {step_class!r}; "
-                    f"the changed files require {allowed}"
-                ),
-            )
-        )
     return violations

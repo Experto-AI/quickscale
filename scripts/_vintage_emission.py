@@ -28,7 +28,6 @@ from pathlib import Path
 from _vintage_git import (
     REPO_ROOT,
     VintageError,
-    _first_parent,
     _git,
     _git_bytes,
     _path_exists_in_index,
@@ -210,24 +209,21 @@ def _revision_emitted_sources(commit: str) -> frozenset[str]:
     return _emitted_sources_from_mapping(mapping)
 
 
-def _revision_emission_mapping_changed(commit: str) -> bool:
+def _revision_emission_mapping_changed(before_rev: str, after_rev: str) -> bool:
     """
-    Return whether the revision's own generator emits a different file set.
+    Return whether two revisions' own generators emit different file sets.
 
     Both revisions are evaluated with their own generator package, so a code
     change that adds, removes, or reroutes an emitted output is a contract
     change even when no template path changed.  A revision whose package
     cannot be executed falls back to comparing template trees with the
-    checked-out mapping, so an unrelated commit cannot be blocked by a tool
+    checked-out mapping, so an unrelated change cannot be blocked by a tool
     failure.
     """
-    parent = _first_parent(commit)
-    if parent is None:
-        return False
-    before = _revision_emission_mapping(parent)
-    after = _revision_emission_mapping(commit)
+    before = _revision_emission_mapping(before_rev)
+    after = _revision_emission_mapping(after_rev)
     if before is None or after is None:
-        return _emitted_template_sources_at(parent) != _emitted_template_sources_at(commit)
+        return _emitted_template_sources_at(before_rev) != _emitted_template_sources_at(after_rev)
     return before != after
 
 
@@ -333,10 +329,10 @@ def _runtime_contract_paths_between(
     """
     Watched public runtime modules changed between ``before`` and ``after``.
 
-    ``before`` names the compared parent revisions (empty for a root commit)
-    and ``after`` the revision whose tree the change produces.  The reduction
-    keeps the ordinary and merge walkers one call wide; the staged walkers
-    pass their own before/after predicates because the index is not a revision.
+    ``before`` names the compared revision(s) and ``after`` the revision
+    whose tree the change produces.  The reduction keeps range and staged
+    callers one call wide; the staged walkers pass their own before/after
+    predicates because the index is not a revision.
     """
     return _runtime_contract_paths(
         paths,
@@ -417,7 +413,7 @@ def _destinations_for_template_paths(
     return tuple(sorted(destinations))
 
 
-def _mapping_changed_destinations(commit: str) -> tuple[str, ...]:
+def _mapping_changed_destinations(before_rev: str, after_rev: str) -> tuple[str, ...]:
     """
     Return the destinations a generator mapping change adds, removes, or reroutes.
 
@@ -426,11 +422,8 @@ def _mapping_changed_destinations(commit: str) -> tuple[str, ...]:
     path changed.  An unavailable mapping returns no destinations and leaves
     the class undecidable; the caller then checks only the declared shape.
     """
-    parent = _first_parent(commit)
-    if parent is None:
-        return ()
-    before = _revision_emission_mapping(parent)
-    after = _revision_emission_mapping(commit)
+    before = _revision_emission_mapping(before_rev)
+    after = _revision_emission_mapping(after_rev)
     if before is None or after is None:
         return ()
     return tuple(
