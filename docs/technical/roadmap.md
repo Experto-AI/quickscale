@@ -242,7 +242,7 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 1 | QST49 | in progress in `quickscale-wt-track1` (dirty tree) | yes: resume note 550953e7e | task + vintage + staged apply recovery | after a clean review of ecf316ecd..HEAD, serialized queue | — |
 | 2 | QST47 | in progress in `quickscale-wt-track2` (1 commits ahead) | — | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | — |
-| 3 | QST41 | in progress in `quickscale-wt-track3` (1 commits ahead) | — | task + isolated Backups PostgreSQL drill and CLI resume tests | clean review in queue | — |
+| 3 | QST41 | in progress in `quickscale-wt-track3` (1 commits ahead) | no: user triage of the open findings | task + isolated Backups PostgreSQL drill and CLI resume tests | after a clean review of 5660ba89916c623bf305fed1343d7b5d6a25f373..HEAD, serialized queue | — |
 | 4 | QST62 | no: QST50 | — | task + make check-project-contract-vintage and staged/merge fixtures | clean review in queue | QST50 |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
@@ -515,6 +515,9 @@ policy. The default threat model in Rules applies throughout.
   **Dependencies** Independent.
   **Sizing** Integration spans the existing post-restore callback and receipt. Stop if it requires changing destructive operations.
   **Gate** Task + isolated Backups PostgreSQL drill and CLI resume tests.
+  **Progress** Checkpoint `c3439259c1fd2d5dc06f2fb7eefe75baee067127` on `wt-track3`, not merged, red: blog vintage failure pre-existing on `v91` (focused suites green; the vintage hook requires a new adoption step for the backups persistence change).
+  **Closure criteria** Independent review grades the stale-skipped bare-resume aggregate (partial, manual-reconciliation guidance, no dispatch) together with the sequential resume controls; declare the backups adoption step; merge only on a clean round with the task gate.
+  **Resume** Read `git log -1 c3439259c1fd2d5dc06f2fb7eefe75baee067127` first. The next delivery reviews `5660ba89916c623bf305fed1343d7b5d6a25f373..HEAD` as one delta, checkpoint included.
   why → arch `dr-execute-receipts-after-effects`
 
 - [ ] **QST54 — Isolate missing Social relations inside tenant transactions. Tier 2-full, Track 3.**
