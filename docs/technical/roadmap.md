@@ -262,14 +262,14 @@ Track 1: — ► QST82 → QST65 … QST71 ► QST72
 Track 2: — ► QST80 → QST47 … QST111 ► QST74
 Track 3: — ► QST102 → QST105 … QST106 ► QST73
 Track 4: — ► QST83 → QST84 … QST99 ► QST29
-Next ready work: none ready
+Next ready work: QST102 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST82 | in progress in `quickscale-wt-track1` (dirty tree) | — | task + vintage + focused fixtures + sealed Forms/journal-removal controls | clean review in queue | — |
 | 2 | QST80 | in progress in `quickscale-wt-track2` (3 commits ahead) | yes: resume note `72eff3f05de21d5d840d37ef476c7bb04d92375e` | roadmap controls + reviewed browser plan | after a clean review of `1b8bec9b66bd4087b012793df24dcefd80159c0f..HEAD`, serialized queue | — |
-| 3 | QST102 | in progress in `quickscale-wt-track3` (dirty tree) | yes: no open dependency | task + DR command suite + `make quality` | clean review in queue | — |
+| 3 | QST102 | yes: no open dependency | yes: no open dependency | task + DR command suite + `make quality` | clean review in queue | — |
 | 4 | QST83 | no: QST82 | — | task + vintage + focused reader/gate fixtures | clean review in queue | QST82 |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
