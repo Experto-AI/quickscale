@@ -1394,6 +1394,256 @@ def test_execute_partial_surface_result_returns_failure() -> None:
     mocked_db.assert_called_once()
 
 
+def test_execute_partial_media_result_returns_failure_with_one_json_report() -> None:
+    """The same missing-live-file media result the Django command receives
+    fails CLI execute: one parseable JSON report, no completed status."""
+    runner = CliRunner()
+    context = _context()
+    media_result = {
+        "snapshot_id": "snap-123",
+        "status": "partial",
+        "dry_run": False,
+        "source": "live",
+        "strategy": "local_to_s3",
+        "source_backend": "local",
+        "target_backend": "s3",
+        "planned_count": 3,
+        "copied_count": 2,
+        "missing_paths": ["media/missing-live.jpg"],
+        "target_destination": {
+            "backend": "s3",
+            "bucket_name": "bucket-a",
+            "endpoint_url": "https://s3.eu-west-1.amazonaws.com",
+            "location": "",
+        },
+    }
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value={"snapshot_id": "snap-123", "sidecar_payloads": {}},
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch.object(
+            _dr_adapter, "_run_media_sync", return_value=media_result
+        ) as mocked_media,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+                "--media",
+                "--json",
+            ],
+        )
+        text_result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+                "--media",
+            ],
+        )
+
+    assert result.exit_code == 1, result.output
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "partial"
+    assert payload["media"] == media_result
+    assert payload["media_destination"] == media_result["target_destination"]
+    assert payload == mocked_record.call_args_list[0].kwargs["payload"]
+    assert result.stderr.startswith("Media was partial: ")
+    assert "Inspect the already copied files in bucket bucket-a" in result.stderr
+    assert (
+        "python manage.py quickscale_backups_report snap-123 "
+        "--sidecar-payload media-sync-manifest.json --json"
+    ) in result.stderr
+    assert "completed" not in result.stderr
+    assert "success" not in result.stderr.lower()
+    assert "trimming surrounding whitespace" in result.stderr
+    assert "removing leading slashes" in result.stderr
+    assert "collapsing repeated slashes" in result.stderr
+    assert result.stderr.count("\n") == 1
+    assert text_result.exit_code == 1, text_result.output
+    assert "Media was partial" in text_result.output
+    assert "media/missing-live.jpg" in text_result.output
+    assert "Inspect the already copied files in bucket bucket-a" in text_result.output
+    assert (
+        "python manage.py quickscale_backups_report snap-123 "
+        "--sidecar-payload media-sync-manifest.json --json"
+    ) in text_result.output
+    assert "Execution status: completed" not in text_result.output
+    assert "success" not in text_result.output.lower()
+    assert mocked_media.call_count == 2
+    mocked_media.assert_called_with(context, snapshot_id="snap-123", dry_run=False)
+
+
+def test_execute_resume_env_only_labels_carried_partial_media_as_historical() -> None:
+    """A carried partial media result is labelled historical, not retried."""
+    runner = CliRunner()
+    context = _context()
+    carried_media = {
+        "snapshot_id": "snap-123",
+        "status": "partial",
+        "dry_run": False,
+        "source": "live",
+        "strategy": "local_to_s3",
+        "source_backend": "local",
+        "target_backend": "s3",
+        "planned_count": 3,
+        "copied_count": 2,
+        "missing_paths": ["media/missing-live.jpg"],
+        "target_destination": dict(_DEFAULT_MEDIA_DESTINATION),
+    }
+    prior_payload = _matching_execute_payload(
+        {
+            "env_vars": {
+                "status": "manual_required",
+                "copied": [],
+                "failed": [],
+                "manual_requirements": [{"name": "DATABASE_URL"}],
+                "portable_conflicts": [],
+            },
+            "database": {"status": "skipped"},
+            "media": carried_media,
+        }
+    )
+    snapshot_report = {
+        "snapshot_id": "snap-123",
+        "sidecar_payloads": {
+            "promotion-verification.json": {
+                "reports": [
+                    {
+                        "route": "local-to-railway-develop",
+                        "phase": "execute",
+                        "status": "partial",
+                        "recorded_at": "2026-04-06T12:30:00+00:00",
+                        "payload": prior_payload,
+                    }
+                ]
+            }
+        },
+    }
+    env_result = {
+        "status": "completed",
+        "copied": ["DEBUG"],
+        "failed": [],
+        "manual_requirements": [],
+        "portable_conflicts": [],
+    }
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": ["DEBUG"],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._execute_portable_env_sync",
+            return_value=env_result,
+        ) as mocked_env,
+        patch("quickscale_cli.commands._dr_adapter._run_media_sync") as mocked_media,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        json_result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+                "--resume",
+                "--env-vars",
+                "--json",
+            ],
+        )
+        text_result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-target",
+                "--resume",
+                "--env-vars",
+            ],
+        )
+
+    assert json_result.exit_code == 0, json_result.output
+    payload = json.loads(json_result.stdout)
+    assert payload["media"] == carried_media
+    assert "was not retried in this run" in json_result.stderr
+    assert "before retrying" not in json_result.stderr
+    assert text_result.exit_code == 0, text_result.output
+    assert "was not retried in this run" in text_result.output
+    assert "files that earlier copy already placed" in text_result.output
+    mocked_env.assert_called()
+    mocked_media.assert_not_called()
+    assert mocked_record.call_count == 2
+
+
+def test_partial_media_guidance_quotes_spaced_prefix_verbatim() -> None:
+    guidance = _dr_output._partial_media_guidance(
+        {
+            "status": "partial",
+            "planned_count": 3,
+            "copied_count": 2,
+            "missing_paths": ["media/missing-live.jpg"],
+            "target_destination": {
+                "backend": "s3",
+                "bucket_name": "bucket-a",
+                "endpoint_url": "https://s3.eu-west-1.amazonaws.com",
+                "location": "uploads ",
+            },
+        }
+    )
+
+    assert "under the 'uploads ' object-key prefix" in guidance
+
+
 def test_execute_unavailable_env_surface_returns_failure() -> None:
     runner = CliRunner()
     context = _context()

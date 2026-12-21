@@ -33,6 +33,7 @@ import quickscale_core.dr_engine._prune as _prune
 import quickscale_core.dr_engine._lock as _lock
 import quickscale_core.dr_engine._verification_publication as _verification_publication
 from quickscale_core.dr_engine._capture_outcome import (
+    _RETAINED_METADATA_FAILURE_NOTE,
     _attach_capture_dump_details,
     _attach_capture_failure_stage,
     _capture_refusal_with_snapshot,
@@ -40,6 +41,7 @@ from quickscale_core.dr_engine._capture_outcome import (
     _create_pending_capture_snapshot,
     _get_resume_media_issue,
     _mark_capture_dump_unusable,
+    _metadata_failure_with_retained_dump,
 )
 from quickscale_core.dr_engine.recovery import _collect_local_backup_validation_issues
 import django
@@ -277,15 +279,23 @@ def _resume_new_artifact(
         path for path in database_directory.iterdir() if path.is_file()
     )
     if len(candidate_dump_files) > 1:
-        raise _primitives.BackupError(
-            f"Cannot resume snapshot '{snapshot.snapshot_id}' because multiple database dump candidates were found."
+        raise _attach_capture_failure_stage(
+            _primitives.BackupError(
+                f"Cannot resume snapshot '{snapshot.snapshot_id}' because multiple database dump candidates were found; capture a new snapshot instead."
+            ),
+            "multiple database dump candidates were found; capture a new "
+            "snapshot instead",
         )
 
     if candidate_dump_files:
-        raise _primitives.BackupError(
-            f"Cannot resume snapshot '{snapshot.snapshot_id}' because its existing "
-            "database dump was created before its migration identity was recorded; "
-            "capture a new snapshot instead."
+        raise _attach_capture_failure_stage(
+            _primitives.BackupError(
+                f"Cannot resume snapshot '{snapshot.snapshot_id}' because its existing "
+                "database dump was created before its migration identity was recorded; "
+                "capture a new snapshot instead."
+            ),
+            "existing database dump was created before its migration "
+            "identity was recorded; capture a new snapshot instead",
         )
 
     source_database_identity = _metadata._source_database_identity(
@@ -321,19 +331,36 @@ def _resume_new_artifact(
 
     checksum = _primitives._compute_sha256(local_path)
     size_bytes = local_path.stat().st_size
-    metadata = _metadata._build_backup_metadata(
-        created_at=now,
-        backup_format=backup_format,
-        database_engine=engine,
-        database_name=database_name,
-        target_mode=resolved_policy.target_mode,
-        database_server_version=database_server_version,
-        database_server_major=database_server_major,
-        dump_client_version=dump_client_version,
-        dump_client_major=dump_client_major,
-        source_database_identity=source_database_identity,
-        source_purge_history=source_purge_history,
-    )
+    try:
+        metadata = _metadata._build_backup_metadata(
+            created_at=now,
+            backup_format=backup_format,
+            database_engine=engine,
+            database_name=database_name,
+            target_mode=resolved_policy.target_mode,
+            database_server_version=database_server_version,
+            database_server_major=database_server_major,
+            dump_client_version=dump_client_version,
+            dump_client_major=dump_client_major,
+            source_database_identity=source_database_identity,
+            source_purge_history=source_purge_history,
+        )
+    except Exception as exc:
+        # The dump bytes are readable and already hashed; retain them as an
+        # uncataloged dump. Persist an authored stage only: the stored note
+        # is printed by later snapshot reports, so it carries no raw text.
+        _state._mark_snapshot_failed(
+            snapshot,
+            failure_note=_RETAINED_METADATA_FAILURE_NOTE,
+        )
+        raise _metadata_failure_with_retained_dump(
+            snapshot_id=snapshot.snapshot_id,
+            filename=local_path.name,
+            local_path=local_path,
+            backup_format=backup_format,
+            size_bytes=size_bytes,
+            checksum_sha256=checksum,
+        ) from exc
     metadata["snapshot_id"] = snapshot.snapshot_id
     if snapshot.remote_root_key:
         metadata["snapshot_remote_root_key"] = snapshot.remote_root_key
@@ -678,14 +705,21 @@ def create_backup(
                 if snapshot.remote_root_key:
                     metadata["snapshot_remote_root_key"] = snapshot.remote_root_key
             except Exception as exc:
-                if snapshot_root.exists():
-                    shutil.rmtree(snapshot_root)
+                # The dump bytes are readable and already hashed; retain them
+                # as an uncataloged dump instead of deleting the snapshot root.
+                # Persist an authored stage only: later snapshot reports
+                # print the stored note, so it carries no raw diagnostics.
                 _state._mark_snapshot_failed(
                     snapshot,
-                    failure_note=f"snapshot preparation failed: {exc}",
+                    failure_note=_RETAINED_METADATA_FAILURE_NOTE,
                 )
-                raise _primitives.BackupError(
-                    f"Snapshot capture failed for snapshot '{snapshot.snapshot_id}': {exc}"
+                raise _metadata_failure_with_retained_dump(
+                    snapshot_id=snapshot.snapshot_id,
+                    filename=filename,
+                    local_path=local_path,
+                    backup_format=backup_format,
+                    size_bytes=size_bytes,
+                    checksum_sha256=checksum,
                 ) from exc
 
             try:

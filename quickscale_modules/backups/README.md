@@ -79,7 +79,7 @@ namespace, keyed by the catalog database name and opened from the default catalo
 settings. Prune, pin/unpin, restore-source use, direct artifact deletion and restore execution all
 take it; a cross-target restore with a reachable declared source also takes the source catalog's
 boundary, an unprovable source proof or bad lost-source acknowledgement refuses before source bytes
-or claim metadata, and direct deletion is owner-only — a copied row whose recorded source catalog differs from the current catalog refuses before any tombstone or storage effect, even when that source boundary is available, and must be deleted from the owning catalog — and an unlinked snapshot with backing storage refuses. Prune leaves a copied expired point to its
+or claim metadata, and direct deletion is owner-only — a copied row whose recorded source catalog differs from the current catalog refuses before any tombstone or storage effect, even when that source boundary is available, and must be deleted from the owning catalog — and an unlinked snapshot with backing storage among the remaining candidates refuses (a failed-preparation snapshot whose retained root holds an uncataloged dump is skipped before preflight). Prune leaves a copied expired point to its
 owning catalog, where its pin and retention state decide. Admin restore writes only a private temporary
 staging copy before admission; trusted artifact/snapshot resolution, publication, `local_path` save
 and claiming happen under the shared admission (the direct upload restore entry resolves under its
@@ -264,7 +264,14 @@ This module ships no URLs.
   captured media falls back to the live source and reports `"source": "live"`. `--dry-run`
   validates the captured files and checksums without copying objects; `--target-runtime-json`
   carries the target runtime settings as a JSON object, and `--json` emits the structured
-  sync report.
+  sync report. A real sync that copies only part of the planned files fails after printing
+  its one report, names the missing paths and the target destination where the already
+  copied files can be inspected before retrying; complete copies and `--dry-run` previews
+  succeed. Through the `quickscale manage` wrapper a failed command's captured output is
+  replayed on stderr, so automation that needs the parseable report on stdout invokes the
+  command directly instead (for example `docker compose exec -T backend python manage.py
+  quickscale_backups_sync_media <snapshot_id> --json`, with `-T` disabling TTY allocation),
+  which keeps the one JSON report on stdout and the failure message on stderr.
 - `quickscale_backups_validate` — validate checksum and local availability for a backup
   artifact by its positional `artifact_id`.
 
@@ -382,8 +389,8 @@ Guardrails:
   source declaration or lost-source acknowledgement that does not match refuses before destructive
   work, before source archive bytes are read and before claim metadata is written. Direct deletion is owner-only: it refuses an artifact whose recorded source catalog differs from this catalog before any tombstone or storage effect, even when the foreign source lease is available, and the artifact must be deleted from the owning catalog; prune leaves foreign-owned expired points
   to the owning catalog instead of expiring shared storage from local retention state. An
-  unlinked snapshot with storage refuses, and
-  prune/bulk deletion preflight every owner before the first deletion. Admin upload staging writes
+  unlinked snapshot with storage refuses, except a failed-preparation snapshot whose retained root holds an uncataloged dump, which prune skips before preflight while other candidates continue; prune and bulk deletion otherwise preflight every owner before the first deletion. See the capture and prune rules in the
+  [implementation contract](../../docs/technical/implementation_contract.md). Admin upload staging writes
   only a private temporary copy before admission; trusted resolution, publication and claim happen
   under the shared admission, with the parent lease released before child launch, a busy child
   restoring the exact parent pre-claim state by claim match, and a release-only failure rolling the

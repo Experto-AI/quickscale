@@ -64,6 +64,19 @@ class TestListingSitemap:
             draft_listing.get_absolute_url() in location for location in locations
         )
 
+    def test_sitemap_omits_legacy_unroutable_published_listings(
+        self, client, published_listing, listing_factory
+    ) -> None:
+        legacy = listing_factory(title="Legacy Sitemap Listing", status="published")
+        type(legacy).all_objects.filter(pk=legacy.pk).update(slug="")
+
+        response = client.get(reverse("concrete_listing_sitemap"))
+
+        assert response.status_code == 200
+        locations = _locations(response)
+        assert f"http://testserver{published_listing.get_absolute_url()}" in locations
+        assert not any("legacy-sitemap-listing" in location for location in locations)
+
     def test_sitemap_carries_listing_lastmod(self, client, published_listing) -> None:
         response = client.get(reverse("concrete_listing_sitemap"))
 

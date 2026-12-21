@@ -21,7 +21,7 @@
             {% qs_card_title %}<h2>Filter listings</h2>{% endqs_card_title %}
         {% endqs_card_header %}
         {% qs_card_content %}
-            <form method="get" action="" class="grid gap-4 sm:grid-cols-2"
+            <form method="get" action="" id="listing-filter-form" class="grid gap-4 sm:grid-cols-2"
                   hx-get="{{ request.path }}"
                   hx-target="#listing-results"
                   hx-swap="innerHTML"
@@ -43,12 +43,11 @@
                     {% qs_select name="status" id="listing-filter-status" %}
                         <option value="">All</option>
                         <option value="published" {% if filter_params.status == 'published' %}selected{% endif %}>Published</option>
-                        <option value="sold" {% if filter_params.status == 'sold' %}selected{% endif %}>Sold</option>
                     {% endqs_select %}
                 </div>
                 <div class="flex flex-wrap items-center gap-3 sm:col-span-2">
                     {% qs_button type="submit" %}Apply filters{% endqs_button %}
-                    {% qs_button variant="link" href=listings_url %}Clear filters{% endqs_button %}
+                    {% qs_button variant="link" href=request.path attrs='hx-get="'|add:request.path|add:'" hx-target=#listing-results hx-swap=innerHTML hx-push-url=true' %}Clear filters{% endqs_button %}
                 </div>
             </form>
         {% endqs_card_content %}
@@ -56,6 +55,7 @@
 
     <div id="listing-results" aria-live="polite">
         {% partialdef results inline %}
+            {% if seo %}<template data-qs-head data-title="{{ seo.title }}" data-canonical="{{ seo.canonical }}" data-noindex="{{ seo.noindex|yesno:'true,false' }}" data-qs-form="#listing-filter-form" data-price-min="{{ filter_params.price_min }}" data-price-max="{{ filter_params.price_max }}" data-location="{{ filter_params.location }}" data-status="{{ filter_params.status }}"></template>{% endif %}
             {% url 'quickscale_listings:listing_list' as listings_url %}
             {% if listings %}
                 <ul class="grid gap-4 md:grid-cols-2">
@@ -126,7 +126,7 @@
                     {% endqs_empty_description %}
                     {% if filter_params.price_min or filter_params.price_max or filter_params.location or filter_params.status %}
                         {% qs_empty_actions %}
-                            {% qs_button href=listings_url %}Clear filters{% endqs_button %}
+                            {% qs_button href=request.path attrs='hx-get="'|add:request.path|add:'" hx-target=#listing-results hx-swap=innerHTML hx-push-url=true' %}Clear filters{% endqs_button %}
                         {% endqs_empty_actions %}
                     {% endif %}
                 {% endqs_empty %}

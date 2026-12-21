@@ -10,7 +10,8 @@ Implements the design-system htmx rulebook
   login with ``?next=`` from htmx's ``HX-Current-URL`` header; a request that
   omits the header is rejected instead of guessing a target;
 * a 403 sends ``HX-Reswap: none`` and an out-of-band permission message, so
-  nothing swaps into the target.
+  nothing swaps into the target, and ``HX-Push-Url: false`` so the denied
+  request does not push its URL into history either.
 
 Place ``QuickScaleHtmxMiddleware`` after
 ``django_htmx.middleware.HtmxMiddleware`` (``request.htmx``) and after
@@ -90,6 +91,9 @@ class QuickScaleHtmxMiddleware:
         extra: tuple[_SyntheticMessage, ...] = ()
         if response.status_code == 403:
             response["HX-Reswap"] = "none"
+            # A denied request swaps only the permission message out of band;
+            # it must not push the requested URL into history either.
+            response["HX-Push-Url"] = "false"
             extra = (_SyntheticMessage(tags="error", text=_PERMISSION_MESSAGE),)
 
         if response.status_code in _BODYLESS_STATUSES:

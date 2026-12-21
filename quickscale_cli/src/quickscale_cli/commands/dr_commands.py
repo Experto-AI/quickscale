@@ -660,10 +660,21 @@ def execute(
         execute_payload["verification_record_error"] = record_error
         if record_unconfirmed:
             execute_payload["verification_record_unconfirmed"] = True
+    media_historical = _dr_output._media_guidance_is_historical(
+        resume=resume,
+        selected_surfaces=selected_surfaces,
+        media_payload=execute_payload.get("media"),
+    )
     if as_json:
         _dr_report._echo_json(execute_payload)
+        # Guidance rides stderr so stdout stays the one parseable report.
+        _dr_output._echo_partial_media_json_guidance(
+            execute_payload.get("media"), historical=media_historical
+        )
     else:
-        _dr_output._echo_execute_summary(execute_payload)
+        _dr_output._echo_execute_summary(
+            execute_payload, media_historical=media_historical
+        )
         if record_error:
             if record_unconfirmed:
                 click.echo(

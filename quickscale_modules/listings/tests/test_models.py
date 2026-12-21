@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 from PIL import Image
@@ -209,6 +210,172 @@ class TestAbstractListingViaConcreteModel:
         assert listing.title == "No Op"
         assert listing.slug == "no-op"
         assert listing.slug_history == []
+
+    def test_published_listing_with_unslugifiable_title_is_rejected(
+        self, listing_factory
+    ):
+        """A published listing whose title yields no slug is refused."""
+        with pytest.raises(ValidationError, match="usable slug"):
+            listing_factory(title="☕☕", status="published")
+
+    def test_draft_listing_with_unslugifiable_title_keeps_blank_slug(
+        self, listing_factory
+    ):
+        """A draft may keep a blank slug when its title yields none."""
+        listing = listing_factory(title="☕☕", status="draft")
+
+        assert listing.slug == ""
+
+    def test_publishing_transition_rejects_unslugifiable_title(self, listing_factory):
+        """Publishing a slugless draft with an unslugifiable title is refused."""
+        listing = listing_factory(title="☕☕", status="draft")
+        listing.status = "published"
+
+        with pytest.raises(ValidationError, match="usable slug"):
+            listing.save()
+
+    def test_status_only_publish_rejects_legacy_blank_slug(self, listing_factory):
+        """A status-only publish cannot bypass the routable-slug rule."""
+        listing = listing_factory(title="☕☕", status="draft")
+        listing.status = "published"
+
+        with pytest.raises(ValidationError, match="usable slug"):
+            listing.save(update_fields=["status"])
+
+    def test_status_only_publish_derives_slug_from_persisted_title(
+        self, listing_factory
+    ):
+        """A status-only publish derives the slug from the stored title."""
+        listing = listing_factory(title="Legacy Title", status="draft")
+        type(listing).all_objects.filter(pk=listing.pk).update(slug="")
+        listing.refresh_from_db()
+        listing.status = "published"
+
+        listing.save(update_fields=["status"])
+        listing.refresh_from_db()
+
+        assert listing.slug == "legacy-title"
+
+    def test_partial_publish_cannot_derive_slug_from_unsaved_title(
+        self, listing_factory
+    ):
+        """A partial publish derives nothing from a title it does not write."""
+        listing = listing_factory(title="☕☕", status="draft")
+        listing.title = "Slugifiable Title"
+        listing.status = "published"
+
+        with pytest.raises(ValidationError, match="usable slug"):
+            listing.save(update_fields=["status"])
+
+    def test_explicit_unusable_slug_is_replaced_by_derived_on_publish(
+        self, listing_factory
+    ):
+        """An unroutable supplied slug is replaced by the title's slug."""
+        listing = listing_factory(
+            title="Good Title",
+            slug="bad slug",
+            status="published",
+        )
+
+        assert listing.slug == "good-title"
+
+    def test_published_clean_rejects_unslugifiable_title(self, listing_factory):
+        """Model validation refuses an unslugifiable published listing."""
+        listing = listing_factory(title="☕☕", status="draft")
+        listing.status = "published"
+
+        with pytest.raises(ValidationError, match="usable slug"):
+            listing.clean()
+
+    def test_already_published_blank_slug_partial_edit_saves(self, listing_factory):
+        """An unrelated partial edit of a legacy blank-slug row still saves."""
+        listing = listing_factory(title="Legacy Title", status="published")
+        type(listing).all_objects.filter(pk=listing.pk).update(slug="")
+        listing.refresh_from_db()
+        listing.price = Decimal("42.00")
+
+        listing.save(update_fields=["price"])
+        listing.refresh_from_db()
+
+        assert listing.slug == ""
+        assert listing.price == Decimal("42.00")
+
+    def test_published_clean_allows_unrelated_edit_of_legacy_blank_slug(
+        self, listing_factory
+    ):
+        """Validation leaves an unchanged legacy published row editable."""
+        listing = listing_factory(title="Legacy Title", status="published")
+        type(listing).all_objects.filter(pk=listing.pk).update(slug="")
+        listing.refresh_from_db()
+        listing.description = "Edited copy"
+
+        listing.clean()
+        listing.save()
+        listing.refresh_from_db()
+
+        assert listing.slug == ""
+        assert listing.description == "Edited copy"
+
+    def test_published_slug_rename_to_unroutable_derives_from_title(
+        self, listing_factory
+    ):
+        """Renaming a published listing to an unroutable slug derives one instead."""
+        listing = listing_factory(title="Good Title", status="published")
+        listing.slug = "bad slug"
+
+        listing.save()
+        listing.refresh_from_db()
+
+        assert listing.slug == "good-title"
+
+    def test_published_slug_only_rename_to_unroutable_derives_from_stored_title(
+        self, listing_factory
+    ):
+        """A slug-only rename derives from the stored title, not a staged one."""
+        listing = listing_factory(title="Stored Title", status="published")
+        listing.title = "Staged Title"
+        listing.slug = "bad slug"
+
+        listing.save(update_fields=["slug"])
+        listing.refresh_from_db()
+
+        assert listing.slug == "stored-title"
+        assert listing.title == "Stored Title"
+
+    def test_published_slug_rename_to_unroutable_with_unslugifiable_title_is_rejected(
+        self, listing_factory
+    ):
+        """A slug rename with no routable derivation is refused."""
+        listing = listing_factory(title="Good Title", status="published")
+        type(listing).all_objects.filter(pk=listing.pk).update(title="☕☕")
+        listing.refresh_from_db()
+        listing.slug = "bad slug"
+
+        with pytest.raises(ValidationError, match="usable slug"):
+            listing.save(update_fields=["slug"])
+
+    def test_slug_only_save_with_staged_withdrawal_still_validates_slug(
+        self, listing_factory
+    ):
+        """A slug-only save validates against the persisted published status."""
+        listing = listing_factory(title="Good Title", status="published")
+        listing.status = "draft"
+        listing.slug = "bad slug"
+
+        listing.save(update_fields=["slug"])
+        listing.refresh_from_db()
+
+        assert listing.status == "published"
+        assert listing.slug == "good-title"
+
+    def test_published_slug_derived_over_field_limit_is_rejected(self, listing_factory):
+        """A derived slug above the field bound is refused, not written."""
+        with pytest.raises(ValidationError, match="too long"):
+            listing_factory(
+                title="ﬃ" * 67,
+                slug="bad slug",
+                status="published",
+            )
 
     def test_featured_image_alt_optional(self, db):
         """Test featured_image_alt can be blank"""

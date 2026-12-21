@@ -19,6 +19,10 @@ from quickscale_core.dr_engine._primitives import (
 
 _WITHHELD_FIELD = "raw diagnostics are withheld."
 
+_RETAINED_METADATA_FAILURE_NOTE = (
+    "snapshot preparation failed: database dump metadata recording failed"
+)
+
 
 def _create_pending_capture_snapshot(
     *,
@@ -129,6 +133,54 @@ def _capture_dump_details_from_error(
     """Return the readable dump details carried by *error*, if any."""
     details = getattr(error, "_capture_dump_details", None)
     return details if isinstance(details, dict) else None
+
+
+def _retained_dump_guidance(local_path: Path) -> str:
+    """Return the manual-cleanup guidance for a retained uncataloged dump.
+
+    The dump has no catalog row, so it is not restore-eligible and prune does
+    not delete it as a backup artifact; the operator removes it by hand.
+    """
+    return (
+        f"The readable database dump at '{local_path}' was retained without a "
+        "catalog row; it is not restore-eligible and prune ignores it. Remove "
+        "it manually, including the now-empty snapshot directory, when it is "
+        "no longer needed; the failed snapshot row becomes prune-eligible "
+        "once the directory is gone."
+    )
+
+
+def _metadata_failure_with_retained_dump(
+    *,
+    snapshot_id: str,
+    filename: str,
+    local_path: Path,
+    backup_format: str,
+    size_bytes: int,
+    checksum_sha256: str,
+) -> BaseException:
+    """Return the authored metadata-failure error for a retained dump.
+
+    The message and failure stage are authored text only: callers raise
+    this from the underlying metadata error, so raw diagnostics stay in
+    the cause chain and never reach operator output, while the dump
+    details route the report to the existing uncataloged-dump guidance.
+    """
+    guidance = _retained_dump_guidance(local_path)
+    failure = _primitives.BackupConfigurationError(
+        f"Snapshot capture failed for snapshot '{snapshot_id}': database "
+        f"dump metadata recording failed. {guidance}"
+    )
+    return _attach_capture_dump_details(
+        _attach_capture_failure_stage(
+            failure, f"database dump metadata failed; {guidance}"
+        ),
+        filename=filename,
+        local_path=str(local_path),
+        backup_format=backup_format,
+        size_bytes=size_bytes,
+        checksum_sha256=checksum_sha256,
+    )
 
 
 @contextmanager
@@ -477,6 +529,8 @@ __all__ = [
     "_create_pending_capture_snapshot",
     "_finish_capture_report",
     "_get_resume_media_issue",
+    "_RETAINED_METADATA_FAILURE_NOTE",
     "_mark_capture_dump_unusable",
+    "_metadata_failure_with_retained_dump",
     "_sanitize_capture_report",
 ]

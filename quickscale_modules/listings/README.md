@@ -89,7 +89,19 @@ The list view supports query parameters:
 The filter form is an ordinary GET form enhanced with htmx: it sends `hx-get` to the page URL,
 swaps the results region in place and pushes the filtered URL (`hx-push-url`), so a shared link
 loads the full page. Without htmx, or on a direct page load, the same form submits a plain GET
-and the view returns the full page.
+and the view returns the full page. The public status choices are `All` and `Published` only: a
+listing's sold lifecycle state stays in the data and the admin, and an old bookmarked
+`?status=sold` URL still answers with an empty published-only result. Each enhanced response
+carries the page's head state (title, canonical, noindex) in the results fragment, and the kit's
+htmx script applies it to the document head, so the head matches a direct load of the pushed URL
+through filtering, clearing and history back/forward without a page reload. Both Clear filters
+controls swap the bare list URL into the results region in place and reset the filter form fields
+(they keep their plain link as the no-JavaScript fallback); a project overriding
+`listing_list.html` must remove the Sold option from its status choices, carry the enhanced
+Clear controls and the complete head-state marker
+(its `data-qs-form` selector matching the override's filter form, plus the price, location and
+status filter-value attributes) into its override or adopt the shipped template, so Back and
+Forward restore the form values with the results.
 
 ## URLs
 
@@ -107,6 +119,12 @@ public view passes a `seo` context object (title, description, canonical URL, Op
 and optional JSON-LD) to the shared `{% qs_head %}` head tag. A listing detail page returns 404
 for a slug that was never published, 410 Gone for a listing that was published and then made
 non-public, and 301 to the current URL for a previously used slug.
+
+A published listing needs a routable slug (letters, numbers, hyphens or underscores): publishing
+refuses a listing whose supplied slug and title-derived slug are both unusable, while a draft may
+keep a blank slug. Legacy published rows with an unroutable slug are omitted from the list page,
+the sitemap and rename redirects until repaired; the admin's "Listings without a routable slug"
+filter lists them for slug repair, and unrelated edits to such a row still save.
 
 Project-owned verticals typically override the list, detail and sitemap views with subclasses
 that set their own concrete model and mount them under their own paths (for example

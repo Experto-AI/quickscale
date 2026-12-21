@@ -938,3 +938,84 @@ steps:
     title: "Adopt routable Blog slugs for publication and public listings"
     adoption_steps:
       - "Detect the posts to repair before updating, one pass per organization scope with `org_scope(org)` active (an unscoped query misses other organizations' rows under row-level security): published posts whose `slug` is blank or otherwise unroutable, for example `Post.objects.filter(status=\"published\")` checked against the slug route pattern. Note each hit. Then update the embedded blog module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: publishing refuses a post whose supplied slug and title-derived slug are both unusable (a field error in the admin, while drafts keep a blank slug and already-published rows stay editable), legacy unroutable posts leave the post index, category and tag pages, sitemap and RSS feed while valid URLs and slug redirects stay unchanged, categories and tags without a routable slug render as unlinked text on post cards and detail pages and leave the sitemap, and the RSS feed joins author and category and prefetches tags instead of loading them per item. Repair each noted post in the deployed admin — the post list's slug filter lists posts without a routable slug — by giving it a usable slug or a title that produces one, and republish it as needed. Projects overriding `templates/quickscale_blog/post_detail.html` must carry the same unlinked-label fallback into their override (render the category or tag name as text when its URL cannot reverse) or adopt the shipped template; projects using the shipped templates need no other project-side edit. The check reads the shipped blog models and views executable statements and the detail template marker, so a stale embedded copy leaves the step outstanding. No data migration runs."
+
+  - id: backups-partial-media-sync-failure
+    order: 254
+    class: manual
+    content_check:
+      requires_modules: [backups]
+      targets:
+        - path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_sync_media.py"
+          python_ast_contains: |
+            partial_failure = self._partial_failure_message(result)
+        - path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_sync_media.py"
+          python_ast_contains: |
+            raise CommandError(partial_failure)
+    minimum: "0.91.0"
+    title: "Adopt partial media sync failure reporting"
+    adoption_steps:
+      - "Update the embedded backups module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: a media sync that copies only part of the planned files reports failure after printing its one structured report — `quickscale_backups_sync_media` prints its report, then fails naming the missing paths and the target destination, and `quickscale dr execute --media` exits nonzero with the same inspection guidance on stderr in JSON mode (labelled historical when a resume carries an earlier partial receipt) — and both name the runnable `python manage.py quickscale_backups_report <snapshot_id> --sidecar-payload media-sync-manifest.json --json` read that lists the planned inventory for comparison in normalized form (trimming surrounding whitespace, converting backslashes to forward slashes, removing leading slashes, and collapsing repeated slashes) before retrying; complete copies and dry-run previews succeed. The check reads the shipped embedded sync command for the partial-failure markers, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: listings-routable-slugs-filter-head
+    order: 255
+    class: manual
+    content_check:
+      requires_modules: [listings]
+      targets:
+        - path: "modules/listings/src/quickscale_modules_listings/models.py"
+          python_ast_contains: |
+            raise ValidationError({"slug": _UNUSABLE_SLUG_MESSAGE})
+        - path: "modules/listings/src/quickscale_modules_listings/views.py"
+          python_ast_contains: |
+            queryset = self.model.objects.filter(
+                status=self.model.Status.PUBLISHED,
+                slug__regex=_ROUTABLE_SLUG_PATTERN,
+            )
+    minimum: "0.91.0"
+    title: "Adopt routable Listings slugs, reachable filter choices and head-aligned filtering"
+    adoption_steps:
+      - "Detect the listings to repair before updating, one pass per organization scope with `org_scope(org)` active (an unscoped query misses other organizations' rows under row-level security): published listings whose `slug` is blank or otherwise unroutable, checked against the slug route pattern `^[-a-zA-Z0-9_]+$`. Note each hit. Then update the embedded listings module with `quickscale update` from a clean tree. Where Listings is being installed for the first time, follow the maintenance order in the migration procedure: run that update first from a clean tree to refresh any older embeds already in the project (Listings requires Orgs, and an older Orgs embed does not yet satisfy its 0.91 adoption witnesses), then add Listings with `quickscale plan --add listings` and run one `quickscale apply` to install it — an apply that only adds a module leaves outstanding source checks on older embeds in place and refuses at its post-write gate. Upgrade the `quickscale-ui` package to the lockstep release whose htmx script synchronizes fragment head state, then redeploy: publishing refuses a listing whose supplied slug and title-derived slug are both unusable (a field error in the admin, while drafts keep a blank slug and already-published rows stay editable for unrelated edits), legacy unroutable published listings leave the list page, sitemap and rename redirects — a previously used slug answers 410 until the listing is repaired — while valid URLs and slug redirects stay unchanged, the Sold choice is removed from the public filter so every offered choice can return a listing and an old `?status=sold` URL answers with an empty published-only result, and enhanced filter responses carry the page head state (title, canonical, noindex) that the kit script applies to the document head, so filtering, clearing and history back/forward match a direct load of the visible URL without a page reload. Repair each noted listing in the deployed admin — the listing list's slug filter lists listings without a routable slug — by giving it a usable slug or a title that produces one. Projects overriding `templates/quickscale_listings/listing_list.html` must remove the Sold option from their override, carry the results fragment's complete `data-qs-head` template element into it (rendering the seo title, canonical and noindex state plus `data-qs-form` naming the override's filter form and the four `data-price-min`/`data-price-max`/`data-location`/`data-status` attributes rendering the current filter values, without which Back and Forward restore the results but not the form), and enhance both Clear filters controls the same way the shipped template does — `hx-get` to the current list path (the unfiltered request.path) with `hx-target="#listing-results"`, `hx-swap="innerHTML"` and explicit `hx-push-url="true"` on both controls (the form's own Clear overrides the form's inherited push), so htmx pushes the bare URL itself paired with the successful swap while the kit middleware answers denied requests with `HX-Push-Url: false`, leaving URL, results and form untouched — or adopt the shipped template; projects using the shipped template need no other project-side edit. The check reads the shipped listings models and views executable statements, so a stale embedded copy leaves the step outstanding. No data migration runs."
+
+  - id: public-pages-denied-and-detached-failure-controls
+    order: 256
+    class: informational
+    minimum: "0.91.0"
+    title: "Adopt the denied and detached-failure public-page browser controls"
+    adoption_steps:
+      - "Compare and optionally copy the current frontend/e2e/public-pages.spec.ts: the listings browser controls now fulfill titled denial pages and require a denied Clear to preserve the full page head, and require a failed empty-results Clear to be reported and announced even after an overlapping Apply detaches its link. Test-only: no project runtime behavior changes; the denied-title handling and detached-failure reporting ship in the lockstep UI kit release."
+
+  - id: public-pages-report-endpoint-controls
+    order: 257
+    class: informational
+    minimum: "0.91.0"
+    title: "Adopt the report-endpoint-aware public-page browser controls"
+    adoption_steps:
+      - "Compare and optionally copy the current frontend/e2e/public-pages.spec.ts: the detached-failure control resolves the failure-report endpoint from the document's configured report URL (or the kit default) and requires the matching htmx-error report payload, so a project with a custom report mount keeps a passing suite. Test-only: no project runtime behavior changes."
+
+  - id: listings-clear-controls-kit-rendered
+    order: 258
+    class: manual
+    content_check:
+      requires_modules: [listings]
+      targets:
+        - path: "modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/listing_list.html"
+          contains: "{% qs_button variant=\"link\" href=request.path attrs="
+        - path: "modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/listing_list.html"
+          contains: "{% qs_button href=request.path attrs="
+    minimum: "0.91.0"
+    title: "Adopt the kit-rendered Listings Clear controls"
+    adoption_steps:
+      - "Update the embedded listings module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: both Clear filters controls render through the UI kit button tag carrying their htmx attributes, producing the same enhanced clear behavior the routable-listings adoption step describes. Projects overriding `templates/quickscale_listings/listing_list.html` must render both Clear controls through the kit tag with the same hx-get, hx-target, hx-swap and hx-push-url attributes, or adopt the shipped template. The check reads the shipped template's Clear controls, so a stale embedded copy leaves the step outstanding. No data migration runs."
+
+  - id: listings-clear-controls-quote-safe
+    order: 259
+    class: manual
+    content_check:
+      requires_modules: [listings]
+      targets:
+        - path: "modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/listing_list.html"
+          contains: "hx-get=\"'|add:request.path"
+    minimum: "0.91.0"
+    title: "Adopt the quote-safe Listings Clear controls"
+    adoption_steps:
+      - "Update the embedded listings module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: both Clear filters controls pass their hx-get path as one double-quoted literal attribute value, so a project mount whose path contains an apostrophe keeps rendering and clearing. Projects overriding `templates/quickscale_listings/listing_list.html` must pass the Clear hx-get value the same way, or adopt the shipped template. The check reads the shipped template's quoted hx-get construction, so a stale embedded copy leaves the step outstanding. No data migration runs."
