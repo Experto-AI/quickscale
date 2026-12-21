@@ -271,9 +271,9 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST63 | in progress in `quickscale-wt-track1` (5 commits ahead) | yes: resume note `1404572d4b3f003751ea58f23273d5f9ee5f5b3e` | task + vintage + sealed Forms update fixtures | after a clean review of `e5befc712fd8a8a19f476e783900879d687bc0e5..HEAD`, serialized queue | — |
+| 1 | QST63 | in progress in `quickscale-wt-track1` (dirty tree) | yes: resume note `e6cb190f896d8765df321a9550e6f1a54652fd01` | task + vintage + sealed Forms update fixtures | after a clean review of `e5befc712fd8a8a19f476e783900879d687bc0e5..HEAD`, serialized queue | — |
 | 2 | QST80 | in progress in `quickscale-wt-track2` (dirty tree) | QST47 checkpoint preserved on `archive/QST47-settings` | roadmap controls + reviewed browser plan | clean review in queue | — |
-| 3 | QST52 | in progress in `quickscale-wt-track3` (1 commits ahead) | — | task + simulated Railway status matrix | clean review in queue | — |
+| 3 | QST52 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note `6a046f449bc4c8c16df1b7f95c3f01197b499823` | task + simulated Railway status matrix | after a clean review of `80edb31eeda52600a07f4286386942ea0a3873c0..HEAD`, serialized queue | — |
 | 4 | QST101 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + Railway plan matrix + `make quality` | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
@@ -424,11 +424,11 @@ policy. The default threat model in Rules applies throughout.
   **Files** `quickscale_cli/src/quickscale_cli/commands/_module_update_seal.py`, `quickscale_cli/src/quickscale_cli/commands/_module_update_finalize.py`, `quickscale_cli/src/quickscale_cli/commands/_contract_vintage_support.py`, `quickscale_core/src/quickscale_core/contracts/adoption_verification.py`, `quickscale_cli/tests/commands/test_module_update_ownership.py`.
   **Acceptance** An unchanged sealed result proves delivery after an upstream helper rename. A stale local merge, unknown exception or edited file stays pending with upstream or override guidance. No token writes or host rewrites in this slice.
   **Dependencies** Independent.
-  **Sizing** Remaining work (mixed-refusal guidance fix, wrapper comment, re-review of the checkpoint delta as one delivery) fits one Tier 2-full dispatch.
+  **Sizing** Remaining work (merge-back of the reviewed checkpoint delta plus step 7/10 base sync and rebalance; no code edits expected) fits one Tier 2-full dispatch because the resume re-review covers the whole checkpoint delta.
   **Gate** Task + vintage + sealed Forms update fixtures.
-  **Progress** Checkpoint `1404572d4b3f003751ea58f23273d5f9ee5f5b3e` on `wt-track1`, not merged, green: ownership suite 47 passed on the checkpoint tree (full change tier red on the two pre-existing base failures: Blog routable-slug AST mismatch, now assigned to QST97, and the repaired Social witness-replacement fixture). Two Adaptive cycles ended without a clean round. User triage (2026-12-21): keep both open findings as closure criteria for one further cycle.
-  **Closure criteria** (1) The combined Forms-and-lockstep refusal recovery must tell the operator to repair the host pin, then start a fresh update with the matching CLI for a newly published candidate, preserving the unpublished-reseal option and the do-not-edit-the-pulled-tree warning, asserted in the combined confirming test. (2) The confirmed-recorder wrapper comment must describe its fallback role without claiming the confirming gate filters seal-proven failures.
-  **Resume** One authorized review cycle remains under the recorded triage. Read `git log -1 1404572d4b3f003751ea58f23273d5f9ee5f5b3e` first. The next delivery reviews `e5befc712fd8a8a19f476e783900879d687bc0e5..HEAD` as one delta, checkpoint included.
+  **Progress** Checkpoint `e6cb190f896d8765df321a9550e6f1a54652fd01` on `wt-track1`, not merged, green: ownership suite 49 passed on the checkpoint tree; the cycle-2 review reached a clean round over `e5befc712..8c5e93ba4` (guidance ordering, two-route seal text, header retry strip); merge-back stopped because the main worktree was dirty with another session's work, since committed as `47e435a33`. The Blog routable-slug failure is assigned to QST97; the Social witness fixture is repaired on the current base.
+  **Closure criteria** (1) Merge the checkpoint delta into `v91` with no code change beyond sync-conflict resolution in the roadmap. (2) Run the Gate (task + vintage + sealed Forms fixtures) on the merged tree; the Blog routable-slug failure assigned to QST97 is the only known base failure and does not block this delivery. (3) Close per the done form (body/row/edges retired, sync, CHANGELOG line, audit delivered wording restored).
+  **Resume** Read `git log -1 e6cb190f896d8765df321a9550e6f1a54652fd01` first. The next delivery reviews `e5befc712fd8a8a19f476e783900879d687bc0e5..HEAD` as one delta, checkpoint included.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · guard 90
 
 - [ ] **QST65 — Pilot Forms module successor. Tier 2-full, Track 1.**
@@ -689,8 +689,12 @@ policy. The default threat model in Rules applies throughout.
   **Acceptance** Linked without a marker can deploy with consent. A stale marker cannot authorize submission. Offline, changed target and prior ambiguous submission stop with guidance. No lookup triggers an unrequested deploy.
   **Threat model** Provider status changes or delayed responses.
   **Dependencies** Independent.
-  **Sizing** Trace consent and existing receipts across recovery.
+  **Sizing** Remaining work (adoption-flag persistence fix plus re-review of the checkpoint delta, merge and full gate) fits one Tier 2-full dispatch.
   **Gate** Task + simulated Railway status matrix.
+  **Progress** Checkpoint `6a046f449bc4c8c16df1b7f95c3f01197b499823` on `wt-track3`, not merged, green: focused suites pass on the checkpoint tree (deploy recovery, recovery intent, railway utils/api, core intent, extended apply steps/consent; MyPy clean on changed adapters). Two Adaptive cycles ended without a clean round; the checkpoint reserves Track 3.
+  **Closure criteria** Persist the bound target digest together with the effective adoption flags when a reconciled retry adds a flag (load the current ledger before replacing its intent; preserve cursor and operation token), and prove the next retry refuses when it drops that newly added flag. Then merge `v91`, run the Gate (task + simulated Railway status matrix) on the merged tree, and close per the done form (body/row/edges retired, sync, CHANGELOG line, audit reconciliation).
+  **User triage (2026-12-21)** Keep the adoption-flag persistence closure criterion for one further cycle; all other acceptance items and the full Gate stand.
+  **Resume** Read `git log -1 6a046f449bc4c8c16df1b7f95c3f01197b499823` first. The next delivery reviews `80edb31eeda52600a07f4286386942ea0a3873c0..HEAD` as one delta, checkpoint included.
   why → tech `apply-railway-marker-only`, coherence `railway-link-discovery` · guard 87
 
 - [ ] **QST81 — Withhold fresh sealed-module credit until proof. Tier 2-full, Track 3.**
