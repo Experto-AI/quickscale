@@ -114,6 +114,14 @@ on tests that passed. `ONLY=`/`FROM=`/`SKIP_INSTALL=` mark the run
 substitute for the tier command that owns the change. See
 [Scoping and Rerun Variables](../technical/validation_policy.md#scoping-and-rerun-variables).
 
+## Tests That Run Make
+
+A test that starts `make` inherits the outer gate's variables. Remove Make's
+control variables (`MAKEFLAGS`, `MFLAGS`, `GNUMAKEFLAGS`, `MAKELEVEL`,
+`MAKEOVERRIDES`) and every selection variable the target reads (such as
+`SECTIONS`, `SECTION` and `MODULE`) from the child environment, then pass the
+values under test explicitly.
+
 ## Database-Backed Test Setup
 
 Unit and integration tests that require PostgreSQL in `quickscale_core/` use the
