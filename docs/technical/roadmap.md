@@ -266,7 +266,7 @@ Track 1: — ► QST63 → QST82 … QST71 ► QST72
 Track 2: — ► QST80 → QST47 … QST111 ► QST74
 Track 3: — ► QST52 → QST102 … QST106 ► QST73
 Track 4: — ► QST101 → QST103 … QST99 ► QST29
-Next ready work: none ready
+Next ready work: QST101 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
@@ -274,7 +274,7 @@ Next ready work: none ready
 | 1 | QST63 | in progress in `quickscale-wt-track1` (dirty tree) | yes: resume note `e6cb190f896d8765df321a9550e6f1a54652fd01` | task + vintage + sealed Forms update fixtures | after a clean review of `e5befc712fd8a8a19f476e783900879d687bc0e5..HEAD`, serialized queue | — |
 | 2 | QST80 | in progress in `quickscale-wt-track2` (dirty tree) | QST47 checkpoint preserved on `archive/QST47-settings` | roadmap controls + reviewed browser plan | clean review in queue | — |
 | 3 | QST52 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note `6a046f449bc4c8c16df1b7f95c3f01197b499823` | task + simulated Railway status matrix | after a clean review of `80edb31eeda52600a07f4286386942ea0a3873c0..HEAD`, serialized queue | — |
-| 4 | QST101 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + Railway plan matrix + `make quality` | clean review in queue | — |
+| 4 | QST101 | yes: no open dependency | — | task + Railway plan matrix + `make quality` | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track until its commits are preserved on an archive branch and the track
