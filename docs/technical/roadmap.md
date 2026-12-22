@@ -234,7 +234,8 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST110 | Compact Blog service owner | 2 | QST109 | Required |
 | QST111 | Bound Orgs publication marker complexity | 2 | QST110, QST94 | Required |
 | QST108 | Compact contract vintage owners | 1 | QST85, QST81, QST100, QST66 | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST112, QST113, QST82, QST83, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST108, QST109, QST110, QST111 | Required |
+| QST116 | Show public Blog content to signed-in solo readers and fix post styling | 2 | QST64, QST81 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST112, QST113, QST82, QST83, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST108, QST109, QST110, QST111, QST116 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -250,14 +251,14 @@ Run shared validation on the merged baseline.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | QST82 → QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST114 → QST115 → QST66 → QST108 → QST71 | QST72 |
-| 2 | — | QST47 → QST97 → QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 | QST74 |
+| 2 | — | QST47 → QST97 → QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 → QST116 | QST74 |
 | 3 | — | QST81 → QST60 → QST112 → QST113 → QST67 | QST73 |
 | 4 | — | QST83 → QST84 → QST85 → QST86 → QST87 → QST88 → QST64 → QST19 → QST76 → QST98 → QST99 | QST29 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST82 → QST65 … QST71 ► QST72
-Track 2: — ► QST47 → QST97 … QST111 ► QST74
+Track 2: — ► QST47 → QST97 … QST116 ► QST74
 Track 3: — ► QST81 → QST60 … QST67 ► QST73
 Track 4: — ► QST83 → QST84 … QST99 ► QST29
 Next ready work: none ready
@@ -318,7 +319,8 @@ prerequisite changes before resuming it.
 | QST110 | confirmed baseline quality gate | 2-full | 2 | QST109 | Z |
 | QST111 | confirmed baseline quality gate | 2-full | 2 | QST110, QST94 | AA |
 | QST108 | confirmed baseline quality gate | 2-full | 1 | QST85, QST81, QST100, QST66 | AD |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST112, QST113, QST82, QST83, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST108, QST109, QST110, QST111 | AE |
+| QST116 | site report: experto-ai-web blog, 2026-12-22 | 2-full | 2 | QST64, QST81 | AB |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST112, QST113, QST82, QST83, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST108, QST109, QST110, QST111, QST116 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
@@ -650,6 +652,17 @@ policy. The default threat model in Rules applies throughout.
   **Sizing** One bounded owner change; split before implementation if discovery exceeds the slice-size boundary.
   **Gate** Task + vintage + Orgs publication integration suite + `make quality`.
   why → confirmed baseline quality gate
+
+- [ ] **QST116 — Show public Blog content to signed-in solo readers and fix post styling. Tier 2-full, Track 2.**
+  Before publication. **Plan first.** **Scope** In `solo` mode, make public Blog pages serve System-org content to signed-in readers too; keep `saas` behavior. Add Markdown table styles and top padding for the post body and featured-image cards.
+  **Evidence** experto-ai-web on 0.90.0, 2026-12-22, `solo` mode, two published System-org posts. Signed out, the list and both posts load. Signed in as a superuser, the list is empty and both posts return 404. A Markdown table renders with no cell spacing, and the post text touches the top of its card. `BlogPublicReadMixin.get_public_org` returns `request.org` for signed-in users, and the same code is on `v91`.
+  **Decision needed** [decisions-tenancy.md](decisions-tenancy.md) records "solo authenticated = personal org", so the current 404 follows that rule. The plan confirms the change with the user before code, including what happens to posts a solo user keeps in a personal organization, and whether Listings and Social change too.
+  **Files** `quickscale_modules/blog/src/quickscale_modules_blog/views.py`, `quickscale_modules/blog/src/quickscale_modules_blog/static/quickscale_blog/css/prose.css`, `quickscale_modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/post_detail.html`, `docs/technical/decisions-tenancy.md`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`.
+  **Acceptance** A signed-in solo reader gets the same list, detail, category, tag and sitemap content as an anonymous one; drafts stay hidden; `saas` behavior is unchanged; signed-in and anonymous responses do not share a cache entry wrongly. Tables have visible cell spacing and scroll on narrow screens; post text has top padding.
+  **Dependencies** QST64, QST81 (scoped seal evidence for the Blog delivery).
+  **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
+  **Gate** Task + vintage + Blog module suite, including RLS boundary tests.
+  why → site report (experto-ai-web, 2026-12-22)
 
 - [ ] **QST74 — Continue the coherence audit. Tier 2-full, Track 2.**
   After release. **Scope** Recheck partial population/aspect pairs and prior unverified items. Compare generated output with the installed wheel and record unavailable remote evidence. Use §3c on the units listed under Coverage limits. One bounded continuation pass per dispatch.
