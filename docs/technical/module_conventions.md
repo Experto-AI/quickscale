@@ -786,11 +786,11 @@ obligation remains.
   module name in core or the CLI outside the listed exceptions.
 - ❌ A single-name module branch or module-prefixed constant in a generator template; the module declares it in `project_blocks`, its own template, or a managed region, except the generated isolation test gate.
 - ❌ A literal list of module names outside a module. Allowed: rule 5's layer table, rule 40's
-  test-owned mapping, the runtime URLconf's template-URL table
-  (`runtime/urls.py`) included, core's declared release inventory above, and the
-  `.env.example` managed-block catalog (`apply/steps/env_sync.ENV_EXAMPLE_MODULE_SPECS`), whose
-  per-module prose and block order are presentation data pinned by the env-example conformance
-  suite.
+  test-owned mapping, the runtime URLconf's template-URL table (`runtime/urls.py`) included,
+  core's declared release inventory above, the `.env.example` managed-block catalog
+  (`apply/steps/env_sync.ENV_EXAMPLE_MODULE_SPECS`), whose per-module prose and block order are
+  presentation data pinned by the env-example conformance suite, and the CLI's Forms-only
+  sealed-delivery proof pilot, which retires when finalization selects proved modules.
 **38. README content.** Rule 11's Configuration heading names every manifest option key, and its
 Management commands heading every command the module ships and every flag those commands declare;
 the test checks all three, besides the headings. The Extending section answers the five standard
