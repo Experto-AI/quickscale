@@ -210,9 +210,8 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST76 | Compact staged vintage gate core | 1 | — | Required |
 | QST97 | Replace Blog routable-slug witness | 2 | QST64, QST81, QST47 | Required |
 | QST67 | Check build integrations at owned boundaries | 3 | QST112, QST113 | Required |
-| QST98 | Compact step-class vintage gate core | 4 | QST64, QST99 | Required |
+| QST98 | Compact step-class vintage gate core | 4 | QST64 | Required |
 | QST58 | Normalize Analytics and Auth flags | 2 | QST47 | Required |
-| QST99 | Compact emission vintage gate core | 2 | — | Required |
 | QST89 | Normalize Backups flags | 2 | QST58 | Required |
 | QST75 | Normalize CRM and Forms flags | 2 | QST89 | Required |
 | QST90 | Normalize Listings and Notifications flags | 2 | QST75 | Required |
@@ -232,7 +231,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST110 | Compact Blog service owner | 2 | QST109 | Required |
 | QST111 | Bound Orgs publication marker complexity | 2 | QST110, QST94 | Required |
 | QST116 | Show public Blog content to signed-in solo readers and fix post styling | 2 | QST64, QST81 | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST112, QST113, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST112, QST113, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -248,23 +247,23 @@ Run shared validation on the merged baseline.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | QST76 → QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST114 → QST115 → QST66 → QST71 | QST72 |
-| 2 | — | QST99 → QST47 → QST97 → QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 → QST116 | QST74 |
+| 2 | — | QST47 → QST97 → QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 → QST116 | QST74 |
 | 3 | — | QST19 → QST81 → QST60 → QST112 → QST113 → QST67 | QST73 |
 | 4 | — | QST84 → QST85 → QST86 → QST87 → QST88 → QST64 → QST98 | QST29 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST76 → QST65 … QST71 ► QST72
-Track 2: — ► QST99 → QST47 … QST116 ► QST74
+Track 2: — ► QST47 → QST97 … QST116 ► QST74
 Track 3: — ► QST19 → QST81 … QST67 ► QST73
 Track 4: — ► QST84 → QST85 … QST98 ► QST29
-Next ready work: QST76 (Track 1), QST99 (Track 2), QST19 (Track 3)
+Next ready work: QST19 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST76 | yes: no open dependency | yes | task + `make check-project-contract-vintage` | clean review in queue | — |
-| 2 | QST99 | yes: no open dependency | yes | task + `make check-project-contract-vintage` | clean review in queue | — |
+| 1 | QST76 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task + `make check-project-contract-vintage` | clean review in queue | — |
+| 2 | QST47 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task + `make check-project-contract-vintage` | clean review in queue | QST64, QST81 |
 | 3 | QST19 | yes: no open dependency | yes | release tier + hosted `verify.yml` run (operator-gated push) | clean review in queue | — |
 | 4 | QST84 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + vintage + focused reader/gate fixtures | clean review in queue | — |
 
@@ -292,9 +291,8 @@ prerequisite changes before resuming it.
 | QST76 | arch `upgrade-path-manual-ledger` | 2-full | 1 | — | D |
 | QST97 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 2 | QST64, QST81, QST47 | M |
 | QST67 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 3 | QST112, QST113 | O |
-| QST98 | arch `upgrade-path-manual-ledger` | 2-full | 4 | QST64, QST99 | K |
+| QST98 | arch `upgrade-path-manual-ledger` | 2-full | 4 | QST64 | K |
 | QST58 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST47 | N |
-| QST99 | arch `upgrade-path-manual-ledger` | 2-full | 2 | — | D |
 | QST89 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST58 | O |
 | QST75 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST89 | P |
 | QST90 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST75 | Q |
@@ -314,7 +312,7 @@ prerequisite changes before resuming it.
 | QST110 | confirmed baseline quality gate | 2-full | 2 | QST109 | Z |
 | QST111 | confirmed baseline quality gate | 2-full | 2 | QST110, QST94 | AA |
 | QST116 | site report: experto-ai-web blog, 2026-12-22 | 2-full | 2 | QST64, QST81 | AB |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST112, QST113, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116 | AE |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST112, QST113, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
@@ -343,7 +341,7 @@ dependencies.
   and their zone check after QST64, and QST67 proves the built image. QST81 gates every
   sealed declaration at the fresh-project credit writer before QST47, QST60 or QST65 ships one.
 - Track 4 owns the vintage gates and the optional three-way merge study.
-  The [reviewed structured-evidence design](../planning/structured-evidence.md) governs the ordered evidence slices. QST76 (Track 1) and QST99 (Track 2) own staged and emission compaction; QST98 owns class compaction after QST64.
+  The [reviewed structured-evidence design](../planning/structured-evidence.md) governs the ordered evidence slices. QST76 (Track 1) owns staged compaction; QST98 owns class compaction after QST64.
   Plan blocks are distinct roadmap edits serialized at merge.
 - Track N uses `wt-trackN` at `../quickscale-wt-trackN` for N from 1 through 4. Keep databases,
   fake remotes, build output, ports, Compose projects and browser profiles isolated. Never read a
@@ -498,15 +496,6 @@ policy. The default threat model in Rules applies throughout.
   why → partial audit continuation under §3c
 
 ### Track 2 — Project setup, public pages and module conventions
-
-- [ ] **QST99 — Compact emission vintage gate core. Tier 2-full, Track 2.**
-  Before publication. **Scope** Compact emission/runtime discovery.
-  **Files** `scripts/_vintage_emission.py`
-  **Acceptance** Vintage suite, timed 0.90.0..HEAD range and staged fixtures green.
-  **Dependencies** Independent.
-  **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
-  **Gate** Task + `make check-project-contract-vintage`.
-  why → arch `upgrade-path-manual-ledger`
 
 - [ ] **QST47 — Guard ordinary settings reads in Blog and Billing. Tier 2-full, Track 2.**
   Before publication. **Scope** Reuse snapshot scalar detection in the ordinary-reader guard. Enable it first for Blog and Billing. Remove redundant casts around flags and upload limits.
@@ -773,7 +762,7 @@ policy. The default threat model in Rules applies throughout.
   Before publication. **Scope** Compact class coverage, supersession and prose exception handling.
   **Files** `scripts/_vintage_classes.py`
   **Acceptance** Class and staged controls green, including new evidence coverage and immutable identities; record combined line count; total production gate code (entrypoint plus _vintage_*.py) at or below half 4,875 lines, or written approval of a changed measure.
-  **Dependencies** QST64 (shared `_vintage_classes.py`), QST99 (total measure).
+  **Dependencies** QST64 (shared `_vintage_classes.py`).
   **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
   **Gate** Task + `make check-project-contract-vintage`.
   why → arch `upgrade-path-manual-ledger`
