@@ -200,8 +200,9 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST64 | Activate structured evidence after gate/runtime parity | 4 | QST88 | Required |
 | QST112 | Dockerfile frontend regions and copy successor | 3 | QST64 | Required |
 | QST113 | Compose frontend region and install successor | 3 | QST64, QST112 | Required |
-| QST81 | Withhold fresh sealed-module credit until proof | 3 | QST64 | Required |
+| QST81 | Prove withheld fresh sealed credit through the lifecycle | 3 | QST64, QST121 | Required |
 | QST19 | Restore hosted and publish vintage verification | 3 | — | Required |
+| QST121 | Withhold sealed-module tokens in the fresh writer | 2 | — | Required |
 | QST47 | Guard ordinary settings reads in Blog and Billing | 2 | QST64, QST81 | Required |
 | QST60 | Move Storage inventory transaction scope into support | 3 | QST64, QST81 | Required |
 | QST97 | Replace Blog routable-slug witness | 2 | QST64, QST81, QST47 | Required |
@@ -211,7 +212,8 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST89 | Normalize Backups flags | 2 | QST58 | Required |
 | QST75 | Normalize CRM and Forms flags | 2 | QST89 | Required |
 | QST90 | Normalize Listings and Notifications flags | 2 | QST75 | Required |
-| QST65 | Pilot Forms module successor | 1 | QST64, QST75, QST81 | Required |
+| QST122 | Map module-only contract orders to successor slices | 1 | — | Required |
+| QST65 | Pilot Forms module successor | 1 | QST64, QST75, QST81, QST122 | Required |
 | QST59 | Normalize Orgs and Social scalar reads | 2 | QST90 | Required |
 | QST91 | Normalize Storage scalar reads | 2 | QST59, QST60 | Required |
 | QST92 | Activate universal scalar reader enforcement | 2 | QST91 | Required |
@@ -228,7 +230,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST111 | Bound Orgs publication marker complexity | 2 | QST110, QST94 | Required |
 | QST119 | Publish the orgs solo/saas mode accessor | 2 | QST64, QST81 | Required |
 | QST116 | Show public Blog content to signed-in solo readers and fix post styling | 2 | QST64, QST81, QST119 | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST112, QST113, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST98, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST112, QST113, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST98, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119, QST121, QST122 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -243,24 +245,24 @@ Run shared validation on the merged baseline.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST114 → QST115 → QST66 → QST71 | QST72 |
-| 2 | — | QST47 → QST97 → QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 → QST119 → QST116 | QST74 |
+| 1 | — | QST122 → QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST114 → QST115 → QST66 → QST71 | QST72 |
+| 2 | — | QST121 → QST47 → QST97 → QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 → QST119 → QST116 | QST74 |
 | 3 | — | QST19 → QST81 → QST60 → QST112 → QST113 → QST67 | QST73 |
 | 4 | — | QST87 → QST88 → QST64 → QST98 | QST29 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► QST65 → QST93 … QST71 ► QST72
-Track 2: — ► QST47 → QST97 … QST116 ► QST74
+Track 1: — ► QST122 → QST65 … QST71 ► QST72
+Track 2: — ► QST121 → QST47 … QST116 ► QST74
 Track 3: — ► QST19 → QST81 … QST67 ► QST73
 Track 4: — ► QST87 → QST88 … QST98 ► QST29
-Next ready work: QST19 (Track 3), QST87 (Track 4)
+Next ready work: QST122 (Track 1), QST121 (Track 2), QST19 (Track 3), QST87 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST65 | no: QST64, QST75, QST81 | no | task + vintage + migrated update and rollback probes | clean review in queue | QST64, QST75, QST81 |
-| 2 | QST47 | no: QST64, QST81 | yes | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | QST64, QST81 |
+| 1 | QST122 | yes: no open dependency | yes | roadmap controls | clean review in queue | — |
+| 2 | QST121 | yes: no open dependency | yes | task + vintage + focused fresh-writer controls | clean review in queue | — |
 | 3 | QST19 | yes: no open dependency | yes | release + `make check-project-contract-vintage` + `sync_ci_gate_jobs.py --check` + hosted run record | clean review in queue | — |
 | 4 | QST87 | yes: no open dependency | yes | task + vintage + focused reader/gate fixtures | clean review in queue | — |
 
@@ -278,7 +280,8 @@ prerequisite changes before resuming it.
 | QST64 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | QST88 | J |
 | QST112 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 3 | QST64 | M |
 | QST113 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 3 | QST64, QST112 | N |
-| QST81 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 3 | QST64 | K |
+| QST81 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 3 | QST64, QST121 | K |
+| QST121 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 2 | — | H |
 | QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 3 | — | D |
 | QST47 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST64, QST81 | L |
 | QST60 | coherence `command-off-refusal-and-atomic` · gaps 99 | 2-full | 3 | QST64, QST81 | L |
@@ -289,6 +292,7 @@ prerequisite changes before resuming it.
 | QST89 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST58 | O |
 | QST75 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST89 | P |
 | QST90 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST75 | Q |
+| QST122 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-fast | 1 | — | H |
 | QST65 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST64, QST75, QST81 | Q |
 | QST59 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST90 | R |
 | QST91 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST59, QST60 | S |
@@ -316,7 +320,7 @@ Class compaction follows QST64 and measures the total after emission compaction.
 and a reviewed plan. The browser delivery retains its module-successor prerequisite. The
 Storage inventory fix uses scoped delivery proof and precedes the final settings sweep so Storage
 changes are serialized. QST87 shares no file and consumes nothing from in-flight work, so it starts on landed work;
-QST64 joins applicability and the gate shapes. The confirmed baseline quality repairs are required deliveries, scheduled
+QST64 joins applicability and the gate shapes. QST121 and QST122 need only landed work: QST81 consumes QST121's withholding and QST65 consumes QST122's map. The confirmed baseline quality repairs are required deliveries, scheduled
 against shared owners and structured evidence where module changes require it. QST71 joins every
 required delivery. The optional passes use that fixed candidate. These are the complete task
 dependencies.
@@ -381,11 +385,20 @@ policy. The default threat model in Rules applies throughout.
 
 ### Track 1 — Identity, upgrade evidence and release verification
 
+- [ ] **QST122 — Map module-only contract orders to successor slices. Tier 2-fast, Track 1.**
+  Before publication. **Scope** Read-only inventory of module-only orders 230–238, 241, 242, 245, 247–249, 252, 254, 255 and 258–262 by actual applicable module (253 belongs to QST97; mixed 244 stays with analytics). No product change.
+  **Files** `docs/technical/roadmap.md`.
+  **Acceptance** Each order names its module, predicate, any delivered successor and its owning slice among QST65, QST93–QST96 and QST100, checked against the shipped release file; a mismatch is corrected in that slice's scope.
+  **Dependencies** Independent.
+  **Sizing** Known targets and one read-only map.
+  **Gate** Roadmap controls.
+  why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · guard 90
+
 - [ ] **QST65 — Pilot Forms module successor. Tier 2-full, Track 1.**
-  Before publication. **Scope** Issue the Forms public-page metadata successor (order 248); keep custom form actions explicit; inventory module-only orders 230–238, 241, 242, 245, 247–249, 252, 254, 255 and 258–262 by actual applicable module for subsequent batches (253 belongs to QST97); reserve mixed 244 for analytics.
+  Before publication. **Scope** Issue the Forms public-page metadata successor (order 248); keep custom form actions explicit; reserve mixed 244 for analytics.
   **Files** `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`, `quickscale_cli/src/quickscale_cli/commands/contract_vintage.py`, `quickscale_cli/src/quickscale_cli/commands/_contract_vintage_support.py`, `quickscale_cli/src/quickscale_cli/commands/_contract_vintage_recording.py`, `quickscale_cli/src/quickscale_cli/commands/_contract_vintage_selection.py`, `quickscale_cli/src/quickscale_cli/commands/_module_update_finalize.py`, `quickscale_cli/tests/test_contract_adoption_acceptance_probe.py`
-  **Acceptance** Finalization selects proved modules from the sealed steps, not the Forms-only `_SEAL_PROOF_PILOT_MODULES` literal, so QST93–QST100 need no code change there. On both migrated shapes stale, absent, interrupted and sealed cases obey proof; internal rename needs no host predicate, old aliases remain readable and repeat writes identical. Record order-to-module map and remaining slice ownership.
-  **Dependencies** QST64, QST75, QST81.
+  **Acceptance** Finalization selects proved modules from the sealed steps, not the Forms-only `_SEAL_PROOF_PILOT_MODULES` literal, so QST93–QST100 need no code change there. On both migrated shapes stale, absent, interrupted and sealed cases obey proof; internal rename needs no host predicate, old aliases remain readable and repeat writes identical.
+  **Dependencies** QST64, QST75, QST81, QST122.
   **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
   **Gate** Task + vintage + migrated update and rollback probes.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · guard 90
@@ -481,6 +494,15 @@ policy. The default threat model in Rules applies throughout.
   why → partial audit continuation under §3c
 
 ### Track 2 — Project setup, public pages and module conventions
+
+- [ ] **QST121 — Withhold sealed-module tokens in the fresh writer. Tier 2-full, Track 2.**
+  Before publication. **Scope** `_fresh_adoption_tokens` withholds `sealed_module` step tokens until the adopted proof evaluates them, preserving today's fresh stamping for every other step class. Classify steps with the landed core seam; the loader still refuses the kind until QST64.
+  **Files** `quickscale_cli/src/quickscale_cli/commands/_state_snapshot.py`, `quickscale_cli/tests/test_apply_command_extended.py`, `docs/technical/user_manual.md`, `docs/technical/plan-apply-system.md`, `quickscale_core/src/quickscale_core/data/project_contract.yml`.
+  **Acceptance** With constructed sealed steps, a fresh ledger stamps no sealed token and its `contract_version` stays below that step's release while `project_contract` records the generation release; non-sealed tokens are unchanged. The user manual's fresh-snapshot account, the Plan/Apply state reference's fresh-stamping paragraphs and the declaration header's fresh-stamp sentences move with this change.
+  **Dependencies** Independent.
+  **Sizing** One writer boundary; the command lifecycle stays in QST81.
+  **Gate** Task + vintage + focused fresh-writer controls.
+  why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · guard 90
 
 - [ ] **QST47 — Guard ordinary settings reads in Blog and Billing. Tier 2-full, Track 2.**
   Before publication. **Scope** Reuse snapshot scalar detection in the ordinary-reader guard. Enable it first for Blog and Billing. Remove redundant casts around flags and upload limits.
@@ -642,13 +664,13 @@ policy. The default threat model in Rules applies throughout.
   **Gate** Release + `make check-project-contract-vintage` and `poetry run python scripts/sync_ci_gate_jobs.py --check`.
   why → arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · guard 100
 
-- [ ] **QST81 — Withhold fresh sealed-module credit until proof. Tier 2-full, Track 3.**
-  Before publication. **Scope** Gate the fresh-project snapshot writer (`_fresh_adoption_tokens`) so a fresh ledger never stamps a `sealed_module` successor token from the embed alone: withhold sealed-step tokens until the adopted proof evaluates them, preserving today's fresh stamping for every other step class.
-  **Files** `quickscale_cli/src/quickscale_cli/commands/_state_snapshot.py`, `quickscale_cli/tests/test_apply_command_extended.py`, `docs/technical/user_manual.md`, `docs/technical/plan-apply-system.md`, `quickscale_core/src/quickscale_core/data/project_contract.yml`.
-  **Acceptance** Two fixtures assert the token ledger, `contract_version` and `project_contract` at each stage. Lifecycle: a project generated without the module earns no sealed credit and its completion scalar is not held back by the absent module's step (the scalar may complete the successor release with the step inapplicable); later embedding the module unproved on the normal apply/update path leaves the step pending while the persisted scalar stays unchanged at its recorded value — monotonic, never lowered; the proved embed then records the step. First provision: a fresh `apply --split-ref` embed of a pre-seal branch stamps no `sealed_module` successor credit, the step stays pending on read, and the initial persisted `contract_version` stays below the successor's release (derived from actual credits by the fresh writer) while `project_contract` records the generation release; the fixture asserts the actual command outcome at each transition (including any unfinished-Apply admission state a refused post-write gate leaves behind) and completes to the proved embed only through the supported route the merged interface defines — retry/update where admission allows it, else the A8-classified acknowledgement or explicit recovery path named by the fixture, never by asserting ledger snapshots alone — whereupon the embed records and the scalar advances. Non-sealed fresh tokens are unchanged. The user manual's fresh-snapshot account, the Plan/Apply state reference's fresh-stamping paragraphs and the declaration header's fresh-stamp sentences move with this change. No sealed declaration lands in QST47, QST60 or QST65 before these controls pass.
-  **Dependencies** QST64.
+- [ ] **QST81 — Prove withheld fresh sealed credit through the lifecycle. Tier 2-full, Track 3.**
+  Before publication. **Scope** Once sealed declarations load, prove QST121's withholding through the public apply and update lifecycle.
+  **Files** `quickscale_cli/tests/test_apply_command_extended.py`.
+  **Acceptance** Two fixtures assert the token ledger, `contract_version` and `project_contract` at each stage. Lifecycle: a project generated without the module earns no sealed credit and its completion scalar is not held back by the absent module's step (the scalar may complete the successor release with the step inapplicable); later embedding the module unproved on the normal apply/update path leaves the step pending while the persisted scalar stays unchanged at its recorded value — monotonic, never lowered; the proved embed then records the step. First provision: a fresh `apply --split-ref` embed of a pre-seal branch stamps no `sealed_module` successor credit, the step stays pending on read, and the initial persisted `contract_version` stays below the successor's release (derived from actual credits by the fresh writer) while `project_contract` records the generation release; the fixture asserts the actual command outcome at each transition (including any unfinished-Apply admission state a refused post-write gate leaves behind) and completes to the proved embed only through the supported route the merged interface defines — retry/update where admission allows it, else the A8-classified acknowledgement or explicit recovery path named by the fixture, never by asserting ledger snapshots alone — whereupon the embed records and the scalar advances. Non-sealed fresh tokens are unchanged. No sealed declaration lands in QST47, QST60 or QST65 before these controls pass.
+  **Dependencies** QST64, QST121.
   **Lifecycle and recovery controls** Assert public command outcomes and admission state at each transition, including interruption and retry; use the QST82 acknowledgement classification and documented operator recovery, never a journal-derived receipt or a manual ledger edit.
-  **Sizing** One writer boundary behind the QST64 reader kind.
+  **Sizing** Command-level proof behind the QST64 reader kind.
   **Gate** Task + vintage + fresh-apply split-ref and sealed-embed fixtures.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · guard 90
 
