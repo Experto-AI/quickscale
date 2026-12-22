@@ -9,8 +9,15 @@ here through the defining sibling only where the split-facade seam allows.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from string import Formatter
 
+from quickscale_core.contracts._adoption_modes import (
+    SealedModuleProofProvider,
+    sealed_module_problem,
+    sealed_module_shape_problem,
+)
 from quickscale_core.manifest.schema import ContentCheckTarget
 
 #: Outcomes of one content check.
@@ -19,6 +26,8 @@ CHECK_FAILED = "failed"
 CHECK_NOT_APPLICABLE = "not_applicable"
 
 _PACKAGE_PLACEHOLDER = "{package}"
+
+_ALLOWED_PLACEHOLDERS = frozenset({"package"})
 
 
 @dataclass(frozen=True)
@@ -132,3 +141,142 @@ def contains_result(
             contains_any=expected if target.contains_any is not None else (),
         )
     return None
+
+
+def expand_check_path(check_path: str, package: str | None) -> str | None:
+    """Return the project-relative target, or ``None`` when it cannot resolve.
+
+    ``{package}`` is the only supported placeholder.  Any other place is
+    refused rather than silently compared as literal text.
+    """
+    placeholders = {
+        field
+        for _, field, _, _ in Formatter().parse(check_path)
+        if field is not None and field != ""
+    }
+    if not placeholders <= _ALLOWED_PLACEHOLDERS:
+        return None
+    if _PACKAGE_PLACEHOLDER in check_path:
+        if not isinstance(package, str) or not package:
+            return None
+        return check_path.replace(_PACKAGE_PLACEHOLDER, package)
+    return check_path
+
+
+def module_target_name(path: str) -> str | None:
+    """Return the installed module a ``modules/<name>/...`` target names."""
+    parts = path.split("/")
+    return parts[1] if len(parts) >= 3 and parts[:1] == ["modules"] else None
+
+
+def declares_other_mode(target: ContentCheckTarget) -> bool:
+    """Return whether *target* declares any mode other than sealed-module."""
+    return any(
+        mode is not None
+        for mode in (
+            target.contains,
+            target.contains_any,
+            target.sha256,
+            target.logging_handlers_require_filter,
+            target.manifest_enabled_setting,
+            target.manifest_dependency,
+            target.python_ast_contains,
+            target.toml_dependency,
+            target.toml_lockstep_dependency,
+            target.yaml_path,
+            target.yaml_equals,
+        )
+    )
+
+
+def sealed_module_shape_failure(
+    step_id: str,
+    target: ContentCheckTarget,
+    relative_path: str,
+    *,
+    required_modules: Sequence[str],
+) -> ContentCheckResult | None:
+    """Return the shape refusal for a malformed sealed-module target.
+
+    ``None`` means the target declares another mode (its own reading
+    applies) or its sealed shape is well-formed.  Shape failures are
+    adjudicated before applicability, so a wrongly required or optional
+    sealed target fails even when its declared modules are absent.
+    """
+    if declares_other_mode(target):
+        return None
+    problem = sealed_module_shape_problem(
+        path=relative_path,
+        required_modules=required_modules,
+        optional=target.optional,
+    )
+    if problem is None:
+        return None
+    return ContentCheckResult(
+        step_id=step_id, path=target.path, outcome=CHECK_FAILED, reason=problem
+    )
+
+
+def malformed_sealed_results(
+    step_id: str,
+    targets: Iterable[ContentCheckTarget],
+    *,
+    package: str | None,
+    required_modules: Sequence[str],
+) -> tuple[ContentCheckResult, ...]:
+    """Return shape failures for malformed sealed-module targets, in order.
+
+    A well-formed sealed step whose module is absent stays
+    not-applicable; only a malformed shape (optional, or required by
+    anything other than exactly its target module) fails here, before
+    the applicability short-circuit can report it passing.
+    """
+    failures: list[ContentCheckResult] = []
+    for target in targets:
+        relative_path = expand_check_path(target.path, package)
+        if relative_path is None or module_target_name(relative_path) is None:
+            continue
+        failure = sealed_module_shape_failure(
+            step_id,
+            target,
+            relative_path,
+            required_modules=required_modules,
+        )
+        if failure is not None:
+            failures.append(failure)
+    return tuple(failures)
+
+
+def sealed_module_result(
+    step_id: str,
+    target: ContentCheckTarget,
+    relative_path: str,
+    *,
+    required_modules: Sequence[str],
+    minimum_version: str,
+    prove: SealedModuleProofProvider | None,
+) -> ContentCheckResult:
+    """Return the sealed-module verdict for one modaless module target.
+
+    The proof decides the whole installed tree, so the verdict never
+    depends on the named file's own text: an unchanged sealed tree
+    proves delivery after an upstream helper rename, while a stale,
+    edited, wrongly required, optional or older-sealed target fails.
+    """
+    problem = sealed_module_problem(
+        path=relative_path,
+        required_modules=required_modules,
+        optional=target.optional,
+        minimum_version=minimum_version,
+        prove=prove,
+    )
+    if problem is None:
+        return ContentCheckResult(
+            step_id=step_id, path=relative_path, outcome=CHECK_PASSED
+        )
+    return ContentCheckResult(
+        step_id=step_id,
+        path=relative_path,
+        outcome=CHECK_FAILED,
+        reason=problem,
+    )
