@@ -260,7 +260,7 @@ Track 1: — ► QST108 → QST65 … QST71 ► QST72
 Track 2: — ► QST117 → QST47 … QST116 ► QST74
 Track 3: — ► QST19 → QST81 … QST67 ► QST73
 Track 4: — ► QST84 → QST85 … QST99 ► QST29
-Next ready work: QST117 (Track 2)
+Next ready work: QST117 (Track 2), QST84 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
@@ -268,7 +268,7 @@ Next ready work: QST117 (Track 2)
 | 1 | QST108 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task + vintage + vintage acceptance and dual-reader suites + `make quality` | clean review in queue | — |
 | 2 | QST117 | yes: no open dependency | yes: read-only; the tenancy choice is the user's | reviewed Plan block + roadmap controls | clean review in queue | — |
 | 3 | QST19 | in progress in `quickscale-wt-track3` (dirty tree) | yes | release tier + hosted `verify.yml` run (operator-gated push) | clean review in queue | — |
-| 4 | QST84 | in progress in `quickscale-wt-track4` (4 commits ahead) | — | task + vintage + focused reader/gate fixtures | clean review in queue | — |
+| 4 | QST84 | yes: no open dependency | — | task + vintage + focused reader/gate fixtures | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track until its commits are preserved on an archive branch and the track
