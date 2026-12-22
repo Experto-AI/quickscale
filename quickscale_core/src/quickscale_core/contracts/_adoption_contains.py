@@ -181,6 +181,7 @@ def declares_other_mode(target: ContentCheckTarget) -> bool:
             target.manifest_enabled_setting,
             target.manifest_dependency,
             target.python_ast_contains,
+            target.package_call,
             target.toml_dependency,
             target.toml_lockstep_dependency,
             target.yaml_path,

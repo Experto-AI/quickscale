@@ -151,6 +151,7 @@ def _check(
     logging_handlers_require_filter: str | None = None,
     manifest_dependency: str | None = None,
     python_ast_contains: str | None = None,
+    package_call: str | None = None,
     toml_dependency: str | None = None,
     toml_lockstep_dependency: str | None = None,
     requires_modules: tuple[str, ...] = (),
@@ -166,6 +167,7 @@ def _check(
                 logging_handlers_require_filter=logging_handlers_require_filter,
                 manifest_dependency=manifest_dependency,
                 python_ast_contains=python_ast_contains,
+                package_call=package_call,
                 toml_dependency=toml_dependency,
                 toml_lockstep_dependency=toml_lockstep_dependency,
             ),
@@ -1613,6 +1615,527 @@ def test_python_ast_contains_rejects_invalid_python_target(tmp_path: Path) -> No
     failed = _result(_step(check=check), tmp_path, package="example")
     assert failed.outcome == CHECK_FAILED
     assert "not valid Python" in failed.reason
+
+
+_FACADE_COMPOSE = "quickscale_core.runtime.settings.compose_rest_framework"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "REST_FRAMEWORK = compose_rest_framework({})\n",
+        "from quickscale_core.runtime.settings import (\n"
+        "    compose_rest_framework as compose_drf,\n"
+        ")\n"
+        "REST_FRAMEWORK = compose_drf({})\n",
+        "import quickscale_core.runtime.settings as facade\n"
+        "REST_FRAMEWORK = facade.compose_rest_framework({})\n",
+        "import quickscale_core.runtime.settings\n"
+        "REST_FRAMEWORK = quickscale_core.runtime.settings.compose_rest_framework({})\n",
+        "from quickscale_core.runtime import settings\n"
+        "REST_FRAMEWORK = settings.compose_rest_framework({})\n",
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "if DEBUG:\n"
+        "    REST_FRAMEWORK = compose_rest_framework({})\n",
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "REST_FRAMEWORK = compose_rest_framework({}) if DEBUG else {}\n",
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "REST_FRAMEWORK = compose_rest_framework({}) and {}\n",
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "class Config:\n"
+        "    compose_rest_framework = build_default_framework\n"
+        "REST_FRAMEWORK = compose_rest_framework({})\n",
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "if [1]:\n"
+        "    REST_FRAMEWORK = compose_rest_framework({})\n",
+    ],
+)
+def test_package_call_passes_on_a_live_facade_call(tmp_path: Path, source: str) -> None:
+    """Every import form that binds the named facade symbol can call it live."""
+    (tmp_path / "settings.py").write_text(source, encoding="utf-8")
+
+    result = _result(
+        _step(check=_check("settings.py", package_call=_FACADE_COMPOSE)),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_PASSED
+    assert result.reason == ""
+
+
+@pytest.mark.parametrize(
+    ("declared", "source"),
+    [
+        (
+            "quickscale_ui.settings.KIT_APPS",
+            "from quickscale_ui.settings import KIT_APPS\n"
+            'INSTALLED_APPS = ["django.contrib.admin", *KIT_APPS]\n',
+        ),
+        (
+            "quickscale_ui.settings.KIT_MIDDLEWARE",
+            "from quickscale_ui.settings import KIT_MIDDLEWARE\n"
+            "MIDDLEWARE = [*KIT_MIDDLEWARE]\n",
+        ),
+        (
+            "quickscale_ui.settings.kit_csp_script_sources",
+            "from quickscale_ui.settings import kit_csp_script_sources\n"
+            "SCRIPT_SRC = [*kit_csp_script_sources()]\n",
+        ),
+    ],
+)
+def test_package_call_passes_on_a_live_kit_binding(
+    tmp_path: Path, declared: str, source: str
+) -> None:
+    """A live binding of a kit settings symbol is verified package evidence."""
+    (tmp_path / "settings.py").write_text(source, encoding="utf-8")
+
+    result = _result(
+        _step(check=_check("settings.py", package_call=declared)),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_PASSED
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "# REST_FRAMEWORK = compose_rest_framework({})\n",
+        'NOTE = "REST_FRAMEWORK = compose_rest_framework({})"\n',
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "if False:\n"
+        "    REST_FRAMEWORK = compose_rest_framework({})\n",
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "while False:\n"
+        "    REST_FRAMEWORK = compose_rest_framework({})\n",
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "if not True:\n"
+        "    REST_FRAMEWORK = compose_rest_framework({})\n",
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "def build():\n"
+        "    return compose_rest_framework({})\n",
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "raise SystemExit\n"
+        "REST_FRAMEWORK = compose_rest_framework({})\n",
+        "from typing import TYPE_CHECKING\n"
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "if TYPE_CHECKING:\n"
+        "    REST_FRAMEWORK = compose_rest_framework({})\n",
+        "if TYPE_CHECKING:\n"
+        "    from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "REST_FRAMEWORK = compose_rest_framework({})\n",
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "REST_FRAMEWORK = compose_rest_framework({}) if False else {}\n",
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "REST_FRAMEWORK = False and compose_rest_framework({})\n",
+        "REST_FRAMEWORK = compose_rest_framework({})\n"
+        "from quickscale_core.runtime.settings import compose_rest_framework\n",
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "if False and ENABLED:\n"
+        "    REST_FRAMEWORK = compose_rest_framework({})\n",
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "if TYPE_CHECKING and ENABLED:\n"
+        "    REST_FRAMEWORK = compose_rest_framework({})\n",
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "REST_FRAMEWORK = True or compose_rest_framework({})\n",
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "if True or ENABLED:\n"
+        "    REST_FRAMEWORK = {}\n"
+        "else:\n"
+        "    REST_FRAMEWORK = compose_rest_framework({})\n",
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "if []:\n"
+        "    REST_FRAMEWORK = compose_rest_framework({})\n",
+    ],
+)
+def test_package_call_fails_without_a_live_statement(
+    tmp_path: Path, source: str
+) -> None:
+    """Comments, strings, dead branches and unexecuted bodies prove nothing."""
+    (tmp_path / "settings.py").write_text(source, encoding="utf-8")
+
+    result = _result(
+        _step(check=_check("settings.py", package_call=_FACADE_COMPOSE)),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "no live call or binding" in result.reason
+
+
+def test_package_call_fails_on_an_unrelated_import_and_raw_sequence(
+    tmp_path: Path,
+) -> None:
+    """An imported name beside unrelated policy text is not a call."""
+    check = _check("settings.py", package_call=_FACADE_COMPOSE)
+
+    (tmp_path / "settings.py").write_text(
+        "from quickscale_core.runtime.settings import JsonFormatter\n"
+        'access_log_format = "%(m)s %(U)s"\n',
+        encoding="utf-8",
+    )
+    unrelated = _result(_step(check=check), tmp_path, package="example")
+    assert unrelated.outcome == CHECK_FAILED
+    assert "no live call or binding" in unrelated.reason
+
+    (tmp_path / "settings.py").write_text(
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        'REST_FRAMEWORK = {"EXCEPTION_HANDLER": "example.handler"}\n',
+        encoding="utf-8",
+    )
+    raw = _result(_step(check=check), tmp_path, package="example")
+    assert raw.outcome == CHECK_FAILED
+
+    (tmp_path / "settings.py").write_text(
+        'REST_FRAMEWORK = {"EXCEPTION_HANDLER": "example.handler"}\n',
+        encoding="utf-8",
+    )
+    bare_raw = _result(_step(check=check), tmp_path, package="example")
+    assert bare_raw.outcome == CHECK_FAILED
+
+    (tmp_path / "settings.py").write_text(
+        "from quickscale_core.runtime.settings import validated_proxy_settings\n"
+        "validated_proxy_settings()\n",
+        encoding="utf-8",
+    )
+    wrong_symbol = _result(_step(check=check), tmp_path, package="example")
+    assert wrong_symbol.outcome == CHECK_FAILED
+
+    (tmp_path / "settings.py").write_text(
+        "def compose_rest_framework(contributed):\n"
+        "    return contributed\n"
+        "REST_FRAMEWORK = compose_rest_framework({})\n",
+        encoding="utf-8",
+    )
+    local_definition = _result(_step(check=check), tmp_path, package="example")
+    assert local_definition.outcome == CHECK_FAILED
+
+
+def test_package_call_fails_closed_when_the_imported_name_is_rebound(
+    tmp_path: Path,
+) -> None:
+    """A live store to the imported name makes its referent unverifiable."""
+    (tmp_path / "settings.py").write_text(
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "compose_rest_framework = build_default_framework\n"
+        "REST_FRAMEWORK = compose_rest_framework({})\n",
+        encoding="utf-8",
+    )
+
+    result = _result(
+        _step(check=_check("settings.py", package_call=_FACADE_COMPOSE)),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "no live call or binding" in result.reason
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        # A later definition rebinds the imported name itself.
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "def compose_rest_framework(contributed):\n"
+        "    return contributed\n"
+        "REST_FRAMEWORK = compose_rest_framework({})\n",
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "class compose_rest_framework:\n"
+        "    pass\n"
+        "REST_FRAMEWORK = compose_rest_framework({})\n",
+        # An import under the same local name replaces the facade binding.
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "import os as compose_rest_framework\n"
+        "REST_FRAMEWORK = compose_rest_framework({})\n",
+        "import quickscale_core.runtime.settings as facade\n"
+        "from example.other import thing as facade\n"
+        "REST_FRAMEWORK = facade.compose_rest_framework({})\n",
+        # A star import afterwards may shadow the imported name.
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "from example.other import *\n"
+        "REST_FRAMEWORK = compose_rest_framework({})\n",
+        # A class-body import binds only in the class namespace.
+        "class Config:\n"
+        "    from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "REST_FRAMEWORK = compose_rest_framework({})\n",
+        # Match captures and except names rebind the imported name.
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "match [1, 2]:\n"
+        "    case [*compose_rest_framework]:\n"
+        "        pass\n"
+        "REST_FRAMEWORK = compose_rest_framework({})\n",
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "match {'k': 1}:\n"
+        "    case {'k': first, **compose_rest_framework}:\n"
+        "        pass\n"
+        "REST_FRAMEWORK = compose_rest_framework({})\n",
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "try:\n"
+        "    pass\n"
+        "except Exception as compose_rest_framework:\n"
+        "    pass\n"
+        "REST_FRAMEWORK = compose_rest_framework({})\n",
+        # Relative imports rebind the name without a facade path.
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "from .other import compose_rest_framework\n"
+        "REST_FRAMEWORK = compose_rest_framework({})\n",
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "from . import compose_rest_framework\n"
+        "REST_FRAMEWORK = compose_rest_framework({})\n",
+        "import quickscale_core.runtime.settings as facade\n"
+        "from .other import thing as facade\n"
+        "REST_FRAMEWORK = facade.compose_rest_framework({})\n",
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "from .base import *\n"
+        "REST_FRAMEWORK = compose_rest_framework({})\n",
+        # A global declared in a class body rebinds module scope.
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "class Config:\n"
+        "    global compose_rest_framework\n"
+        "    compose_rest_framework = other\n"
+        "REST_FRAMEWORK = compose_rest_framework({})\n",
+    ],
+)
+def test_package_call_fails_when_the_binding_is_shadowed(
+    tmp_path: Path, source: str
+) -> None:
+    """Every live binding construct drops the facade binding it replaces."""
+    (tmp_path / "settings.py").write_text(source, encoding="utf-8")
+
+    result = _result(
+        _step(check=_check("settings.py", package_call=_FACADE_COMPOSE)),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "no live call or binding" in result.reason
+
+
+def test_package_call_template_verdict_without_django() -> None:
+    """The template predicate runs in the Django-free generator runtime."""
+    import subprocess
+    import sys
+
+    code = (
+        "import sys\n"
+        "class Blocker:\n"
+        "    def find_spec(self, name, path=None, target=None):\n"
+        "        if name == 'django' or name.startswith('django.'):\n"
+        "            raise ImportError('django blocked')\n"
+        "        return None\n"
+        "sys.meta_path.insert(0, Blocker())\n"
+        "for mod in list(sys.modules):\n"
+        "    if mod == 'django' or mod.startswith('django.'):\n"
+        "        del sys.modules[mod]\n"
+        "from quickscale_core.contracts._adoption_package_call import (\n"
+        "    package_call_problem,\n"
+        ")\n"
+        "print(package_call_problem('{% qs_shell_head %}', 'qs_ui.qs_shell_head'))\n"
+        "print(package_call_problem('{# {% qs_shell_head %} #}', 'qs_ui.qs_shell_head'))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [
+        "None",
+        "target has no live 'qs_shell_head' tag invocation",
+    ]
+
+
+def test_package_call_fails_closed_on_invalid_python(tmp_path: Path) -> None:
+    (tmp_path / "settings.py").write_text(
+        "from quickscale_core.runtime.settings import compose_rest_framework\n"
+        "REST_FRAMEWORK = compose_rest_framework({\n",
+        encoding="utf-8",
+    )
+
+    result = _result(
+        _step(check=_check("settings.py", package_call=_FACADE_COMPOSE)),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "not valid Python" in result.reason
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "{% load qs_ui %}\n{% qs_shell_head %}\n",
+        "{% qs_shell_head %}\n",
+        "{% load qs_ui %}{% qs_shell_head extra %}\n",
+        "{# unclosed comment\n{% qs_shell_head %}\n",
+    ],
+)
+def test_package_call_passes_on_a_live_qs_ui_tag(tmp_path: Path, source: str) -> None:
+    """A parsed qs_ui invocation outside a comment is verified evidence."""
+    (tmp_path / "base.html").write_text(source, encoding="utf-8")
+
+    result = _result(
+        _step(check=_check("base.html", package_call="qs_ui.qs_shell_head")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_PASSED
+    assert result.reason == ""
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "{# {% qs_shell_head %} #}\n",
+        "{% comment %}{% qs_shell_head %}{% endcomment %}\n",
+        "{% verbatim %}{% qs_shell_head %}{% endverbatim %}\n",
+        "qs_shell_head\n",
+        "{% load qs_ui %}\n",
+        "{% qs_other_tag %}\n",
+        "{%- qs_shell_head -%}\n",
+        "{% qs_shell_head\n%}\n",
+    ],
+)
+def test_package_call_fails_without_a_live_qs_ui_tag(
+    tmp_path: Path, source: str
+) -> None:
+    """Commented, verbatim and merely mentioned tags prove nothing."""
+    (tmp_path / "base.html").write_text(source, encoding="utf-8")
+
+    result = _result(
+        _step(check=_check("base.html", package_call="qs_ui.qs_shell_head")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "no live 'qs_shell_head' tag invocation" in result.reason
+
+
+def test_package_call_declaration_loads_in_both_forms() -> None:
+    """The single-target shorthand and the targets list carry the mode."""
+    from quickscale_core.manifest.loader_sections import _parse_project_contract_vintage
+
+    shorthand = _parse_project_contract_vintage(
+        {
+            "steps": [
+                {
+                    "id": "fixture-package-call",
+                    "class": "manual",
+                    "content_check": {
+                        "path": "{package}/settings/base.py",
+                        "package_call": _FACADE_COMPOSE,
+                    },
+                    "minimum": "0.91.0",
+                    "title": "Adopt the facade call",
+                    "adoption_steps": ["Adopt it."],
+                }
+            ]
+        }
+    )
+    shorthand_check = shorthand.steps[0].content_check
+    assert shorthand_check is not None
+    assert shorthand_check.targets[0].package_call == _FACADE_COMPOSE
+
+    listed = _parse_project_contract_vintage(
+        {
+            "steps": [
+                {
+                    "id": "fixture-package-call-listed",
+                    "class": "manual",
+                    "content_check": {
+                        "targets": [
+                            {
+                                "path": "templates/base.html",
+                                "package_call": "qs_ui.qs_shell_head",
+                            }
+                        ]
+                    },
+                    "minimum": "0.91.0",
+                    "title": "Adopt the shell tag",
+                    "adoption_steps": ["Adopt it."],
+                }
+            ]
+        }
+    )
+    listed_check = listed.steps[0].content_check
+    assert listed_check is not None
+    assert listed_check.targets[0].package_call == "qs_ui.qs_shell_head"
+
+
+@pytest.mark.parametrize(
+    "declared",
+    [
+        "",
+        "compose_rest_framework",
+        "os.system",
+        "qs_ui.",
+        "qs_ui.qs_shell_head.extra",
+        "quickscale_core.runtime.settings.",
+        "quickscale_core.runtime.settings.compose_rest_framework.extra",
+        "quickscale_core.runtime.other.compose_rest_framework",
+        42,
+    ],
+)
+def test_package_call_malformed_declaration_is_refused(declared: object) -> None:
+    """Only a facade symbol or a qs_ui tag is a declared package call."""
+    from quickscale_core.manifest import ManifestError
+    from quickscale_core.manifest.loader_sections import _parse_project_contract_vintage
+
+    with pytest.raises(ManifestError, match="package_call"):
+        _parse_project_contract_vintage(
+            {
+                "steps": [
+                    {
+                        "id": "fixture-package-call-malformed",
+                        "class": "manual",
+                        "content_check": {
+                            "path": "settings.py",
+                            "package_call": declared,
+                        },
+                        "minimum": "0.91.0",
+                        "title": "Adopt the facade call",
+                        "adoption_steps": ["Adopt it."],
+                    }
+                ]
+            }
+        )
+
+
+def test_package_call_beside_another_mode_is_refused() -> None:
+    """Exactly one mode per target: package_call cannot sit beside contains."""
+    from quickscale_core.manifest import ManifestError
+    from quickscale_core.manifest.loader_sections import _parse_project_contract_vintage
+
+    with pytest.raises(ManifestError, match="exactly one"):
+        _parse_project_contract_vintage(
+            {
+                "steps": [
+                    {
+                        "id": "fixture-package-call-mixed",
+                        "class": "manual",
+                        "content_check": {
+                            "path": "settings.py",
+                            "contains": "compose_rest_framework(",
+                            "package_call": _FACADE_COMPOSE,
+                        },
+                        "minimum": "0.91.0",
+                        "title": "Adopt the facade call",
+                        "adoption_steps": ["Adopt it."],
+                    }
+                ]
+            }
+        )
 
 
 def test_finalizer_behavior_witness_rejects_the_stale_loop_even_with_comment(

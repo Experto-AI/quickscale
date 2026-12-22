@@ -3,7 +3,8 @@
 A ``manual`` project-contract step names user-owned generated files.  Its
 declared ``content_check`` proves the project carries the change through text,
 digest, logging coverage, manifest setting/dependency, YAML value, AST-matched
-Python, TOML Poetry dependency (lockstep-checked when declared), or — for a
+Python, a live verified package call, TOML Poetry dependency
+(lockstep-checked when declared), or — for a
 non-optional ``modules/<module>/`` target requiring exactly that module and
 declaring no other mode — a sealed-module proof of the installed tree at or
 above the step minimum.  A step may name several targets, and a lane-spanning
@@ -42,6 +43,7 @@ from ._adoption_contains import (
 )
 from ._adoption_modes import SealedModuleProofProvider
 from ._adoption_modes import python_ast_contains_problem
+from ._adoption_package_call import package_call_problem
 from ._adoption_modes import toml_dependency_problem
 from ._adoption_modes import toml_lockstep_dependency_problem
 from ._package_proof import (
@@ -385,6 +387,7 @@ def _structured_text_result(
 ) -> ContentCheckResult | None:
     if (
         target.python_ast_contains is None
+        and target.package_call is None
         and target.toml_dependency is None
         and target.toml_lockstep_dependency is None
         and target.yaml_path is None
@@ -398,6 +401,12 @@ def _structured_text_result(
             step_id,
             relative_path,
             problem=python_ast_contains_problem(text or "", target.python_ast_contains),
+        )
+    if target.package_call is not None:
+        return _mode_result(
+            step_id,
+            relative_path,
+            problem=package_call_problem(text or "", target.package_call),
         )
     if target.toml_dependency is not None:
         return _mode_result(

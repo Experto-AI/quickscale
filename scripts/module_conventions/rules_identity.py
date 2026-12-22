@@ -216,6 +216,11 @@ RULE_37_ALLOWED_LITERALS: dict[tuple[str, str, str], str] = {
     ("core", "runtime/urls.py", "_TEMPLATE_MODULE_URLS"): (
         "the theme's server-side template URL table (rule 41)"
     ),
+    ("cli", "commands/_module_update_finalize.py", "_SEAL_PROOF_PILOT_MODULES"): (
+        "the Forms-only sealed-delivery proof pilot; the roadmap's Forms "
+        "module-successor pilot retires the literal when finalization "
+        "selects proved modules from the sealed steps instead"
+    ),
 }  #: Two or more distinct module names in one literal is a module enumeration
 
 #: Rule 37's recorded exceptions, each with the reason the rule accepts it.

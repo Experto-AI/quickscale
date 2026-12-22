@@ -159,10 +159,22 @@ def test_adjudication_accounts_for_every_ledger_entry() -> None:
     """Every ledger entry accounts for a realistic finding, file-keyed kit entries included."""
     findings = [
         _bandit_finding_for_entry(entry)
-        for entry in _load_suppressions()
         if entry["scanner"] == "bandit"
+        else {
+            key: entry[key]
+            for key in (
+                "scanner",
+                "finding_id",
+                "project",
+                "path",
+                "package",
+                "installed_version",
+                "fingerprint",
+            )
+        }
+        for entry in _load_suppressions()
     ]
-    unsuppressed, suppressed = _adjudicate(findings, executed_scanners={"bandit"})
+    unsuppressed, suppressed = _adjudicate(findings, executed_scanners={"bandit", "trivy"})
     assert unsuppressed == []
     assert suppressed == findings
 
@@ -649,6 +661,8 @@ def test_dependency_gate_propagates_misconfiguration_findings(
         "title": "Image user should not be 'root'",
     }
     monkeypatch.setattr(support, "_new_temp_dir", lambda _prefix: tmp_path)
+    # The live ledger's entries are stale against this synthetic zero-finding scan.
+    monkeypatch.setattr(adjudication, "_load_suppressions", lambda: [])
     monkeypatch.setattr(trivy_module, "_generated_dockerfile", lambda _destination: dockerfile)
     monkeypatch.setattr(trivy_module, "acquire_trivy", lambda: Path("trivy"))
     monkeypatch.setattr(trivy_module, "_trivy_scan", lambda *_args: ([], {"project": "root"}))

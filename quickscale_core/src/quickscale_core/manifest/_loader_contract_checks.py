@@ -12,6 +12,7 @@ import ast
 import re
 from typing import Any
 
+from quickscale_core.manifest._package_call import package_call_shape_problem
 from quickscale_core.manifest.loader_errors import ManifestError
 from quickscale_core.manifest.schema import ContentCheckTarget, ContractContentCheck
 
@@ -36,6 +37,7 @@ def _declared_mode_problem(raw_target: dict[str, Any], label: str) -> str | None
             "python_ast_contains",
             "toml_dependency",
             "toml_lockstep_dependency",
+            "package_call",
         )
     ) + int(yaml_mode)
     if declared_modes != 1:
@@ -44,7 +46,8 @@ def _declared_mode_problem(raw_target: dict[str, Any], label: str) -> str | None
             "'sha256', 'logging_handlers_require_filter', "
             "'manifest_enabled_setting', "
             "'manifest_dependency', 'python_ast_contains', 'toml_dependency', "
-            "'toml_lockstep_dependency', or the 'yaml_path'/'yaml_equals' pair"
+            "'toml_lockstep_dependency', 'package_call', or the "
+            "'yaml_path'/'yaml_equals' pair"
         )
     return None
 
@@ -107,6 +110,17 @@ def _python_mode_problem(raw_target: dict[str, Any], label: str) -> str | None:
     return None
 
 
+def _package_call_problem(raw_target: dict[str, Any], label: str) -> str | None:
+    """Return why a ``package_call`` value is malformed, or ``None``."""
+    value = raw_target.get("package_call")
+    if value is None:
+        return None
+    problem = package_call_shape_problem(value)
+    if problem is not None:
+        return f"'{label}.package_call' {problem}"
+    return None
+
+
 def _contains_any_problem(raw_target: dict[str, Any], label: str) -> str | None:
     """Return why a ``contains_any`` value is malformed, or ``None``."""
     value = raw_target.get("contains_any")
@@ -138,6 +152,9 @@ def _mode_value_problem(raw_target: dict[str, Any], label: str) -> str | None:
     python_problem = _python_mode_problem(raw_target, label)
     if python_problem is not None:
         return python_problem
+    package_call_problem = _package_call_problem(raw_target, label)
+    if package_call_problem is not None:
+        return package_call_problem
     return _yaml_mode_problem(raw_target, label)
 
 
@@ -174,6 +191,7 @@ def _parse_contract_content_target(raw_target: Any, label: str) -> ContentCheckT
         python_ast_contains=raw_target.get("python_ast_contains"),
         toml_dependency=raw_target.get("toml_dependency"),
         toml_lockstep_dependency=raw_target.get("toml_lockstep_dependency"),
+        package_call=raw_target.get("package_call"),
         yaml_path=raw_target.get("yaml_path"),
         yaml_equals=raw_target.get("yaml_equals"),
         optional=optional,
@@ -189,7 +207,8 @@ def _parse_contract_content_check(
     ``contains``, ``contains_any``, ``sha256``,
     ``logging_handlers_require_filter``, ``manifest_enabled_setting``,
     ``manifest_dependency``, ``python_ast_contains``, ``toml_dependency``,
-    ``toml_lockstep_dependency`` and the ``yaml_path``/``yaml_equals`` pair,
+    ``toml_lockstep_dependency``, ``package_call`` and the
+    ``yaml_path``/``yaml_equals`` pair,
     or a non-empty ``targets`` list of
     such targets.  The forms are mutually exclusive, so a check never mixes a
     single path with a target list.  A malformed check fails closed instead of
@@ -224,6 +243,7 @@ def _parse_contract_content_check(
                 "python_ast_contains",
                 "toml_dependency",
                 "toml_lockstep_dependency",
+                "package_call",
                 "yaml_path",
                 "yaml_equals",
             )
@@ -267,6 +287,7 @@ def _parse_contract_content_check(
                     "toml_lockstep_dependency": raw_check.get(
                         "toml_lockstep_dependency"
                     ),
+                    "package_call": raw_check.get("package_call"),
                     "yaml_path": raw_check.get("yaml_path"),
                     "yaml_equals": raw_check.get("yaml_equals"),
                     "optional": raw_check.get("optional", False),

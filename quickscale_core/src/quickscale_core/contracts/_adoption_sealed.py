@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from quickscale_core.contracts.adoption_checks import ContentCheckResult
+from quickscale_core.contracts._adoption_contains import ContentCheckResult
 from quickscale_core.generator.runtime_pins import (
     LOCKSTEP_DISTRIBUTIONS,
     _lockstep_pin,
