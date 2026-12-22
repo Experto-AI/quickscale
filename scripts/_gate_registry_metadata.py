@@ -23,7 +23,14 @@ _REGEN_CHARS = ('"', "\\", "$", "`")
 _POSTGRES_PROFILE_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 
 _HOSTED_METADATA_KEYS: frozenset[str] = frozenset(
-    {"order", "display_name", "check_step_name", "full_history", "postgres_profile"}
+    {
+        "order",
+        "display_name",
+        "check_step_name",
+        "full_history",
+        "postgres_profile",
+        "timeout_minutes",
+    }
 )
 
 _PUBLISH_METADATA_KEYS: frozenset[str] = frozenset({"order", "step_name", "job", "condition"})
@@ -136,8 +143,10 @@ def _validate_hosted_metadata(
     the declared context, and a ``ci_job`` binding no hosted projection would
     consume, fail closed too.  An optional ``postgres_profile`` names the
     provisioning helper profile whose service and ``hosted-setup`` step the
-    generator emits for a gate that executes database work.  Every field is
-    optional only by absence: a present ``hosted``/``full_history`` value must
+    generator emits for a gate that executes database work.  An optional
+    ``timeout_minutes`` is a positive strict integer rendered as the job's
+    ``timeout-minutes``.  Every field is optional only by absence: a present
+    ``hosted``/``full_history`` value must
     be valid, so JSON null cannot silently stand in for omission.
     """
     hosted_declared = "hosted" in rc
@@ -190,6 +199,10 @@ def _validate_hosted_metadata(
             "registry",
             f"gates[{i}].hosted.full_history",
             f"gate[{i}] ({gid}).hosted.full_history must be a boolean",
+        )
+    if "timeout_minutes" in metadata:
+        _require_positive_order(
+            metadata["timeout_minutes"], i, gid, "hosted.timeout_minutes", "hosted.timeout_minutes"
         )
     if order in index.seen_hosted_orders:
         raise SchemaValidationError(

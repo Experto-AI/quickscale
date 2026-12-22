@@ -4,8 +4,10 @@
 # the append-only release file for the QuickScale release that ships it,
 # `data/contract_steps/<major.minor.patch>.yml`, with the manual adoption
 # steps an existing project follows to catch up. This index keeps only the
-# direct-upgrade floor, the `*_since` rule boundaries and the `railway`
-# service settings. Module vintages live as `module_steps` entries in the
+# direct-upgrade floor, the `*_since` rule boundaries (including the
+# structured-evidence introduction), the fixed grandfathered-id set that
+# introduction applies, and the `railway` service settings. Module
+# vintages live as `module_steps` entries in the
 # release files; a shipped manifest synthesizes its `contract_vintage`
 # from its module's entry when one exists, and template contract changes
 # live in the release files as project steps. Each step's `order` is its global loaded
@@ -140,6 +142,19 @@
 # `step_identity_since`; a range whose base tree predates the declaration
 # stays exempt.
 #
+# The structured-evidence boundary applies when the index carries
+# `structured_evidence_since`: every step is either marked
+# `structured_evidence: true` in its release-file body (declared under
+# the structured-evidence contract) or named in the fixed
+# `structured_evidence_grandfathered_ids` set declared in this index,
+# the enumerated then-existing unmarked ids. The loader validates the
+# set against the assembled ids and refuses any other unmarked step at
+# assembly, so a new obligation cannot silently keep a historical
+# reading. A marked step refuses at assembly when the index declares no
+# introduction. The marker is inert beyond that boundary in this release:
+# no new evidence kind is active yet, and historical ids, aliases and
+# readings are unchanged.
+#
 # Runtime adoption evidence is explicit.  A new step for a changed
 # public `quickscale_core.runtime` module cannot be `informational`: the
 # installed pin carries the behavior, so only `package` (with its
@@ -194,6 +209,272 @@ runtime_watch_since: "0.89.0"
 step_classes_since: "0.90.0"
 runtime_adoption_since: "0.90.0"
 step_identity_since: "0.90.0"
+structured_evidence_since: "0.91.0"
+structured_evidence_grandfathered_ids:
+  - sa192-shared-design
+  - sa200-proxy-trust
+  - sa201-throttling
+  - sa206-runtime-settings-facade
+  - compose-frontend-install-retries
+  - sa218-drf-error-shape
+  - sa221-identity-stem
+  - sa225-vendor-secret-compose-route
+  - sa225-vendor-secret-build-placeholders
+  - sa225-vendor-secret-route-generic
+  - sa225-vendor-secret-skip-guard
+  - sa225-generated-ci-test-credentials
+  - sa217-settings-schema
+  - sa223-theme-error-shape-v2
+  - sa223-theme-error-shape-social-v2
+  - sa223-theme-error-shape-forms-v2
+  - sa223-orgs-url-mount-v2
+  - sa223-billing-url-mount-v2
+  - sa223-crm-forms-url-mount-v2
+  - sa219-orgs-mode-setting-v2
+  - sa219-module-enabled-flags-v2
+  - sa219-foundation-enabled-flags-v2
+  - sa217-schema-import-exposure
+  - sa219-discovery-seam-producer-v2
+  - sa235-module-shell-routes-v2
+  - sa235-context-processor-billing-urls
+  - sa219-billing-projected-secrets
+  - sa226-org-role-back-offices-v2
+  - sa214-design-layer
+  - sa251-billing-async-payment-events
+  - sa266-command-flags
+  - sa258-runtime-seam-tag-v2
+  - sa258-runtime-drf-composition
+  - sa258-managed-urlconf
+  - sa262-social-resolution-marker
+  - sa253-generated-automation
+  - sa253-frontend-coverage
+  - sa261-seam-module-api-paths-v2
+  - sa261-theme-seam-test-fixtures
+  - sa272-generated-ci-notifications-secret
+  - sa276-managed-seam-types
+  - sa276-theme-seam-consumers-v2
+  - sa276-seam-manifest-rendering
+  - sa274-crm-theme-stats-v2
+  - sa280-operations-stripe-version
+  - sa289-theme-one-error-parser-v2
+  - sa289-theme-request-client-and-seam-paths-v2
+  - sa286-managed-ci-environment
+  - sa286-managed-operations-page
+  - sa291-declared-throttle-scopes
+  - sa153e3-public-page-prerender-reverted-v2
+  - sa299d-generated-test-harness
+  - sa300b-generated-home-e2e
+  - sa308-dependency-runtime-refresh
+  - sa308b-tailwind-plugin-dev-only
+  - sa306-generated-ci-frontend-job
+  - sa306-sa308-generated-ci-pins
+  - sa312-generated-release-safety
+  - sa327-dependency-floors
+  - sa486-tenant-isolation-lane-v3
+  - sa320-managed-module-hooks-v2
+  - sa320b-theme-module-contracts-v2
+  - sa320c-project-blocks
+  - sa596-railway-service-settings
+  - release-2026-10-29-action-pins
+  - release-2026-11-30-action-pins
+  - release-2026-12-09-action-pins
+  - release-2026-11-30-compose-media-ownership-v3
+  - release-2026-11-01-ci-env-quoting
+  - release-2026-11-01-tenant-isolation-unittest-skip
+  - sa333-react-theme-advisories-v2
+  - sa334a-request-only-shell-routes
+  - dr-primitives-defining-module
+  - sa334-5-generated-email-fallback
+  - sa334b-read-only-admin-union
+  - sa339a-operator-read-scope-capability
+  - sa339b2-purge-writer-binding
+  - sa339b-durable-purge-record-surface
+  - sa353-blank-optional-form-fields-v2
+  - sa348c-session-backed-org-selection-v2
+  - sa349-org-list-pagination-v2
+  - sa339b1-purge-authority-port
+  - sa339c1-restore-purge-preflight
+  - sa365-tailwind4-theme
+  - sa367-kit-component-classes
+  - sa486-env-var-rename-v3
+  - sa434-retired-env-refusal
+  - sa454-retired-env-guard-v2
+  - sa372b-backups-qs-settings
+  - sa373-module-qs-settings-v2
+  - sa373c-orgs-mode-setting-v2
+  - sa373c-sa372a-merged-theme-settings-v2
+  - sa373b-scheduled-enabled-setting-v2
+  - sa373b-scheduled-enabled-setting-analytics-v2
+  - sa373b-scheduled-enabled-setting-crm-v2
+  - sa467-forms-post-redirect-get
+  - sa373b-scheduled-enabled-setting-forms-v2
+  - sa373b-scheduled-enabled-setting-storage-v2
+  - sa373a-merged-theme-settings
+  - sa486-merged-env-names-v3
+  - sa380a-seo-context-builder
+  - sa388-ui-kit-lockstep-v2
+  - sa380d-spa-public-entry
+  - sa389-ui-contract-kit-stamp
+  - sa376b-kit-base-shell-form-renderer
+  - sa384d-social-server-rendered-pages
+  - sa380e-base-html-seo-head
+  - sa377a-kit-csrf-alpine-csp
+  - sa377b-strict-csp-report-only-v3
+  - sa377c-strict-csp-enforcing
+  - sa377c1-strict-csp-enforcing-alias
+  - sa496-media-csp-origin
+  - sa496-storage-public-media-url
+  - sa496b-storage-media-query-fragment
+  - sa496c-listings-media-fallback
+  - sa496-listings-public-media-url
+  - sa379b-generated-playwright-checks
+  - sa379c-generated-shell-failure-detection-v3
+  - sa381d-blog-public-page-state
+  - sa384e-kit-error-pages
+  - sa383c-auth-flow-browser-checks
+  - sa378b-htmx-middleware-v2
+  - sa382c-generated-widget-runtime-and-listings-checks-v2
+  - sa390-spa-retirement
+  - sa391b-island-convention-v2
+  - sa391b-island-review
+  - sa390-sa391b-merge-integration-v2
+  - sa392b-dark-mode-shell-v2
+  - sa401a-generated-performance-budgets
+  - sa401b-generated-lighthouse-budgets
+  - sa404-extension-helper
+  - sa393c2-kit-button-default-type
+  - sa402-public-caching-helper
+  - sa394-gate-fixes
+  - sa413-log-redaction-v2
+  - sa414-generated-vitest-lane
+  - sa408-lifecycle-lease
+  - sa444b-purge-journal-retirement
+  - sa415-kit-shell-fragments
+  - sa417-view-as-banner
+  - sa424-retirement-reference-cleanup
+  - sa436-purge-history-table
+  - sa437-in-place-restore-purge-history
+  - sa439-purge-consumer-declaration
+  - sa453-restore-lock-release-completion
+  - sa465-stable-collection-ordering
+  - sa470-restore-replay-marker-reconciliation
+  - sa470-restore-reconciliation-orgs
+  - sa479-orgs-restore-lease-finalization
+  - sa473-restore-retry-supersede
+  - sa473-orgs-restore-attempt-supersede
+  - sa473-orgs-restore-retry-guidance
+  - sa473-orgs-restore-diagnostics
+  - sa473-orgs-terminal-supersede
+  - sa473-orgs-restore-chain-preflight
+  - sa473-orgs-restore-chain-report
+  - sa473-orgs-restore-finalizer-order
+  - sa473-orgs-restore-finalizer-order-v2
+  - sa480-required-generated-lockfile
+  - sa481-orgs-admin-scope-v1
+  - sa487-manifest-dev-proxy
+  - sa494-local-settings-build-exclusions
+  - dockerignore-nested-node-modules
+  - gunicorn-threaded-default
+  - sa484-runtime-privilege-owner
+  - sa484-orgs-privilege-owner
+  - sa572-serving-process-boundary
+  - sa572-backups-maintenance-dispatch
+  - sa485-runtime-role-provisioning
+  - sa486-runtime-database-selection-v3
+  - sa486-launcher-environment-contract
+  - sa486-generated-settings-environment-contract
+  - sa526-backups-catalog-identity-guard
+  - sa493-gunicorn-access-log-policy
+  - sa493-gunicorn-logging-override-guard
+  - sa493-gunicorn-logging-override-boundary
+  - sa495-readiness-cache-bootstrap
+  - sa495-readiness-wording-v3
+  - core-restore-diagnostic-withholding
+  - backups-restore-diagnostic-withholding-v2
+  - orgs-reconcile-diagnostic-withholding-v2
+  - starter-account-links-by-route
+  - starter-landing-metadata-classification
+  - sa516-native-migration-privileged-mode
+  - starter-rendering-readme-guidance
+  - readme-railway-and-starter-guidance-merge
+  - sa566-bodyless-json-input-policy-v2
+  - django-free-log-redaction-policy
+  - sa507-removal-recovery-ignores-v2
+  - sa591-serving-strip-declaration
+  - sa591-restore-gate-command-error
+  - quality-refactor-core-runtime
+  - quality-refactor-listings
+  - quality-refactor-orgs
+  - runtime-request-redaction-merge
+  - sa482-lease-only-restore
+  - sa482-orgs-lease-registration
+  - sa599-generated-lint-contract
+  - deploy-serving-preflight-launcher
+  - makefile-prod-local-rehearsal
+  - orgs-admin-render-in-scope-v1
+  - console-backend-skips-error-mail
+  - react-lock-advisories-2026-12
+  - merged-ignore-and-redaction-resolution
+  - runtime-logging-redaction-split
+  - orgs-admin-scope-split
+  - posthog-frontend-sdk-refresh-2026-12
+  - analytics-blank-distinct-id-never-captures
+  - org-invitation-locked-transition
+  - org-slug-promotion-atomic
+  - forms-scalar-field-contract
+  - forms-field-feedback-contract
+  - forms-retention-bounded-batches
+  - forms-analytics-request-policy
+  - crm-nested-note-object-validation
+  - billing-pricing-public-metadata
+  - blog-media-insert-compensation-v4
+  - storage-guarded-exact-write-incarnation
+  - orgs-restore-maintenance-guard
+  - backups-restore-claim-ownership
+  - orgs-view-as-kit-controls
+  - orgs-restore-finalizer-chain-order
+  - ui-kit-lockstep-adoption
+  - auth-account-route-ownership
+  - billing-dashboard-subscription-actions
+  - backups-capture-outcome
+  - social-cache-publication-invalidation
+  - auth-profile-scoped-save
+  - billing-webhook-provider-failure-classification
+  - auth-anonymous-page-metadata
+  - social-public-page-metadata
+  - notifications-off-retains-provider-settings
+  - analytics-settings-snapshot-direct-reads
+  - backups-policy-snapshot-direct-reads
+  - billing-settings-snapshot-direct-reads
+  - notifications-settings-snapshot-direct-reads
+  - notifications-zero-send-is-delivery-failure
+  - analytics-dashboard-staff-only-access
+  - orgs-site-wide-paths-skip-tenant-resolution
+  - non-tenant-paths-capability
+  - frontend-whole-output-copy
+  - backups-catalog-maintenance-boundary
+  - backups-restore-claim-ownership-v2
+  - backups-catalog-maintenance-runtime
+  - posthog-csp-from-configured-host
+  - backups-catalog-maintenance-retention
+  - posthog-personless-anonymous-captures
+  - blog-native-taxonomy-navigation
+  - forms-public-page-metadata
+  - forms-signed-time-token-screening
+  - railway-python-service-settings
+  - railway-manual-runtime-role-password
+  - forms-answerable-fields
+  - blog-routable-slugs
+  - backups-partial-media-sync-failure
+  - listings-routable-slugs-filter-head
+  - public-pages-denied-and-detached-failure-controls
+  - public-pages-report-endpoint-controls
+  - listings-clear-controls-kit-rendered
+  - listings-clear-controls-quote-safe
+  - orgs-partial-save-publication-state
+  - social-missing-relation-savepoint
+  - backups-restored-snapshot-relink-guard
+  - generated-performance-budget-formatting
 
 # Railway service-instance settings declared in the generated project's
 # `.railway/railway.py` and applied by `quickscale deploy railway` with

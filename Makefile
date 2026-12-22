@@ -1487,7 +1487,7 @@ endif
 
 # Run everything hosted CI (.github/workflows/verify.yml) checks as
 # independent lanes: make ci's stages split in two (install and the static
-# fan-out with the local-only vintage and quality gates, without PostgreSQL;
+# fan-out with the vintage and local-only quality gates, without PostgreSQL;
 # then coverage and integration under it), then every other hosted step, E2E
 # and BYPASSRLS included.  It keeps going after a failure and records one
 # retry record per failed lane, so `make retry` re-runs only what failed.

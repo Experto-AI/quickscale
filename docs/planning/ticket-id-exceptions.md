@@ -31,6 +31,7 @@ exact location and value. Line numbers are lookup anchors, not allowlist keys.
 - Keep the `sa142` image-contract value in `scripts/test_e2e.sh`, `scripts/test_e2e_parallel.py` and `quickscale_core/tests/test_e2e_full_workflow.py`, where it selects and asserts the generated image-contract label and digest.
 - Keep explicit detection examples in the self-tests (`scripts/test_roadmap_tool.py`, `scripts/module_conventions/_identity_tests.py`, `scripts/tests_module_conventions/test_identity.py`), inventoried by path and value below; the detector (`scripts/_roadmap_ids.py`) holds no keeps of its own.
 - Keep the closing ticket IDs in `OPEN_RULES` in `scripts/module_conventions/registry.py` (`SA216` for rule 21, `SA215` for rule 27): the conventions coverage test requires every open rule to name its closer.
+- Keep `SA207` in the restored vintage gate's display name in `scripts/gate_registry.json` and the `verify.yml` job generated from it: the historical hosted job name is restored verbatim so hosted run history keeps one identity for the gate.
 
 ## Enumerated step-identity keeps
 
@@ -189,6 +190,111 @@ one bullet per path. Removing a value here withdraws the keep.
   (superseded by the Python IaC step) in
   `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`.
 
+- Keep `sa192-shared-design`, `sa200-proxy-trust`, `sa201-throttling`,
+  `sa206-runtime-settings-facade`, `sa218-drf-error-shape`,
+  `sa221-identity-stem`, `sa225-vendor-secret-compose-route`,
+  `sa225-vendor-secret-build-placeholders`,
+  `sa225-vendor-secret-route-generic`, `sa225-vendor-secret-skip-guard`,
+  `sa225-generated-ci-test-credentials`, `sa217-settings-schema`,
+  `sa223-theme-error-shape-v2`, `sa223-theme-error-shape-social-v2`,
+  `sa223-theme-error-shape-forms-v2`, `sa223-orgs-url-mount-v2`,
+  `sa223-billing-url-mount-v2`, `sa223-crm-forms-url-mount-v2`,
+  `sa219-orgs-mode-setting-v2`, `sa219-module-enabled-flags-v2`,
+  `sa219-foundation-enabled-flags-v2`, `sa217-schema-import-exposure`,
+  `sa219-discovery-seam-producer-v2`, `sa235-module-shell-routes-v2`,
+  `sa235-context-processor-billing-urls`, `sa219-billing-projected-secrets`,
+  `sa226-org-role-back-offices-v2`, `sa214-design-layer`,
+  `sa251-billing-async-payment-events`, `sa266-command-flags`,
+  `sa258-runtime-seam-tag-v2`, `sa258-runtime-drf-composition`,
+  `sa258-managed-urlconf`, `sa262-social-resolution-marker`,
+  `sa253-generated-automation`, `sa253-frontend-coverage`,
+  `sa261-seam-module-api-paths-v2`, `sa261-theme-seam-test-fixtures`,
+  `sa272-generated-ci-notifications-secret`, `sa276-managed-seam-types`,
+  `sa276-theme-seam-consumers-v2`, `sa276-seam-manifest-rendering`,
+  `sa274-crm-theme-stats-v2`, `sa280-operations-stripe-version`,
+  `sa289-theme-one-error-parser-v2`,
+  `sa289-theme-request-client-and-seam-paths-v2`,
+  `sa286-managed-ci-environment`, `sa286-managed-operations-page`,
+  `sa291-declared-throttle-scopes`,
+  `sa153e3-public-page-prerender-reverted-v2`,
+  `sa299d-generated-test-harness`, `sa300b-generated-home-e2e`,
+  `sa308-dependency-runtime-refresh`, `sa308b-tailwind-plugin-dev-only`,
+  `sa306-generated-ci-frontend-job`, `sa306-sa308-generated-ci-pins`,
+  `sa312-generated-release-safety`, `sa327-dependency-floors`,
+  `sa486-tenant-isolation-lane-v3`, `sa320-managed-module-hooks-v2`,
+  `sa320b-theme-module-contracts-v2`, `sa320c-project-blocks`,
+  `sa596-railway-service-settings`, `sa333-react-theme-advisories-v2`,
+  `sa334a-request-only-shell-routes`, `sa334-5-generated-email-fallback`,
+  `sa334b-read-only-admin-union`, `sa339a-operator-read-scope-capability`,
+  `sa339b2-purge-writer-binding`, `sa339b-durable-purge-record-surface`,
+  `sa353-blank-optional-form-fields-v2`,
+  `sa348c-session-backed-org-selection-v2`, `sa349-org-list-pagination-v2`,
+  `sa339b1-purge-authority-port`, `sa339c1-restore-purge-preflight`,
+  `sa365-tailwind4-theme`, `sa367-kit-component-classes`,
+  `sa486-env-var-rename-v3`, `sa434-retired-env-refusal`,
+  `sa454-retired-env-guard-v2`, `sa372b-backups-qs-settings`,
+  `sa373-module-qs-settings-v2`, `sa373c-orgs-mode-setting-v2`,
+  `sa373c-sa372a-merged-theme-settings-v2`,
+  `sa373b-scheduled-enabled-setting-v2`,
+  `sa373b-scheduled-enabled-setting-analytics-v2`,
+  `sa373b-scheduled-enabled-setting-crm-v2`,
+  `sa467-forms-post-redirect-get`,
+  `sa373b-scheduled-enabled-setting-forms-v2`,
+  `sa373b-scheduled-enabled-setting-storage-v2`,
+  `sa373a-merged-theme-settings`, `sa486-merged-env-names-v3`,
+  `sa380a-seo-context-builder`, `sa388-ui-kit-lockstep-v2`,
+  `sa380d-spa-public-entry`, `sa389-ui-contract-kit-stamp`,
+  `sa376b-kit-base-shell-form-renderer`,
+  `sa384d-social-server-rendered-pages`, `sa380e-base-html-seo-head`,
+  `sa377a-kit-csrf-alpine-csp`, `sa377b-strict-csp-report-only-v3`,
+  `sa377c-strict-csp-enforcing`, `sa377c1-strict-csp-enforcing-alias`,
+  `sa496-media-csp-origin`, `sa496-storage-public-media-url`,
+  `sa496b-storage-media-query-fragment`, `sa496c-listings-media-fallback`,
+  `sa496-listings-public-media-url`, `sa379b-generated-playwright-checks`,
+  `sa379c-generated-shell-failure-detection-v3`,
+  `sa381d-blog-public-page-state`, `sa384e-kit-error-pages`,
+  `sa383c-auth-flow-browser-checks`, `sa378b-htmx-middleware-v2`,
+  `sa382c-generated-widget-runtime-and-listings-checks-v2`,
+  `sa390-spa-retirement`, `sa391b-island-convention-v2`,
+  `sa391b-island-review`, `sa390-sa391b-merge-integration-v2`,
+  `sa392b-dark-mode-shell-v2`, `sa401a-generated-performance-budgets`,
+  `sa401b-generated-lighthouse-budgets`, `sa404-extension-helper`,
+  `sa393c2-kit-button-default-type`, `sa402-public-caching-helper`,
+  `sa394-gate-fixes`, `sa413-log-redaction-v2`,
+  `sa414-generated-vitest-lane`, `sa408-lifecycle-lease`,
+  `sa444b-purge-journal-retirement`, `sa415-kit-shell-fragments`,
+  `sa417-view-as-banner`, `sa424-retirement-reference-cleanup`,
+  `sa436-purge-history-table`, `sa437-in-place-restore-purge-history`,
+  `sa439-purge-consumer-declaration`,
+  `sa453-restore-lock-release-completion`,
+  `sa465-stable-collection-ordering`,
+  `sa470-restore-replay-marker-reconciliation`,
+  `sa470-restore-reconciliation-orgs`,
+  `sa479-orgs-restore-lease-finalization`, `sa473-restore-retry-supersede`,
+  `sa473-orgs-restore-attempt-supersede`,
+  `sa473-orgs-restore-retry-guidance`, `sa473-orgs-restore-diagnostics`,
+  `sa473-orgs-terminal-supersede`, `sa473-orgs-restore-chain-preflight`,
+  `sa473-orgs-restore-chain-report`, `sa473-orgs-restore-finalizer-order`,
+  `sa473-orgs-restore-finalizer-order-v2`,
+  `sa480-required-generated-lockfile`, `sa481-orgs-admin-scope-v1`,
+  `sa487-manifest-dev-proxy`, `sa494-local-settings-build-exclusions`,
+  `sa484-runtime-privilege-owner`, `sa484-orgs-privilege-owner`,
+  `sa572-serving-process-boundary`, `sa572-backups-maintenance-dispatch`,
+  `sa485-runtime-role-provisioning`, `sa486-runtime-database-selection-v3`,
+  `sa486-launcher-environment-contract`,
+  `sa486-generated-settings-environment-contract`,
+  `sa526-backups-catalog-identity-guard`,
+  `sa493-gunicorn-access-log-policy`,
+  `sa493-gunicorn-logging-override-guard`,
+  `sa493-gunicorn-logging-override-boundary`,
+  `sa495-readiness-cache-bootstrap`, `sa495-readiness-wording-v3`,
+  `sa516-native-migration-privileged-mode`,
+  `sa566-bodyless-json-input-policy-v2`,
+  `sa507-removal-recovery-ignores-v2`, `sa591-serving-strip-declaration`,
+  `sa591-restore-gate-command-error`, `sa482-lease-only-restore`,
+  `sa482-orgs-lease-registration`, `sa599-generated-lint-contract` in
+  `quickscale_core/src/quickscale_core/data/project_contract.yml`.
+
 - Keep `sa487` in `quickscale_core/src/quickscale_core/generator/dev_proxy_routes.py`.
 
 - Keep `sa391` in `quickscale_core/src/quickscale_core/generator/island_entries.py`.
@@ -312,6 +418,10 @@ one bullet per path. Removing a value here withdraws the keep.
 - Keep `sa391b-island-convention-v2` in `quickscale_modules/blog/README.md`.
 
 - Keep `sa365-tailwind4-theme` in `scripts/_website_migration_smoke_cases.py`.
+
+- Keep `sa207` in `.github/workflows/verify.yml`.
+
+- Keep `sa207` in `scripts/gate_registry.json`.
 
 - Keep `sa35`, `sa41-bench`, `sa47owner1`, `sa61` in
   `scripts/module_conventions/_identity_tests.py`.
