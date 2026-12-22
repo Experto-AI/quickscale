@@ -166,7 +166,8 @@ class ContentCheckTarget:
     of ``contains``, ``contains_any``, ``sha256``,
     ``logging_handlers_require_filter``, ``manifest_enabled_setting``,
     ``manifest_dependency``, ``python_ast_contains``, ``toml_dependency``,
-    ``toml_lockstep_dependency`` and the ``yaml_path``/``yaml_equals`` pair
+    ``toml_lockstep_dependency``, ``package_call`` and the
+    ``yaml_path``/``yaml_equals`` pair
     is declared per target, so each target has one meaning and never passes
     on an ambiguous comparison.
 
@@ -222,6 +223,13 @@ class ContentCheckTarget:
             fields are one check mode, so a commented-out or differently
             owned mapping entry cannot satisfy it.
         yaml_equals: The string the value at ``yaml_path`` must equal.
+        package_call: The verified package call or kit tag the target must
+            carry live, declared as ``<module>.<symbol>`` for the
+            ``quickscale_core.runtime.settings`` or ``quickscale_ui.settings``
+            facade, or as ``qs_ui.<tag>``.  A Python
+            target passes only on a live call or binding of that named
+            symbol; a template target passes only on a live tag invocation
+            outside a template comment.
         optional: A target a project is not required to carry, such as a
             user-owned page only fresh generations emit.  A present target is
             still checked; only its absence proves nothing to migrate.
@@ -239,11 +247,12 @@ class ContentCheckTarget:
     toml_lockstep_dependency: str | None = None
     yaml_path: str | None = None
     yaml_equals: str | None = None
-    # Declared last, after every pre-existing field: this type is exported
+    # Declared after every pre-existing field: this type is exported
     # and constructed positionally by callers, so a new mode must never
     # rebind an established positional slot (a digest passed third must
     # stay the digest).
     contains_any: tuple[str, ...] | None = None
+    package_call: str | None = None
 
 
 @dataclass(frozen=True)

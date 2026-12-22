@@ -7,7 +7,9 @@ matching statements execute or supply the effective runtime setting),
 ``toml_dependency`` reads the project's declared Poetry dependency table with
 :mod:`tomllib`, and ``toml_lockstep_dependency`` additionally requires that
 dependency's declared version range to overlap the declared ``quickscale-core``
-pin and admit the step's minimum release.  A ``sealed_module`` target (a
+pin and admit the step's minimum release.  A ``package_call`` target is
+proved by the sibling :mod:`_adoption_package_call`.  A
+``sealed_module`` target (a
 non-optional ``modules/<module>/`` target requiring exactly that module and
 declaring no other mode) is proved instead by a caller-supplied sealed-tree
 proof whose seal version is at or above the step's minimum.  Malformed input
