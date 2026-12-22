@@ -267,7 +267,7 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST82 | in progress in `quickscale-wt-track1` (3 commits ahead) | no: user triage of the open findings | task + vintage + focused fixtures + sealed Forms/journal-removal controls | after a clean review of `588a16924dd95d2e5f51b4ec5a3ca533df9e929f..HEAD`, serialized queue | — |
+| 1 | QST82 | in progress in `quickscale-wt-track1` (3 commits ahead) | yes: resume note `f15f337e1beec132087999a760306f2e764dcc3e` | task + vintage + focused fixtures + sealed Forms/journal-removal controls | after a clean review of `588a16924dd95d2e5f51b4ec5a3ca533df9e929f..HEAD`, serialized queue | — |
 | 2 | QST47 | no: QST64, QST81 | no: parked checkpoint `archive/QST47-settings`, deferred until QST64 lands (see QST47 body) | task + `make check-module-conventions` + Blog/Billing settings tests | clean review in queue | QST64, QST81 |
 | 3 | QST81 | no: QST64 | no: QST64 | task + vintage + fresh-apply split-ref and sealed-embed fixtures | clean review in queue | QST64 |
 | 4 | QST83 | no: QST82 | — | task + vintage + focused reader/gate fixtures | clean review in queue | QST82 |
@@ -448,7 +448,7 @@ policy. The default threat model in Rules applies throughout.
   **Gate** Task + vintage + focused reader/gate fixtures + sealed Forms update and journal-removal controls.
   **Progress** Checkpoint `f15f337e1beec132087999a760306f2e764dcc3e` on `wt-track1`, not merged, green: focused sealed/ownership suites pass (126 passed); full gate's sole failure is the pre-existing blog witness, identical on `v91`, vintage passes. The authorized cycle and its auto-continued cycle both ended without a clean review round.
   **Closure criteria** (1) Root-wheel evidence: bind reuse evidence to the commit that actually introduced the installed module pin on the selected installation lineage — a genuine writer reuse merged unchanged from a branch sharing the receipt must prove, while pairing a module pin from one branch with a root selection from another (in either merge direction), a selection arriving by a later unrelated edit, or a selection retired before introduction must refuse. (2) Writer reconstruction: apply the writer's whole-file final-newline reconstruction only when a permitted pin value actually changes — a newline-only edit after a trailing seal comment diverges — with writer and reader sharing one complete rewrite and real writer output tested for LF and CRLF inputs.
-  **User triage needed** The authorized cycle stopped without a clean round with the criteria above still open; keep, defer or drop each criterion before another delivery cycle for this ticket.
+  **User triage (2026-12-22)** Keep both closure criteria for one further cycle: (d1) recover genuine merged writer reuse while rejecting cross-branch root/module pairing in either direction; (d2) gate final-newline reconstruction on an actual permitted pin change and share one complete writer/reader rewrite tested on real writer output (LF and CRLF). No split or drop.
   **Resume** Read `git log -1 f15f337e1beec132087999a760306f2e764dcc3e` first. The next delivery reviews `588a16924dd95d2e5f51b4ec5a3ca533df9e929f..HEAD` as one delta, checkpoint included.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · guard 90, 94
 
