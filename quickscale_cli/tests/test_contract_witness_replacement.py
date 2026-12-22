@@ -1074,6 +1074,13 @@ def test_apply_checkpoint_past_sync_discard_restarts_sync_then_records(
     _without_root_ui_pin(project)
     _install_current_orgs_supplier(project)
     _seed_checkpoint_past_sync(project)
+    # Stamp the tracking format a current CLI writes, so no unresolved
+    # Railway submission ambiguity belongs to this discard scenario.
+    from dataclasses import replace as _replace
+
+    _seeded = LedgerManager(project).load()
+    assert _seeded is not None
+    LedgerManager(project).save(_replace(_seeded, railway_deploy_tracking_format=1))
     config_path = _supplier_staging_config(tmp_path)
     context = _supplier_apply_context(
         project,

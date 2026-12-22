@@ -196,7 +196,7 @@ class TestRestoreResolutionAndGuards:
                 },
             ),
             patch(
-                "quickscale_core.dr_engine._restore._core_get_restore_compatibility_issues",
+                "quickscale_core.dr_engine._restore_resolution._core_get_restore_compatibility_issues",
                 return_value=["issue"],
             ) as checker,
         ):
@@ -259,7 +259,7 @@ class TestRestoreResolutionAndGuards:
                 SimpleNamespace(DEBUG=False, BASE_DIR=_AUTHORITY_BASE),
             ),
             patch(
-                "quickscale_core.dr_engine._restore._core_restore_execution_allowed",
+                "quickscale_core.dr_engine._restore_resolution._core_restore_execution_allowed",
                 return_value=False,
             ) as allowed,
         ):
@@ -272,7 +272,7 @@ class TestRestoreResolutionAndGuards:
         artifact = _artifact(local_path="/tmp/source.dump")
         with (
             patch(
-                "quickscale_core.dr_engine._restore._core_resolve_restore_source"
+                "quickscale_core.dr_engine._restore_resolution._core_resolve_restore_source"
             ) as core,
             patch(
                 "quickscale_core.dr_engine._policy._load_active_policy_snapshot",

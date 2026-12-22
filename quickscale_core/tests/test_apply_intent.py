@@ -215,6 +215,13 @@ class TestApplyIntentChanges:
                 id="split-ref",
             ),
             pytest.param({"deploy_requested": True}, id="deploy-requested"),
+            pytest.param(
+                {
+                    "deploy_requested": True,
+                    "deploy_target": ("project-1", "production", "service-1"),
+                },
+                id="deploy-target",
+            ),
         ],
     )
     def test_execution_choice_change_changes_digest(
@@ -260,6 +267,19 @@ class TestApplyIntentNonsecret:
             "deploy_requested",
         }
 
+    def test_deploy_target_keys_appear_only_when_proved(self) -> None:
+        base = build_apply_intent(_config()).to_payload()
+        proved = build_apply_intent(
+            _config(),
+            deploy_requested=True,
+            deploy_target=("project-1", "production", "service-1"),
+        ).to_payload()
+
+        assert "deploy_project_id" not in base["execution"]
+        assert proved["execution"]["deploy_project_id"] == "project-1"
+        assert proved["execution"]["deploy_environment_id"] == "production"
+        assert proved["execution"]["deploy_service_id"] == "service-1"
+
     def test_applied_state_fields_are_absent(self) -> None:
         intent = build_apply_intent(_config(modules=_analytics_modules()))
 
@@ -284,6 +304,9 @@ class TestBuildApplyIntentValidation:
             {"modules_enabled": 1},
             {"docker_enabled": "yes"},
             {"deploy_requested": None},
+            {"deploy_target": ("project-1", "production")},
+            {"deploy_target": ("project-1", "", "service-1")},
+            {"deploy_target": "project-1-production-service-1"},
             {"split_refs": {"analytics": 3}},
             {"split_refs": {"": "splits/x"}},
         ],

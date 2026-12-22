@@ -1846,6 +1846,21 @@ class TestCliArgumentMatrix:
         assert inventory_calls == []
 
 
+def _standalone_make_environment() -> dict[str, str]:
+    """Return the environment without an outer Make's flags or target arguments."""
+    inherited = {
+        "MAKEFLAGS",
+        "MFLAGS",
+        "MAKELEVEL",
+        "MAKEOVERRIDES",
+        "GNUMAKEFLAGS",
+        "MODULE",
+        "VERSION",
+        "EXPECTED_REMOTE_SHA",
+    }
+    return {key: value for key, value in os.environ.items() if key not in inherited}
+
+
 class TestSealMakeInterfaces:
     @staticmethod
     def _make(*args: str) -> subprocess.CompletedProcess[str]:
@@ -1855,6 +1870,7 @@ class TestSealMakeInterfaces:
             capture_output=True,
             text=True,
             check=False,
+            env=_standalone_make_environment(),
         )
 
     @pytest.mark.parametrize(
@@ -1906,6 +1922,20 @@ class TestSealMakeInterfaces:
         assert expected_message in output
         assert "scripts/publish_module.sh" not in output
 
+    def test_make_harness_isolates_parent_make_arguments(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An outer Make's MODULE cannot satisfy the guards under test."""
+        monkeypatch.setenv("MODULE", "blog")
+        monkeypatch.setenv("MAKEFLAGS", " -- MODULE=blog")
+        for make, target in (
+            (self._make, "seal-module"),
+            (TestPublishMakeInterfaces._make, "publish-module"),
+        ):
+            result = make(target)
+            assert result.returncode != 0, target
+            assert "Error: MODULE is required" in result.stdout + result.stderr, target
+
     def test_make_seal_safety_warning_remains_and_no_unsafe_push_is_dispatched(self) -> None:
         """The source warning remains while GNU Make emits no broad tag push."""
         makefile = Path(__file__).resolve().parents[1] / "Makefile"
@@ -1921,7 +1951,7 @@ class TestSealMakeInterfaces:
 class TestPublishMakeInterfaces:
     @staticmethod
     def _make(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-        process_env = os.environ.copy()
+        process_env = _standalone_make_environment()
         if env is not None:
             process_env.update(env)
         return subprocess.run(

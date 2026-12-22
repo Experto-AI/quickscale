@@ -15,6 +15,8 @@ import quickscale_cli.commands._split_refs as _split_refs
 import quickscale_cli.commands._steps as _steps
 from quickscale_cli.commands import _apply_intent
 from quickscale_cli.commands._types import ApplyContext, EmbedModulesResult
+from quickscale_cli.utils._railway_api import RailwayLink
+from quickscale_cli.utils._railway_cli import RailwayLinkState
 from quickscale_core.apply import (
     APPLY_STEPS,
     ApplyIntentError,
@@ -94,6 +96,7 @@ def _seed_ledger(
                 for step in steps
             },
             intent=record,
+            railway_deploy_tracking_format=1,
             first_provision=first_provision,
             docker_startup_attempted=docker_startup_attempted,
             docker_evidence=docker_evidence,
@@ -193,6 +196,13 @@ def _enforce(ctx: ApplyContext, *, no_modules: bool = False, no_docker: bool = F
 def _isolated_lock_home(tmp_path, monkeypatch):
     """Keep Compose namespace locks in the test's temporary directory."""
     monkeypatch.setenv("HOME", str(tmp_path))
+    # Intent binding now reads the live Railway link state; simulate a
+    # confirmed-unlinked provider so these recovery tests stay hermetic
+    # (railway-link tests override this stub with their own state).
+    monkeypatch.setattr(
+        "quickscale_cli.utils._railway_cli.get_railway_link_state",
+        lambda *args, **kwargs: RailwayLinkState.UNLINKED,
+    )
 
 
 class TestIntentBinding:
@@ -1096,10 +1106,28 @@ class TestChangedIntentRefusal:
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         _seed_ledger(tmp_path, config=_config())
-        (tmp_path / ".railway").mkdir()
         ctx = _ctx(tmp_path, _config(), pending=True)
 
-        with pytest.raises(click.Abort):
+        # The provider now reports the project linked (no local marker is
+        # needed): the resume's intent differs from the bound deploy-free one.
+        with (
+            patch(
+                "quickscale_cli.utils._railway_cli.get_railway_link_state",
+                return_value=RailwayLinkState.LINKED,
+            ),
+            patch(
+                "quickscale_cli.utils._railway_api.prove_railway_deploy_target",
+                return_value=RailwayLink(
+                    project_id="project-1",
+                    environment_id="production",
+                    environment_name="production",
+                    environment_is_fork=False,
+                    service_id="service-1",
+                    service_name="demo",
+                ),
+            ),
+            pytest.raises(click.Abort),
+        ):
             _enforce(ctx)
 
         assert "Cannot resume this apply" in capsys.readouterr().err
@@ -1280,6 +1308,17 @@ class TestLegacyRecoveryPreflight:
         state = self._state()
         StateManager(tmp_path).save(state)
         self._legacy_ledger(tmp_path)
+        # A tracking-format ledger (the format-1 fresh-bind shape)
+        # for the changed-intent discard path; the format-2 stamp
+        # governs submit-owing reconciled resumes, not this discard.
+        from dataclasses import replace as _replace
+
+        LedgerManager(tmp_path).save(
+            _replace(
+                LedgerManager(tmp_path).load(),
+                railway_deploy_tracking_format=1,
+            )
+        )
         ctx = _ctx(
             tmp_path,
             _config(),
@@ -2737,6 +2776,8 @@ class TestApplyEntryGate:
         config, state, _ctx_obj = self._blog_missing_lockstep_arrange(
             tmp_path, ui_dependency='">=0.90.0,<0.91.0"'
         )
+        # (tracking format set to 1 in the legacy document below so the
+        # changed-intent discard refusal does not fire first)
         legacy_document = {
             "version": "1",
             "project": {
@@ -2758,6 +2799,10 @@ class TestApplyEntryGate:
                 }
             },
             "git_index_checkpoint": "abc123",
+            # A tracking-format ledger (the format-1 fresh-bind shape)
+            # for the changed-intent discard path, not a submit-owing
+            # reconciled resume (which requires the format-2 stamp).
+            "railway_deploy_tracking_format": 1,
         }
         (tmp_path / ".quickscale" / "apply-recovery.yml").write_text(
             yaml.safe_dump(legacy_document, sort_keys=False)
@@ -2856,6 +2901,10 @@ class TestApplyEntryGate:
                 }
             },
             "git_index_checkpoint": "abc123",
+            # A tracking-format ledger (the format-1 fresh-bind shape)
+            # for the changed-intent discard path, not a submit-owing
+            # reconciled resume (which requires the format-2 stamp).
+            "railway_deploy_tracking_format": 1,
         }
         (tmp_path / ".quickscale" / "apply-recovery.yml").write_text(
             yaml.safe_dump(legacy_document, sort_keys=False)

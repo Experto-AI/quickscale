@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import quickscale_cli.utils._railway_project as _railway_project
 import quickscale_cli.utils._railway_cli as _railway_cli
+import quickscale_cli.commands._deploy_railway_plan as _deploy_railway_plan
 import quickscale_cli.commands._deploy_service_config as _deploy_service_config
 import quickscale_cli.commands._deploy_steps as _deploy_steps
 
@@ -1506,7 +1507,7 @@ class TestApplyServiceSettingsStep:
         verify = Mock()
         with (
             patch.object(
-                _deploy_service_config,
+                _deploy_railway_plan,
                 "load_project_contract_vintage",
                 return_value=Mock(railway=contract_settings),
             ),

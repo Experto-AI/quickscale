@@ -24,6 +24,7 @@ import pytest
 from quickscale_cli.utils._docker_ownership import (
     namespace_witness as _real_namespace_witness,
 )
+from quickscale_cli.utils._railway_cli import RailwayLinkState
 from quickscale_cli.utils.docker_utils import (
     ComposeIdentity,
     ComposeServiceIdentity,
@@ -39,6 +40,13 @@ from quickscale_cli.utils.docker_utils import (
 def _isolated_lock_home(tmp_path, monkeypatch):
     """Keep Compose namespace locks in the test's temporary directory."""
     monkeypatch.setenv("HOME", str(tmp_path))
+    # Intent binding reads the live Railway link state; simulate a
+    # confirmed-unlinked provider so the strict fake subprocess runners in
+    # this module never see a real ``railway status`` invocation.
+    monkeypatch.setattr(
+        "quickscale_cli.utils._railway_cli.get_railway_link_state",
+        lambda *args, **kwargs: RailwayLinkState.UNLINKED,
+    )
 
 
 COMPOSE_FILE = """\

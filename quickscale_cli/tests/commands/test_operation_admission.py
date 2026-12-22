@@ -2309,6 +2309,16 @@ def test_public_apply_discard_refusal_keeps_the_prior_ledger(
     )
     config_path.write_text(original)
     _seed_apply_recovery(project)
+    # Stamp the tracking format a current CLI writes, so no unresolved
+    # Railway submission ambiguity belongs to this discard scenario.
+    _seeded = LedgerManager(project).load()
+    assert _seeded is not None
+    LedgerManager(project).save(
+        RecoveryLedger(
+            git_index_checkpoint=_seeded.git_index_checkpoint,
+            railway_deploy_tracking_format=1,
+        )
+    )
     ledger_path = project / ".quickscale" / "apply-recovery.yml"
     ledger_before = ledger_path.read_bytes()
     state_path = project / ".quickscale" / "state.yml"

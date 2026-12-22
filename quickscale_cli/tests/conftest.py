@@ -239,6 +239,37 @@ def _stub_module_update_seal_preflight(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+_RAILWAY_LINK_STATE_MODULES = frozenset(
+    {
+        "test_railway_utils.py",
+        "test_railway_deploy_recovery.py",
+        # The facade identity controls compare re-exported objects with
+        # their defining modules' bindings; patching the defining
+        # binding would break that identity without changing behavior.
+        "test_split_facade_surfaces.py",
+    }
+)
+
+
+@pytest.fixture(autouse=True)
+def _simulated_unlinked_railway(request, monkeypatch):
+    """Simulate a confirmed-unlinked Railway provider for non-Railway tests.
+
+    Apply intent reads the live Railway link state on every real-config
+    invocation; without this stub those controls would depend on the host's
+    installed Railway CLI and login.  Railway-focused modules exercise the
+    real classification and are exempt.
+    """
+    if Path(request.module.__file__).name in _RAILWAY_LINK_STATE_MODULES:
+        return
+    from quickscale_cli.utils._railway_cli import RailwayLinkState
+
+    monkeypatch.setattr(
+        "quickscale_cli.utils._railway_cli.get_railway_link_state",
+        lambda *args, **kwargs: RailwayLinkState.UNLINKED,
+    )
+
+
 @pytest.fixture
 def cli_runner() -> CliRunner:
     """Provide a Click CLI test runner for testing CLI commands."""

@@ -40,6 +40,7 @@ from quickscale_core.project_state import (
 from quickscale_core.apply.steps.types import StepOutcome
 from quickscale_cli.commands._types import _APPLY_RECOVERY_FILENAME
 
+import quickscale_cli.utils._railway_cli as _railway_cli
 import quickscale_cli.utils._railway_project as _railway_project
 import quickscale_cli.utils.module_checkpoints as _module_checkpoints
 import quickscale_core.project_state_manager as _project_state_manager
@@ -766,6 +767,25 @@ def _clear_apply_recovery_state(output_path: Path) -> None:
         click.secho(f"⚠️  Failed to clear apply recovery state: {e}", fg="yellow")
 
 
+def _legacy_railway_evidence_retains(output_path: Path) -> bool:
+    """Return whether pre-tracking submission ambiguity must retain the ledger.
+
+    A legacy marker retains it, as before.  Without a marker, the live
+    provider state at *output_path* decides: linked or unknown retains it,
+    because neither proves the earlier CLI never submitted, while a
+    confirmed-unlinked state releases it.  An IaC project was never
+    submitted by apply, so its provider state retains nothing.
+    """
+    if _railway_project.has_railway_link_marker(output_path):
+        return True
+    if _railway_project.has_railway_iac_file(output_path):
+        return False
+    return (
+        _railway_cli.get_railway_link_state(output_path)
+        is not _railway_cli.RailwayLinkState.UNLINKED
+    )
+
+
 def _finish_partial_embed_recovery(output_path: Path, config: QuickScaleConfig) -> None:
     """Clear a failed embed's cursor only if first provisioning is not pending.
 
@@ -785,7 +805,7 @@ def _finish_partial_embed_recovery(output_path: Path, config: QuickScaleConfig) 
         ledger.railway_deploy_submitted_at is not None
         or (
             ledger.railway_deploy_tracking_format < 1
-            and _railway_project.has_railway_link_marker(output_path)
+            and _legacy_railway_evidence_retains(output_path)
         )
     ):
         return
