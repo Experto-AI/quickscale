@@ -25,7 +25,10 @@ from quickscale_core.manifest.loader_railway import (
     _parse_railway_service_settings,
 )
 from quickscale_core.manifest.loader_contract_steps import (
+    _declared_structured_evidence_boundary,
     _parse_direct_upgrade_floor,
+    _parse_step_supersedes,
+    _parse_structured_evidence_marker,
     _validate_supersession,
 )
 from quickscale_core.manifest.schema import (
@@ -648,25 +651,6 @@ def _validate_project_contract_step_id(raw_step: dict[str, Any], label: str) -> 
     return step_id
 
 
-def _parse_step_supersedes(raw_step: dict[str, Any], label: str) -> tuple[str, ...]:
-    """Parse one step's optional ``supersedes`` list of replaced step ids."""
-    if "supersedes" not in raw_step:
-        return ()
-    raw = raw_step.get("supersedes")
-    if not isinstance(raw, list) or not raw:
-        raise ManifestError(f"'{label}.supersedes' must be a non-empty list")
-    supersedes: list[str] = []
-    for index, entry in enumerate(raw):
-        if not isinstance(entry, str) or not entry:
-            raise ManifestError(
-                f"'{label}.supersedes[{index}]' must be a non-empty string"
-            )
-        if entry in supersedes:
-            raise ManifestError(f"'{label}.supersedes' repeats {entry!r}")
-        supersedes.append(entry)
-    return tuple(supersedes)
-
-
 def _parse_project_contract_step_body(
     raw_step: dict[str, Any], label: str, step_id: str
 ) -> ProjectContractStep:
@@ -714,6 +698,7 @@ def _parse_project_contract_step_body(
         content_check=content_check,
         package_minimum=package_minimum,
         supersedes=_parse_step_supersedes(raw_step, label),
+        structured_evidence=_parse_structured_evidence_marker(raw_step, label),
     )
 
 
@@ -785,9 +770,14 @@ def _parse_project_contract_vintage(data: dict[str, Any]) -> ProjectContractVint
     _validate_supersession(steps)
 
     direct_upgrade_floor = _parse_direct_upgrade_floor(data)
+    evidence_since, grandfathered_ids = _declared_structured_evidence_boundary(
+        steps, data
+    )
 
     return ProjectContractVintage(
         steps=steps,
         railway=_parse_railway_service_settings(data),
         direct_upgrade_floor=direct_upgrade_floor,
+        structured_evidence_since=evidence_since,
+        structured_evidence_grandfathered_ids=grandfathered_ids,
     )

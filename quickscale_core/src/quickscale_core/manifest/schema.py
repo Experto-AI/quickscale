@@ -374,6 +374,14 @@ class ProjectContractStep:
             is unique across the declaration; displayed ids stay the legacy
             names, while writers record a new adoption's version key and
             preserve legacy alias tokens already in state by union.
+        structured_evidence: Whether the step was declared under the
+            structured-evidence contract.  The declaration index declares
+            the contract's introduction release and the fixed set of
+            grandfathered unmarked ids; a declared boundary refuses at
+            assembly a step that is neither marked nor grandfathered,
+            and a marked step refuses when no introduction is declared.
+            Unmarked is the historical reading every existing
+            declaration carries.
     """
 
     id: str
@@ -387,6 +395,9 @@ class ProjectContractStep:
     supersedes_version_keys: tuple[str, ...] = ()
     order: int | None = None
     version_key: str = ""
+    # Declared last, after every pre-existing field (see ContentCheckTarget
+    # for the positional-construction rule this preserves).
+    structured_evidence: bool = False
 
 
 @dataclass
@@ -421,12 +432,25 @@ class ProjectContractVintage:
             A shipped manifest load synthesizes its ``contract_vintage``
             from the entry for its module, so the exposed entries are the
             shipped modules' vintage source.
+        structured_evidence_since: The release that introduced the
+            structured-evidence contract marker, or ``None`` for a
+            declaration that predates it.  Its presence activates the
+            assembly boundary below; with no introduction declared an
+            unmarked declaration loads unchanged and a marked step
+            refuses at assembly.
+        structured_evidence_grandfathered_ids: The fixed set of
+            then-existing unmarked step ids the introduction grandfathered,
+            as declared in the index.  A declared boundary refuses an assembled
+            step that is neither marked nor in this set, and a set entry
+            naming no assembled step or a marked step.
     """
 
     steps: list[ProjectContractStep] = field(default_factory=list)
     railway: RailwayServiceSettings | None = None
     direct_upgrade_floor: str | None = None
     module_vintages: tuple[ContractVintage, ...] = ()
+    structured_evidence_since: str | None = None
+    structured_evidence_grandfathered_ids: tuple[str, ...] = ()
 
 
 @dataclass
