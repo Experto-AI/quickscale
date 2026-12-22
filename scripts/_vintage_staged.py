@@ -87,6 +87,11 @@ from _vintage_module_vintages import (
 )
 
 
+def _index_violation(paths: tuple[str, ...], reason: str = "") -> Violation:
+    """Return a staged-index violation for ``paths``."""
+    return Violation("index", "staged changes", paths, reason=reason)
+
+
 def _eligible_index_ids(revisions: tuple[str, ...] = ("HEAD",)) -> set[str]:
     """Return staged step ids eligible to credit a staged contract change."""
     version = _file_in_index("VERSION").strip() or None
@@ -109,11 +114,8 @@ def _staged_merge_contract_violations(
         return []
     if not _declaration_exists_in_index():
         return [
-            Violation(
-                "index",
-                "staged changes",
-                contract_paths,
-                reason="the declaration is absent from the merge resolution",
+            _index_violation(
+                contract_paths, reason="the declaration is absent from the merge resolution"
             )
         ]
     historical = _ever_step_ids("HEAD", _sweep_start("HEAD", "HEAD")) | _ever_step_ids(
@@ -122,14 +124,7 @@ def _staged_merge_contract_violations(
     if not (
         (_index_declared_step_ids() - historical) & _eligible_index_ids(("HEAD", merge_head_sha))
     ):
-        return [
-            Violation(
-                "index",
-                "staged changes",
-                contract_paths,
-                reason="no new adoption step id",
-            )
-        ]
+        return [_index_violation(contract_paths, reason="no new adoption step id")]
     return []
 
 
@@ -146,11 +141,8 @@ def _staged_collision_violation(
         historical |= _ever_step_ids(revision, start)
         foreign |= set(_foreign_declared_step_ids(revision, DECLARATION_PATH, start))
     if (_index_declared_step_ids() - historical) & foreign:
-        return Violation(
-            "index",
-            "staged changes",
-            (DECLARATION_PATH,),
-            reason="step id collides with another declaration",
+        return _index_violation(
+            (DECLARATION_PATH,), reason="step id collides with another declaration"
         )
     return None
 
@@ -213,9 +205,7 @@ def _staged_manifest_resolution_violations(
         current_manifest_modules=_index_manifest_modules(),
         parent_release_modules=set().union(
             *(_tree_release_modules_at(revision) for revision in revisions)
-        )
-        if revisions
-        else set(),
+        ),
     )
     violations.extend(
         _published_module_violations(
@@ -283,23 +273,27 @@ def _staged_contract_paths(
         checked_out_fallback=any(path.startswith(TEMPLATE_ROOT) for path in paths)
         and not _revision_mappings_available(revisions),
     )
+
+    def before_text(path: str) -> tuple[str | None, ...]:
+        return tuple(
+            _file_at_commit(revision, path) if _path_exists_at(revision, path) else None
+            for revision in revisions
+        )
+
+    def after_text(path: str) -> str | None:
+        return _file_in_index(path) if _path_exists_in_index(path) else None
+
     runtime_paths = _runtime_contract_paths_staged(paths, revisions) if runtime_watched else ()
     runtime_paths = _runtime_beyond_prose(
         runtime_paths,
-        before_text=lambda path: tuple(
-            _file_at_commit(revision, path) if _path_exists_at(revision, path) else None
-            for revision in revisions
-        ),
-        after_text=lambda path: _file_in_index(path) if _path_exists_in_index(path) else None,
+        before_text=before_text,
+        after_text=after_text,
     )
     module_runtime_paths = (
         _module_runtime_contract_paths(
             paths,
-            before_text=lambda path: tuple(
-                _file_at_commit(revision, path) if _path_exists_at(revision, path) else None
-                for revision in revisions
-            ),
-            after_text=lambda path: _file_in_index(path) if _path_exists_in_index(path) else None,
+            before_text=before_text,
+            after_text=after_text,
         )
         if runtime_adoption_checked
         else ()
@@ -318,108 +312,49 @@ def _staged_contract_path_violations(
     if _any_declaration_path(paths):
         if not _declaration_exists_in_index():
             return [
-                Violation(
-                    "index",
-                    "staged changes",
-                    contract_paths,
-                    reason="the declaration is staged for deletion",
-                )
+                _index_violation(contract_paths, reason="the declaration is staged for deletion")
             ]
         _new = _index_declared_step_ids() - _ever_step_ids("HEAD", _sweep_start("HEAD", "HEAD"))
         if not (_new & _eligible_index_ids(revisions)):
-            return [
-                Violation(
-                    "index",
-                    "staged changes",
-                    contract_paths,
-                    reason="no new adoption step id",
-                )
-            ]
+            return [_index_violation(contract_paths, reason="no new adoption step id")]
         return []
-    return [Violation("index", "staged changes", contract_paths)]
+    return [_index_violation(contract_paths)]
 
 
-def _staged_merge_violations(
-    paths: tuple[str, ...],
-    merge_head_sha: str,
+def _staged_common_violations(
+    effective_paths: tuple[str, ...],
     revisions: tuple[str, ...],
+    *,
     runtime_watched: bool,
     step_classes_checked: bool,
     step_identity_checked: bool,
     runtime_adoption_checked: bool,
+    merge_head_sha: str | None,
 ) -> list[Violation]:
-    """Violations for a staged merge resolution, against both parents."""
-    violations: list[Violation] = []
-
-    # Only resolution edits matter: a path that differs from both parents.
-    # A change inherited from one side is not this author's edit to declare.
-    changed_vs_merge = set(
-        os.fsdecode(
-            _git_bytes("diff", "--cached", "-z", "--name-only", "--no-renames", merge_head_sha)
-        ).split("\0")
-    )
-    resolution_paths = tuple(path for path in paths if path in changed_vs_merge)
-    if _any_declaration_path(paths):
-        # A clean merge can combine individually valid parents into an
-        # invalid whole (e.g. the same next order appended in disjoint
-        # release files); validate the combined staged declaration
-        # directly instead of only the resolution paths.
-        _index_declared_step_bodies()
-        _index_declared_step_ids()
-    violations.extend(
-        _staged_identity_violations(revisions, resolution_paths, step_identity_checked)
+    """Return the shared staged violations for ``effective_paths``, in check order."""
+    violations = list(
+        _staged_identity_violations(revisions, effective_paths, step_identity_checked)
     )
     template_paths, runtime_paths, module_runtime_paths = _staged_contract_paths(
-        resolution_paths,
+        effective_paths,
         revisions,
         runtime_watched,
         runtime_adoption_checked,
     )
     contract_paths = template_paths + runtime_paths + module_runtime_paths
-    violations.extend(_staged_merge_contract_violations(contract_paths, merge_head_sha))
-    collision = _staged_collision_violation(resolution_paths, revisions)
-    if collision is not None:
-        violations.append(collision)
-    violations.extend(_staged_manifest_resolution_violations(resolution_paths, revisions))
-    violations.extend(
-        _staged_class_violations(
-            declaration_changed=_any_declaration_path(resolution_paths),
-            step_classes_checked=step_classes_checked,
-            template_paths=template_paths,
-            runtime_paths=runtime_paths,
-            module_runtime_paths=module_runtime_paths,
-            runtime_adoption_checked=runtime_adoption_checked,
-            revisions=revisions,
+    if merge_head_sha is not None:
+        violations.extend(_staged_merge_contract_violations(contract_paths, merge_head_sha))
+    else:
+        violations.extend(
+            _staged_contract_path_violations(contract_paths, effective_paths, revisions)
         )
-    )
-    return violations
-
-
-def _staged_ordinary_violations(
-    paths: tuple[str, ...],
-    revisions: tuple[str, ...],
-    runtime_watched: bool,
-    step_classes_checked: bool,
-    step_identity_checked: bool,
-    runtime_adoption_checked: bool,
-) -> list[Violation]:
-    """Violations for a staged index change against the working parents."""
-    violations = list(_staged_identity_violations(revisions, paths, step_identity_checked))
-    template_paths, runtime_paths, module_runtime_paths = _staged_contract_paths(
-        paths,
-        revisions,
-        runtime_watched,
-        runtime_adoption_checked,
-    )
-    contract_paths = template_paths + runtime_paths + module_runtime_paths
-    violations.extend(_staged_contract_path_violations(contract_paths, paths, revisions))
-    collision = _staged_collision_violation(paths, revisions)
+    collision = _staged_collision_violation(effective_paths, revisions)
     if collision is not None:
         violations.append(collision)
-    violations.extend(_staged_manifest_resolution_violations(paths, revisions))
+    violations.extend(_staged_manifest_resolution_violations(effective_paths, revisions))
     violations.extend(
         _staged_class_violations(
-            declaration_changed=_any_declaration_path(paths),
+            declaration_changed=_any_declaration_path(effective_paths),
             step_classes_checked=step_classes_checked,
             template_paths=template_paths,
             runtime_paths=runtime_paths,
@@ -460,25 +395,31 @@ def _staged_violation() -> tuple[Violation, ...]:
         STEP_IDENTITY_FIELD
     )
 
+    effective_paths = paths
     if merge_head_sha is not None:
-        return tuple(
-            _staged_merge_violations(
-                paths,
-                merge_head_sha,
-                revisions,
-                runtime_watched,
-                step_classes_checked,
-                step_identity_checked,
-                runtime_adoption_checked,
-            )
+        # Only resolution edits matter: a path that differs from both parents.
+        # A change inherited from one side is not this author's edit to declare.
+        changed_vs_merge = set(
+            os.fsdecode(
+                _git_bytes("diff", "--cached", "-z", "--name-only", "--no-renames", merge_head_sha)
+            ).split("\0")
         )
+        effective_paths = tuple(path for path in paths if path in changed_vs_merge)
+        if _any_declaration_path(paths):
+            # A clean merge can combine individually valid parents into an
+            # invalid whole (e.g. the same next order appended in disjoint
+            # release files); validate the combined staged declaration
+            # directly instead of only the resolution paths.
+            _index_declared_step_bodies()
+            _index_declared_step_ids()
     return tuple(
-        _staged_ordinary_violations(
-            paths,
+        _staged_common_violations(
+            effective_paths,
             revisions,
-            runtime_watched,
-            step_classes_checked,
-            step_identity_checked,
-            runtime_adoption_checked,
+            runtime_watched=runtime_watched,
+            step_classes_checked=step_classes_checked,
+            step_identity_checked=step_identity_checked,
+            runtime_adoption_checked=runtime_adoption_checked,
+            merge_head_sha=merge_head_sha,
         )
     )

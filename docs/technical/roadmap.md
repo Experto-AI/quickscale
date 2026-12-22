@@ -200,14 +200,13 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST86 | Implement verified package-call evidence | 4 | QST85 | Required |
 | QST87 | Implement managed-region evidence | 4 | QST86 | Required |
 | QST88 | Prepare structured-evidence gate shapes and identity | 4 | QST87 | Required |
-| QST64 | Activate structured evidence after gate/runtime parity | 4 | QST88, QST76 | Required |
+| QST64 | Activate structured evidence after gate/runtime parity | 4 | QST88 | Required |
 | QST112 | Dockerfile frontend regions and copy successor | 3 | QST64 | Required |
 | QST113 | Compose frontend region and install successor | 3 | QST64, QST112 | Required |
 | QST81 | Withhold fresh sealed-module credit until proof | 3 | QST64 | Required |
 | QST19 | Restore hosted and publish vintage verification | 3 | — | Required |
 | QST47 | Guard ordinary settings reads in Blog and Billing | 2 | QST64, QST81 | Required |
 | QST60 | Move Storage inventory transaction scope into support | 3 | QST64, QST81 | Required |
-| QST76 | Compact staged vintage gate core | 1 | — | Required |
 | QST97 | Replace Blog routable-slug witness | 2 | QST64, QST81, QST47 | Required |
 | QST67 | Check build integrations at owned boundaries | 3 | QST112, QST113 | Required |
 | QST98 | Compact step-class vintage gate core | 4 | QST64, QST99 | Required |
@@ -232,7 +231,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST110 | Compact Blog service owner | 2 | QST109 | Required |
 | QST111 | Bound Orgs publication marker complexity | 2 | QST110, QST94 | Required |
 | QST116 | Show public Blog content to signed-in solo readers and fix post styling | 2 | QST64, QST81 | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST112, QST113, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST112, QST113, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -247,24 +246,24 @@ Run shared validation on the merged baseline.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | QST76 → QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST114 → QST115 → QST66 → QST71 | QST72 |
+| 1 | — | QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST114 → QST115 → QST66 → QST71 | QST72 |
 | 2 | — | QST99 → QST47 → QST97 → QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 → QST116 | QST74 |
 | 3 | — | QST19 → QST81 → QST60 → QST112 → QST113 → QST67 | QST73 |
 | 4 | — | QST84 → QST85 → QST86 → QST87 → QST88 → QST64 → QST98 | QST29 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► QST76 → QST65 … QST71 ► QST72
+Track 1: — ► QST65 → QST93 … QST71 ► QST72
 Track 2: — ► QST99 → QST47 … QST116 ► QST74
 Track 3: — ► QST19 → QST81 … QST67 ► QST73
 Track 4: — ► QST84 → QST85 … QST98 ► QST29
-Next ready work: QST76 (Track 1), QST99 (Track 2), QST19 (Track 3)
+Next ready work: QST19 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST76 | yes: no open dependency | yes | task + `make check-project-contract-vintage` | clean review in queue | — |
-| 2 | QST99 | yes: no open dependency | yes | task + `make check-project-contract-vintage` | clean review in queue | — |
+| 1 | QST65 | in progress in `quickscale-wt-track1` (dirty tree) | — | task + vintage + migrated update and rollback probes | clean review in queue | QST64, QST75, QST81 |
+| 2 | QST99 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task + `make check-project-contract-vintage` | clean review in queue | — |
 | 3 | QST19 | yes: no open dependency | yes | release tier + hosted `verify.yml` run (operator-gated push) | clean review in queue | — |
 | 4 | QST84 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + vintage + focused reader/gate fixtures | clean review in queue | — |
 
@@ -282,14 +281,13 @@ prerequisite changes before resuming it.
 | QST86 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | QST85 | G |
 | QST87 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | QST86 | H |
 | QST88 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | QST87 | I |
-| QST64 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | QST88, QST76 | J |
+| QST64 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | QST88 | J |
 | QST112 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 3 | QST64 | M |
 | QST113 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 3 | QST64, QST112 | N |
 | QST81 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 3 | QST64 | K |
 | QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 3 | — | D |
 | QST47 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST64, QST81 | L |
 | QST60 | coherence `command-off-refusal-and-atomic` · gaps 99 | 2-full | 3 | QST64, QST81 | L |
-| QST76 | arch `upgrade-path-manual-ledger` | 2-full | 1 | — | D |
 | QST97 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 2 | QST64, QST81, QST47 | M |
 | QST67 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 3 | QST112, QST113 | O |
 | QST98 | arch `upgrade-path-manual-ledger` | 2-full | 4 | QST64, QST99 | K |
@@ -314,14 +312,13 @@ prerequisite changes before resuming it.
 | QST110 | confirmed baseline quality gate | 2-full | 2 | QST109 | Z |
 | QST111 | confirmed baseline quality gate | 2-full | 2 | QST110, QST94 | AA |
 | QST116 | site report: experto-ai-web blog, 2026-12-22 | 2-full | 2 | QST64, QST81 | AB |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST112, QST113, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116 | AE |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST112, QST113, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
 | QST29 | arch `upgrade-path-manual-ledger` | 2-full | 4 | QST71 | AF |
 
-Staged compaction precedes QST64 on the shared gate file; class compaction follows it and
-measures the total after emission compaction. Build integration uses structured host evidence
+Class compaction follows QST64 and measures the total after emission compaction. Build integration uses structured host evidence
 and a reviewed plan. The browser delivery retains its module-successor prerequisite. The
 Storage inventory fix uses scoped delivery proof and precedes the final settings sweep so Storage
 changes are serialized. The confirmed baseline quality repairs are required deliveries, scheduled
@@ -343,7 +340,7 @@ dependencies.
   and their zone check after QST64, and QST67 proves the built image. QST81 gates every
   sealed declaration at the fresh-project credit writer before QST47, QST60 or QST65 ships one.
 - Track 4 owns the vintage gates and the optional three-way merge study.
-  The [reviewed structured-evidence design](../planning/structured-evidence.md) governs the ordered evidence slices. QST76 (Track 1) and QST99 (Track 2) own staged and emission compaction; QST98 owns class compaction after QST64.
+  The [reviewed structured-evidence design](../planning/structured-evidence.md) governs the ordered evidence slices. QST99 (Track 2) owns emission compaction; QST98 owns class compaction after QST64.
   Plan blocks are distinct roadmap edits serialized at merge.
 - Track N uses `wt-trackN` at `../quickscale-wt-trackN` for N from 1 through 4. Keep databases,
   fake remotes, build output, ports, Compose projects and browser profiles isolated. Never read a
@@ -388,15 +385,6 @@ Roadmap controls are the commands in References. Infrastructure changes always i
 policy. The default threat model in Rules applies throughout.
 
 ### Track 1 — Identity, upgrade evidence and release verification
-
-- [ ] **QST76 — Compact staged vintage gate core. Tier 2-full, Track 1.**
-  Before publication. **Scope** Compact staged mode; keep inherited merge checks and every staged refusal.
-  **Files** `scripts/_vintage_staged.py`
-  **Acceptance** Staged fixtures and timed floor range green; record production line count against 4,875 baseline.
-  **Dependencies** Independent.
-  **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
-  **Gate** Task + `make check-project-contract-vintage`.
-  why → arch `upgrade-path-manual-ledger`
 
 - [ ] **QST65 — Pilot Forms module successor. Tier 2-full, Track 1.**
   Before publication. **Scope** Issue the Forms public-page metadata successor (order 248); keep custom form actions explicit; inventory module-only orders 230–238, 241, 242, 245 and 247–249 by actual applicable module for subsequent batches; reserve mixed 244 for analytics.
@@ -719,7 +707,7 @@ policy. The default threat model in Rules applies throughout.
   Before publication. **Scope** Complete fresh-only rejection and module coverage, staged/range integration and runtime policy parity using the [reviewed design](../planning/structured-evidence.md).
   **Files** `scripts/_vintage_classes.py`, `scripts/check_project_contract_vintage.py`, `scripts/_vintage_staged.py`, `quickscale_core/src/quickscale_core/contracts/adoption_checks.py`, `quickscale_core/src/quickscale_core/manifest/loader_contract_steps.py`, `scripts/test_check_project_contract_vintage.py`, `quickscale_cli/tests/test_contract_adoption_acceptance_probe.py`
   **Acceptance** Same fixture corpus gives identical runtime and staged/range verdicts, including inherited merge declarations, floor range, grandfathered Billing, new unmarked and malformed IDs, wrong module coverage, stale/older seals, absent-module controls, live package calls and managed regions. Reject incomplete supersession; preserve historical credits and pending order. Validate Blog/Billing and Storage consumer fixtures only; activate kinds only after parity; sealed successors remain blocked by QST81.
-  **Dependencies** QST88, QST76 (shared `_vintage_staged.py`).
+  **Dependencies** QST88.
   **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
   **Gate** Task + vintage + focused reader/gate fixtures + zone and negative declaration fixtures.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · guard 90, 94
