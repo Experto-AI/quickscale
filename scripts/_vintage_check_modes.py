@@ -12,6 +12,10 @@ from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Mapping
+
+from _vintage_declaration import DECLARATION_PATH
+from _vintage_manifest import DeclaredStep, Violation
 
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
@@ -143,3 +147,86 @@ def _content_check_target_problem(raw_target: object) -> str | None:
     if mode_problem is not None:
         return mode_problem
     return _check_mode_value_problem(raw_target)
+
+
+#: Single-target keys a check cannot also declare beside a ``targets`` list.
+_SINGLE_TARGET_KEYS = (
+    "path",
+    "contains",
+    "contains_any",
+    "sha256",
+    "logging_handlers_require_filter",
+    "manifest_enabled_setting",
+    "manifest_dependency",
+    "python_ast_contains",
+    "toml_dependency",
+    "toml_lockstep_dependency",
+    "yaml_path",
+    "yaml_equals",
+)
+
+
+def _supplied_content_check_problem(raw_check: object) -> str | None:
+    """
+    Return why a supplied content/hash check is malformed, or ``None``.
+
+    The check-level shape mirrors the step-class rule in
+    :mod:`_vintage_classes`: one target or a non-empty ``targets`` list,
+    never both, with well-shaped module applicability, and every target
+    validated by the mode shapes above.  An absent check never reaches
+    this helper's callers: whether a fresh manual step must supply one is
+    a class obligation, while a supplied target must be well shaped at
+    every compared revision.
+    """
+    if not isinstance(raw_check, dict):
+        return "declares a malformed content/hash check (must be a mapping)"
+    requires_modules = raw_check.get("requires_modules", [])
+    if not isinstance(requires_modules, list) or any(
+        not isinstance(module, str) or not module for module in requires_modules
+    ):
+        return "declares a content/hash check whose requires_modules is not a list of module names"
+    if "targets" not in raw_check:
+        return _content_check_target_problem(raw_check)
+    if any(key in raw_check for key in _SINGLE_TARGET_KEYS):
+        return "declares a content/hash check that mixes one target with a targets list"
+    raw_targets = raw_check.get("targets")
+    if not isinstance(raw_targets, list) or not raw_targets:
+        return "declares a content/hash check whose targets is not a non-empty list"
+    for raw_target in raw_targets:
+        problem = _content_check_target_problem(raw_target)
+        if problem is not None:
+            return problem
+    return None
+
+
+def _step_check_shape_violations(
+    *,
+    commit: str,
+    subject: str,
+    steps: Mapping[str, DeclaredStep],
+) -> list[Violation]:
+    """
+    Return shape violations for every supplied check among ``steps``.
+
+    The one-mode and value-shape rule covers every compared step,
+    independent of new-id eligibility and marker eligibility, so an
+    existing id carrying a zero- or multiple-mode target refuses exactly
+    as a newly declared one does.  A step supplying no check declares no
+    target and stays with the fresh-step class rules.
+    """
+    violations: list[Violation] = []
+    for step_id in sorted(steps):
+        raw_check = steps[step_id].content_check
+        if raw_check is None:
+            continue
+        problem = _supplied_content_check_problem(raw_check)
+        if problem is not None:
+            violations.append(
+                Violation(
+                    commit,
+                    subject,
+                    (DECLARATION_PATH,),
+                    reason=f"step {step_id} {problem}",
+                )
+            )
+    return violations

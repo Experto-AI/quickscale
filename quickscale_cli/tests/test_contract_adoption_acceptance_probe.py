@@ -1391,5 +1391,13 @@ def test_absent_higher_sealed_step_cannot_unlock_module_mint(
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
     adopted = reloaded.project.adopted_contract_steps or []
-    assert "0.89.0/orgs/sa221-orgs-check-id" not in adopted
+    orgs_vintage = next(
+        entry
+        for entry in load_project_contract_vintage().module_vintages
+        if entry.module == "orgs"
+    )
+    orgs_key = orgs_vintage.version_key or (
+        f"{orgs_vintage.minimum}/orgs/{orgs_vintage.id}"
+    )
+    assert orgs_key not in adopted
     assert _SEALED_STEP_KEY not in adopted
