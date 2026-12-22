@@ -261,14 +261,14 @@ Track 1: — ► QST82 → QST65 … QST71 ► QST72
 Track 2: — ► QST47 → QST97 … QST111 ► QST74
 Track 3: — ► QST107 → QST81 … QST67 ► QST73
 Track 4: — ► QST83 → QST84 … QST99 ► QST29
-Next ready work: QST107 (Track 3)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST82 | in progress in `quickscale-wt-track1` (dirty tree) | yes: resume note `f15f337e1beec132087999a760306f2e764dcc3e` | task + vintage + focused fixtures + sealed Forms/journal-removal controls | after a clean review of `588a16924dd95d2e5f51b4ec5a3ca533df9e929f..HEAD`, serialized queue | — |
 | 2 | QST47 | no: QST64, QST81 | no: parked checkpoint `archive/QST47-settings`, deferred until QST64 lands (see QST47 body) | task + `make check-module-conventions` + Blog/Billing settings tests | clean review in queue | QST64, QST81 |
-| 3 | QST107 | yes: no open dependency | yes | task + Apply recovery suite + `make quality` | clean review in queue | — |
+| 3 | QST107 | in progress in `quickscale-wt-track3` (dirty tree) | yes | task + Apply recovery suite + `make quality` | clean review in queue | — |
 | 4 | QST83 | no: QST82 | — | task + vintage + focused reader/gate fixtures | clean review in queue | QST82 |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
