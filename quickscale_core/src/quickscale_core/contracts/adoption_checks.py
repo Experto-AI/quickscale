@@ -3,8 +3,11 @@
 A ``manual`` project-contract step names user-owned generated files.  Its
 declared ``content_check`` proves the project carries the change through text,
 digest, logging coverage, manifest setting/dependency, YAML value, AST-matched
-Python, or TOML Poetry dependency (lockstep-checked when declared).  A step
-may name several targets, and a lane-spanning check passes only while every
+Python, TOML Poetry dependency (lockstep-checked when declared), or — for a
+non-optional ``modules/<module>/`` target requiring exactly that module and
+declaring no other mode — a sealed-module proof of the installed tree at or
+above the step minimum.  A step may name several targets, and a lane-spanning
+check passes only while every
 applicable target verifies, so a project cannot claim an adoption while a
 target is unchanged, missing or absent.
 
@@ -21,19 +24,25 @@ import ast
 import hashlib
 from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
-from string import Formatter
 
 from ._adoption_contains import (
     CHECK_FAILED,
     CHECK_NOT_APPLICABLE,
     CHECK_PASSED,
     ContentCheckResult,
-    _PACKAGE_PLACEHOLDER,
     contains_result,
+    declares_other_mode,
+    expand_check_path,
     expand_contains,
     expand_contains_any,
+    malformed_sealed_results,
+    module_target_name,
+    sealed_module_result,
+    sealed_module_shape_failure,
 )
-from ._adoption_modes import python_ast_contains_problem, toml_dependency_problem
+from ._adoption_modes import SealedModuleProofProvider
+from ._adoption_modes import python_ast_contains_problem
+from ._adoption_modes import toml_dependency_problem
 from ._adoption_modes import toml_lockstep_dependency_problem
 from ._package_proof import (
     declared_core_version as declared_core_version,
@@ -55,28 +64,6 @@ from quickscale_core.manifest.schema import (
     ContractContentCheck,
     ProjectContractStep,
 )
-
-_ALLOWED_PLACEHOLDERS = frozenset({"package"})
-
-
-def _expand_check_path(check_path: str, package: str | None) -> str | None:
-    """Return the project-relative target, or ``None`` when it cannot resolve.
-
-    ``{package}`` is the only supported placeholder.  Any other place is
-    refused rather than silently compared as literal text.
-    """
-    placeholders = {
-        field
-        for _, field, _, _ in Formatter().parse(check_path)
-        if field is not None and field != ""
-    }
-    if not placeholders <= _ALLOWED_PLACEHOLDERS:
-        return None
-    if _PACKAGE_PLACEHOLDER in check_path:
-        if not isinstance(package, str) or not package:
-            return None
-        return check_path.replace(_PACKAGE_PLACEHOLDER, package)
-    return check_path
 
 
 def _literal_dict_items(
@@ -477,12 +464,13 @@ def _check_target(
     project_path: Path,
     *,
     package: str | None,
+    sealed_proof_provider: SealedModuleProofProvider | None = None,
 ) -> ContentCheckResult:
     """Apply one declared target to the project."""
     declared_path = target.path
     contains = expand_contains(target.contains, package)
     contains_any = expand_contains_any(target.contains_any, package)
-    relative_path = _expand_check_path(declared_path, package)
+    relative_path = expand_check_path(declared_path, package)
     if relative_path is None:
         return ContentCheckResult(
             step_id=step.id,
@@ -500,6 +488,20 @@ def _check_target(
             outcome=CHECK_FAILED,
             reason="target path leaves the project",
             contains=contains,
+        )
+
+    if (
+        not declares_other_mode(target)
+        and module_target_name(relative_path) is not None
+    ):
+        check = step.content_check
+        return sealed_module_result(
+            step.id,
+            target,
+            relative_path,
+            required_modules=check.requires_modules if check is not None else (),
+            minimum_version=step.minimum,
+            prove=sealed_proof_provider,
         )
 
     try:
@@ -550,6 +552,7 @@ def check_contract_content(
     *,
     package: str | None,
     installed_modules: Iterable[str] = (),
+    sealed_proof_provider: SealedModuleProofProvider | None = None,
 ) -> tuple[ContentCheckResult, ...]:
     """Evaluate every target of one step's content check against *project_path*.
 
@@ -568,6 +571,14 @@ def check_contract_content(
         )
 
     if not check_applies(check, installed_modules):
+        malformed_sealed = malformed_sealed_results(
+            step.id,
+            check.targets,
+            package=package,
+            required_modules=check.requires_modules,
+        )
+        if malformed_sealed:
+            return malformed_sealed
         return (
             ContentCheckResult(
                 step_id=step.id,
@@ -577,15 +588,15 @@ def check_contract_content(
         )
 
     return tuple(
-        _check_target(step, target, project_path, package=package)
+        _check_target(
+            step,
+            target,
+            project_path,
+            package=package,
+            sealed_proof_provider=sealed_proof_provider,
+        )
         for target in check.targets
     )
-
-
-def _module_target_name(path: str) -> str | None:
-    """Return the installed module a ``modules/<name>/...`` target names."""
-    parts = path.split("/")
-    return parts[1] if len(parts) >= 3 and parts[:1] == ["modules"] else None
 
 
 def _adopted_module_target_results(
@@ -594,6 +605,7 @@ def _adopted_module_target_results(
     *,
     package: str | None,
     installed_modules: frozenset[str],
+    sealed_proof_provider: SealedModuleProofProvider | None = None,
 ) -> tuple[ContentCheckResult, ...]:
     """Evaluate only the module targets an adopted step names for installed modules."""
     check = step.content_check
@@ -605,12 +617,36 @@ def _adopted_module_target_results(
             project_path,
             package=package,
             installed_modules=installed_modules,
+            sealed_proof_provider=sealed_proof_provider,
         )
-    return tuple(
-        _check_target(step, target, project_path, package=package)
-        for target in check.targets
-        if _module_target_name(target.path) in installed_modules
-    )
+    # No declared scope: installed module targets re-verify per target,
+    # and a malformed sealed shape fails even when its module is absent,
+    # without dropping any sibling target's own verdict.
+    results: list[ContentCheckResult] = []
+    for target in check.targets:
+        if module_target_name(target.path) in installed_modules:
+            results.append(
+                _check_target(
+                    step,
+                    target,
+                    project_path,
+                    package=package,
+                    sealed_proof_provider=sealed_proof_provider,
+                )
+            )
+            continue
+        relative_path = expand_check_path(target.path, package)
+        if relative_path is None:
+            continue
+        failure = sealed_module_shape_failure(
+            step.id,
+            target,
+            relative_path,
+            required_modules=check.requires_modules,
+        )
+        if failure is not None:
+            results.append(failure)
+    return tuple(results)
 
 
 def check_manual_step_contents(
@@ -621,6 +657,7 @@ def check_manual_step_contents(
     installed_modules: Iterable[str] = (),
     adopted_steps: Iterable[str] = (),
     include_adopted_module_checks: bool = False,
+    sealed_proof_provider: SealedModuleProofProvider | None = None,
 ) -> tuple[ContentCheckResult, ...]:
     """Evaluate unadopted manual checks and applicable adopted module targets."""
     adopted = set(adopted_steps)
@@ -635,6 +672,7 @@ def check_manual_step_contents(
                 project_path,
                 package=package,
                 installed_modules=installed,
+                sealed_proof_provider=sealed_proof_provider,
             )
             if step.id not in adopted
             else (
@@ -643,6 +681,7 @@ def check_manual_step_contents(
                     project_path,
                     package=package,
                     installed_modules=installed,
+                    sealed_proof_provider=sealed_proof_provider,
                 )
                 if include_adopted_module_checks
                 else ()
@@ -659,6 +698,7 @@ def failed_content_checks(
     installed_modules: Iterable[str] = (),
     adopted_steps: Iterable[str] = (),
     include_adopted_module_checks: bool = False,
+    sealed_proof_provider: SealedModuleProofProvider | None = None,
 ) -> tuple[ContentCheckResult, ...]:
     """Return only the checks that failed for the project."""
     return tuple(
@@ -670,6 +710,7 @@ def failed_content_checks(
             installed_modules=installed_modules,
             adopted_steps=adopted_steps,
             include_adopted_module_checks=include_adopted_module_checks,
+            sealed_proof_provider=sealed_proof_provider,
         )
         if not result.passed
     )
@@ -682,6 +723,7 @@ def recorded_content_check_failures(
     package: str | None,
     installed_modules: Iterable[str] = (),
     adopted_steps: Iterable[str] = (),
+    sealed_proof_provider: SealedModuleProofProvider | None = None,
 ) -> tuple[ContentCheckResult, ...]:
     """Return adopted manual steps whose content check no longer verifies."""
     adopted = set(adopted_steps)
@@ -694,6 +736,7 @@ def recorded_content_check_failures(
             project_path,
             package=package,
             installed_modules=installed_modules,
+            sealed_proof_provider=sealed_proof_provider,
         )
         if not result.passed
     )

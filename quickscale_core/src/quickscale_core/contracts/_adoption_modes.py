@@ -7,7 +7,11 @@ matching statements execute or supply the effective runtime setting),
 ``toml_dependency`` reads the project's declared Poetry dependency table with
 :mod:`tomllib`, and ``toml_lockstep_dependency`` additionally requires that
 dependency's declared version range to overlap the declared ``quickscale-core``
-pin and admit the step's minimum release.  Malformed input fails closed.
+pin and admit the step's minimum release.  A ``sealed_module`` target (a
+non-optional ``modules/<module>/`` target requiring exactly that module and
+declaring no other mode) is proved instead by a caller-supplied sealed-tree
+proof whose seal version is at or above the step's minimum.  Malformed input
+fails closed.
 """
 
 from __future__ import annotations
@@ -15,9 +19,10 @@ from __future__ import annotations
 import ast
 import re
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 
 _VERSION_NUMBER_RE = re.compile(r"\d+(?:\.\d+)*")
@@ -585,3 +590,95 @@ def toml_lockstep_dependency_problem(
                 f"admit the required release {required_release!r}"
             )
     return None
+
+
+class SealedModuleProofLike(Protocol):
+    """The verdict shape a sealed-module proof provider returns.
+
+    Both the core receipt-to-verdict proof and the CLI evidence adapter
+    satisfy this shape; the reader adjudicates only these fields and
+    never constructs seal evidence itself.
+    """
+
+    module: str
+    proven: bool
+    reason: str
+    divergent_paths: tuple[str, ...]
+
+
+#: A provider proving one module's installed tree against its seal at or
+#: above an obligation minimum: ``(module, minimum_version) -> proof``.
+SealedModuleProofProvider = Callable[[str, str], SealedModuleProofLike]
+
+
+def _sealed_target_module(path: str) -> str | None:
+    """Return the module a ``modules/<module>/...`` path names, or ``None``."""
+    parts = path.split("/")
+    if len(parts) >= 3 and parts[:1] == ["modules"] and parts[1]:
+        return parts[1]
+    return None
+
+
+def sealed_module_shape_problem(
+    *,
+    path: str,
+    required_modules: Sequence[str],
+    optional: bool,
+) -> str | None:
+    """Return why a sealed-module target's shape is malformed, or ``None``.
+
+    The target must name a path under ``modules/<module>/``, declare no
+    ``optional`` marker, and be required by exactly that module.  Shape
+    is independent of applicability and of any proof: a malformed shape
+    fails even when the declared modules are absent from the project.
+    """
+    if optional:
+        return "sealed_module target must not be optional"
+    module = _sealed_target_module(path)
+    if module is None:
+        return "sealed_module target must name a path under modules/<module>/"
+    if tuple(required_modules) != (module,):
+        return f"sealed_module target requires exactly module {module!r}"
+    return None
+
+
+def sealed_module_problem(
+    *,
+    path: str,
+    required_modules: Sequence[str],
+    optional: bool,
+    minimum_version: str,
+    prove: SealedModuleProofProvider | None,
+) -> str | None:
+    """Return why a sealed-module target is unproven, or ``None``.
+
+    A malformed shape fails without consulting the proof.  A missing
+    provider fails closed rather than passing on target text.  The
+    provider proves the installed tree equals the seal tree apart from
+    the closed managed exceptions at a seal version at or above
+    *minimum_version*; a proof for another module, a stale or edited
+    tree, an unknown exception, or a genuinely older intact seal all
+    stay unproven.
+    """
+    shape_problem = sealed_module_shape_problem(
+        path=path, required_modules=required_modules, optional=optional
+    )
+    if shape_problem is not None:
+        return shape_problem
+    module = _sealed_target_module(path)
+    if module is None:
+        return "sealed_module target must name a path under modules/<module>/"
+    if prove is None:
+        return "sealed module proof is unavailable for this project"
+    try:
+        proof = prove(module, minimum_version)
+    except OSError as error:
+        return f"sealed module proof could not be read: {error}"
+    if proof.module != module:
+        return f"sealed proof covers module {proof.module!r}, not {module!r}"
+    if proof.proven:
+        return None
+    reason = proof.reason or "the installed module tree is not proved sealed"
+    if proof.divergent_paths:
+        return f"{reason}: {', '.join(proof.divergent_paths)}"
+    return reason

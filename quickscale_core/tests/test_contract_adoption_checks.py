@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 import jinja2
@@ -24,6 +25,11 @@ from quickscale_core.contracts.adoption_checks import (
     recorded_content_check_failures,
     recorded_package_proof_failures,
     satisfied_package_step_ids,
+)
+from quickscale_core.contracts._adoption_sealed_installation import (
+    SealedInstallationProof,
+    SealedTreeSide,
+    prove_sealed_installation,
 )
 from quickscale_core.manifest import load_project_contract_vintage
 from quickscale_core.manifest.schema import (
@@ -1791,6 +1797,494 @@ def test_manifest_dependency_uses_the_manifest_loader(tmp_path: Path) -> None:
     failed = _result(_step(check=check), tmp_path, package="example")
     assert failed.outcome == CHECK_FAILED
     assert "does not declare" in failed.reason
+
+
+_SEALED_MODULE = "synthetic"
+_SEALED_PATH = "modules/synthetic/pyproject.toml"
+_SEALED_SEAL_PYPROJECT = (
+    '[tool.poetry.dependencies]\nquickscale-core = {path = "../../quickscale_core"}\n'
+)
+_SEALED_INSTALLED_PYPROJECT = (
+    '[tool.poetry.dependencies]\nquickscale-core = ">=0.91.0,<0.92.0"\n'
+)
+_SEALED_SERVICES = b"def renamed_helper():\n    return 1\n"
+
+
+def _sealed_step(
+    *,
+    requires_modules: tuple[str, ...] = (_SEALED_MODULE,),
+    optional: bool = False,
+    minimum: str = "0.91.0",
+    path: str = _SEALED_PATH,
+) -> ProjectContractStep:
+    """Build a synthetic sealed-module step (no text mode on the target)."""
+    return _step(
+        step_id="fixture-sealed-module",
+        minimum=minimum,
+        check=ContractContentCheck(
+            targets=(ContentCheckTarget(path=path, optional=optional),),
+            requires_modules=requires_modules,
+        ),
+    )
+
+
+def _sealed_provider(
+    project_path: Path,
+    *,
+    receipt_version: str = "0.91.0",
+    installed_services: bytes = _SEALED_SERVICES,
+    installed_pyproject: str = _SEALED_INSTALLED_PYPROJECT,
+) -> Callable[[str, str], SealedInstallationProof]:
+    """Bind the real core proof to synthetic seal/installed tree evidence."""
+    seal_entries = {
+        "pyproject.toml": ("100644", "seal-pyproject"),
+        "services.py": ("100644", "seal-services"),
+    }
+    installed_entries = {
+        "pyproject.toml": ("100644", "installed-pyproject"),
+        "services.py": ("100644", "installed-services"),
+    }
+    blobs = {
+        "seal-pyproject": _SEALED_SEAL_PYPROJECT.encode(),
+        "installed-pyproject": installed_pyproject.encode(),
+        "seal-services": _SEALED_SERVICES,
+        "installed-services": installed_services,
+    }
+
+    def prove(module: str, minimum_version: str) -> SealedInstallationProof:
+        return prove_sealed_installation(
+            module=module,
+            receipt_version=receipt_version,
+            receipt_commit_sha="c" * 40,
+            receipt_branch=f"splits/{module}-module",
+            canonical_branch=f"splits/{module}-module",
+            seal_entries_provider=lambda: dict(seal_entries),
+            worktree_side_provider=lambda: SealedTreeSide(
+                "present", dict(installed_entries)
+            ),
+            staged_side_provider=lambda: SealedTreeSide(
+                "present", dict(installed_entries)
+            ),
+            install_evidence_provider=lambda: (None, {}),
+            ignored_paths_provider=lambda: (),
+            read_blob=blobs.get,
+            project_path=project_path,
+            minimum_version=minimum_version,
+        )
+
+    return prove
+
+
+def _sealed_result(
+    step: ProjectContractStep,
+    project_path: Path,
+    *,
+    provider: Callable[[str, str], SealedInstallationProof] | None,
+    installed_modules: tuple[str, ...] = (_SEALED_MODULE,),
+) -> ContentCheckResult:
+    return check_contract_content(
+        step,
+        project_path,
+        package="example",
+        installed_modules=installed_modules,
+        sealed_proof_provider=provider,
+    )[0]
+
+
+def test_sealed_module_target_passes_on_a_proven_seal(tmp_path: Path) -> None:
+    """A proven seal at the step minimum satisfies the modaless target."""
+    seen: list[tuple[str, str]] = []
+
+    def prove(module: str, minimum_version: str) -> SealedInstallationProof:
+        seen.append((module, minimum_version))
+        return SealedInstallationProof(module, True)
+
+    result = _sealed_result(_sealed_step(), tmp_path, provider=prove)
+
+    assert result.outcome == CHECK_PASSED
+    assert seen == [(_SEALED_MODULE, "0.91.0")]
+
+
+def test_sealed_module_proves_unchanged_tree_on_lf_and_crlf(tmp_path: Path) -> None:
+    """The real seal proof passes a renamed helper on LF and CRLF trees.
+
+    The named target file is absent from the project tree: the sealed
+    tree, not the target text, is the evidence.
+    """
+    for installed_services in (
+        _SEALED_SERVICES,
+        _SEALED_SERVICES.replace(b"\n", b"\r\n"),
+    ):
+        result = _sealed_result(
+            _sealed_step(),
+            tmp_path,
+            provider=_sealed_provider(tmp_path, installed_services=installed_services),
+        )
+        assert result.outcome == CHECK_PASSED
+
+
+def test_sealed_module_rejects_a_stale_embed(tmp_path: Path) -> None:
+    """One reverted string inside the module diverges from the seal."""
+    result = _sealed_result(
+        _sealed_step(),
+        tmp_path,
+        provider=_sealed_provider(
+            tmp_path,
+            installed_services=b"def renamed_helper():\n    return 2\n",
+        ),
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "modules/synthetic/services.py" in result.reason
+
+
+def test_sealed_module_rejects_an_unknown_exception(tmp_path: Path) -> None:
+    """A pin edit outside the closed managed exceptions diverges."""
+    result = _sealed_result(
+        _sealed_step(),
+        tmp_path,
+        provider=_sealed_provider(
+            tmp_path,
+            installed_pyproject=(
+                '[tool.poetry.dependencies]\nquickscale-core = ">=0.90.0,<0.91.0"\n'
+            ),
+        ),
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "modules/synthetic/pyproject.toml" in result.reason
+
+
+def test_sealed_module_rejects_an_older_intact_seal(tmp_path: Path) -> None:
+    """A genuine older seal never credits the newer obligation minimum."""
+    result = _sealed_result(
+        _sealed_step(),
+        tmp_path,
+        provider=_sealed_provider(tmp_path, receipt_version="0.90.0"),
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "older than" in result.reason
+
+
+def test_sealed_module_rejects_a_wrong_module_scope(tmp_path: Path) -> None:
+    """Requires must name exactly the target module, nothing else."""
+    for requires_modules, installed in (
+        ((), (_SEALED_MODULE,)),
+        (("other",), (_SEALED_MODULE, "other")),
+        ((_SEALED_MODULE, "other"), (_SEALED_MODULE, "other")),
+    ):
+        result = _sealed_result(
+            _sealed_step(requires_modules=requires_modules),
+            tmp_path,
+            provider=lambda module, minimum: SealedInstallationProof(module, True),
+            installed_modules=installed,
+        )
+        assert result.outcome == CHECK_FAILED
+        assert "requires exactly module 'synthetic'" in result.reason
+
+
+def test_sealed_module_wrong_scope_fails_when_the_other_module_is_absent(
+    tmp_path: Path,
+) -> None:
+    """Shape refusal precedes applicability: an absent scope is no excuse."""
+    result = _sealed_result(
+        _sealed_step(requires_modules=("other",)),
+        tmp_path,
+        provider=lambda module, minimum: SealedInstallationProof(module, True),
+        installed_modules=(_SEALED_MODULE,),
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "requires exactly module 'synthetic'" in result.reason
+
+
+def test_sealed_module_optional_fails_when_the_module_is_absent(
+    tmp_path: Path,
+) -> None:
+    """An optional sealed target fails even with no module installed."""
+    result = _sealed_result(
+        _sealed_step(optional=True),
+        tmp_path,
+        provider=lambda module, minimum: SealedInstallationProof(module, True),
+        installed_modules=(),
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "must not be optional" in result.reason
+
+
+def test_sealed_module_well_formed_absent_module_is_not_applicable(
+    tmp_path: Path,
+) -> None:
+    """A well-formed sealed step stays inapplicable until its module installs."""
+    result = _sealed_result(
+        _sealed_step(),
+        tmp_path,
+        provider=None,
+        installed_modules=(),
+    )
+
+    assert result.outcome == CHECK_NOT_APPLICABLE
+    assert result.passed
+
+
+def test_sealed_module_wrappers_forward_the_proof_provider(
+    tmp_path: Path,
+) -> None:
+    """Manual, failed and adopted recheck paths all forward the provider."""
+    step = _sealed_step()
+    provider = _sealed_provider(tmp_path)
+
+    manual = check_manual_step_contents(
+        (step,),
+        tmp_path,
+        package="example",
+        installed_modules=(_SEALED_MODULE,),
+        sealed_proof_provider=provider,
+    )
+    assert [result.outcome for result in manual] == [CHECK_PASSED]
+    assert (
+        failed_content_checks(
+            (step,),
+            tmp_path,
+            package="example",
+            installed_modules=(_SEALED_MODULE,),
+            sealed_proof_provider=provider,
+        )
+        == ()
+    )
+
+    adopted = check_manual_step_contents(
+        (step,),
+        tmp_path,
+        package="example",
+        installed_modules=(_SEALED_MODULE,),
+        adopted_steps=(step.id,),
+        include_adopted_module_checks=True,
+        sealed_proof_provider=provider,
+    )
+    assert [result.outcome for result in adopted] == [CHECK_PASSED]
+
+    # Without a provider every wrapper path fails closed.
+    assert (
+        failed_content_checks(
+            (step,),
+            tmp_path,
+            package="example",
+            installed_modules=(_SEALED_MODULE,),
+        )[0].outcome
+        == CHECK_FAILED
+    )
+    adopted_without_provider = check_manual_step_contents(
+        (step,),
+        tmp_path,
+        package="example",
+        installed_modules=(_SEALED_MODULE,),
+        adopted_steps=(step.id,),
+        include_adopted_module_checks=True,
+    )
+    assert [result.outcome for result in adopted_without_provider] == [CHECK_FAILED]
+
+
+def test_sealed_module_malformed_shape_fails_on_the_adopted_path(
+    tmp_path: Path,
+) -> None:
+    """Adopted recheck shape-fails even with empty requires and absent module."""
+    step = _sealed_step(requires_modules=(), optional=True)
+
+    failures = failed_content_checks(
+        (step,),
+        tmp_path,
+        package="example",
+        installed_modules=(),
+        adopted_steps=(step.id,),
+        include_adopted_module_checks=True,
+    )
+
+    assert [(failure.outcome, failure.reason) for failure in failures] == [
+        (CHECK_FAILED, "sealed_module target must not be optional")
+    ]
+
+
+def test_sealed_module_malformed_shape_keeps_sibling_target_failures(
+    tmp_path: Path,
+) -> None:
+    """An applicable malformed sealed target never hides sibling failures."""
+    (tmp_path / "notes.txt").write_text("unrelated prose\n", encoding="utf-8")
+    step = _step(
+        step_id="fixture-sealed-module",
+        minimum="0.91.0",
+        check=ContractContentCheck(
+            targets=(
+                ContentCheckTarget(
+                    path="modules/synthetic/pyproject.toml", optional=True
+                ),
+                ContentCheckTarget(path="notes.txt", contains="required marker"),
+            ),
+            requires_modules=(_SEALED_MODULE,),
+        ),
+    )
+
+    failures = failed_content_checks(
+        (step,),
+        tmp_path,
+        package="example",
+        installed_modules=(_SEALED_MODULE,),
+    )
+
+    assert [(failure.path, failure.outcome) for failure in failures] == [
+        ("modules/synthetic/pyproject.toml", CHECK_FAILED),
+        ("notes.txt", CHECK_FAILED),
+    ]
+
+
+def test_sealed_module_malformed_shape_keeps_siblings_on_the_adopted_path(
+    tmp_path: Path,
+) -> None:
+    """Adopted recheck returns the shape failure and every sibling failure."""
+    (tmp_path / "notes.txt").write_text("unrelated prose\n", encoding="utf-8")
+    step = _step(
+        step_id="fixture-sealed-module",
+        minimum="0.91.0",
+        check=ContractContentCheck(
+            targets=(
+                ContentCheckTarget(
+                    path="modules/synthetic/pyproject.toml", optional=True
+                ),
+                ContentCheckTarget(path="notes.txt", contains="required marker"),
+            ),
+            requires_modules=(_SEALED_MODULE,),
+        ),
+    )
+
+    failures = failed_content_checks(
+        (step,),
+        tmp_path,
+        package="example",
+        installed_modules=(_SEALED_MODULE,),
+        adopted_steps=(step.id,),
+        include_adopted_module_checks=True,
+    )
+
+    assert [(failure.path, failure.outcome) for failure in failures] == [
+        ("modules/synthetic/pyproject.toml", CHECK_FAILED),
+        ("notes.txt", CHECK_FAILED),
+    ]
+
+
+def test_sealed_module_rejects_a_proof_for_another_module(tmp_path: Path) -> None:
+    """A proof naming a different module never settles this target."""
+    result = _sealed_result(
+        _sealed_step(),
+        tmp_path,
+        provider=lambda module, minimum: SealedInstallationProof("other", True),
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "covers module 'other'" in result.reason
+
+
+def test_sealed_module_rejects_an_optional_target(tmp_path: Path) -> None:
+    """Optionality cannot excuse a changed module's sealed coverage."""
+    seen: list[str] = []
+
+    def prove(module: str, minimum_version: str) -> SealedInstallationProof:
+        seen.append(module)
+        return SealedInstallationProof(module, True)
+
+    result = _sealed_result(_sealed_step(optional=True), tmp_path, provider=prove)
+
+    assert result.outcome == CHECK_FAILED
+    assert "must not be optional" in result.reason
+    assert seen == []
+
+
+def test_sealed_module_fails_closed_without_a_proof_provider(
+    tmp_path: Path,
+) -> None:
+    """No provider means no seal evidence, never a text-mode pass."""
+    result = _sealed_result(_sealed_step(), tmp_path, provider=None)
+
+    assert result.outcome == CHECK_FAILED
+    assert "proof is unavailable" in result.reason
+
+
+def test_sealed_module_fails_closed_when_the_proof_cannot_be_read(
+    tmp_path: Path,
+) -> None:
+    """A local read failure in the proof stays a failed check, not a raise."""
+
+    def prove(module: str, minimum_version: str) -> SealedInstallationProof:
+        raise OSError("seal evidence unreadable")
+
+    result = _sealed_result(_sealed_step(), tmp_path, provider=prove)
+
+    assert result.outcome == CHECK_FAILED
+    assert "proof could not be read" in result.reason
+
+
+def test_sealed_module_failure_carries_divergent_paths(tmp_path: Path) -> None:
+    """An unproven verdict keeps the proof's divergent paths as guidance."""
+    result = _sealed_result(
+        _sealed_step(),
+        tmp_path,
+        provider=lambda module, minimum: SealedInstallationProof(
+            module,
+            False,
+            divergent_paths=("modules/synthetic/services.py",),
+            reason="the installed module tree diverges from the sealed tree",
+        ),
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "modules/synthetic/services.py" in result.reason
+
+
+def test_sealed_module_recorded_failures_use_the_provider(
+    tmp_path: Path,
+) -> None:
+    """Recorded sealed steps re-verify through the same provider seam."""
+    step = _sealed_step()
+    assert (
+        recorded_content_check_failures(
+            (step,),
+            tmp_path,
+            package="example",
+            installed_modules=(_SEALED_MODULE,),
+            adopted_steps=(step.id,),
+            sealed_proof_provider=_sealed_provider(tmp_path),
+        )
+        == ()
+    )
+
+    failures = recorded_content_check_failures(
+        (step,),
+        tmp_path,
+        package="example",
+        installed_modules=(_SEALED_MODULE,),
+        adopted_steps=(step.id,),
+    )
+    assert [failure.outcome for failure in failures] == [CHECK_FAILED]
+
+
+def test_module_target_with_a_text_mode_keeps_its_reading(
+    tmp_path: Path,
+) -> None:
+    """A declared text mode on a module target is not a sealed target."""
+    target = tmp_path / "modules" / "synthetic" / "module.yml"
+    target.parent.mkdir(parents=True)
+    target.write_text("kit declarations\n", encoding="utf-8")
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(path="modules/synthetic/module.yml", contains="kit"),
+        ),
+        requires_modules=(_SEALED_MODULE,),
+    )
+
+    result = _sealed_result(_step(check=check), tmp_path, provider=None)
+
+    assert result.outcome == CHECK_PASSED
 
 
 def test_kit_behavior_witness_covers_pin_import_and_module_declarations(
