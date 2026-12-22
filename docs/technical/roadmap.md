@@ -267,7 +267,7 @@ Next ready work: QST102 (Track 3)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST82 | in progress in `quickscale-wt-track1` (1 commits ahead) | no: user triage of the open findings | task + vintage + focused fixtures + sealed Forms/journal-removal controls | after a clean review of `588a16924dd95d2e5f51b4ec5a3ca533df9e929f..HEAD`, serialized queue | — |
+| 1 | QST82 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: resume note `61136074ecdb68c250cac9e69cc17427168c0cc3` | task + vintage + focused fixtures + sealed Forms/journal-removal controls | after a clean review of `588a16924dd95d2e5f51b4ec5a3ca533df9e929f..HEAD`, serialized queue | — |
 | 2 | QST80 | in progress in `quickscale-wt-track2` (3 commits ahead) | yes: resume note `72eff3f05de21d5d840d37ef476c7bb04d92375e` | roadmap controls + reviewed browser plan | after a clean review of `1b8bec9b66bd4087b012793df24dcefd80159c0f..HEAD`, serialized queue | — |
 | 3 | QST102 | yes: no open dependency | yes: no open dependency | task + DR command suite + `make quality` | clean review in queue | — |
 | 4 | QST83 | no: QST82 | — | task + vintage + focused reader/gate fixtures | clean review in queue | QST82 |
@@ -449,6 +449,7 @@ policy. The default threat model in Rules applies throughout.
   **Gate** Task + vintage + focused reader/gate fixtures + sealed Forms update and journal-removal controls.
   **Progress** Checkpoint `61136074ecdb68c250cac9e69cc17427168c0cc3` on `wt-track1`, not merged, green: focused sealed/ownership suites pass (82 passed); full gate incomplete (pre-existing blog witness + core conftest failures identical on base, cli workers crashed under parallel load, vintage passes). Two Adaptive cycles ended without a clean round.
   **Closure criteria** (1) Install binding across merges: preservation evidence derives from the actual receipt installation's ancestry, so an unrelated merge or a merge importing the receipt from another branch cannot authorize a pin edited after install, while genuine install images still prove. (2) Readable-deletion classification: a successfully read absent module prefix (worktree or staged, including an empty directory and a staged subtree object that cannot be read) is distinguished — absent is divergence naming both sides' mismatches, unreadable stays local-unreadable.
+  **User triage (2026-12-22)** Keep both closure criteria for one further cycle: bind preservation to the actual receipt installation across merges, and classify readable deletions per side with both sides' mismatches named. No split, deferral or drop.
   **Resume** Read `git log -1 61136074ecdb68c250cac9e69cc17427168c0cc3` first. The next delivery reviews `588a16924dd95d2e5f51b4ec5a3ca533df9e929f..HEAD` as one delta, checkpoint included.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · guard 90, 94
 
