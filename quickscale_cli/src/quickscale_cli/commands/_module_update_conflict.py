@@ -28,15 +28,21 @@ import quickscale_cli.utils._dependency_write as _dependency_write
 
 
 def _read_git_text(project_path: Path, spec: str) -> str | None:
-    """Return a Git object's text, or ``None`` when it cannot be read."""
-    result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        ["git", "show", spec],  # noqa: S607
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return result.stdout if result.returncode == 0 else None
+    """Return a Git object's text with its line endings preserved.
+
+    The bytes decode without newline translation, so a committed
+    CRLF document reaches the pin rewrite byte-for-byte; the
+    rewrite itself decides whether a changed pin value earns the
+    whole-file reconstruction, and an unchanged pin round-trips
+    the original CRLF bytes the ownership checker compares.
+    """
+    data = _read_git_bytes(project_path, spec)
+    if data is None:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 def _unmerged_paths(project_path: Path) -> list[str]:

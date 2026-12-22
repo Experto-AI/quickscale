@@ -264,6 +264,76 @@ def test_core_comparator_writer_output_after_trailing_comment(
     assert proof.proven
 
 
+def test_core_comparator_newline_only_edit_without_pin_change_diverges(
+    tmp_path: Path,
+) -> None:
+    """A final-newline-only edit with an unchanged pin is not writer output.
+
+    The seal ends in a comment without a final newline and the pin
+    value is unchanged; the writer's final-newline reconstruction
+    applies only when a permitted pin value actually changes, so
+    adding just the newline diverges by name.
+    """
+    seal_text = (
+        "[tool.poetry.dependencies]\n"
+        'quickscale-core = {path = "../../quickscale_core"}\n'
+        "# seal note"
+    )
+    installed_text = (
+        "[tool.poetry.dependencies]\n"
+        'quickscale-core = {path = "../../quickscale_core"}\n'
+        "# seal note\n"
+    )
+    blobs = {
+        "seal-pyproject": seal_text.encode(),
+        "installed-pyproject": installed_text.encode(),
+    }
+    proof = compare_sealed_module_trees(
+        module="forms",
+        receipt_version="0.91.0",
+        seal_entries={"pyproject.toml": ("100644", "seal-pyproject")},
+        installed_entries={"pyproject.toml": ("100644", "installed-pyproject")},
+        read_blob=blobs.get,
+        project_path=tmp_path,
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == ("pyproject.toml",)
+
+
+def test_core_comparator_crlf_seal_writer_output_proves(tmp_path: Path) -> None:
+    """A CRLF seal ending without a terminator accepts the writer's LF output.
+
+    The real writer reads CRLF input through universal newlines and
+    emits LF lines plus one final newline; with a permitted pin
+    change, exactly that LF output proves against the CRLF seal.
+    """
+    seal_text = (
+        "[tool.poetry.dependencies]\r\n"
+        'quickscale-core = {path = "../../quickscale_core"}\r\n'
+        "# seal note"
+    )
+    installed_text = (
+        "[tool.poetry.dependencies]\n"
+        'quickscale-core = ">=0.91.0,<0.92.0"\n'
+        "# seal note\n"
+    )
+    blobs = {
+        "seal-pyproject": seal_text.encode(),
+        "installed-pyproject": installed_text.encode(),
+    }
+    proof = compare_sealed_module_trees(
+        module="forms",
+        receipt_version="0.91.0",
+        seal_entries={"pyproject.toml": ("100644", "seal-pyproject")},
+        installed_entries={"pyproject.toml": ("100644", "installed-pyproject")},
+        read_blob=blobs.get,
+        project_path=tmp_path,
+    )
+
+    assert proof.proven
+
+
 def test_core_proof_unreadable_blob_is_local_unreadable_not_divergent(
     tmp_path: Path,
 ) -> None:

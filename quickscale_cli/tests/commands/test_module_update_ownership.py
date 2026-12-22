@@ -1287,7 +1287,10 @@ def _write_forms_tree(
 
 
 def _sealed_forms_remote(
-    tmp_path: Path, *, branch_moves: bool = False
+    tmp_path: Path,
+    *,
+    branch_moves: bool = False,
+    candidate_pyproject: str | None = None,
 ) -> tuple[Path, str, str]:
     """Build a bare split remote; return (remote, candidate sha, branch sha)."""
     split = tmp_path / "split-forms"
@@ -1295,7 +1298,7 @@ def _sealed_forms_remote(
     _write_forms_tree(
         split,
         services=_CANDIDATE_SERVICES,
-        pyproject=_forms_candidate_pyproject(),
+        pyproject=candidate_pyproject or _forms_candidate_pyproject(),
         version="0.91.0",
     )
     _git(split, "add", "-A")
@@ -4153,6 +4156,1262 @@ def test_sealed_installation_cross_branch_wheel_pairing_refuses(
     )
 
     assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+
+def test_sealed_installation_merged_writer_reuse_proves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Genuine writer reuse merged unchanged from a receipt-sharing branch proves.
+
+    The real writer emits the module wheel pin under the root pin on
+    a branch sharing the installation receipt; merging that branch
+    unchanged supplies the pin introduction on the supplying
+    parent's lineage, and a later unrelated root comment changes
+    nothing.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency=_PATH_PIN
+    )
+    install_tip = _git(project, "rev-parse", "HEAD")
+    wheel_relative = ".quickscale/wheels/quickscale_core-0.90.0-py3-none-any.whl"
+
+    _git(project, "checkout", "-q", "-b", "writer-branch", install_tip)
+    wheel = project / wheel_relative
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"pinned wheel")
+    (project / "pyproject.toml").write_text(
+        f'[tool.poetry.dependencies]\nquickscale-core = {{path = "{wheel_relative}"}}\n'
+    )
+    from quickscale_cli.utils._dependency_write import (
+        _patch_module_path_dependencies,
+    )
+
+    _patch_module_path_dependencies(project, {"forms": {}}, None)
+    assert "quickscale_core-0.90.0" in (module / "pyproject.toml").read_text()
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale", "pyproject.toml")
+    _git(project, "commit", "-qm", "writer reused wheel pin")
+
+    _git(project, "checkout", "-q", "-b", "mainline", install_tip)
+    (project / "MAINLINE.txt").write_text("mainline only\n")
+    _git(project, "add", "--", "MAINLINE.txt")
+    _git(project, "commit", "-qm", "mainline advance")
+    _git(project, "merge", "-q", "--no-edit", "writer-branch")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert proof.proven
+    assert proof.divergent_paths == ()
+
+    root_pyproject = project / "pyproject.toml"
+    root_pyproject.write_text(root_pyproject.read_text() + "# later comment\n")
+    _git(project, "add", "--", "pyproject.toml")
+    _git(project, "commit", "-qm", "comment root pin")
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert proof.proven
+
+
+def test_sealed_installation_cross_branch_wheel_pairing_reverse_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Merging the root-pin branch into the module-edit branch proves nothing.
+
+    The reverse merge direction of the cross-branch pairing refusal:
+    the module pin and the root selection still arrive from
+    different branches, and neither parent carries both at its own
+    pin introduction.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency=_PATH_PIN
+    )
+    install_tip = _git(project, "rev-parse", "HEAD")
+    wheel_relative = ".quickscale/wheels/quickscale_core-0.90.0-py3-none-any.whl"
+
+    _git(project, "checkout", "-q", "-b", "module-edit", install_tip)
+    wheel = project / wheel_relative
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"pinned wheel")
+    (module / "pyproject.toml").write_text(
+        _forms_pyproject(
+            core_dependency='{path = "../../.quickscale/wheels/'
+            'quickscale_core-0.90.0-py3-none-any.whl"}'
+        )
+    )
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale")
+    _git(project, "commit", "-qm", "module wheel pin edit")
+
+    _git(project, "checkout", "-q", "-b", "root-pin", install_tip)
+    wheel.parent.mkdir(parents=True, exist_ok=True)
+    wheel.write_bytes(b"pinned wheel")
+    (project / "pyproject.toml").write_text(
+        f'[tool.poetry.dependencies]\nquickscale-core = {{path = "{wheel_relative}"}}\n'
+    )
+    _git(project, "add", "-A", "--", "pyproject.toml", ".quickscale")
+    _git(project, "commit", "-qm", "root wheel pin")
+
+    _git(project, "checkout", "-q", "module-edit")
+    _git(project, "merge", "-q", "--no-edit", "root-pin")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+
+def test_sealed_installation_retired_root_selection_before_pin_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A root selection retired before the pin introduction authorizes nothing.
+
+    The root pin selects the wheel and is then retired before the
+    module wheel pin is introduced, so the introduction commit's
+    tree carries no root-wheel selection for the pin.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency=_PATH_PIN
+    )
+    wheel_relative = ".quickscale/wheels/quickscale_core-0.90.0-py3-none-any.whl"
+    wheel = project / wheel_relative
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"pinned wheel")
+    (project / "pyproject.toml").write_text(
+        f'[tool.poetry.dependencies]\nquickscale-core = {{path = "{wheel_relative}"}}\n'
+    )
+    _git(project, "add", "-A", "--", ".quickscale", "pyproject.toml")
+    _git(project, "commit", "-qm", "root wheel pin")
+
+    (project / "pyproject.toml").write_text(
+        '[tool.poetry.dependencies]\nquickscale-core = ">=0.91.0,<0.92.0"\n'
+    )
+    _git(project, "add", "--", "pyproject.toml")
+    _git(project, "commit", "-qm", "retire root wheel pin")
+
+    (module / "pyproject.toml").write_text(
+        _forms_pyproject(
+            core_dependency='{path = "../../.quickscale/wheels/'
+            'quickscale_core-0.90.0-py3-none-any.whl"}'
+        )
+    )
+    _git(project, "add", "--", "modules/forms/pyproject.toml")
+    _git(project, "commit", "-qm", "wheel pin after retirement")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+
+def test_sealed_installation_writer_output_from_crlf_input_proves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Real writer output over a CRLF module pyproject proves journal-free.
+
+    The installed seal-form pin is committed with CRLF endings and
+    no Git normalization; the real writer emits LF lines plus one
+    final newline for the reused root wheel, and that exact output
+    proves.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency=_PATH_PIN
+    )
+    _git(project, "config", "core.autocrlf", "false")
+    module_pyproject = module / "pyproject.toml"
+    module_pyproject.write_bytes(module_pyproject.read_bytes().replace(b"\n", b"\r\n"))
+    _git(project, "add", "--", "modules/forms/pyproject.toml")
+    _git(project, "commit", "-qm", "commit CRLF seal pin")
+
+    wheel_relative = ".quickscale/wheels/quickscale_core-0.90.0-py3-none-any.whl"
+    wheel = project / wheel_relative
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"pinned wheel")
+    (project / "pyproject.toml").write_text(
+        f'[tool.poetry.dependencies]\nquickscale-core = {{path = "{wheel_relative}"}}\n'
+    )
+    from quickscale_cli.utils._dependency_write import (
+        _patch_module_path_dependencies,
+    )
+
+    _patch_module_path_dependencies(project, {"forms": {}}, None)
+    written = module_pyproject.read_bytes()
+    assert b"quickscale_core-0.90.0" in written
+    assert b"\r\n" not in written
+    assert written.endswith(b"\n")
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale", "pyproject.toml")
+    _git(project, "commit", "-qm", "writer reused wheel pin")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+
+    assert proof.proven
+    assert proof.divergent_paths == ()
+
+
+def test_sealed_installation_writer_output_after_trailing_seal_comment_proves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Real writer output proves when the seal ends in a comment without LF.
+
+    The sealed pyproject's last line is a comment with no final
+    newline; the real writer terminates it, and that exact LF
+    output under the reused root wheel proves.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    seal_pyproject = _forms_pyproject(core_dependency=_PATH_PIN) + "# seal note"
+    bare, candidate, _branch = _sealed_forms_remote(
+        tmp_path, candidate_pyproject=seal_pyproject
+    )
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency=_PATH_PIN
+    )
+    (module / "pyproject.toml").write_text(seal_pyproject)
+    _git(project, "add", "--", "modules/forms/pyproject.toml")
+    _git(project, "commit", "-qm", "seal trailing comment form")
+
+    wheel_relative = ".quickscale/wheels/quickscale_core-0.90.0-py3-none-any.whl"
+    wheel = project / wheel_relative
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"pinned wheel")
+    (project / "pyproject.toml").write_text(
+        f'[tool.poetry.dependencies]\nquickscale-core = {{path = "{wheel_relative}"}}\n'
+    )
+    from quickscale_cli.utils._dependency_write import (
+        _patch_module_path_dependencies,
+    )
+
+    _patch_module_path_dependencies(project, {"forms": {}}, None)
+    written = (module / "pyproject.toml").read_text()
+    assert "quickscale_core-0.90.0" in written
+    assert written.endswith("# seal note\n")
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale", "pyproject.toml")
+    _git(project, "commit", "-qm", "writer reused wheel pin")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+
+    assert proof.proven
+    assert proof.divergent_paths == ()
+
+
+def test_dependency_writer_rewrite_without_pin_change_preserves_input() -> None:
+    """A rewrite changing no pin line returns its input byte-for-byte.
+
+    The shared whole-file reconstruction (final newline included)
+    applies only when a pin line actually changes: an equal wheel
+    override over CRLF input with no final newline is untouched,
+    while a changed pin yields the canonical LF form.
+    """
+    from quickscale_cli.utils._dependency_write import (
+        _rewrite_dependency_lines,
+    )
+
+    wheel_pin = "../../.quickscale/wheels/quickscale_core-0.90.0-py3-none-any.whl"
+    raw = (
+        "[tool.poetry.dependencies]\r\n"
+        f'quickscale-core = {{path = "{wheel_pin}"}}\r\n'
+        "# seal note"
+    )
+
+    assert (
+        _rewrite_dependency_lines(raw, {"quickscale-core": {"path": wheel_pin}}) == raw
+    )
+    assert _rewrite_dependency_lines(raw, {"quickscale-core": ">=0.91.0,<0.92.0"}) == (
+        "[tool.poetry.dependencies]\n"
+        'quickscale-core = ">=0.91.0,<0.92.0"\n'
+        "# seal note\n"
+    )
+
+
+_UI_PATH_PIN = '{path = "../../quickscale_ui"}'
+
+
+def _both_pins_pyproject(core_dependency: str, ui_dependency: str) -> str:
+    """Return a Forms pyproject carrying both lockstep pin assignments."""
+    return (
+        "[project]\n"
+        'name = "quickscale-module-forms"\n'
+        'version = "0.91.0"\n'
+        'requires-python = ">=3.14,<3.15"\n\n'
+        "[tool.poetry.dependencies]\n"
+        'python = ">=3.14,<3.15"\n'
+        f"quickscale-core = {core_dependency}\n"
+        f"quickscale-ui = {ui_dependency}\n"
+    )
+
+
+def _both_pins_seal_and_install(
+    tmp_path: Path,
+) -> tuple[Path, str, Path, Path]:
+    """Build a sealed remote and committed project with both path pins."""
+    bare, candidate, _branch = _sealed_forms_remote(
+        tmp_path,
+        candidate_pyproject=_both_pins_pyproject(_PATH_PIN, _UI_PATH_PIN),
+    )
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency=_PATH_PIN
+    )
+    (module / "pyproject.toml").write_text(
+        _both_pins_pyproject(_PATH_PIN, _UI_PATH_PIN)
+    )
+    _git(project, "add", "--", "modules/forms/pyproject.toml")
+    _git(project, "commit", "-qm", "install both path pins")
+    return bare, candidate, project, module
+
+
+def test_sealed_installation_ui_only_rewrite_keeps_core_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unrelated UI repin must not grant the unchanged core pin provenance.
+
+    The cross-branch core wheel pairing refuses after the merge; the
+    real writer then changes only the UI pin (the core wheel pin is
+    already the reuse form), and the core pin must still refuse
+    because its own introduction never happened under a root wheel.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, _candidate, project, module = _both_pins_seal_and_install(tmp_path)
+    install_tip = _git(project, "rev-parse", "HEAD")
+    wheel_relative = ".quickscale/wheels/quickscale_core-0.90.0-py3-none-any.whl"
+    core_wheel_pin = (
+        '{path = "../../.quickscale/wheels/quickscale_core-0.90.0-py3-none-any.whl"}'
+    )
+
+    _git(project, "checkout", "-q", "-b", "module-edit", install_tip)
+    wheel = project / wheel_relative
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"pinned wheel")
+    (module / "pyproject.toml").write_text(
+        _both_pins_pyproject(core_wheel_pin, _UI_PATH_PIN)
+    )
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale")
+    _git(project, "commit", "-qm", "module wheel pin edit")
+
+    _git(project, "checkout", "-q", "-b", "root-pin", install_tip)
+    wheel.parent.mkdir(parents=True, exist_ok=True)
+    wheel.write_bytes(b"pinned wheel")
+    (project / "pyproject.toml").write_text(
+        f'[tool.poetry.dependencies]\nquickscale-core = {{path = "{wheel_relative}"}}\n'
+    )
+    _git(project, "add", "-A", "--", "pyproject.toml", ".quickscale")
+    _git(project, "commit", "-qm", "root wheel pin")
+    _git(project, "merge", "-q", "--no-edit", "module-edit")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+    from quickscale_cli.utils._dependency_write import (
+        _patch_module_path_dependencies,
+    )
+
+    _patch_module_path_dependencies(project, {"forms": {}}, None)
+    written = (module / "pyproject.toml").read_text()
+    assert "quickscale_core-0.90.0" in written
+    assert "quickscale-ui =" in written
+    assert _UI_PATH_PIN not in written
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale", "pyproject.toml")
+    _git(project, "commit", "-qm", "writer repins ui only")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+
+def test_sealed_installation_ui_repin_and_merge_keeps_core_provenance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An independent UI supersede merged later keeps the core pin's provenance.
+
+    Genuine reuse of both root wheels proves; the root core pin is
+    then switched to an index spec and a receipt-sharing branch's
+    writer supersedes only the module UI wheel.  Merging that
+    branch unchanged still proves the untouched core pin by its
+    own introduction under the root wheel.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, _candidate, project, module = _both_pins_seal_and_install(tmp_path)
+    core_wheel = ".quickscale/wheels/quickscale_core-0.90.0-py3-none-any.whl"
+    ui_wheel = ".quickscale/wheels/quickscale_ui-0.90.0-py3-none-any.whl"
+    for relative in (core_wheel, ui_wheel):
+        wheel = project / relative
+        wheel.parent.mkdir(parents=True, exist_ok=True)
+        wheel.write_bytes(b"pinned wheel")
+    (project / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        f'quickscale-core = {{path = "{core_wheel}"}}\n'
+        f'quickscale-ui = {{path = "{ui_wheel}"}}\n'
+    )
+    from quickscale_cli.utils._dependency_write import (
+        _patch_module_path_dependencies,
+    )
+
+    _patch_module_path_dependencies(project, {"forms": {}}, None)
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale", "pyproject.toml")
+    _git(project, "commit", "-qm", "writer reused both wheels")
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert proof.proven
+
+    (project / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'quickscale-core = ">=0.91.0,<0.92.0"\n'
+        f'quickscale-ui = {{path = "{ui_wheel}"}}\n'
+    )
+    _git(project, "add", "--", "pyproject.toml")
+    _git(project, "commit", "-qm", "switch root core to index pin")
+    tip = _git(project, "rev-parse", "HEAD")
+
+    _git(project, "checkout", "-q", "-b", "ui-branch", tip)
+    wheelhouse = tmp_path / "wheelhouse"
+    wheelhouse.mkdir()
+    (wheelhouse / "quickscale_ui-0.91.0-py3-none-any.whl").write_bytes(b"new wheel")
+    _patch_module_path_dependencies(
+        project, {"forms": {}}, wheelhouse, supersede_wheel_pins=True
+    )
+    written = (module / "pyproject.toml").read_text()
+    assert "quickscale_ui-0.91.0" in written
+    assert "quickscale_core-0.90.0" in written
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale")
+    _git(project, "commit", "-qm", "writer superseded ui wheel")
+
+    _git(project, "checkout", "-q", "-b", "mainline", tip)
+    (project / "MAINLINE.txt").write_text("mainline only\n")
+    _git(project, "add", "--", "MAINLINE.txt")
+    _git(project, "commit", "-qm", "mainline advance")
+    _git(project, "merge", "-q", "--no-edit", "ui-branch")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert proof.proven
+    assert proof.divergent_paths == ()
+
+
+def test_sealed_installation_crlf_conversion_keeps_pin_provenance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A CRLF-only module conversion after root retirement keeps provenance.
+
+    Genuine root-wheel reuse proves; the root pin is then retired
+    and the module pyproject is converted to CRLF only.  The pin
+    value is unchanged, so its introduction evidence still proves
+    by line-ending equivalence.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency=_PATH_PIN
+    )
+    wheel_relative = ".quickscale/wheels/quickscale_core-0.90.0-py3-none-any.whl"
+    wheel = project / wheel_relative
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"pinned wheel")
+    (project / "pyproject.toml").write_text(
+        f'[tool.poetry.dependencies]\nquickscale-core = {{path = "{wheel_relative}"}}\n'
+    )
+    from quickscale_cli.utils._dependency_write import (
+        _patch_module_path_dependencies,
+    )
+
+    _patch_module_path_dependencies(project, {"forms": {}}, None)
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale", "pyproject.toml")
+    _git(project, "commit", "-qm", "writer reused wheel pin")
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert proof.proven
+
+    (project / "pyproject.toml").write_text(
+        '[tool.poetry.dependencies]\nquickscale-core = ">=0.91.0,<0.92.0"\n'
+    )
+    _git(project, "add", "--", "pyproject.toml")
+    _git(project, "commit", "-qm", "retire root wheel pin")
+    _git(project, "config", "core.autocrlf", "false")
+    module_pyproject = module / "pyproject.toml"
+    module_pyproject.write_bytes(module_pyproject.read_bytes().replace(b"\n", b"\r\n"))
+    _git(project, "add", "--", "modules/forms/pyproject.toml")
+    _git(project, "commit", "-qm", "CRLF module pin form")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert proof.proven
+    assert proof.divergent_paths == ()
+
+
+def test_sealed_installation_uppercase_wheel_suffix_reuse_proves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A root-reused `.WHL` wheel pin proves like its lowercase spelling.
+
+    The writer accepts wheel suffixes case-insensitively, so the
+    sealed reader must accept the uppercase form it emits without
+    relaxing distribution or lineage checks.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency=_PATH_PIN
+    )
+    wheel_relative = ".quickscale/wheels/quickscale_core-0.90.0-py3-none-any.WHL"
+    wheel = project / wheel_relative
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"pinned wheel")
+    (project / "pyproject.toml").write_text(
+        f'[tool.poetry.dependencies]\nquickscale-core = {{path = "{wheel_relative}"}}\n'
+    )
+    from quickscale_cli.utils._dependency_write import (
+        _patch_module_path_dependencies,
+    )
+
+    _patch_module_path_dependencies(project, {"forms": {}}, None)
+    assert "quickscale_core-0.90.0" in (module / "pyproject.toml").read_text()
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale", "pyproject.toml")
+    _git(project, "commit", "-qm", "writer reused uppercase wheel pin")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert proof.proven
+    assert proof.divergent_paths == ()
+
+
+def test_merged_pin_document_preserves_unchanged_pin_bytes() -> None:
+    """The conflict merge writer never reconstructs an unchanged pin.
+
+    A baseline pin equal in parsed value but different in spacing
+    keeps the target line byte-for-byte — including a missing
+    final newline when nothing changes, and the original line in
+    a mixed rewrite where the other pin changes.
+    """
+    from quickscale_cli.commands._module_update_conflict import (
+        _merged_pin_document,
+    )
+
+    target = (
+        "[tool.poetry.dependencies]\n"
+        'quickscale-core={path = "../../quickscale_core"}\n'
+        'quickscale-ui = ">=0.90.0,<0.91.0"\n'
+        "# seal note"
+    )
+    same_baseline = (
+        "[tool.poetry.dependencies]\n"
+        'quickscale-core = {path = "../../quickscale_core"}\n'
+        'quickscale-ui = ">=0.90.0,<0.91.0"\n'
+    )
+    assert _merged_pin_document(target, same_baseline) == target
+
+    changed_baseline = (
+        "[tool.poetry.dependencies]\n"
+        'quickscale-core = {path = "../../quickscale_core"}\n'
+        'quickscale-ui = ">=0.91.0,<0.92.0"\n'
+    )
+    assert _merged_pin_document(target, changed_baseline) == (
+        "[tool.poetry.dependencies]\n"
+        'quickscale-core={path = "../../quickscale_core"}\n'
+        'quickscale-ui = ">=0.91.0,<0.92.0"\n'
+        "# seal note\n"
+    )
+
+
+def test_sealed_installation_reintroduced_wheel_pin_proves_after_merge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the current uninterrupted pin occurrence introduces provenance.
+
+    An obsolete wheel pin with no root selection is removed and the
+    seal pin restored; the writer then reintroduces the same wheel
+    value under a matching root selection on a receipt-sharing
+    branch.  Merging that branch unchanged proves by the writer
+    commit, never by the superseded occurrence across the
+    intervening different pin.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency=_PATH_PIN
+    )
+    wheel_relative = ".quickscale/wheels/quickscale_core-0.90.0-py3-none-any.whl"
+    wheel = project / wheel_relative
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"pinned wheel")
+    (module / "pyproject.toml").write_text(
+        _forms_pyproject(
+            core_dependency='{path="../../.quickscale/wheels/'
+            'quickscale_core-0.90.0-py3-none-any.whl"}'
+        )
+    )
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale")
+    _git(project, "commit", "-qm", "obsolete wheel pin")
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert not proof.proven
+
+    (module / "pyproject.toml").write_text(_forms_pyproject(core_dependency=_PATH_PIN))
+    _git(project, "add", "--", "modules/forms/pyproject.toml")
+    _git(project, "commit", "-qm", "restore seal pin")
+    tip = _git(project, "rev-parse", "HEAD")
+
+    _git(project, "checkout", "-q", "-b", "writer-branch", tip)
+    (project / "pyproject.toml").write_text(
+        f'[tool.poetry.dependencies]\nquickscale-core = {{path = "{wheel_relative}"}}\n'
+    )
+    from quickscale_cli.utils._dependency_write import (
+        _patch_module_path_dependencies,
+    )
+
+    _patch_module_path_dependencies(project, {"forms": {}}, None)
+    assert "quickscale_core-0.90.0" in (module / "pyproject.toml").read_text()
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale", "pyproject.toml")
+    _git(project, "commit", "-qm", "writer reused wheel pin")
+
+    _git(project, "checkout", "-q", "-b", "mainline", tip)
+    (project / "MAINLINE.txt").write_text("mainline only\n")
+    _git(project, "add", "--", "MAINLINE.txt")
+    _git(project, "commit", "-qm", "mainline advance")
+    _git(project, "merge", "-q", "--no-edit", "writer-branch")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert proof.proven
+    assert proof.divergent_paths == ()
+
+
+def test_crlf_pin_conflict_resolves_without_pin_change(tmp_path: Path) -> None:
+    """A CRLF pin conflict with equal parsed pins resolves byte-for-byte.
+
+    The baseline and target carry the same lockstep value with
+    different spacing over CRLF; the resolver preserves the exact
+    target bytes through Git reads and the shared rewrite, so the
+    ownership expectation and the published image agree and the
+    merge concludes.
+    """
+    from quickscale_cli.commands._module_update_conflict import (
+        _resolve_module_pin_conflict,
+    )
+
+    def _crlf(pin_line: str) -> bytes:
+        text = _forms_pyproject(core_dependency=_PATH_PIN).replace(
+            f"quickscale-core = {_PATH_PIN}", pin_line
+        )
+        return text.encode().replace(b"\n", b"\r\n")
+
+    ancestor = _crlf('quickscale-core = {path = "../../quickscale_core"}')
+    baseline = _crlf('quickscale-core =  {path = "../../quickscale_core"}')
+    target = _crlf('quickscale-core={path = "../../quickscale_core"}')
+
+    split = tmp_path / "split"
+    _init_repo(split)
+    _write_forms_tree(
+        split,
+        services=_CANDIDATE_SERVICES,
+        pyproject=target.decode("utf-8"),
+        version="0.91.0",
+    )
+    _git(split, "add", "-A")
+    _git(split, "commit", "-qm", "split target")
+    target_sha = _git(split, "rev-parse", "HEAD")
+
+    project = tmp_path / "project"
+    _init_repo(project)
+    _git(project, "config", "core.autocrlf", "false")
+    module = project / "modules" / "forms"
+    _write_forms_tree(
+        module,
+        services=_CANDIDATE_SERVICES,
+        pyproject=baseline.decode("utf-8"),
+        version="0.91.0",
+    )
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "baseline install")
+    baseline_head = _git(project, "rev-parse", "HEAD")
+    _git(project, "fetch", "-q", str(split), target_sha)
+
+    def _hash(data: bytes) -> str:
+        return (
+            subprocess.run(
+                ["git", "hash-object", "-w", "--stdin"],  # noqa: S603
+                cwd=project,
+                input=data,
+                check=True,
+                capture_output=True,
+            )
+            .stdout.decode()
+            .strip()
+        )
+
+    conflict = "modules/forms/pyproject.toml"
+    _git(project, "update-index", "--force-remove", "--", conflict)
+    index_info = "".join(
+        f"100644 {_hash(data)} {stage}\t{conflict}\n"
+        for stage, data in ((1, ancestor), (2, baseline), (3, target))
+    )
+    subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "update-index", "--index-info"],
+        cwd=project,
+        input=index_info.encode(),
+        check=True,
+        capture_output=True,
+    )
+    lines = _forms_pyproject(core_dependency=_PATH_PIN).splitlines(keepends=True)
+    pin_index = next(
+        index for index, line in enumerate(lines) if "quickscale-core" in line
+    )
+    prefix = "".join(lines[:pin_index]).encode().replace(b"\n", b"\r\n")
+    baseline_line = baseline.splitlines(keepends=True)[pin_index]
+    target_line = target.splitlines(keepends=True)[pin_index]
+    (module / "pyproject.toml").write_bytes(
+        prefix
+        + b"<<<<<<< HEAD\n"
+        + baseline_line
+        + b"=======\n"
+        + target_line
+        + b">>>>>>> theirs\n"
+    )
+    (project / ".git" / "MERGE_HEAD").write_text(target_sha + "\n")
+    (project / ".git" / "MERGE_MSG").write_text("merge split target\n")
+
+    result = _resolve_module_pin_conflict(
+        project,
+        "modules/forms",
+        target_sha,
+        baseline_head,
+        abort_on_refusal=False,
+    )
+
+    assert result is True
+    assert (module / "pyproject.toml").read_bytes() == target
+    assert _git(project, "status", "--porcelain") == ""
+
+
+def test_sealed_installation_merge_restored_retired_wheel_pin_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A merge restoring a retired pin no parent carries earns no evidence.
+
+    Genuine wheel reuse proves, both pins are retired, and a merge
+    whose parents both carry the replacement value restores only
+    the old module pin in its resolution.  The current occurrence
+    began at that merge with no supplying parent, so the older
+    genuine occurrence across the intervening value cannot
+    introduce it.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency=_PATH_PIN
+    )
+    wheel_relative = ".quickscale/wheels/quickscale_core-0.90.0-py3-none-any.whl"
+    wheel = project / wheel_relative
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"pinned wheel")
+    (project / "pyproject.toml").write_text(
+        f'[tool.poetry.dependencies]\nquickscale-core = {{path = "{wheel_relative}"}}\n'
+    )
+    from quickscale_cli.utils._dependency_write import (
+        _patch_module_path_dependencies,
+    )
+
+    _patch_module_path_dependencies(project, {"forms": {}}, None)
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale", "pyproject.toml")
+    _git(project, "commit", "-qm", "writer reused wheel pin")
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert proof.proven
+
+    (module / "pyproject.toml").write_text(_forms_pyproject(core_dependency=_PATH_PIN))
+    _git(project, "add", "--", "modules/forms/pyproject.toml")
+    _git(project, "commit", "-qm", "retire module wheel pin")
+    (project / "pyproject.toml").write_text(
+        '[tool.poetry.dependencies]\nquickscale-core = ">=0.91.0,<0.92.0"\n'
+    )
+    _git(project, "add", "--", "pyproject.toml")
+    _git(project, "commit", "-qm", "retire root wheel pin")
+    tip = _git(project, "rev-parse", "HEAD")
+
+    _git(project, "checkout", "-q", "-b", "side-branch", tip)
+    (project / "SIDE.txt").write_text("side only\n")
+    _git(project, "add", "--", "SIDE.txt")
+    _git(project, "commit", "-qm", "side advance")
+    _git(project, "checkout", "-q", "-")
+    (project / "MAINLINE.txt").write_text("mainline only\n")
+    _git(project, "add", "--", "MAINLINE.txt")
+    _git(project, "commit", "-qm", "mainline advance")
+    _git(project, "merge", "-q", "--no-commit", "--no-edit", "side-branch")
+    (module / "pyproject.toml").write_text(
+        _forms_pyproject(
+            core_dependency='{path = "../../.quickscale/wheels/'
+            'quickscale_core-0.90.0-py3-none-any.whl"}'
+        )
+    )
+    _git(project, "add", "--", "modules/forms/pyproject.toml")
+    _git(project, "commit", "-qm", "restore wheel pin in merge resolution")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert not proof.proven
+    assert not proof.local_unreadable
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+    # Reselecting the wheel at the root still refuses: the current
+    # occurrence began at the merge with no supplying parent.
+    (project / "pyproject.toml").write_text(
+        f'[tool.poetry.dependencies]\nquickscale-core = {{path = "{wheel_relative}"}}\n'
+    )
+    _git(project, "add", "--", "pyproject.toml")
+    _git(project, "commit", "-qm", "reselect root wheel pin")
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+    # A later CRLF-only conversion changes no pin value and must
+    # not manufacture an introduction either.
+    _git(project, "config", "core.autocrlf", "false")
+    module_pyproject = module / "pyproject.toml"
+    module_pyproject.write_bytes(module_pyproject.read_bytes().replace(b"\n", b"\r\n"))
+    _git(project, "add", "--", "modules/forms/pyproject.toml")
+    _git(project, "commit", "-qm", "CRLF module pin form")
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert not proof.proven
+    assert not proof.local_unreadable
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+
+def test_sealed_installation_receipt_switch_merge_restored_pin_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A receipt-switching merge restoring a pin neither parent carries refuses.
+
+    Two branches record the same seal under distinct installation
+    identities, neither carrying the wheel pin; their merge selects
+    the second installation and restores the wheel pin only in
+    resolution.  A later root reselection and a CRLF-only module
+    conversion must not manufacture provenance for it.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency=_PATH_PIN
+    )
+    fixture_tip = _git(project, "rev-parse", "HEAD")
+    pre_install = _git(project, "rev-parse", "HEAD~1")
+
+    _git(project, "checkout", "-q", "-b", "install-one", pre_install)
+    _git(project, "checkout", "-q", fixture_tip, "--", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "install on first branch")
+
+    _git(project, "checkout", "-q", "-b", "install-two", pre_install)
+    _git(project, "checkout", "-q", fixture_tip, "--", ".quickscale/state.yml")
+    branch_state = ProjectStateManager(project).load_state()
+    assert branch_state is not None
+    branch_state.modules["forms"].installed_at = "2026-01-02T00:00:00"
+    StateManager(project).save(branch_state)
+    _git(project, "add", "--", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "install on second branch")
+
+    _git(project, "checkout", "-q", "install-one")
+    subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "merge", "--no-edit", "--no-commit", "install-two"],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    state_text = _git(project, "show", "install-two:.quickscale/state.yml")
+    (project / ".quickscale" / "state.yml").write_text(state_text + "\n")
+    merged_state = ProjectStateManager(project).load_state()
+    assert merged_state is not None
+    merged_state.modules["forms"].options = {}
+    StateManager(project).save(merged_state)
+    wheel_relative = ".quickscale/wheels/quickscale_core-0.90.0-py3-none-any.whl"
+    wheel = project / wheel_relative
+    wheel.parent.mkdir(parents=True, exist_ok=True)
+    wheel.write_bytes(b"pinned wheel")
+    (module / "pyproject.toml").write_text(
+        _forms_pyproject(
+            core_dependency='{path = "../../.quickscale/wheels/'
+            'quickscale_core-0.90.0-py3-none-any.whl"}'
+        )
+    )
+    _git(
+        project,
+        "add",
+        "--",
+        ".quickscale/state.yml",
+        "modules/forms/pyproject.toml",
+        ".quickscale",
+    )
+    _git(project, "commit", "-qm", "merge restores wheel pin")
+
+    def _assert_refused() -> None:
+        proof = _prove_sealed_installation(
+            project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+        )
+        assert not proof.proven
+        assert not proof.local_unreadable
+        assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+    _assert_refused()
+
+    (project / "pyproject.toml").write_text(
+        f'[tool.poetry.dependencies]\nquickscale-core = {{path = "{wheel_relative}"}}\n'
+    )
+    _git(project, "add", "--", "pyproject.toml")
+    _git(project, "commit", "-qm", "reselect root wheel pin")
+    _assert_refused()
+
+    _git(project, "config", "core.autocrlf", "false")
+    module_pyproject = module / "pyproject.toml"
+    module_pyproject.write_bytes(module_pyproject.read_bytes().replace(b"\n", b"\r\n"))
+    _git(project, "add", "--", "modules/forms/pyproject.toml")
+    _git(project, "commit", "-qm", "CRLF module pin form")
+    _assert_refused()
+
+
+def test_sealed_installation_nested_receipt_switch_merges_keep_wheel_provenance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two successive receipt-switching merges keep genuine wheel provenance.
+
+    Installation A runs the real writer; B already carries the
+    identical wheel pin before its receipt, and merging A into B
+    selecting A's identity proves.  Merging that result into C
+    while retaining A's identity and pin unchanged still proves:
+    descent through the outer boundary follows the inner
+    receipt-selected lineage instead of flattening it.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency=_PATH_PIN
+    )
+    fixture_tip = _git(project, "rev-parse", "HEAD")
+    pre_install = _git(project, "rev-parse", "HEAD~1")
+    wheel_relative = ".quickscale/wheels/quickscale_core-0.90.0-py3-none-any.whl"
+    wheel_text = _forms_pyproject(
+        core_dependency='{path = "../../.quickscale/wheels/'
+        'quickscale_core-0.90.0-py3-none-any.whl"}'
+    )
+
+    def _resolve_state_to(branch: str) -> None:
+        state_text = _git(project, "show", f"{branch}:.quickscale/state.yml")
+        (project / ".quickscale" / "state.yml").write_text(state_text + "\n")
+        merged_state = ProjectStateManager(project).load_state()
+        assert merged_state is not None
+        merged_state.modules["forms"].options = {}
+        StateManager(project).save(merged_state)
+
+    # Installation A runs the real writer under its root wheel pin.
+    _git(project, "checkout", "-q", "-b", "install-a", fixture_tip)
+    wheel = project / wheel_relative
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"pinned wheel")
+    (project / "pyproject.toml").write_text(
+        f'[tool.poetry.dependencies]\nquickscale-core = {{path = "{wheel_relative}"}}\n'
+    )
+    from quickscale_cli.utils._dependency_write import (
+        _patch_module_path_dependencies,
+    )
+
+    _patch_module_path_dependencies(project, {"forms": {}}, None)
+    assert (module / "pyproject.toml").read_text() == wheel_text
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale", "pyproject.toml")
+    _git(project, "commit", "-qm", "writer reused wheel pin on a")
+
+    # Installation B carries the identical wheel pin before its receipt.
+    _git(project, "checkout", "-q", "-b", "install-b", pre_install)
+    wheel.parent.mkdir(parents=True, exist_ok=True)
+    wheel.write_bytes(b"pinned wheel")
+    (module / "pyproject.toml").write_text(wheel_text)
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale")
+    _git(project, "commit", "-qm", "wheel pin before b receipt")
+    _git(project, "checkout", "-q", fixture_tip, "--", ".quickscale/state.yml")
+    branch_state = ProjectStateManager(project).load_state()
+    assert branch_state is not None
+    branch_state.modules["forms"].installed_at = "2026-01-02T00:00:00"
+    StateManager(project).save(branch_state)
+    _git(project, "add", "--", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "record b receipt")
+
+    # Installation C records a third identity over the seal pin form.
+    _git(project, "checkout", "-q", "-b", "install-c", pre_install)
+    _git(project, "checkout", "-q", fixture_tip, "--", ".quickscale/state.yml")
+    branch_state = ProjectStateManager(project).load_state()
+    assert branch_state is not None
+    branch_state.modules["forms"].installed_at = "2026-01-03T00:00:00"
+    StateManager(project).save(branch_state)
+    _git(project, "add", "--", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "record c receipt")
+
+    # Inner merge: A into B, retaining A's identity and pin.
+    _git(project, "checkout", "-q", "install-b")
+    subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "merge", "--no-edit", "--no-commit", "install-a"],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _resolve_state_to("install-a")
+    _git(project, "add", "--", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "merge a into b keeping a")
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert proof.proven
+    inner_tip = _git(project, "rev-parse", "HEAD")
+
+    # Outer merge: the inner result into C, retaining A unchanged.
+    _git(project, "checkout", "-q", "install-c")
+    subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "merge", "--no-edit", "--no-commit", inner_tip],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _resolve_state_to("install-a")
+    _git(project, "add", "-A", "--", ".quickscale", "modules/forms", "pyproject.toml")
+    _git(project, "commit", "-qm", "merge inner result into c keeping a")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert proof.proven
+    assert proof.divergent_paths == ()
+
+
+def test_sealed_installation_crlf_merge_during_state_gap_keeps_provenance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A CRLF merge inside a verified state gap keeps wheel provenance.
+
+    Genuine wheel reuse proves; the state file is then temporarily
+    removed on the first-parent branch, a CRLF-only branch merges
+    during the gap, and the identical state is restored.  The
+    outer lineage verifies the gap transparent by identity, so
+    the merge descent must not discard the original introduction
+    by restarting receipt discovery inside the gap.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency=_PATH_PIN
+    )
+    wheel_relative = ".quickscale/wheels/quickscale_core-0.90.0-py3-none-any.whl"
+    wheel = project / wheel_relative
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"pinned wheel")
+    (project / "pyproject.toml").write_text(
+        f'[tool.poetry.dependencies]\nquickscale-core = {{path = "{wheel_relative}"}}\n'
+    )
+    from quickscale_cli.utils._dependency_write import (
+        _patch_module_path_dependencies,
+    )
+
+    _patch_module_path_dependencies(project, {"forms": {}}, None)
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale", "pyproject.toml")
+    _git(project, "commit", "-qm", "writer reused wheel pin")
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert proof.proven
+    writer_tip = _git(project, "rev-parse", "HEAD")
+    state_bytes = (project / ".quickscale" / "state.yml").read_bytes()
+
+    _git(project, "checkout", "-q", "-b", "crlf-branch", writer_tip)
+    _git(project, "config", "core.autocrlf", "false")
+    module_pyproject = module / "pyproject.toml"
+    module_pyproject.write_bytes(module_pyproject.read_bytes().replace(b"\n", b"\r\n"))
+    _git(project, "add", "--", "modules/forms/pyproject.toml")
+    _git(project, "commit", "-qm", "CRLF wheel pin form")
+
+    _git(project, "checkout", "-q", "-")
+    _git(project, "rm", "-q", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "temporarily remove state")
+    _git(project, "merge", "-q", "--no-edit", "crlf-branch")
+    (project / ".quickscale" / "state.yml").write_bytes(state_bytes)
+    _git(project, "add", "--", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "restore state")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert proof.proven
+    assert proof.divergent_paths == ()
+
+
+def test_sealed_installation_side_supplier_inside_state_gap_keeps_provenance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Provenance continues on the sole supplying side branch inside a gap.
+
+    Genuine wheel reuse proves; state is then deleted, a side
+    branch inside the gap CRLF-converts the pin, the mainline
+    restores the source-path pin, and a merge keeping the side
+    branch's pin is followed by the identical state restoration.
+    Neither merge parent carries recorded state, yet the side
+    parent solely supplies the pin, so its chain across the
+    shared gap still introduces it.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency=_PATH_PIN
+    )
+    wheel_relative = ".quickscale/wheels/quickscale_core-0.90.0-py3-none-any.whl"
+    wheel = project / wheel_relative
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"pinned wheel")
+    (project / "pyproject.toml").write_text(
+        f'[tool.poetry.dependencies]\nquickscale-core = {{path = "{wheel_relative}"}}\n'
+    )
+    from quickscale_cli.utils._dependency_write import (
+        _patch_module_path_dependencies,
+    )
+
+    _patch_module_path_dependencies(project, {"forms": {}}, None)
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale", "pyproject.toml")
+    _git(project, "commit", "-qm", "writer reused wheel pin")
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert proof.proven
+    state_bytes = (project / ".quickscale" / "state.yml").read_bytes()
+
+    _git(project, "rm", "-q", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "temporarily remove state")
+    _git(project, "checkout", "-q", "-b", "side-branch")
+    _git(project, "config", "core.autocrlf", "false")
+    module_pyproject = module / "pyproject.toml"
+    module_pyproject.write_bytes(module_pyproject.read_bytes().replace(b"\n", b"\r\n"))
+    side_bytes = module_pyproject.read_bytes()
+    _git(project, "add", "--", "modules/forms/pyproject.toml")
+    _git(project, "commit", "-qm", "CRLF wheel pin form on side branch")
+
+    _git(project, "checkout", "-q", "-")
+    (module / "pyproject.toml").write_text(_forms_pyproject(core_dependency=_PATH_PIN))
+    _git(project, "add", "--", "modules/forms/pyproject.toml")
+    _git(project, "commit", "-qm", "restore source pin on mainline")
+    own_merge = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "merge", "--no-commit", "--no-edit", "side-branch"],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert own_merge.returncode != 0
+    module_pyproject.write_bytes(side_bytes)
+    _git(project, "add", "--", "modules/forms/pyproject.toml")
+    _git(project, "commit", "-qm", "merge keeping side branch pin")
+    (project / ".quickscale" / "state.yml").write_bytes(state_bytes)
+    _git(project, "add", "--", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "restore state")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert proof.proven
+    assert proof.divergent_paths == ()
+
+
+def test_sealed_installation_distinct_identity_in_gap_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another installation's wheel evidence inside a gap proves nothing here.
+
+    Mainline identity A is temporarily absent while a side branch
+    records the same seal under identity B, legitimately reuses
+    the root wheel under B, then removes its own state.  Merging
+    that sole supplying side branch and restoring A must refuse:
+    across the absence, B's candidate does not continue A's
+    installation identity.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency=_PATH_PIN
+    )
+    fixture_tip = _git(project, "rev-parse", "HEAD")
+    state_a_bytes = (project / ".quickscale" / "state.yml").read_bytes()
+    wheel_relative = ".quickscale/wheels/quickscale_core-0.90.0-py3-none-any.whl"
+
+    _git(project, "rm", "-q", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "temporarily remove state")
+    _git(project, "checkout", "-q", "-b", "side-branch")
+    _git(project, "checkout", "-q", fixture_tip, "--", ".quickscale/state.yml")
+    branch_state = ProjectStateManager(project).load_state()
+    assert branch_state is not None
+    branch_state.modules["forms"].installed_at = "2026-01-02T00:00:00"
+    StateManager(project).save(branch_state)
+    _git(project, "add", "--", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "record b receipt in gap")
+
+    wheel = project / wheel_relative
+    wheel.parent.mkdir(parents=True, exist_ok=True)
+    wheel.write_bytes(b"pinned wheel")
+    (project / "pyproject.toml").write_text(
+        f'[tool.poetry.dependencies]\nquickscale-core = {{path = "{wheel_relative}"}}\n'
+    )
+    from quickscale_cli.utils._dependency_write import (
+        _patch_module_path_dependencies,
+    )
+
+    _patch_module_path_dependencies(project, {"forms": {}}, None)
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale", "pyproject.toml")
+    _git(project, "commit", "-qm", "writer reused wheel pin under b")
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert proof.proven
+    side_bytes = (module / "pyproject.toml").read_bytes()
+    _git(project, "rm", "-q", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "remove b state")
+
+    _git(project, "checkout", "-q", "-")
+    (project / "MAINLINE.txt").write_text("mainline only\n")
+    _git(project, "add", "--", "MAINLINE.txt")
+    _git(project, "commit", "-qm", "mainline advance in gap")
+    _git(project, "merge", "-q", "--no-edit", "side-branch")
+    assert (module / "pyproject.toml").read_bytes() == side_bytes
+    (project / ".quickscale" / "state.yml").write_bytes(state_a_bytes)
+    _git(project, "add", "--", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "restore a state")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert not proof.proven
+    assert not proof.local_unreadable
     assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
 
 

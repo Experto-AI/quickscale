@@ -135,7 +135,7 @@ def wheel_matches_distribution(wheel_filename: str, distribution: str) -> bool:
     """
     stem = (
         wheel_filename[: -len(".whl")]
-        if wheel_filename.endswith(".whl")
+        if wheel_filename.lower().endswith(".whl")
         else wheel_filename
     )
     wheel_distribution = re.sub(r"[-_.]+", "-", stem.split("-")[0]).lower()
@@ -164,7 +164,7 @@ def _wheel_pin_accepted(
     if not isinstance(value, dict) or set(value) != {"path"}:
         return False
     raw_path = value["path"]
-    if not isinstance(raw_path, str) or not raw_path.endswith(".whl"):
+    if not isinstance(raw_path, str) or not raw_path.lower().endswith(".whl"):
         return False
     candidate = (project_path / install_prefix / raw_path).resolve()
     try:
@@ -269,6 +269,39 @@ def toml_literal(value: object) -> str:
     return str(value)
 
 
+def rewrite_sealed_pin_lines(text: str, values: Mapping[str, object]) -> str:
+    """Return *text* with lockstep pin lines replaced by canonical writer lines.
+
+    This is the one complete whole-file rewrite shared by the
+    dependency writer and this reader: assignment lines under
+    ``[tool.poetry.dependencies]`` naming a distribution in *values*
+    become ``<indent>name = <literal>`` with the source line's indent
+    preserved, every other line is verbatim, and the result joins
+    the lines with newlines plus one final newline.  Callers gate
+    the reconstruction: the reader applies it only when a permitted
+    pin value actually changed, and the writer only when an
+    override actually changes a parsed pin value, so neither side
+    manufactures a final-newline-only difference into writer output.
+    """
+    transformed: list[str] = []
+    in_dependencies = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            in_dependencies = stripped == _DEPENDENCIES_SECTION
+            transformed.append(line)
+            continue
+        match = _DEPENDENCY_LINE_PATTERN.match(line) if in_dependencies else None
+        if match is not None and match.group(1) in values:
+            indent = line[: len(line) - len(line.lstrip())]
+            transformed.append(
+                f"{indent}{match.group(1)} = {toml_literal(values[match.group(1)])}"
+            )
+        else:
+            transformed.append(line)
+    return "\n".join(transformed) + "\n"
+
+
 def _texts_match_after_substitution(
     seal_text: str,
     installed_text: str,
@@ -281,31 +314,19 @@ def _texts_match_after_substitution(
     emits for the installed value (the seal line's indent plus
     ``name = <literal>``), never the installed line itself, so an
     installed-only annotation such as an inline comment is not
-    writer output and still diverges.  The reconstruction mirrors
-    the writer's whole-file rewrite (lines joined with newlines and
-    one final newline), so a seal ending without a newline — at the
+    writer output and still diverges.  The reconstruction is the
+    shared whole-file rewrite (lines joined with newlines and one
+    final newline), applied only when a permitted pin value
+    actually changed, so a seal ending without a newline — at the
     pin line or at a trailing comment after it — still matches the
-    genuine writer output, while an installed pin line missing its
-    terminator is not writer output and diverges.
+    genuine writer output for a changed pin, while a newline-only
+    edit with an unchanged pin is not writer output and diverges,
+    and an installed pin line missing its terminator is not writer
+    output and diverges.
     """
-    transformed: list[str] = []
-    in_dependencies = False
-    for line in seal_text.splitlines(keepends=True):
-        stripped = line.strip()
-        if stripped.startswith("[") and stripped.endswith("]"):
-            in_dependencies = stripped == _DEPENDENCIES_SECTION
-            transformed.append(line.rstrip("\n"))
-            continue
-        match = _DEPENDENCY_LINE_PATTERN.match(line) if in_dependencies else None
-        if match is not None and match.group(1) in differing:
-            indent = line[: len(line) - len(line.lstrip())]
-            transformed.append(
-                f"{indent}{match.group(1)} = "
-                f"{toml_literal(installed_dependencies[match.group(1)])}"
-            )
-        else:
-            transformed.append(line.rstrip("\n"))
-    return "\n".join(transformed) + "\n" == installed_text
+    if not differing:
+        return seal_text == installed_text
+    return rewrite_sealed_pin_lines(seal_text, installed_dependencies) == installed_text
 
 
 def _sealed_pyproject_exception_accepted(

@@ -592,26 +592,42 @@ def _build_path_dependency_overrides(
 
 
 def _rewrite_dependency_lines(raw_toml: str, overrides: Mapping[str, Any]) -> str:
-    """Rewrite matching dependency assignment lines with override values."""
-    result_lines: list[str] = []
-    for line in raw_toml.splitlines():
-        stripped = line.strip()
-        matched = False
-        for dep_name, spec in overrides.items():
-            if stripped.startswith(f"{dep_name} =") or stripped.startswith(
-                f"{dep_name}="
-            ):
-                indent = line[: len(line) - len(line.lstrip())]
-                if isinstance(spec, str):
-                    rendered_spec = f'"{spec}"'
-                else:
-                    rendered_spec = _render_toml_literal(spec)
-                result_lines.append(f"{indent}{dep_name} = {rendered_spec}")
-                matched = True
-                break
-        if not matched:
-            result_lines.append(line)
-    return "\n".join(result_lines) + "\n"
+    """Rewrite matching dependency assignment lines with override values.
+
+    The rewrite itself is the reader's shared
+    ``rewrite_sealed_pin_lines`` (section-tracked canonical lines,
+    one final newline), so writer output and reader expectation
+    cannot drift; unsupported nested values still refuse here via
+    ``_render_toml_literal`` validation.  Overrides whose parsed
+    value already equals the installed pin are dropped before any
+    reconstruction — for every caller, not only the path patcher —
+    and when no line actually changes the input returns
+    byte-for-byte, so neither a same-value reformat nor a
+    final-newline-only edit is manufactured; in a mixed rewrite an
+    unchanged pin keeps its original line text.
+    """
+    for spec in overrides.values():
+        _render_toml_literal(spec)
+    try:
+        document = tomllib.loads(raw_toml)
+    except tomllib.TOMLDecodeError:
+        installed_dependencies: Mapping[str, Any] = {}
+    else:
+        tool = document.get("tool")
+        poetry = tool.get("poetry") if isinstance(tool, dict) else None
+        dependencies = poetry.get("dependencies") if isinstance(poetry, dict) else None
+        installed_dependencies = dependencies if isinstance(dependencies, dict) else {}
+    changed = {
+        dep_name: spec
+        for dep_name, spec in overrides.items()
+        if installed_dependencies.get(dep_name) != spec
+    }
+    if not changed:
+        return raw_toml
+    rewritten = _adoption_sealed.rewrite_sealed_pin_lines(raw_toml, changed)
+    if rewritten.splitlines() == raw_toml.splitlines():
+        return raw_toml
+    return rewritten
 
 
 def _patch_module_path_dependencies(
@@ -678,6 +694,14 @@ def _patch_module_path_dependencies(
             project_dependencies=current_project_dependencies,
             rejected_candidates=rejected_candidates,
         )
+        # An override equal to the parsed installed value changes no
+        # permitted pin, so it must not trigger the whole-file
+        # reconstruction (final newline included) at all.
+        overrides = {
+            dep_name: dep_value
+            for dep_name, dep_value in overrides.items()
+            if module_poetry_deps.get(dep_name) != dep_value
+        }
         if overrides:
             _write_validated_toml(
                 module_pyproject_path,
