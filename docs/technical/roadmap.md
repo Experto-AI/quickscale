@@ -260,7 +260,7 @@ Next ready work: QST19 (Track 3)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST65 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes | roadmap controls | clean review in queue | QST64, QST75, QST81 |
+| 1 | QST65 | no: QST64, QST75, QST81 | yes | roadmap controls | clean review in queue | QST64, QST75, QST81 |
 | 2 | QST121 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task + vintage + focused fresh-writer controls | clean review in queue | — |
 | 3 | QST19 | yes: no open dependency | yes | release + `make check-project-contract-vintage` + `sync_ci_gate_jobs.py --check` + hosted run record | clean review in queue | — |
 | 4 | QST87 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task + vintage + focused reader/gate fixtures | clean review in queue | — |
