@@ -180,7 +180,7 @@ def _judge_sides(
     sides: tuple[SealedTreeSide, SealedTreeSide],
     ignored: tuple[str, ...],
     preserved_entry: tuple[str, str] | None,
-    root_wheel_paths: Mapping[str, Path | tuple[Path, ...]],
+    root_wheel_paths: Mapping[str, Mapping[str, Path | tuple[Path, ...]]],
     read_blob: Callable[[str], bytes | None],
     project_path: Path,
     pyproject_path: str,
@@ -252,7 +252,10 @@ def prove_sealed_installation(
     worktree_side_provider: Callable[[], SealedTreeSide],
     staged_side_provider: Callable[[], SealedTreeSide],
     install_evidence_provider: Callable[
-        [], tuple[tuple[str, str] | None, Mapping[str, Path | tuple[Path, ...]]]
+        [],
+        tuple[
+            tuple[str, str] | None, Mapping[str, Mapping[str, Path | tuple[Path, ...]]]
+        ],
     ],
     ignored_paths_provider: Callable[[], Iterable[str]],
     read_blob: Callable[[str], bytes | None],

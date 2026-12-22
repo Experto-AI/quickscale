@@ -195,8 +195,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| QST82 | Establish journal-independent installed proof | 1 | — | Required |
-| QST83 | Establish declaration compatibility and marker identity | 4 | QST82 | Required |
+| QST83 | Establish declaration compatibility and marker identity | 4 | — | Required |
 | QST84 | Implement installed-module evidence | 4 | QST83 | Required |
 | QST85 | Unify installed-module applicability | 4 | QST84 | Required |
 | QST86 | Implement verified package-call evidence | 4 | QST85 | Required |
@@ -235,7 +234,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST107 | Compact Apply context owner | 3 | — | Required |
 | QST111 | Bound Orgs publication marker complexity | 2 | QST110, QST94 | Required |
 | QST108 | Compact contract vintage owners | 1 | QST85, QST81, QST107, QST100, QST66 | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST112, QST113, QST82, QST83, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST107, QST108, QST109, QST110, QST111 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST112, QST113, QST83, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST107, QST108, QST109, QST110, QST111 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -250,26 +249,26 @@ Run shared validation on the merged baseline.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | QST82 → QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST114 → QST115 → QST66 → QST108 → QST71 | QST72 |
+| 1 | — | QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST114 → QST115 → QST66 → QST108 → QST71 | QST72 |
 | 2 | — | QST47 → QST97 → QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 | QST74 |
 | 3 | — | QST107 → QST81 → QST60 → QST112 → QST113 → QST67 | QST73 |
 | 4 | — | QST83 → QST84 → QST85 → QST86 → QST87 → QST88 → QST64 → QST19 → QST76 → QST98 → QST99 | QST29 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► QST82 → QST65 … QST71 ► QST72
+Track 1: — ► QST65 → QST93 … QST71 ► QST72
 Track 2: — ► QST47 → QST97 … QST111 ► QST74
 Track 3: — ► QST107 → QST81 … QST67 ► QST73
 Track 4: — ► QST83 → QST84 … QST99 ► QST29
-Next ready work: none ready
+Next ready work: QST83 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST82 | in progress in `quickscale-wt-track1` (5 commits ahead) | yes: resume note `20fac9e0883011403a21ce32967dc94d3bdee26e` | task + vintage + focused fixtures + sealed Forms/journal-removal controls | after a clean review of `588a16924dd95d2e5f51b4ec5a3ca533df9e929f..HEAD`, serialized queue | — |
+| 1 | QST65 | in progress in `quickscale-wt-track1` (dirty tree) | no: QST64, QST75, QST81 | task + vintage + migrated update and rollback probes | clean review in queue | QST64, QST75, QST81 |
 | 2 | QST47 | no: QST64, QST81 | no: parked checkpoint `archive/QST47-settings`, deferred until QST64 lands (see QST47 body) | task + `make check-module-conventions` + Blog/Billing settings tests | clean review in queue | QST64, QST81 |
 | 3 | QST107 | in progress in `quickscale-wt-track3` (dirty tree) | yes | task + Apply recovery suite + `make quality` | clean review in queue | — |
-| 4 | QST83 | no: QST82 | — | task + vintage + focused reader/gate fixtures | clean review in queue | QST82 |
+| 4 | QST83 | yes: no open dependency | — | task + vintage + focused reader/gate fixtures | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track until its commits are preserved on an archive branch and the track
@@ -280,8 +279,7 @@ prerequisite changes before resuming it.
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| QST82 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 1 | — | B |
-| QST83 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | QST82 | D |
+| QST83 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | — | D |
 | QST84 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | QST83 | E |
 | QST85 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | QST84 | F |
 | QST86 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | QST85 | G |
@@ -320,7 +318,7 @@ prerequisite changes before resuming it.
 | QST107 | confirmed baseline quality gate | 2-full | 3 | — | C |
 | QST111 | confirmed baseline quality gate | 2-full | 2 | QST110, QST94 | AA |
 | QST108 | confirmed baseline quality gate | 2-full | 1 | QST85, QST81, QST107, QST100, QST66 | AD |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST112, QST113, QST82, QST83, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST107, QST108, QST109, QST110, QST111 | AE |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST112, QST113, QST83, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST107, QST108, QST109, QST110, QST111 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
@@ -437,19 +435,7 @@ policy. The default threat model in Rules applies throughout.
   **Gate** Release + roadmap controls, module seals and installed candidate checks.
   why → v0.91 release decision and validation policy
 
-- [ ] **QST82 — Establish journal-independent installed proof. Tier 2-full, Track 1.**
-  Before publication. **Scope** Implement the Step 0 prerequisite in the [reviewed design](../planning/structured-evidence.md), rechecking A1–A8 with the merged QST63 interface.
-  **Files** `quickscale_cli/src/quickscale_cli/commands/_module_update_seal.py`, `quickscale_cli/src/quickscale_cli/commands/_module_update_finalize.py`, `quickscale_core/src/quickscale_core/contracts/adoption_verification.py`, `quickscale_cli/tests/commands/test_module_update_ownership.py`
-  **Acceptance** Expose a core-owned proof callable by CLI without a core-to-CLI import. Persist or derive receipt from ModuleState version/commit/branch; use closed enumerated managed exceptions shared by writers and readers. Prove complete installed content on a clean committed project after journal removal without writes, accept LF and CRLF, reject stale/edited and genuinely older seals, preserve manual host actions and record the existing acknowledgement class and supported operator recovery.
-  **Dependencies** Independent.
-  **Sizing** Remaining criteria fit one Tier 2-full dispatch after triage (same proof seams and focused suites; no split — slices would share discovery and the whole-delta review). Apply the discovery and slice-size rules.
-  **Gate** Task + vintage + focused reader/gate fixtures + sealed Forms update and journal-removal controls.
-  **Progress** Checkpoint `20fac9e0883011403a21ce32967dc94d3bdee26e` on `wt-track1`, not merged, green: focused sealed/ownership suites pass (147 passed); full gate's sole known failure remains the pre-existing blog witness, identical on `v91`. The authorized cycle, its auto-continued cycle, and the following dispatch's two cycles all ended without a clean review round; resumption awaits user triage of the identity-continuity criterion below. The last local fix for it is in the checkpoint and was not independently reviewed.
-  **Closure criteria** (1) Root-wheel evidence: bind reuse evidence per distribution to the current uninterrupted occurrence's introduction on the selected installation lineage, decided at its origin across every merge boundary (in-segment, receipt-switching, nested) and continuing on the actual supplying parent across a verified same-identity state gap with installation-identity continuity — a genuine writer reuse merged unchanged from a branch sharing the receipt must prove, while pairing a module pin from one branch with a root selection from another (in either merge direction), a selection arriving by a later unrelated edit, a selection retired before introduction, a pin conjured or restored by a merge no parent supplies, evidence from a superseded occurrence separated by an intervening different pin, and evidence from a different installation identity inside a state absence must refuse, and unrelated pin or LF/CRLF-only changes must neither grant nor discard genuine evidence. (2) Writer reconstruction: apply the writer's whole-file final-newline reconstruction only when a permitted pin value actually changes — a newline-only edit after a trailing seal comment diverges — with writer and reader sharing one complete rewrite and real writer output tested for LF and CRLF inputs.
-  **User triage (2026-12-22)** Keep both closure criteria for one further cycle: (d1) recover genuine merged writer reuse while rejecting cross-branch root/module pairing in either direction; (d2) gate final-newline reconstruction on an actual permitted pin change and share one complete writer/reader rewrite tested on real writer output (LF and CRLF). No split or drop.
-  **User triage (2026-12-22, salvage)** (d1) Keep installation-identity continuity across a verified state absence in criterion (1): the checkpoint's local fix resumes for independent review in the next cycle; no scope change, no split.
-  **Resume** Read `git log -1 20fac9e0883011403a21ce32967dc94d3bdee26e` first. The next delivery reviews `588a16924dd95d2e5f51b4ec5a3ca533df9e929f..HEAD` as one delta, checkpoint included.
-  why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · guard 90, 94
+- [x] **QST82 — Establish journal-independent installed proof. Tier 2-full, Track 1.**
 
 - [ ] **QST93 — Issue Social and Notifications successors. Tier 2-full, Track 1.**
   Before publication. **Scope** Apply the Forms proof to Social and Notifications module-only orders 230, 231, 235 and 236; verify applicability and preserve any already delivered successor.
@@ -804,7 +790,7 @@ policy. The default threat model in Rules applies throughout.
   Before publication. **Scope** Implement the additive declaration schema and split-loader compatibility boundary in the [reviewed design](../planning/structured-evidence.md). Keep all new evidence kinds inactive.
   **Files** `quickscale_core/src/quickscale_core/manifest/schema.py`, `quickscale_core/src/quickscale_core/manifest/loader_sections.py`, `quickscale_core/src/quickscale_core/manifest/_loader_contract_checks.py`, `quickscale_core/src/quickscale_core/manifest/loader_contract_steps.py`, `quickscale_core/src/quickscale_core/data/project_contract.yml`, `docs/technical/decisions-upgrades.md`
   **Acceptance** Fixed grandfathered set and introduction marker are validated at assembly; unmarked new IDs and zero/multiple modes refuse, historical IDs and aliases retain exact readings. Marker becomes immutable semantic identity at final activation; index header and ownership decisions reflect the additive schema.
-  **Dependencies** QST82.
+  **Dependencies** Independent.
   **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
   **Gate** Task + vintage + focused reader/gate fixtures.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · guard 90, 94

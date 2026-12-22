@@ -212,7 +212,7 @@ def _prove_sealed_installation_live(
         )
 
     def _install_evidence() -> tuple[
-        tuple[str, str] | None, dict[str, tuple[Path, ...]]
+        tuple[str, str] | None, dict[str, dict[str, tuple[Path, ...]]]
     ]:
         installed_entries = [
             entry

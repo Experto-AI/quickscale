@@ -5,7 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from quickscale_core.contracts._adoption_sealed import compare_sealed_module_trees
+from quickscale_core.contracts._adoption_sealed import (
+    compare_sealed_module_trees,
+    toml_literal,
+)
 from quickscale_core.contracts._adoption_sealed_installation import (
     SealedInstallationProof,
     SealedSealUnreadableError,
@@ -48,7 +51,7 @@ def _prove(
     seal_provider: Callable[[], Mapping[str, tuple[str, str]]] | None = None,
     receipt_version: str | None = "0.91.0",
     receipt_branch: str | None = _BRANCH,
-    root_wheel_paths: Mapping[str, Path] | None = None,
+    root_wheel_paths: Mapping[str, Mapping[str, Path]] | None = None,
     blobs: Mapping[str, bytes] | None = None,
     minimum_version: str | None = None,
 ) -> SealedInstallationProof:
@@ -388,7 +391,7 @@ def _wheel_project(
     *,
     wheel_name: str,
     root_wheel_name: str,
-) -> tuple[Path, dict[str, Path], dict[str, bytes]]:
+) -> tuple[Path, dict[str, dict[str, Path]], dict[str, bytes]]:
     """Build a root-reused wheel pin image for one distribution pairing."""
     wheel_dir = tmp_path / ".quickscale" / "wheels"
     wheel_dir.mkdir(parents=True)
@@ -405,7 +408,12 @@ def _wheel_project(
     entries["pyproject.toml"] = ("100644", "installed-wheel-pyproject")
     blobs = dict(_BLOBS)
     blobs["installed-wheel-pyproject"] = installed_pyproject.encode()
-    return candidate, {"quickscale-core": root_wheel.resolve()}, blobs
+    wheel_value = {"path": f"../../.quickscale/wheels/{wheel_name}"}
+    return (
+        candidate,
+        {"quickscale-core": {toml_literal(wheel_value): root_wheel.resolve()}},
+        blobs,
+    )
 
 
 def test_core_proof_rejects_other_distribution_root_wheel(

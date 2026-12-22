@@ -24,6 +24,7 @@ import quickscale_core.utils.git_tags as _git_tags
 
 import quickscale_cli.commands._module_update_index as _module_update_index
 import quickscale_cli.commands._module_update_lineage as _module_update_lineage
+import quickscale_cli.commands._module_update_lineage_state as _lineage_state
 import quickscale_cli.commands._module_update_ownership as _module_update_ownership
 
 
@@ -272,7 +273,7 @@ def _install_lineage_evidence(
     receipt_commit_sha: str,
     receipt_branch: str | None,
     installed_entries: Iterable[tuple[str, str]] = (),
-) -> tuple[tuple[str, str] | None, dict[str, tuple[Path, ...]]]:
+) -> tuple[tuple[str, str] | None, dict[str, dict[str, tuple[Path, ...]]]]:
     """Return (preserved entry, lineage root wheels) for the receipt.
 
     The installation commit is the introduction commit of the current
@@ -280,9 +281,15 @@ def _install_lineage_evidence(
     a same-version reseal records a new commit, and matching the
     version alone would bind preservation to the superseded seal's
     image.  The walk stops at the first older commit recording a
-    removal, a readably absent state, or a different receipt, so a
-    previous installation of the same release cannot authorize the
-    current one's pins.  Later same-receipt state commits cannot
+    removal or a different receipt.  A readable absence is
+    transparent only when the entry restored after it carries the
+    same installation identity, continuing to the original
+    introduction; when identity changes across the gap, the
+    post-gap commit is the introduction only when its identity
+    is new below the gap, so a previous installation of the same
+    release cannot authorize the current one's pins and a
+    restoration of its state earns no preservation.  Later
+    same-receipt state commits cannot
     retroactively authorize a pin edit, because the introduction
     commit still carries the image the current installation itself
     committed; a merge importing the receipt from another branch
@@ -314,7 +321,7 @@ def _install_lineage_evidence(
     )
     if introduction is None:
         return None, {}
-    preserved = _module_update_lineage._tree_entry_at(
+    preserved = _lineage_state._tree_entry_at(
         project_path, introduction, prefix, pyproject_rel
     )
     root_wheels = _module_update_lineage._lineage_root_wheels(

@@ -150,7 +150,7 @@ def _wheel_pin_accepted(
     receipt_version: str,
     project_path: Path,
     install_prefix: str,
-    root_wheel_path: Path | tuple[Path, ...] | None,
+    root_wheel_path: Mapping[str, Path | tuple[Path, ...]] | None,
 ) -> bool:
     """Return whether *value* is an enumerated wheel pin for *distribution*.
 
@@ -158,8 +158,10 @@ def _wheel_pin_accepted(
     directory (the module install prefix), so the reader resolves it from
     there and requires the wheel inside the project.  The wheel either
     is the receipt version's own wheel or is the exact wheel the
-    project root pin already selects, which is the writer's reuse
-    path for a committed project wheel pin.
+    project root pin already selects for this exact pin value, which
+    is the writer's reuse path for a committed project wheel pin:
+    root-wheel evidence is keyed by the pin value it was derived
+    for, so another installed value's evidence never excuses it.
     """
     if not isinstance(value, dict) or set(value) != {"path"}:
         return False
@@ -175,10 +177,13 @@ def _wheel_pin_accepted(
         return False
     if not wheel_matches_distribution(candidate.name, distribution):
         return False
+    root_wheel_value = (
+        root_wheel_path.get(toml_literal(value)) if root_wheel_path else None
+    )
     root_wheels = (
-        (root_wheel_path,)
-        if isinstance(root_wheel_path, Path)
-        else (root_wheel_path or ())
+        (root_wheel_value,)
+        if isinstance(root_wheel_value, Path)
+        else (root_wheel_value or ())
     )
     if any(candidate == root.resolve() for root in root_wheels):
         return True
@@ -196,7 +201,7 @@ def _lockstep_value_accepted(
     receipt_version: str,
     project_path: Path,
     install_prefix: str,
-    root_wheel_path: Path | tuple[Path, ...] | None,
+    root_wheel_path: Mapping[str, Path | tuple[Path, ...]] | None,
 ) -> bool:
     """Return whether one differing lockstep entry is an enumerated form."""
     if not (isinstance(seal_value, dict) and "path" in seal_value):
@@ -336,7 +341,7 @@ def _sealed_pyproject_exception_accepted(
     receipt_version: str,
     project_path: Path,
     install_prefix: str,
-    root_wheel_paths: Mapping[str, Path | tuple[Path, ...]],
+    root_wheel_paths: Mapping[str, Mapping[str, Path | tuple[Path, ...]]],
     restrict_values: bool = True,
 ) -> bool:
     """Return whether the installed pin image is an enumerated exception.
@@ -474,7 +479,7 @@ def _pyproject_path_excused(
     read_blob: Callable[[str], bytes | None],
     project_path: Path,
     install_prefix: str,
-    root_wheel_paths: Mapping[str, Path | tuple[Path, ...]],
+    root_wheel_paths: Mapping[str, Mapping[str, Path | tuple[Path, ...]]],
 ) -> bool | None:
     """Return whether the pyproject divergence is an enumerated pin form.
 
@@ -538,7 +543,7 @@ def compare_sealed_module_trees(
     project_path: Path,
     minimum_version: str | None = None,
     preserved_entry: tuple[str, str] | None = None,
-    root_wheel_paths: Mapping[str, Path | tuple[Path, ...]] | None = None,
+    root_wheel_paths: Mapping[str, Mapping[str, Path | tuple[Path, ...]]] | None = None,
     pyproject_path: str = "pyproject.toml",
     install_prefix: str | None = None,
 ) -> SealedModuleProof:
@@ -547,14 +552,18 @@ def compare_sealed_module_trees(
     The receipt is the ``ModuleState`` version the caller derived the
     seal from; no journal or token participates.  *preserved_entry* is
     the ``pyproject.toml`` (mode, blob) entry from the receipt's
-    installation commit and *root_wheel_paths* the resolved wheel the
-    committed project root pin selects; both are journal-independent
+    installation commit and *root_wheel_paths* maps each lockstep
+    distribution to the resolved wheels the committed project root
+    pin selects for each installed pin value, keyed by
+    ``toml_literal`` of that value; both are journal-independent
     historical evidence the caller derives, and only an installed pin
     matching the receipt pin, that exact preserved image, or that
-    root wheel is excused.  Entries are
+    root wheel for its own value is excused.  Entries are
     ``{path: (mode, blob)}`` module-relative tree maps (Git objects, so
-    LF and CRLF worktrees hash alike through the caller's tree reader
-    under Git text normalization)
+    LF and CRLF worktree text entries compare alike through the
+    comparator's line-ending normalization, with or without Git text
+    normalization; without normalization blob hashes can differ and
+    are normalized on read)
     and *read_blob* returns one blob's bytes or ``None`` when unreadable.
     Entries with the same mode whose text blobs differ only in CRLF
     versus LF line endings compare equal, with or without project Git

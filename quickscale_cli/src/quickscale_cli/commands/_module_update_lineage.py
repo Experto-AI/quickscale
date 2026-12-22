@@ -10,161 +10,28 @@ from recorded Git history, without writing to the project.
 from __future__ import annotations
 
 import subprocess
-import tomllib
 
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-import yaml
 
 from quickscale_core.contracts._adoption_sealed import toml_literal
-from quickscale_core.generator.runtime_pins import LOCKSTEP_DISTRIBUTIONS
+from quickscale_cli.commands._module_update_lineage_state import (
+    _installation_identity,
+    _lineage_rows,
+    _pin_values_at,
+    _pin_values_of,
+    _receipt_entry_matches,
+    _receipt_matches_at,
+    _recorded_entry_below_absence,
+    _root_wheel_paths,
+    _segment_pyproject_commits,
+    _identity_seen_below,
+    _state_entry_at,
+)
 
-import quickscale_cli.commands._module_update_index as _module_update_index
 import quickscale_cli.commands._module_update_ownership as _module_update_ownership
-
-
-def _lockstep_dependencies(document: object) -> dict[str, object]:
-    """Return one pyproject document's poetry dependencies, or ``{}``."""
-    if not isinstance(document, dict):
-        return {}
-    tool = document.get("tool")
-    poetry = tool.get("poetry") if isinstance(tool, dict) else None
-    dependencies = poetry.get("dependencies") if isinstance(poetry, dict) else None
-    return dependencies if isinstance(dependencies, dict) else {}
-
-
-def _root_wheel_paths(
-    document_bytes: bytes | None, project_path: Path
-) -> dict[str, Path]:
-    """Return resolved root-pinned wheel paths from one root pyproject."""
-    if document_bytes is None:
-        return {}
-    try:
-        dependencies = _lockstep_dependencies(
-            tomllib.loads(document_bytes.decode("utf-8"))
-        )
-    except UnicodeDecodeError, tomllib.TOMLDecodeError:
-        return {}
-    wheels: dict[str, Path] = {}
-    for distribution in LOCKSTEP_DISTRIBUTIONS:
-        value = dependencies.get(distribution)
-        if isinstance(value, dict) and isinstance(value.get("path"), str):
-            wheels[distribution] = (project_path / value["path"]).resolve()
-    return wheels
-
-
-def _tree_entry_at(
-    project_path: Path, commit: str, prefix: str, pyproject_rel: str
-) -> tuple[str, str] | None:
-    """Return the (mode, blob) entry at *prefix/pyproject_rel* in *commit*.
-
-    A readably absent or non-tree module subtree yields ``None`` (no
-    preserved evidence); a subtree object Git cannot read raises
-    ``OSError`` so the proof classifies the history local-unreadable
-    instead of treating the preserved pin as a proved edit.
-    """
-    status, tree = _module_update_index._tree_entry_status(project_path, commit, prefix)
-    if status == "unreadable":
-        raise OSError(
-            f"cannot read recorded module tree at {commit} for the seal receipt"
-        )
-    if status != "present" or tree is None:
-        return None
-    return _module_update_index._tree_entry_map(project_path, tree).get(pyproject_rel)
-
-
-def _state_entry_at(project_path: Path, sha: str, module: str) -> dict[str, Any] | None:
-    """Return *sha*'s recorded ``ModuleState`` entry for *module*, if any.
-
-    A commit with no recorded state (or no entry for *module*) yields
-    ``None``.  A recorded state that cannot be listed or read raises
-    ``OSError`` so the proof classifies the history local-unreadable
-    instead of crossing the gap.
-    """
-    listing = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        [  # noqa: S607 - PATH-resolved executable by design
-            "git",
-            "ls-tree",
-            "-z",
-            sha,
-            "--",
-            ".quickscale/state.yml",
-        ],
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if listing.returncode != 0:
-        raise OSError(
-            f"cannot read recorded state at {sha} for the seal receipt: "
-            f"{listing.stderr.strip()}"
-        )
-    if not listing.stdout.strip("\0"):
-        return None
-    state_bytes = _module_update_ownership._commit_path_bytes(
-        project_path, sha, ".quickscale/state.yml"
-    )
-    if state_bytes is None:
-        raise OSError(f"cannot read recorded state at {sha} for the seal receipt")
-    try:
-        document = yaml.safe_load(state_bytes.decode("utf-8"))
-    except (UnicodeDecodeError, yaml.YAMLError) as error:
-        raise OSError(
-            f"cannot parse recorded state at {sha} for the seal receipt: {error}"
-        ) from error
-    modules = document.get("modules") if isinstance(document, dict) else None
-    entry = modules.get(module) if isinstance(modules, dict) else None
-    return entry if isinstance(entry, dict) else None
-
-
-def _receipt_entry_matches(
-    entry: dict[str, Any] | None,
-    receipt_version: str,
-    receipt_commit_sha: str,
-    receipt_branch: str | None,
-) -> bool:
-    """Return whether one recorded state entry carries the full receipt."""
-    if entry is None:
-        return False
-    if entry.get("version") != receipt_version:
-        return False
-    if entry.get("commit_sha") != receipt_commit_sha:
-        return False
-    return receipt_branch is None or entry.get("branch") == receipt_branch
-
-
-def _receipt_matches_at(
-    project_path: Path,
-    sha: str,
-    module: str,
-    receipt_version: str,
-    receipt_commit_sha: str,
-    receipt_branch: str | None,
-) -> bool:
-    """Return whether *sha* records the full receipt in its state entry."""
-    return _receipt_entry_matches(
-        _state_entry_at(project_path, sha, module),
-        receipt_version,
-        receipt_commit_sha,
-        receipt_branch,
-    )
-
-
-def _installation_identity(entry: dict[str, Any] | None) -> dict[str, Any]:
-    """Return the installation-identity fields of one recorded state entry.
-
-    Identity is every recorded field except the mutable ``options``:
-    the receipt fields plus the installation timestamps and prefix.
-    The pin under proof is never part of selection, so a merge whose
-    record hybridizes one branch's identity with another branch's
-    options and pin still binds to the identity's installation.
-    """
-    if entry is None:
-        return {}
-    return {key: value for key, value in entry.items() if key != "options"}
 
 
 def _receipt_introduction_commit(
@@ -179,15 +46,20 @@ def _receipt_introduction_commit(
 
     The walk follows the first-parent state history from *start* to the
     oldest commit recording the full receipt, stopping at the first
-    older commit recording a removal, a readably absent state, or a
-    different receipt; a state entry Git cannot read raises
+    older commit recording a removal or a different receipt; a
+    temporary readable absence is crossed transparently only on
+    matching identity (below) and is a boundary otherwise; a state
+    entry Git cannot read raises
     ``OSError`` instead.  A temporary readable absence is transparent
     when the entry restored after it has the same installation
     identity as the entry before it (the walk continues to the
     original introduction), and a boundary when the identity
-    changes, so a state-only restoration of the same receipt never
-    earns fresh preservation for the module image it happens to
-    carry.  A merge commit is never itself the
+    changes: the post-gap commit is the introduction only when its
+    identity is new below the gap (a fresh installation), so a
+    restoration of a previous installation's state never earns
+    fresh preservation for the module image it happens to carry.
+    A merge
+    commit is never itself the
     introduction when a parent already carries the receipt: the walk
     descends the carrying parent whose installation identity (see
     ``_installation_identity``) equals the merge record's identity,
@@ -198,8 +70,11 @@ def _receipt_introduction_commit(
     options or pin came from the other branch.  A merge whose no
     parent carries the receipt, or whose identity no carrying parent
     matches, conjured its record in resolution and yields no
-    introduction.  Identity-tied carrying parents share one
-    installation identity and bind to the first such parent.
+    introduction, unless a parent sits inside a temporary absence:
+    the walk restarts there and only the first recorded entry below
+    the gap, carrying the merge's identity, resumes it.  Identity-tied
+    carrying parents share one installation identity and bind to the
+    first such parent.
 
     Segments are ``(segment start, excluded stop)`` first-parent
     chains: each restart at a selected parent closes the segment
@@ -209,6 +84,7 @@ def _receipt_introduction_commit(
     """
     current = start
     segments: list[tuple[str, str | None]] = []
+    expected_identity: dict[str, Any] | None = None
     while True:
         segment_start = current
         result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
@@ -249,17 +125,25 @@ def _receipt_introduction_commit(
                     receipt_branch,
                 )
             ]
-            if not carrying:
-                return None
             pool = [
                 parent
                 for parent in carrying
                 if _installation_identity(_state_entry_at(project_path, parent, module))
                 == _installation_identity(entry)
             ]
-            if not pool:
-                return None
-            return pool[0]
+            if pool:
+                return pool[0]
+            merge_identity = _installation_identity(entry)
+            for parent in parents:
+                if _state_entry_at(project_path, parent, module) is not None:
+                    continue
+                below = _recorded_entry_below_absence(project_path, parent, module)
+                if (
+                    below is not None
+                    and _installation_identity(below[1]) == merge_identity
+                ):
+                    return parent
+            return None
 
         candidate: str | None = None
         candidate_parents: tuple[str, ...] = ()
@@ -267,7 +151,9 @@ def _receipt_introduction_commit(
         candidate_entry: dict[str, Any] | None = None
         restart_from: str | None = None
         restart_merge: str | None = None
+        restart_identity: dict[str, Any] | None = None
         absence_pending = False
+        identity_boundary = False
         for line in result.stdout.splitlines():
             fields = line.split()
             if not fields:
@@ -280,15 +166,24 @@ def _receipt_introduction_commit(
                 # changes across it.  Restoring the identical entry
                 # after a temporary absence is transparent: the walk
                 # continues to the original introduction instead of
-                # blessing the restoration commit's module image.
-                if candidate is None:
+                # blessing the restoration commit's module image.  A
+                # segment restarted inside an absence (an absent
+                # supplying parent) skips to its first recorded entry,
+                # which must carry the restarting merge's identity.
+                if candidate is None and expected_identity is None:
                     break
                 absence_pending = True
                 continue
-            if absence_pending and _installation_identity(
-                entry
-            ) != _installation_identity(candidate_entry):
-                break
+            if absence_pending:
+                if candidate is None:
+                    if _installation_identity(entry) != expected_identity:
+                        return None, segments
+                    expected_identity = None
+                elif _installation_identity(entry) != _installation_identity(
+                    candidate_entry
+                ):
+                    identity_boundary = True
+                    break
             absence_pending = False
             if not _receipt_entry_matches(
                 entry, receipt_version, receipt_commit_sha, receipt_branch
@@ -303,6 +198,7 @@ def _receipt_introduction_commit(
                 if selected != parents[0]:
                     restart_from = selected
                     restart_merge = sha
+                    restart_identity = _installation_identity(entry)
                     break
             candidate = sha
             candidate_parents = parents
@@ -311,79 +207,26 @@ def _receipt_introduction_commit(
         if restart_from is not None:
             segments.append((segment_start, restart_merge))
             current = restart_from
+            expected_identity = restart_identity
             continue
         if candidate is None:
             return None, segments
         if len(candidate_parents) <= 1:
+            if identity_boundary and _identity_seen_below(
+                project_path,
+                candidate,
+                module,
+                _installation_identity(candidate_entry),
+            ):
+                return None, segments
             segments.append((segment_start, None))
             return candidate, segments
         # The oldest matching commit is a merge whose first parent
         # carries the receipt: descend the selected lineage for the
         # true introduction instead of blessing the merge commit.
         segments.append((segment_start, candidate))
+        expected_identity = _installation_identity(candidate_entry)
         current = candidate_selected or candidate_parents[0]
-
-
-def _segment_pyproject_commits(
-    project_path: Path,
-    start: str,
-    stop: str | None,
-    introduction: str,
-    pyproject_path: str,
-) -> list[tuple[str, ...]]:
-    """Return one lineage segment's pyproject-touching commits, newest first.
-
-    The range is explicit per segment (``stop..start`` for a segment
-    above a restart merge, ``introduction^..start`` for the final
-    segment) so a boundary commit that never touched the pyproject
-    still bounds the scan, and commits from the unselected
-    first-parent side below a restart merge never enter it.
-    """
-    if stop is not None:
-        range_spec = f"{stop}..{start}"
-    else:
-        parents = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-            [  # noqa: S607 - PATH-resolved executable by design
-                "git",
-                "rev-list",
-                "--parents",
-                "-1",
-                introduction,
-            ],
-            cwd=project_path,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if parents.returncode != 0:
-            raise OSError(
-                "cannot read root pin history for the seal receipt: "
-                f"{parents.stderr.strip()}"
-            )
-        range_spec = (
-            f"{introduction}^..{start}" if len(parents.stdout.split()) > 1 else start
-        )
-    result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        [  # noqa: S607 - PATH-resolved executable by design
-            "git",
-            "log",
-            "--first-parent",
-            "--format=%H %P",
-            range_spec,
-            "--",
-            pyproject_path,
-        ],
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if result.returncode != 0:
-        raise OSError(
-            "cannot read root pin history for the seal receipt: "
-            f"{result.stderr.strip()}"
-        )
-    return [tuple(line.split()) for line in result.stdout.splitlines() if line.strip()]
 
 
 def _root_wheels_at(project_path: Path, sha: str) -> dict[str, Path]:
@@ -428,95 +271,6 @@ def _root_wheels_at(project_path: Path, sha: str) -> dict[str, Path]:
 _PIN_MISSING: Any = object()
 
 
-def _pin_values_of(blob: bytes) -> dict[str, Any]:
-    """Return one module pyproject blob's lockstep pin values by distribution.
-
-    Only the lockstep distributions' parsed values are provenance:
-    an unrelated pin rewrite or an LF/CRLF-only conversion changes
-    the blob without changing another distribution's value, so
-    value identity — never whole-blob identity — decides which
-    commit introduced a pin.  An unreadable or non-TOML blob
-    carries no pins.
-    """
-    try:
-        document = tomllib.loads(blob.decode("utf-8"))
-    except UnicodeDecodeError, tomllib.TOMLDecodeError:
-        return {}
-    dependencies = _lockstep_dependencies(document)
-    return {
-        distribution: dependencies[distribution]
-        for distribution in LOCKSTEP_DISTRIBUTIONS
-        if distribution in dependencies
-    }
-
-
-def _pin_values_at(
-    project_path: Path,
-    sha: str,
-    prefix: str,
-    pyproject_rel: str,
-    cache: dict[str, dict[str, Any]],
-) -> dict[str, Any]:
-    """Return *sha*'s lockstep pin values, cached per commit.
-
-    A readably absent module pyproject carries no pins; a recorded
-    blob Git cannot read raises ``OSError`` so the proof classifies
-    the history local-unreadable.
-    """
-    if sha not in cache:
-        entry = _tree_entry_at(project_path, sha, prefix, pyproject_rel)
-        if entry is None:
-            cache[sha] = {}
-        else:
-            blob = _module_update_ownership._blob_bytes(project_path, entry[1])
-            if blob is None:
-                raise OSError(
-                    f"cannot read recorded module pyproject at {sha} "
-                    "for the seal receipt"
-                )
-            cache[sha] = _pin_values_of(blob)
-    return cache[sha]
-
-
-def _lineage_rows(
-    project_path: Path,
-    segments: list[tuple[str, str | None]],
-    introduction: str,
-    prefix: str,
-    pyproject_rel: str,
-) -> list[tuple[str, ...]]:
-    """Return the unified pin walk for *segments*, boundaries retained.
-
-    Each segment contributes its first-parent pyproject commits;
-    the merge closing a segment (a receipt-switching stop the
-    segment range excludes) is retained between segments with its
-    parents, so the walk evaluates every boundary merge instead
-    of skipping into a provisional carrier on either side of it.
-    """
-    lineage: list[tuple[str, ...]] = []
-    for start, stop in segments:
-        lineage.extend(
-            _segment_pyproject_commits(
-                project_path, start, stop, introduction, f"{prefix}/{pyproject_rel}"
-            )
-        )
-        if stop is not None:
-            parents = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-                ["git", "rev-list", "--parents", "-1", stop],  # noqa: S607
-                cwd=project_path,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if parents.returncode != 0:
-                raise OSError(
-                    "cannot read segment boundary parents for the seal receipt: "
-                    f"{parents.stderr.strip()}"
-                )
-            lineage.append(tuple(parents.stdout.split()))
-    return lineage
-
-
 def _identity_supplying_parent(
     project_path: Path,
     merge_sha: str,
@@ -536,9 +290,14 @@ def _identity_supplying_parent(
     (every recorded field except ``options``) selects among them,
     mirroring ``_receipt_introduction_commit``'s selected-parent
     rule; a merge whose identity no supplying parent carries
-    conjured its pin in resolution and selects none.  A merge with
-    no recorded entry selects the first supplying parent in parent
-    order.
+    conjured its pin in resolution and selects none, unless a
+    supplying parent's state is temporarily absent: an absent
+    supplier is selected only when the first recorded entry
+    below its gap carries the merge identity, mirroring
+    ``_selected_parent``, and the descent verifies the candidate
+    identity again before its evidence can supply provenance.  A
+    merge with no recorded entry selects the first supplying
+    parent in parent order.
     """
     supplying = [
         parent
@@ -554,14 +313,70 @@ def _identity_supplying_parent(
     if merge_entry is None:
         return supplying[0]
     merge_identity = _installation_identity(merge_entry)
+    absent_suppliers: list[str] = []
     for parent in supplying:
         parent_entry = _state_entry_at(project_path, parent, module)
-        if (
-            parent_entry is not None
-            and _installation_identity(parent_entry) == merge_identity
-        ):
+        if parent_entry is None:
+            absent_suppliers.append(parent)
+            continue
+        if _installation_identity(parent_entry) == merge_identity:
+            return parent
+    for parent in absent_suppliers:
+        below = _recorded_entry_below_absence(project_path, parent, module)
+        if below is not None and _installation_identity(below[1]) == merge_identity:
             return parent
     return None
+
+
+def _resume_supplying_lineage(
+    project_path: Path,
+    parent: str,
+    module: str,
+    receipt_version: str,
+    receipt_commit_sha: str,
+    receipt_branch: str | None,
+    prefix: str,
+    pyproject_rel: str,
+    selected_identity: dict[str, Any],
+) -> tuple[str, list[tuple[str, ...]]] | None:
+    """Return the supplier's lineage resumed below its state gap, or ``None``.
+
+    The first recorded entry below the supplying parent's leading
+    absence is the identity immediately before the gap: it must
+    equal the selected installation identity, or the gap is
+    unverified or another installation's and supplies nothing.
+    Receipt discovery resumes at that entry, so its segments —
+    receipt-switch boundaries included — stay the descent's
+    lineage, preceded by the gap region's own pyproject rows
+    between the resume point and the supplying parent.
+    """
+    below = _recorded_entry_below_absence(project_path, parent, module)
+    if below is None:
+        return None
+    resume_start, resume_entry = below
+    if (
+        not selected_identity
+        or _installation_identity(resume_entry) != selected_identity
+    ):
+        return None
+    introduction, segments = _receipt_introduction_commit(
+        project_path,
+        resume_start,
+        module,
+        receipt_version,
+        receipt_commit_sha,
+        receipt_branch,
+    )
+    if introduction is None:
+        return None
+    pyproject_path = f"{prefix}/{pyproject_rel}"
+    gap_rows = _segment_pyproject_commits(
+        project_path, parent, resume_start, introduction, pyproject_path
+    )
+    segment_rows = _lineage_rows(
+        project_path, segments, introduction, prefix, pyproject_rel
+    )
+    return introduction, [*gap_rows, *segment_rows]
 
 
 def _merge_pin_introduction(
@@ -597,11 +412,11 @@ def _merge_pin_introduction(
     module-file diff are preserved rather than flattened to a
     plain first-parent scan.  When receipt discovery from the
     supplying parent finds no introduction because that parent
-    sits inside a temporary state absence, the descent instead
-    walks the parent's own first-parent chain bounded by the
-    caller's introduction: provenance continues on the actual
-    supplying parent across the shared gap, and the candidate's
-    recorded receipt still decides eligibility.  Only a
+    sits inside a temporary state absence, the descent resumes
+    the parent's receipt-selected segments below the gap (see
+    ``_resume_supplying_lineage``): provenance continues on the
+    actual supplying parent across the shared gap, and the
+    candidate's recorded receipt still decides eligibility.  Only a
     candidate whose recorded state carries the full receipt
     counts, so a branch sharing the receipt supplies genuine
     writer-reuse evidence while a pin conjured in merge
@@ -634,12 +449,24 @@ def _merge_pin_introduction(
         receipt_commit_sha,
         receipt_branch,
     )
-    fallback = supplying_introduction is None
-    if fallback:
-        chain_introduction = introduction
-        chain_rows = _segment_pyproject_commits(
-            project_path, parent, None, introduction, f"{prefix}/{pyproject_rel}"
+    if supplying_introduction is None:
+        selected_identity = _installation_identity(
+            _state_entry_at(project_path, introduction, module)
         )
+        resumed = _resume_supplying_lineage(
+            project_path,
+            parent,
+            module,
+            receipt_version,
+            receipt_commit_sha,
+            receipt_branch,
+            prefix,
+            pyproject_rel,
+            selected_identity,
+        )
+        if resumed is None:
+            return "terminal", None
+        chain_introduction, chain_rows = resumed
     else:
         chain_introduction = supplying_introduction
         chain_rows = _lineage_rows(
@@ -705,20 +532,21 @@ def _merge_pin_introduction(
         receipt_branch,
     ):
         return "terminal", None
-    if fallback:
-        # Across an absence the receipt fields alone do not prove
-        # continuity: the candidate must carry the selected
-        # installation identity recorded at the caller's
-        # introduction, or another installation's evidence would
-        # prove this receipt.
-        selected_identity = _installation_identity(
-            _state_entry_at(project_path, introduction, module)
-        )
-        candidate_identity = _installation_identity(
-            _state_entry_at(project_path, candidate, module)
-        )
-        if not selected_identity or candidate_identity != selected_identity:
-            return "terminal", None
+    # The receipt fields alone do not prove continuity: the
+    # candidate must carry the selected installation identity
+    # recorded at the caller's introduction, on every path, or
+    # another installation's evidence would prove this receipt —
+    # whether the supplying parent's own receipt discovery
+    # succeeded (a distinct installation supplying across the
+    # caller's gap) or resumed below the supplying parent's gap.
+    selected_identity = _installation_identity(
+        _state_entry_at(project_path, introduction, module)
+    )
+    candidate_identity = _installation_identity(
+        _state_entry_at(project_path, candidate, module)
+    )
+    if not selected_identity or candidate_identity != selected_identity:
+        return "terminal", None
     cache[key] = ("supplied", candidate)
     return "supplied", candidate
 
@@ -734,8 +562,8 @@ def _lineage_root_wheels(
     receipt_version: str,
     receipt_commit_sha: str,
     receipt_branch: str | None,
-) -> dict[str, tuple[Path, ...]]:
-    """Return root wheels per distribution pin introduced on the lineage.
+) -> dict[str, dict[str, tuple[Path, ...]]]:
+    """Return root wheels per distribution and pin value introduced on the lineage.
 
     Provenance binds per distribution to the parsed pin value: for
     each installed lockstep pin value, its introduction commit is
@@ -743,7 +571,8 @@ def _lineage_root_wheels(
     that value on the selected installation lineage (the walk's
     first-parent segments, bounded by explicit ranges), and only
     that distribution's root wheel in the introduction commit's
-    tree supplies reuse evidence for it.  An unrelated pin rewrite or
+    tree supplies reuse evidence for it, keyed by that exact
+    value so another installed value's evidence never excuses it.  An unrelated pin rewrite or
     an LF/CRLF-only conversion therefore neither grants nor
     discards another pin's evidence.  A root selection arriving
     later — by merge, by an unrelated edit, or retired before the
@@ -774,7 +603,7 @@ def _lineage_root_wheels(
                 targets.append((distribution, value))
     values_cache: dict[str, dict[str, Any]] = {}
     merge_cache: dict[tuple[str, str, str], tuple[str, str | None]] = {}
-    found: dict[str, set[Path]] = {}
+    found: dict[str, dict[str, set[Path]]] = {}
     for distribution, value in targets:
         introduction_sha: str | None = None
         seen_occurrence = False
@@ -827,8 +656,13 @@ def _lineage_root_wheels(
             continue
         wheels = _root_wheels_at(project_path, introduction_sha)
         if distribution in wheels:
-            found.setdefault(distribution, set()).add(wheels[distribution])
+            found.setdefault(distribution, {}).setdefault(
+                toml_literal(value), set()
+            ).add(wheels[distribution])
     return {
-        distribution: tuple(sorted(paths, key=str))
-        for distribution, paths in found.items()
+        distribution: {
+            value_key: tuple(sorted(paths, key=str))
+            for value_key, paths in by_value.items()
+        }
+        for distribution, by_value in found.items()
     }
