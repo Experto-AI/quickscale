@@ -5,7 +5,7 @@
 # reports every red lane, as the hosted jobs do:
 #
 #   static    make ci's install and static stages (lint, typecheck, frontend
-#             lint, every registry gate, including the local-only vintage and
+#             lint, every registry gate, including the vintage and local-only
 #             quality gates), without PostgreSQL, so a provisioning failure
 #             cannot hide a lint failure.
 #   database  make ci's coverage and integration stages, under the restricted

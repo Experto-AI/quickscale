@@ -31,6 +31,7 @@ exact location and value. Line numbers are lookup anchors, not allowlist keys.
 - Keep the `sa142` image-contract value in `scripts/test_e2e.sh`, `scripts/test_e2e_parallel.py` and `quickscale_core/tests/test_e2e_full_workflow.py`, where it selects and asserts the generated image-contract label and digest.
 - Keep explicit detection examples in the self-tests (`scripts/test_roadmap_tool.py`, `scripts/module_conventions/_identity_tests.py`, `scripts/tests_module_conventions/test_identity.py`), inventoried by path and value below; the detector (`scripts/_roadmap_ids.py`) holds no keeps of its own.
 - Keep the closing ticket IDs in `OPEN_RULES` in `scripts/module_conventions/registry.py` (`SA216` for rule 21, `SA215` for rule 27): the conventions coverage test requires every open rule to name its closer.
+- Keep `SA207` in the restored vintage gate's display name in `scripts/gate_registry.json` and the `verify.yml` job generated from it: the historical hosted job name is restored verbatim so hosted run history keeps one identity for the gate.
 
 ## Enumerated step-identity keeps
 
@@ -312,6 +313,10 @@ one bullet per path. Removing a value here withdraws the keep.
 - Keep `sa391b-island-convention-v2` in `quickscale_modules/blog/README.md`.
 
 - Keep `sa365-tailwind4-theme` in `scripts/_website_migration_smoke_cases.py`.
+
+- Keep `sa207` in `.github/workflows/verify.yml`.
+
+- Keep `sa207` in `scripts/gate_registry.json`.
 
 - Keep `sa35`, `sa41-bench`, `sa47owner1`, `sa61` in
   `scripts/module_conventions/_identity_tests.py`.

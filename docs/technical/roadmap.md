@@ -261,14 +261,14 @@ Track 1: — ► QST108 → QST65 … QST71 ► QST72
 Track 2: — ► QST117 → QST47 … QST116 ► QST74
 Track 3: — ► QST19 → QST81 … QST67 ► QST73
 Track 4: — ► QST83 → QST84 … QST99 ► QST29
-Next ready work: QST108 (Track 1), QST117 (Track 2), QST19 (Track 3)
+Next ready work: QST117 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST108 | yes: no open dependency | yes | task + vintage + vintage acceptance and dual-reader suites + `make quality` | clean review in queue | — |
+| 1 | QST108 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task + vintage + vintage acceptance and dual-reader suites + `make quality` | clean review in queue | — |
 | 2 | QST117 | yes: no open dependency | yes: read-only; the tenancy choice is the user's | reviewed Plan block + roadmap controls | clean review in queue | — |
-| 3 | QST19 | yes: no open dependency | yes | release tier + hosted `verify.yml` run (operator-gated push) | clean review in queue | — |
+| 3 | QST19 | in progress in `quickscale-wt-track3` (dirty tree) | yes | release tier + hosted `verify.yml` run (operator-gated push) | clean review in queue | — |
 | 4 | QST83 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + vintage + focused reader/gate fixtures | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
@@ -661,29 +661,11 @@ policy. The default threat model in Rules applies throughout.
 ### Track 3 — Publishing, recovery and apply retries
 
 - [ ] **QST19 — Restore hosted and publish vintage verification. Tier 2-full, Track 3.**
-  Before publication. **Scope** Restore hosted and publish bindings for the diff gate and sync the registry projections. Preserve both local modes.
+  Before publication. **Scope** Hosted and publish bindings for the diff gate are restored locally and the registry projections are synced; both local modes are preserved. The remaining step is the operator-gated push and recording its hosted run.
   **Files** `scripts/gate_registry.json`, `.github/workflows/verify.yml`, `scripts/gates.mk`, `scripts/test_gate_parity.py`, `docs/technical/validation_policy.md`, `docs/technical/release_gates_policy.md`.
   **Acceptance** The job gates test and publish. Verify current guide claims and parity, record hosted run ID and duration and check generated files for drift.
-  **Hosted bindings** After the local gate passes, restore the job.
-  (a) In `scripts/gate_registry.json`, set `required_contexts` back to
-  `["local-serial", "local-parallel", "hosted", "publish"]`. Restore `bindings.ci_job:
-  "project-contract-vintage-gate"`. Restore `hosted`: `order: 8`, `display_name: "Project Contract
-  Vintage Gate (SA207)"`, a `check_step_name` that describes the new check, and `full_history`
-  set: the diff gate needs connected history through the floor tag and the selected base
-  (merge-base and the ancestry-bounded sweep), so a tags-only shallow fetch is not sufficient.
-  Restore `publish`: `order: 6`,
-  `step_name: "Run project contract vintage gate"`. Update `description`, `help` and
-  `makefile_help` for the diff rule.
-  (b) `scripts/sync_ci_gate_jobs.py --write` does not add a missing job: it fails with "unsupported
-  hosted job set". Hand-add the `project-contract-vintage-gate` job to
-  `.github/workflows/verify.yml` before `check-gate-suites`, copying the shape from `81948d637`.
-  Add it back to the `test` job's `needs` list after `commit-testimony-gate`, and keep a
-  `timeout-minutes` (5 is ample for a sub-minute gate). Then run
-  `poetry run python scripts/sync_ci_gate_jobs.py --write` and `--check`, and commit the
-  regenerated `scripts/gates.mk` and `docs/technical/validation_policy.md`.
-  (c) Verify QST62 retired the 1200 s history test.
-  (d) The commit touches `.github/workflows/` and `scripts/gate_registry.json`, so its message
-  must carry a `vNN` reference (`check_commit_testimony.py`).
+  **Progress** Local restoration delivered: `check-project-contract-vintage` declares local-serial, local-parallel, hosted and publish, with hosted order 8 (`full_history` set for the floor-tag ancestry sweep, `timeout_minutes` 5 rendered by the generator) and publish order 6; `project-contract-vintage-gate` sits in `verify.yml` before `check-gate-suites` and in `test` needs after `commit-testimony-gate`; projections are regenerated (`sync_ci_gate_jobs.py --check` clean, gate parity green, `gates.mk` unchanged); QST62 retired the 1200 s history test (the endpoint diff replaced the walk). The hosted run itself is pending the operator-gated push of `v91`.
+  **Closure criteria** After the push, record the hosted run ID and duration for the merged tree, confirm the vintage job ran and passed in that run and generated files show no drift, then close per the done form (body, schedule row and edges retired, board synced). No further code change is expected.
   **Dependencies** Independent. Finishing needs the operator-gated push for the hosted run.
   **Sizing** Trace registry generation, tags and hosted job ordering.
   **Gate** Release + `make check-project-contract-vintage` and `poetry run python scripts/sync_ci_gate_jobs.py --check`.
@@ -1032,6 +1014,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The copied public-pages detached-failure control matches a relative report-endpoint override as a substring instead of resolving it against the document base URL; resolve it if a project mounts the report view at a relative path. (found in QST45)
 - Rule 3's scalar clause attributes only direct reads and same-scope simple aliases; cross-scope, receiver, walrus/container and multi-setting aliases of a manifest-typed read escape it, and no shipped Blog/Billing reader uses those shapes. (found in QST47)
 - The snapshot fresh-token writer binds its declaration collaborators at import time instead of resolving them through their defining modules; resolve them at call time when that module is next owned. (found in QST106)
+- The hosted-projection docstring's identical-validation sentence omits the pre-existing pre-edit tolerance for a stale hosted PostgreSQL profile step/service. (found in QST19)
 
 **Additional activation watches.** Automated restore fencing, concurrent retention and
 unattended multi-surface DR retry stay out of scope under Operating Scale (see the operator
