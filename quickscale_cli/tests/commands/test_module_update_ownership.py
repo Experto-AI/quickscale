@@ -69,6 +69,11 @@ def _init_repo(path: Path) -> None:
         ("init", "-q"),
         ("config", "user.name", "Test User"),
         ("config", "user.email", "test@example.invalid"),
+        # Fixture repositories stay quiescent: background maintenance
+        # would create and remove transient files (its lock) while a
+        # no-write snapshot enumerates the Git directory.
+        ("config", "gc.auto", "0"),
+        ("config", "maintenance.auto", "false"),
     ):
         _git(path, *command)
 
@@ -1986,8 +1991,8 @@ def test_finalize_local_tree_read_failure_resumes_same_transaction(
     state_before = (project / ".quickscale" / "state.yml").read_bytes()
 
     monkeypatch.setattr(
-        "quickscale_cli.commands._module_update_target._worktree_tree_at",
-        lambda *_args, **_kwargs: None,
+        "quickscale_cli.commands._module_update_target._worktree_tree_status",
+        lambda *_args, **_kwargs: ("unreadable", None),
     )
     with pytest.raises(click.ClickException) as raised:
         _module_update_finalize._finalize_update_set(
@@ -2141,8 +2146,16 @@ def _git_dir_snapshot(
     git_dir = project / ".git"
     rows: list[tuple[str, bool, int, int, int, int, str]] = []
     for path in sorted(git_dir.rglob("*")):
-        stat = path.stat()
-        digest = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
+        try:
+            stat = path.stat()
+            digest = (
+                hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
+            )
+        except FileNotFoundError:
+            # A transient Git file (such as a maintenance lock from a
+            # repository this helper did not fixture) vanished between
+            # enumeration and stat; it is not proof evidence.
+            continue
         rows.append(
             (
                 str(path.relative_to(git_dir)),
@@ -3019,7 +3032,1183 @@ def test_sealed_installation_worktree_and_staged_deletion_is_divergence(
 
     assert not proof.proven
     assert not proof.local_unreadable
-    assert "modules/forms/pyproject.toml" in proof.divergent_paths
+    assert set(proof.divergent_paths) == {
+        "modules/forms/module.yml",
+        "modules/forms/pyproject.toml",
+        "modules/forms/services.py",
+    }
+
+
+def _loaded_sealed_forms_module_state(project: Path) -> ModuleState:
+    """Return the committed Forms receipt from *project*'s recorded state."""
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    return state.modules["forms"]
+
+
+def test_sealed_installation_absent_side_names_other_side_mismatches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A readable-absent side does not hide the other side's mismatches.
+
+    The worktree side deletes the whole module while the staged side
+    still carries the module plus an extra staged file: the report
+    names every seal path the absent side is missing and the extra
+    path only the staged side carries.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(tmp_path, bare, candidate)
+    (module / "extra.py").write_text("# staged extra\n")
+    _git(project, "add", "--", "modules/forms/extra.py")
+    shutil.rmtree(module)
+
+    proof = _prove_sealed_installation(
+        project,
+        _loaded_sealed_forms_module_state(project),
+        remote=str(bare),
+    )
+
+    assert not proof.proven
+    assert not proof.local_unreadable
+    assert proof.divergent_paths == (
+        "modules/forms/extra.py",
+        "modules/forms/module.yml",
+        "modules/forms/pyproject.toml",
+        "modules/forms/services.py",
+    )
+
+
+def test_sealed_installation_unreadable_staged_subtree_is_local_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A staged subtree object Git cannot read is unreadable, not absent.
+
+    The staged tree differs from the worktree tree, its cache-tree is
+    populated, and its subtree object is then corrupted: the index
+    still lists the subtree entry, but reading it fails, exactly as
+    for a genuinely absent prefix at the ``cat-file`` boundary.  The
+    proof distinguishes the two by the tree listing and stays local
+    unreadable with no divergent paths.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(tmp_path, bare, candidate)
+    services = module / "services.py"
+    original = services.read_text()
+    services.write_text(original + "# staged edit\n")
+    _git(project, "add", "--", "modules/forms/services.py")
+    services.write_text(original)
+    index_tree = _git(project, "write-tree")
+    entry = _git(project, "ls-tree", index_tree, "--", "modules/forms")
+    subtree_sha = entry.split()[2]
+    object_path = project / ".git" / "objects" / subtree_sha[:2] / subtree_sha[2:]
+    assert object_path.is_file()
+    object_path.chmod(0o644)
+    object_path.write_bytes(b"corrupt-not-zlib\n")
+
+    proof = _prove_sealed_installation(
+        project,
+        _loaded_sealed_forms_module_state(project),
+        remote=str(bare),
+    )
+
+    assert not proof.proven
+    assert proof.local_unreadable
+    assert not proof.seal_unreadable
+    assert proof.divergent_paths == ()
+
+
+def test_sealed_delivery_missing_module_is_divergence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A deleted final module tree is divergence in the journal-bound proof."""
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module, recorded = _sealed_forms_project(tmp_path, bare, candidate)
+    _land_sealed_forms(project, module)
+    _git(project, "rm", "-q", "-rf", "modules/forms")
+
+    proof = _prove_sealed_delivery(
+        project, recorded.targets[0], recorded, remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert not proof.local_unreadable
+    assert proof.divergent_paths == (
+        "modules/forms/module.yml",
+        "modules/forms/pyproject.toml",
+        "modules/forms/services.py",
+    )
+
+
+def _merge_receipt_import_project(
+    tmp_path: Path,
+    bare: Path,
+    candidate: str,
+    *,
+    core_dependency: str,
+    edit_pin_after_install: bool,
+) -> tuple[Path, Path]:
+    """Build a project whose receipt arrives only through a merge.
+
+    The fixture's first commit carries the module tree without a
+    receipt; a side branch records the receipt there (the genuine
+    installation) and optionally edits the pin afterwards, while the
+    mainline advances without ever recording the receipt.  Merging
+    the side branch imports the receipt into a history whose
+    first-parent lineage never contained the installation.
+    """
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency=core_dependency
+    )
+    install_tip = _git(project, "rev-parse", "HEAD")
+    pre_install = _git(project, "rev-parse", "HEAD~1")
+    _git(project, "checkout", "-q", "-b", "receipt-branch", pre_install)
+    _git(project, "checkout", "-q", install_tip, "--", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "record receipt on branch")
+    if edit_pin_after_install:
+        (module / "pyproject.toml").write_text(
+            _forms_pyproject(core_dependency='">=0.89.0,<0.90.0"')
+        )
+        _git(project, "add", "--", "modules/forms/pyproject.toml")
+        _git(project, "commit", "-qm", "edit pin after branch install")
+    _git(project, "checkout", "-q", "-b", "mainline", pre_install)
+    (project / "MAINLINE.txt").write_text("mainline only\n")
+    _git(project, "add", "--", "MAINLINE.txt")
+    _git(project, "commit", "-qm", "mainline advance")
+    _git(project, "merge", "-q", "--no-edit", "receipt-branch")
+    return project, module
+
+
+def test_sealed_installation_merge_imported_pin_edit_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pin edited after a branch install is not authorized by its merge.
+
+    The receipt reaches the mainline only by merging the branch that
+    installed it and then edited the pin; preservation derives from
+    the branch installation commit, so the edited pin diverges
+    instead of becoming its own preserved evidence at the merge.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, _module = _merge_receipt_import_project(
+        tmp_path,
+        bare,
+        candidate,
+        core_dependency='">=0.90.0,<0.91.0"',
+        edit_pin_after_install=True,
+    )
+
+    proof = _prove_sealed_installation(
+        project,
+        _loaded_sealed_forms_module_state(project),
+        remote=str(bare),
+    )
+
+    assert not proof.proven
+    assert not proof.local_unreadable
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+
+def test_sealed_installation_merge_imported_genuine_install_proves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A genuine branch install merged in still proves by its exact image.
+
+    The installed pin is the previous release's, which only the exact
+    preserved-install-image form excuses: descending the importing
+    merge to the branch installation commit keeps that genuine image
+    proven instead of refusing every merge-imported receipt.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, _module = _merge_receipt_import_project(
+        tmp_path,
+        bare,
+        candidate,
+        core_dependency='">=0.90.0,<0.91.0"',
+        edit_pin_after_install=False,
+    )
+
+    proof = _prove_sealed_installation(
+        project,
+        _loaded_sealed_forms_module_state(project),
+        remote=str(bare),
+    )
+
+    assert proof.proven
+    assert proof.divergent_paths == ()
+
+
+def test_sealed_installation_merge_keeps_second_branch_installation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A merge keeping the second branch's record proves by that branch.
+
+    Both branches install the same seal with different preserved pins
+    and different recorded install times; merging with the second
+    branch's state and image kept must bind preservation to the
+    second branch's installation, not to parent order, and a later
+    pin edit still fails.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency='">=0.90.0,<0.91.0"'
+    )
+    fixture_tip = _git(project, "rev-parse", "HEAD")
+    pre_install = _git(project, "rev-parse", "HEAD~1")
+
+    _git(project, "checkout", "-q", "-b", "install-one", pre_install)
+    _git(project, "checkout", "-q", fixture_tip, "--", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "install on first branch")
+
+    _git(project, "checkout", "-q", "-b", "install-two", pre_install)
+    _git(project, "checkout", "-q", fixture_tip, "--", ".quickscale/state.yml")
+    branch_state = ProjectStateManager(project).load_state()
+    assert branch_state is not None
+    branch_state.modules["forms"].installed_at = "2026-01-02T00:00:00"
+    StateManager(project).save(branch_state)
+    (module / "pyproject.toml").write_text(
+        _forms_pyproject(core_dependency='">=0.89.0,<0.90.0"')
+    )
+    _git(
+        project,
+        "add",
+        "--",
+        "modules/forms/pyproject.toml",
+        ".quickscale/state.yml",
+    )
+    _git(project, "commit", "-qm", "install on second branch")
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert proof.proven
+
+    _git(project, "checkout", "-q", "install-one")
+    _git(project, "merge", "-q", "--no-edit", "-X", "theirs", "install-two")
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert proof.proven
+    assert proof.divergent_paths == ()
+
+    (module / "pyproject.toml").write_text(
+        _forms_pyproject(core_dependency='">=0.88.0,<0.89.0"')
+    )
+    _git(project, "add", "--", "modules/forms/pyproject.toml")
+    _git(project, "commit", "-qm", "edit pin after merge")
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+
+def test_sealed_installation_linked_worktree_proves_without_live_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cold proof in a linked worktree writes no live Git metadata.
+
+    The seal objects were never fetched locally and split-index is on:
+    the proof fetches and stages only inside its isolated copies,
+    leaving the common and per-worktree Git directories unchanged.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, _module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, fetch_candidate=False
+    )
+    _git(project, "config", "core.splitIndex", "true")
+    linked = tmp_path / "linked-forms"
+    _git(project, "worktree", "add", "-q", str(linked), "HEAD")
+    objects_before = _object_store_snapshot(project)
+    git_before = _git_dir_snapshot(project)
+
+    proof = _prove_sealed_installation(
+        linked, _loaded_sealed_forms_module_state(linked), remote=str(bare)
+    )
+
+    assert proof.proven
+    assert _object_store_snapshot(project) == objects_before
+    assert _git_dir_snapshot(project) == git_before
+
+
+def test_sealed_installation_rejects_other_distribution_root_wheel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A root-reused wheel of another distribution is not a pin form."""
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency=_PATH_PIN
+    )
+    wheel_relative = ".quickscale/wheels/quickscale_ui-0.90.0-py3-none-any.whl"
+    wheel = project / wheel_relative
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"pinned wheel")
+    (project / "pyproject.toml").write_text(
+        f'[tool.poetry.dependencies]\nquickscale-core = {{path = "{wheel_relative}"}}\n'
+    )
+    (module / "pyproject.toml").write_text(
+        _forms_pyproject(
+            core_dependency='{path = "../../.quickscale/wheels/'
+            'quickscale_ui-0.90.0-py3-none-any.whl"}'
+        )
+    )
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale", "pyproject.toml")
+    _git(project, "commit", "-qm", "pin other distribution wheel")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+
+def test_dependency_writer_refuses_other_distribution_reused_wheel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The writer reuses a root wheel only for its own distribution."""
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency=_PATH_PIN
+    )
+    wheel_relative = ".quickscale/wheels/quickscale_ui-0.90.0-py3-none-any.whl"
+    wheel = project / wheel_relative
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"pinned wheel")
+    (project / "pyproject.toml").write_text(
+        f'[tool.poetry.dependencies]\nquickscale-core = {{path = "{wheel_relative}"}}\n'
+    )
+    from quickscale_cli.utils._dependency_write import (
+        _patch_module_path_dependencies,
+    )
+
+    _patch_module_path_dependencies(project, {"forms": {}}, None)
+
+    assert "quickscale_ui" not in (module / "pyproject.toml").read_text()
+
+
+def test_sealed_installation_both_absent_names_ignored_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A retained ignored file under a deleted module is named beside the seal."""
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(tmp_path, bare, candidate)
+    _git(project, "rm", "-q", "-r", "modules/forms")
+    _git(project, "commit", "-qm", "remove module files")
+    (project / ".gitignore").write_text(".env\n")
+    module.mkdir(parents=True)
+    (module / ".env").write_text("SECRET=hidden\n")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert not proof.local_unreadable
+    assert proof.divergent_paths == (
+        "modules/forms/.env",
+        "modules/forms/module.yml",
+        "modules/forms/pyproject.toml",
+        "modules/forms/services.py",
+    )
+
+
+def test_sealed_installation_file_replacing_module_is_divergence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A readable file at the module prefix is divergence, not unreadable."""
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(tmp_path, bare, candidate)
+    shutil.rmtree(module)
+    (project / "modules" / "forms").write_text("not a directory\n")
+    _git(project, "add", "-A", "--", "modules/forms")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert not proof.local_unreadable
+    assert proof.divergent_paths == (
+        "modules/forms",
+        "modules/forms/module.yml",
+        "modules/forms/pyproject.toml",
+        "modules/forms/services.py",
+    )
+
+
+def test_sealed_delivery_file_replacing_module_is_divergence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The journal-bound proof also names a readable file at the prefix."""
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module, recorded = _sealed_forms_project(tmp_path, bare, candidate)
+    _land_sealed_forms(project, module)
+    shutil.rmtree(module)
+    (project / "modules" / "forms").write_text("not a directory\n")
+    _git(project, "add", "-A", "--", "modules/forms")
+
+    proof = _prove_sealed_delivery(
+        project, recorded.targets[0], recorded, remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert not proof.local_unreadable
+    assert proof.divergent_paths == (
+        "modules/forms",
+        "modules/forms/module.yml",
+        "modules/forms/pyproject.toml",
+        "modules/forms/services.py",
+    )
+
+
+def test_sealed_installation_committed_crlf_without_attributes_proves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CRLF-committed module text proves against the LF seal without attributes.
+
+    The project carries no text-normalization attributes and disables
+    autocrlf, so Git itself keeps the CRLF blobs; line-ending-only
+    equivalence still proves, while a genuine content edit on top of
+    CRLF text still diverges.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(tmp_path, bare, candidate)
+    _git(project, "config", "core.autocrlf", "false")
+    for relative in ("module.yml", "pyproject.toml", "services.py"):
+        path = module / relative
+        path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+    _git(project, "add", "-A", "--", "modules/forms")
+    _git(project, "commit", "-qm", "commit CRLF module text")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert proof.proven
+
+    services = module / "services.py"
+    services.write_bytes(services.read_bytes() + b"# genuine edit\r\n")
+    _git(project, "add", "--", "modules/forms/services.py")
+    _git(project, "commit", "-qm", "edit CRLF services")
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/services.py",)
+
+
+def _hybrid_merge_project(
+    tmp_path: Path,
+    bare: Path,
+    candidate: str,
+    *,
+    identity_branch: str,
+) -> tuple[Path, Path]:
+    """Build a merge keeping one branch's identity with the other's options/pin.
+
+    Both branches install the same seal from a shared pre-install
+    commit: ``install-one`` keeps the fixture pin and install time,
+    ``install-two`` records a later install time, disabled options
+    and an older preserved pin.  The hybrid merge takes its recorded
+    state identity from *identity_branch*, the other branch's
+    options, and ``install-two``'s pin image.
+    """
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency='">=0.90.0,<0.91.0"'
+    )
+    fixture_tip = _git(project, "rev-parse", "HEAD")
+    pre_install = _git(project, "rev-parse", "HEAD~1")
+    _git(project, "checkout", "-q", "-b", "install-one", pre_install)
+    _git(project, "checkout", "-q", fixture_tip, "--", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "install on first branch")
+    _git(project, "checkout", "-q", "-b", "install-two", pre_install)
+    _git(project, "checkout", "-q", fixture_tip, "--", ".quickscale/state.yml")
+    branch_state = ProjectStateManager(project).load_state()
+    assert branch_state is not None
+    branch_state.modules["forms"].installed_at = "2026-01-02T00:00:00"
+    branch_state.modules["forms"].options = {"enabled": False}
+    StateManager(project).save(branch_state)
+    (module / "pyproject.toml").write_text(
+        _forms_pyproject(core_dependency='">=0.89.0,<0.90.0"')
+    )
+    _git(
+        project,
+        "add",
+        "--",
+        "modules/forms/pyproject.toml",
+        ".quickscale/state.yml",
+    )
+    _git(project, "commit", "-qm", "install on second branch")
+
+    _git(project, "checkout", "-q", "install-one")
+    subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "merge", "--no-edit", "--no-commit", "install-two"],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _git(project, "checkout", "-q", "install-two", "--", "modules/forms/pyproject.toml")
+    state_text = _git(project, "show", f"{identity_branch}:.quickscale/state.yml")
+    state_path = project / ".quickscale" / "state.yml"
+    state_path.write_text(state_text + "\n")
+    merged_state = ProjectStateManager(project).load_state()
+    assert merged_state is not None
+    merged_state.modules["forms"].options = (
+        {"enabled": False} if identity_branch == "install-one" else {}
+    )
+    StateManager(project).save(merged_state)
+    _git(
+        project,
+        "add",
+        "--",
+        ".quickscale/state.yml",
+        "modules/forms/pyproject.toml",
+    )
+    _git(project, "commit", "-qm", "hybrid merge")
+    return project, module
+
+
+def test_sealed_installation_merge_identity_rejects_other_branch_pin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A merge with the first installation's identity rejects the second's pin.
+
+    The merged record keeps ``install-one``'s installation timestamps
+    but takes ``install-two``'s options and pin: preservation binds
+    to the identity's installation, so the other branch's pin image
+    is a post-install edit, never its own evidence.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, _module = _hybrid_merge_project(
+        tmp_path, bare, candidate, identity_branch="install-one"
+    )
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+
+def test_sealed_installation_merge_identity_proves_own_branch_pin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A merge with the second installation's identity proves by that branch.
+
+    The merged record keeps ``install-two``'s installation timestamps
+    (with the first branch's options) and its pin image: preservation
+    derives from ``install-two``'s introduction commit, whose exact
+    image the merged tree carries.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, _module = _hybrid_merge_project(
+        tmp_path, bare, candidate, identity_branch="install-two"
+    )
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+
+    assert proof.proven
+    assert proof.divergent_paths == ()
+
+
+def test_sealed_installation_ignored_file_replacing_module_is_divergence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An ignored readable file at the prefix is divergence, not unreadable.
+
+    The staged tree stays intact while the worktree prefix becomes a
+    regular file covered by ``.gitignore``: Git refuses to stage the
+    ignored replacement, but the replacement is readable evidence of
+    divergence naming the prefix and the missing seal paths.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(tmp_path, bare, candidate)
+    (project / ".gitignore").write_text("/modules/forms\n")
+    shutil.rmtree(module)
+    (project / "modules" / "forms").write_text("ignored replacement\n")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert not proof.local_unreadable
+    assert proof.divergent_paths == (
+        "modules/forms",
+        "modules/forms/module.yml",
+        "modules/forms/pyproject.toml",
+        "modules/forms/services.py",
+    )
+
+
+def test_sealed_installation_preserved_pin_crlf_proves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A CRLF-only conversion of the preserved pin image still proves.
+
+    The install carries the previous release's LF pin by the exact
+    preserved-image form; converting only that pyproject to CRLF (no
+    Git normalization configured) proves by equivalence to the
+    historical image, while a changed pin value still diverges.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency='">=0.90.0,<0.91.0"'
+    )
+    _git(project, "config", "core.autocrlf", "false")
+    pyproject = module / "pyproject.toml"
+    pyproject.write_bytes(pyproject.read_bytes().replace(b"\n", b"\r\n"))
+    _git(project, "add", "--", "modules/forms/pyproject.toml")
+    _git(project, "commit", "-qm", "CRLF preserved pin")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert proof.proven
+
+    pyproject.write_bytes(
+        _forms_pyproject(core_dependency='">=0.89.0,<0.90.0"')
+        .encode()
+        .replace(b"\n", b"\r\n")
+    )
+    _git(project, "add", "--", "modules/forms/pyproject.toml")
+    _git(project, "commit", "-qm", "change CRLF pin value")
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+
+def test_sealed_installation_lost_staged_blob_is_local_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A readable staged tree referencing a lost blob is local-unreadable.
+
+    The staged ``services.py`` differs from the seal only by line
+    endings, so equivalence needs its blob; with that loose object
+    deleted the tree listing still proves an entry exists but the
+    comparison cannot complete, which is a local read failure with
+    no divergent paths, never a confirmed edit.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(tmp_path, bare, candidate)
+    services = module / "services.py"
+    original = services.read_bytes()
+    services.write_bytes(original.replace(b"\n", b"\r\n"))
+    _git(project, "add", "--", "modules/forms/services.py")
+    services.write_bytes(original)
+    entry = _git(project, "ls-files", "-s", "--", "modules/forms/services.py")
+    blob_sha = entry.split()[1]
+    object_path = project / ".git" / "objects" / blob_sha[:2] / blob_sha[2:]
+    assert object_path.is_file()
+    object_path.unlink()
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.local_unreadable
+    assert not proof.seal_unreadable
+    assert proof.divergent_paths == ()
+
+
+def test_sealed_installation_unreadable_worktree_directory_is_local(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A permission-denied module directory is local-unreadable, never proven.
+
+    ``git add`` exits 0 while warning it could not open the directory
+    and retains the HEAD entries staged by ``read-tree``; the reader
+    must treat that warning as a failed inspection instead of proving
+    the retained tree.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(tmp_path, bare, candidate)
+    module.chmod(0o000)
+    try:
+        proof = _prove_sealed_installation(
+            project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+        )
+    finally:
+        module.chmod(0o755)
+
+    assert not proof.proven
+    assert proof.local_unreadable
+    assert proof.divergent_paths == ()
+
+
+def test_sealed_installation_env_common_dir_stays_isolated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Caller ``GIT_COMMON_DIR``/``GIT_INDEX_FILE`` never redirect writes live.
+
+    A cold proof (seal objects not fetched locally) under a caller
+    environment pointing the common dir and index at the live
+    repository still fetches only into scratch copies and leaves
+    both live Git directories unchanged.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, _module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, fetch_candidate=False
+    )
+    monkeypatch.setenv("GIT_COMMON_DIR", str(project / ".git"))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(project / ".git" / "index"))
+    objects_before = _object_store_snapshot(project)
+    git_before = _git_dir_snapshot(project)
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+
+    assert proof.proven
+    assert _object_store_snapshot(project) == objects_before
+    assert _git_dir_snapshot(project) == git_before
+
+
+def test_sealed_installation_alternate_index_is_inspected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The staged side inspects the caller-selected index, copied to scratch.
+
+    The default index and worktree match the seal, while the
+    alternate index selected by ``GIT_INDEX_FILE`` stages an extra
+    module file: the proof must name that staged extra instead of
+    silently proving the default index, and must leave the alternate
+    index file unchanged.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(tmp_path, bare, candidate)
+    alternate = tmp_path / "alternate-index"
+    alt_env = {**os.environ, "GIT_INDEX_FILE": str(alternate)}
+
+    def _alt_git(*args: str) -> str:
+        return subprocess.run(
+            ["git", *args],
+            cwd=project,
+            env=alt_env,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    _alt_git("read-tree", "HEAD")
+    (module / "extra.py").write_text("# staged extra\n")
+    _alt_git("add", "--", "modules/forms/extra.py")
+    (module / "extra.py").unlink()
+    alternate_before = alternate.read_bytes()
+    monkeypatch.setenv("GIT_INDEX_FILE", str(alternate))
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/extra.py",)
+    assert alternate.read_bytes() == alternate_before
+
+
+def test_sealed_installation_state_revert_restore_boundary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A readable state deletion is a boundary, not unreadable history.
+
+    Reverting the receipt commit (state file readably absent) and
+    then recommitting the intact installation and receipt proves
+    again, and a later worktree deletion still reports its missing
+    seal paths instead of collapsing to local-unreadable.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency='">=0.90.0,<0.91.0"'
+    )
+    receipt_tip = _git(project, "rev-parse", "HEAD")
+    _git(project, "revert", "--no-edit", "HEAD")
+    _git(project, "checkout", "-q", receipt_tip, "--", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "restore receipt")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert proof.proven
+
+    for relative in ("module.yml", "pyproject.toml", "services.py"):
+        (module / relative).unlink()
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert not proof.proven
+    assert not proof.local_unreadable
+    assert proof.divergent_paths == (
+        "modules/forms/module.yml",
+        "modules/forms/pyproject.toml",
+        "modules/forms/services.py",
+    )
+
+
+def test_sealed_installation_lost_historical_subtree_is_local(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unreadable historical subtree is local-unreadable, not a pin edit.
+
+    The installation commit's module subtree object is deleted while
+    the current tree (now on the receipt pin form) stays readable:
+    preserved-evidence lookup cannot read the historical subtree, so
+    the proof refuses as local evidence trouble with no paths.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency='">=0.90.0,<0.91.0"'
+    )
+    introduction = _git(project, "rev-parse", "HEAD")
+    (module / "pyproject.toml").write_text(
+        _forms_pyproject(core_dependency='">=0.91.0,<0.92.0"')
+    )
+    _git(project, "add", "--", "modules/forms/pyproject.toml")
+    _git(project, "commit", "-qm", "repin to receipt form")
+    entry = _git(project, "ls-tree", introduction, "--", "modules/forms")
+    subtree_sha = entry.split()[2]
+    object_path = project / ".git" / "objects" / subtree_sha[:2] / subtree_sha[2:]
+    assert object_path.is_file()
+    object_path.unlink()
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.local_unreadable
+    assert proof.divergent_paths == ()
+
+
+def test_sealed_installation_merge_supplied_root_wheel_still_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A root pin arriving by merge cannot retroactively authorize a wheel pin.
+
+    The post-install module pin to an older wheel refuses while no
+    root pin selects it; merging a branch whose root pin selects
+    that wheel does not supply writer-reuse evidence, because the
+    root selection never happened on the installation lineage.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency=_PATH_PIN
+    )
+    install_tip = _git(project, "rev-parse", "HEAD")
+    wheel_relative = ".quickscale/wheels/quickscale_core-0.90.0-py3-none-any.whl"
+    wheel = project / wheel_relative
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"pinned wheel")
+    (module / "pyproject.toml").write_text(
+        _forms_pyproject(
+            core_dependency='{path = "../../.quickscale/wheels/'
+            'quickscale_core-0.90.0-py3-none-any.whl"}'
+        )
+    )
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale")
+    _git(project, "commit", "-qm", "post-install wheel pin")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+    _git(project, "checkout", "-q", "-b", "rootpin", install_tip)
+    (project / "pyproject.toml").write_text(
+        f'[tool.poetry.dependencies]\nquickscale-core = {{path = "{wheel_relative}"}}\n'
+    )
+    _git(project, "add", "--", "pyproject.toml")
+    _git(project, "commit", "-qm", "root wheel pin branch")
+    _git(project, "checkout", "-q", "-")
+    _git(project, "merge", "-q", "--no-edit", "rootpin")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+    # An unrelated comment-only root edit after the merge supplies no
+    # new evidence either: the pin was introduced before it.
+    root_pyproject = project / "pyproject.toml"
+    root_pyproject.write_text(root_pyproject.read_text() + "# unrelated\n")
+    _git(project, "add", "--", "pyproject.toml")
+    _git(project, "commit", "-qm", "comment root pyproject")
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+
+def test_sealed_installation_edited_state_restore_still_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Restoring only the receipt after a downgrade earns no new preservation.
+
+    The downgraded pin refuses, the receipt commit is reverted and
+    only the original receipt is restored (module image unchanged):
+    the absence is transparent to the original introduction, whose
+    preserved pin the downgrade still does not match.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency='">=0.90.0,<0.91.0"'
+    )
+    receipt_tip = _git(project, "rev-parse", "HEAD")
+    (module / "pyproject.toml").write_text(
+        _forms_pyproject(core_dependency='">=0.89.0,<0.90.0"')
+    )
+    _git(project, "add", "--", "modules/forms/pyproject.toml")
+    _git(project, "commit", "-qm", "downgrade pin after install")
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert not proof.proven
+
+    _git(project, "revert", "--no-edit", receipt_tip)
+    _git(project, "checkout", "-q", receipt_tip, "--", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "restore receipt only")
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+
+def test_sealed_installation_pin_line_comment_is_divergence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An inline comment on the lockstep assignment is not writer output.
+
+    The reader substitutes the canonical writer assignment for the
+    installed pin value, never the installed line itself, so a
+    committed annotation on that line diverges by name.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(tmp_path, bare, candidate)
+    annotated = _forms_pyproject(core_dependency='">=0.91.0,<0.92.0"').replace(
+        'quickscale-core = ">=0.91.0,<0.92.0"\n',
+        'quickscale-core = ">=0.91.0,<0.92.0"  # operator note\n',
+    )
+    (module / "pyproject.toml").write_text(annotated)
+    _git(project, "add", "--", "modules/forms/pyproject.toml")
+    _git(project, "commit", "-qm", "annotate pin line")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+
+def test_sealed_delivery_lost_staged_blob_is_local_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lost staged blob is local evidence trouble in the journal-bound proof.
+
+    The staged ``services.py`` differs from the seal (CRLF form) and
+    its loose blob object is deleted while the staged tree listing
+    stays readable: the comparison cannot complete, so the verdict
+    is local-unreadable with no divergent paths rather than a
+    confirmed content mismatch bound for resealing.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module, recorded = _sealed_forms_project(tmp_path, bare, candidate)
+    _land_sealed_forms(project, module)
+    services = module / "services.py"
+    original = services.read_bytes()
+    services.write_bytes(original.replace(b"\n", b"\r\n"))
+    _git(project, "add", "--", "modules/forms/services.py")
+    services.write_bytes(original)
+    entry = _git(project, "ls-files", "-s", "--", "modules/forms/services.py")
+    blob_sha = entry.split()[1]
+    object_path = project / ".git" / "objects" / blob_sha[:2] / blob_sha[2:]
+    assert object_path.is_file()
+    object_path.unlink()
+
+    proof = _prove_sealed_delivery(
+        project, recorded.targets[0], recorded, remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.local_unreadable
+    assert not proof.seal_unreadable
+    assert proof.divergent_paths == ()
+
+
+def test_sealed_delivery_lost_staged_pin_blob_is_local_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lost staged pyproject blob is local evidence trouble, not a rejected pin.
+
+    The staged pin image differs from the seal (CRLF form), the
+    index cache is warmed with ``write-tree`` so the staged tree
+    stays listable, and the staged blob object is then deleted: the
+    journal-bound proof cannot complete the pin comparison and
+    reports local-unreadable instead of directing a reseal.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module, recorded = _sealed_forms_project(tmp_path, bare, candidate)
+    _land_sealed_forms(project, module)
+    pyproject = module / "pyproject.toml"
+    original = pyproject.read_bytes()
+    pyproject.write_bytes(original.replace(b"\n", b"\r\n"))
+    _git(project, "add", "--", "modules/forms/pyproject.toml")
+    pyproject.write_bytes(original)
+    _git(project, "write-tree")
+    entry = _git(project, "ls-files", "-s", "--", "modules/forms/pyproject.toml")
+    blob_sha = entry.split()[1]
+    object_path = project / ".git" / "objects" / blob_sha[:2] / blob_sha[2:]
+    assert object_path.is_file()
+    object_path.unlink()
+
+    proof = _prove_sealed_delivery(
+        project, recorded.targets[0], recorded, remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.local_unreadable
+    assert proof.divergent_paths == ()
+
+
+def test_sealed_installation_cross_branch_wheel_pairing_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Merging the module-edit branch into the root-pin branch proves nothing.
+
+    One branch edits the module pin to an older wheel (refusing on
+    its own), the other selects that wheel only at the root; merging
+    the module branch into the root branch must not combine the two
+    branches' evidence into a proof, in either merge direction.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency=_PATH_PIN
+    )
+    install_tip = _git(project, "rev-parse", "HEAD")
+    wheel_relative = ".quickscale/wheels/quickscale_core-0.90.0-py3-none-any.whl"
+
+    _git(project, "checkout", "-q", "-b", "module-edit", install_tip)
+    wheel = project / wheel_relative
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"pinned wheel")
+    (module / "pyproject.toml").write_text(
+        _forms_pyproject(
+            core_dependency='{path = "../../.quickscale/wheels/'
+            'quickscale_core-0.90.0-py3-none-any.whl"}'
+        )
+    )
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale")
+    _git(project, "commit", "-qm", "module wheel pin edit")
+
+    _git(project, "checkout", "-q", "-b", "root-pin", install_tip)
+    wheel.parent.mkdir(parents=True, exist_ok=True)
+    wheel.write_bytes(b"pinned wheel")
+    (project / "pyproject.toml").write_text(
+        f'[tool.poetry.dependencies]\nquickscale-core = {{path = "{wheel_relative}"}}\n'
+    )
+    _git(project, "add", "-A", "--", "pyproject.toml", ".quickscale")
+    _git(project, "commit", "-qm", "root wheel pin")
+    _git(project, "merge", "-q", "--no-edit", "module-edit")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+
+def test_sealed_installation_lost_historical_root_blob_is_local(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lost historical root pyproject blob is local-unreadable, not divergence.
+
+    Genuine writer reuse proves first; a later root-only comment
+    commit stays intact, then the writer commit's root blob object
+    is deleted: the pin-introduction root read cannot complete, so
+    the proof directs local repair with no divergent paths.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency=_PATH_PIN
+    )
+    wheel_relative = ".quickscale/wheels/quickscale_core-0.90.0-py3-none-any.whl"
+    wheel = project / wheel_relative
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"pinned wheel")
+    (project / "pyproject.toml").write_text(
+        f'[tool.poetry.dependencies]\nquickscale-core = {{path = "{wheel_relative}"}}\n'
+    )
+    from quickscale_cli.utils._dependency_write import (
+        _patch_module_path_dependencies,
+    )
+
+    _patch_module_path_dependencies(project, {"forms": {}}, None)
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale", "pyproject.toml")
+    _git(project, "commit", "-qm", "writer reused wheel pin")
+    writer_commit = _git(project, "rev-parse", "HEAD")
+    root_pyproject = project / "pyproject.toml"
+    root_pyproject.write_text(root_pyproject.read_text() + "# later comment\n")
+    _git(project, "add", "--", "pyproject.toml")
+    _git(project, "commit", "-qm", "comment root pin")
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+    assert proof.proven
+
+    entry = _git(project, "ls-tree", writer_commit, "--", "pyproject.toml")
+    blob_sha = entry.split()[2]
+    object_path = project / ".git" / "objects" / blob_sha[:2] / blob_sha[2:]
+    assert object_path.is_file()
+    object_path.unlink()
+
+    proof = _prove_sealed_installation(
+        project, _loaded_sealed_forms_module_state(project), remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.local_unreadable
+    assert proof.divergent_paths == ()
 
 
 def test_sealed_proof_acknowledgement_class_is_never_bypassable() -> None:

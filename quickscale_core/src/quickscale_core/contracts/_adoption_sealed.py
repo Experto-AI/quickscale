@@ -126,6 +126,23 @@ def _lockstep_pin_accepted(value: str, receipt_version: str) -> bool:
     return value == _lockstep_pin(receipt_version)
 
 
+def wheel_matches_distribution(wheel_filename: str, distribution: str) -> bool:
+    """Return whether *wheel_filename* names *distribution*.
+
+    The distribution component of a wheel filename must match the
+    dependency it is offered for, on every accepted wheel path: the
+    sealed reader and the dependency writer share this one rule.
+    """
+    stem = (
+        wheel_filename[: -len(".whl")]
+        if wheel_filename.endswith(".whl")
+        else wheel_filename
+    )
+    wheel_distribution = re.sub(r"[-_.]+", "-", stem.split("-")[0]).lower()
+    expected = re.sub(r"[-_.]+", "-", distribution).lower()
+    return wheel_distribution == expected
+
+
 def _wheel_pin_accepted(
     value: object,
     *,
@@ -133,7 +150,7 @@ def _wheel_pin_accepted(
     receipt_version: str,
     project_path: Path,
     install_prefix: str,
-    root_wheel_path: Path | None,
+    root_wheel_path: Path | tuple[Path, ...] | None,
 ) -> bool:
     """Return whether *value* is an enumerated wheel pin for *distribution*.
 
@@ -156,13 +173,19 @@ def _wheel_pin_accepted(
         return False
     if not candidate.is_file():
         return False
-    if root_wheel_path is not None and candidate == root_wheel_path:
+    if not wheel_matches_distribution(candidate.name, distribution):
+        return False
+    root_wheels = (
+        (root_wheel_path,)
+        if isinstance(root_wheel_path, Path)
+        else (root_wheel_path or ())
+    )
+    if any(candidate == root.resolve() for root in root_wheels):
         return True
     parts = candidate.name[: -len(".whl")].split("-")
     if len(parts) < 5:
         return False
-    installed_distribution = re.sub(r"[-_.]+", "-", parts[0]).lower()
-    return installed_distribution == distribution and parts[1] == receipt_version
+    return parts[1] == receipt_version
 
 
 def _lockstep_value_accepted(
@@ -173,7 +196,7 @@ def _lockstep_value_accepted(
     receipt_version: str,
     project_path: Path,
     install_prefix: str,
-    root_wheel_path: Path | None,
+    root_wheel_path: Path | tuple[Path, ...] | None,
 ) -> bool:
     """Return whether one differing lockstep entry is an enumerated form."""
     if not (isinstance(seal_value, dict) and "path" in seal_value):
@@ -229,31 +252,60 @@ def _poetry_dependencies(document: dict[str, object]) -> dict[str, object] | Non
     return dependencies if isinstance(dependencies, dict) else None
 
 
+def toml_literal(value: object) -> str:
+    """Return the writer's TOML literal rendering of one dependency value."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str):
+        escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{escaped}"'
+    if isinstance(value, dict):
+        items = ", ".join(
+            f"{key} = {toml_literal(item)}" for key, item in value.items()
+        )
+        return "{" + items + "}"
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(toml_literal(item) for item in value) + "]"
+    return str(value)
+
+
 def _texts_match_after_substitution(
     seal_text: str,
     installed_text: str,
     differing: set[str],
-    installed_lines: dict[str, list[str]],
+    installed_dependencies: Mapping[str, object],
 ) -> bool:
-    """Return whether the texts match once differing pin lines are substituted."""
+    """Return whether the texts match once differing pin lines are substituted.
+
+    Substitution uses the canonical assignment the dependency writer
+    emits for the installed value (the seal line's indent plus
+    ``name = <literal>``), never the installed line itself, so an
+    installed-only annotation such as an inline comment is not
+    writer output and still diverges.  The reconstruction mirrors
+    the writer's whole-file rewrite (lines joined with newlines and
+    one final newline), so a seal ending without a newline — at the
+    pin line or at a trailing comment after it — still matches the
+    genuine writer output, while an installed pin line missing its
+    terminator is not writer output and diverges.
+    """
     transformed: list[str] = []
     in_dependencies = False
     for line in seal_text.splitlines(keepends=True):
         stripped = line.strip()
         if stripped.startswith("[") and stripped.endswith("]"):
             in_dependencies = stripped == _DEPENDENCIES_SECTION
-            transformed.append(line)
+            transformed.append(line.rstrip("\n"))
             continue
         match = _DEPENDENCY_LINE_PATTERN.match(line) if in_dependencies else None
         if match is not None and match.group(1) in differing:
-            # Keep the seal line's terminator: the writer always ends
-            # its assignment (and file) with a newline, so an installed
-            # pin line missing its terminator is not writer output.
-            replacement = installed_lines[match.group(1)][0].rstrip("\n")
-            transformed.append(replacement + ("\n" if line.endswith("\n") else ""))
+            indent = line[: len(line) - len(line.lstrip())]
+            transformed.append(
+                f"{indent}{match.group(1)} = "
+                f"{toml_literal(installed_dependencies[match.group(1)])}"
+            )
         else:
-            transformed.append(line)
-    return transformed == installed_text.splitlines(keepends=True)
+            transformed.append(line.rstrip("\n"))
+    return "\n".join(transformed) + "\n" == installed_text
 
 
 def _sealed_pyproject_exception_accepted(
@@ -263,7 +315,7 @@ def _sealed_pyproject_exception_accepted(
     receipt_version: str,
     project_path: Path,
     install_prefix: str,
-    root_wheel_paths: Mapping[str, Path],
+    root_wheel_paths: Mapping[str, Path | tuple[Path, ...]],
     restrict_values: bool = True,
 ) -> bool:
     """Return whether the installed pin image is an enumerated exception.
@@ -271,8 +323,9 @@ def _sealed_pyproject_exception_accepted(
     Both documents must be UTF-8 TOML with identical dependency keys.
     Outside the lockstep distributions the parsed documents are equal,
     and the normalized texts are equal once each differing lockstep
-    assignment line in the seal is replaced by the installed line, so
-    a formatting or content change anywhere else still diverges.
+    assignment line in the seal is replaced by the canonical writer
+    assignment for the installed value, so a formatting or content
+    change anywhere else still diverges.
     ``\\r\\n`` normalizes to ``\\n`` on both sides before any comparison.
     """
     try:
@@ -314,13 +367,16 @@ def _sealed_pyproject_exception_accepted(
         ):
             return False
         differing.add(distribution)
+    differing_values = {
+        distribution: installed_dependencies[distribution] for distribution in differing
+    }
     for distribution in LOCKSTEP_DISTRIBUTIONS:
         seal_dependencies.pop(distribution, None)
         installed_dependencies.pop(distribution, None)
     if seal_document != installed_document:
         return False
     return _texts_match_after_substitution(
-        seal_text, installed_text, differing, installed_lines
+        seal_text, installed_text, differing, differing_values
     )
 
 
@@ -338,14 +394,26 @@ def _preserved_image_excused(
 
     ``None`` means a needed blob could not be read.  The preserved
     image must share the seal entry's mode, match the installed entry
-    exactly, and differ from the seal only in lockstep assignments,
-    so an install image carrying unrelated edits is never excused by
-    matching itself.
+    exactly or by CRLF-only text equivalence, and differ from the
+    seal only in lockstep assignments, so an install image carrying
+    unrelated edits is never excused by matching itself.
     """
     if "preserved_image" not in SEALED_MODULE_MANAGED_EXCEPTIONS:
         return False
-    if seal_entry is None or installed_entry != preserved_entry:
+    if seal_entry is None or installed_entry is None:
         return False
+    if installed_entry[0] != preserved_entry[0]:
+        return False
+    if installed_entry != preserved_entry:
+        installed_bytes = read_blob(installed_entry[1])
+        preserved_bytes = read_blob(preserved_entry[1])
+        if installed_bytes is None or preserved_bytes is None:
+            return None
+        installed_normalized = _normalized_text(installed_bytes)
+        if installed_normalized is None or installed_normalized != _normalized_text(
+            preserved_bytes
+        ):
+            return False
     if preserved_entry[0] != seal_entry[0]:
         return False
     seal_bytes = read_blob(seal_entry[1])
@@ -363,6 +431,82 @@ def _preserved_image_excused(
     )
 
 
+def _normalized_text(blob: bytes) -> bytes | None:
+    """Return *blob* with CRLF line endings normalized, or ``None`` if binary.
+
+    A blob containing a NUL byte is not text and never compares equal
+    under line-ending normalization; every other blob compares by its
+    LF-normalized bytes, so an LF tree and a CRLF tree of the same
+    text prove alike with or without project Git attributes.
+    """
+    if b"\0" in blob:
+        return None
+    return blob.replace(b"\r\n", b"\n")
+
+
+def _pyproject_path_excused(
+    *,
+    seal_entry: tuple[str, str] | None,
+    installed_entry: tuple[str, str] | None,
+    preserved_entry: tuple[str, str] | None,
+    receipt_version: str,
+    read_blob: Callable[[str], bytes | None],
+    project_path: Path,
+    install_prefix: str,
+    root_wheel_paths: Mapping[str, Path | tuple[Path, ...]],
+) -> bool | None:
+    """Return whether the pyproject divergence is an enumerated pin form.
+
+    ``None`` means a needed pyproject blob could not be read.
+    """
+    if preserved_entry is not None:
+        excused = _preserved_image_excused(
+            seal_entry=seal_entry,
+            installed_entry=installed_entry,
+            preserved_entry=preserved_entry,
+            receipt_version=receipt_version,
+            read_blob=read_blob,
+            project_path=project_path,
+            install_prefix=install_prefix,
+        )
+        if excused is None:
+            return None
+        if excused:
+            return True
+    if seal_entry is None or installed_entry is None:
+        return False
+    if seal_entry[0] != installed_entry[0]:
+        return False
+    seal_bytes = read_blob(seal_entry[1])
+    installed_bytes = read_blob(installed_entry[1])
+    if seal_bytes is None or installed_bytes is None:
+        return None
+    return _sealed_pyproject_exception_accepted(
+        seal_bytes=seal_bytes,
+        installed_bytes=installed_bytes,
+        receipt_version=receipt_version,
+        project_path=project_path,
+        install_prefix=install_prefix,
+        root_wheel_paths=root_wheel_paths,
+    )
+
+
+def _normalized_equal(
+    seal_entry: tuple[str, str],
+    installed_entry: tuple[str, str],
+    read_blob: Callable[[str], bytes | None],
+) -> bool | None:
+    """Return CRLF-normalized text equality, or ``None`` when a blob is unreadable."""
+    seal_bytes = read_blob(seal_entry[1])
+    installed_bytes = read_blob(installed_entry[1])
+    if seal_bytes is None or installed_bytes is None:
+        return None
+    seal_normalized = _normalized_text(seal_bytes)
+    return seal_normalized is not None and seal_normalized == _normalized_text(
+        installed_bytes
+    )
+
+
 def compare_sealed_module_trees(
     *,
     module: str,
@@ -373,7 +517,7 @@ def compare_sealed_module_trees(
     project_path: Path,
     minimum_version: str | None = None,
     preserved_entry: tuple[str, str] | None = None,
-    root_wheel_paths: Mapping[str, Path] | None = None,
+    root_wheel_paths: Mapping[str, Path | tuple[Path, ...]] | None = None,
     pyproject_path: str = "pyproject.toml",
     install_prefix: str | None = None,
 ) -> SealedModuleProof:
@@ -391,6 +535,9 @@ def compare_sealed_module_trees(
     LF and CRLF worktrees hash alike through the caller's tree reader
     under Git text normalization)
     and *read_blob* returns one blob's bytes or ``None`` when unreadable.
+    Entries with the same mode whose text blobs differ only in CRLF
+    versus LF line endings compare equal, with or without project Git
+    text normalization; binary blobs never compare equal that way.
     A receipt version below *minimum_version* is a genuinely older seal
     and stays unproven distinctly from an edited tree.  Only the
     enumerated ``SEALED_MODULE_MANAGED_EXCEPTIONS`` pin forms on the
@@ -412,8 +559,8 @@ def compare_sealed_module_trees(
     for path in sorted(set(seal_entries) | set(installed_entries)):
         if seal_entries.get(path) == installed_entries.get(path):
             continue
-        if path == pyproject_path and preserved_entry is not None:
-            excused = _preserved_image_excused(
+        if path == pyproject_path:
+            excused = _pyproject_path_excused(
                 seal_entry=seal_entries.get(path),
                 installed_entry=installed_entries.get(path),
                 preserved_entry=preserved_entry,
@@ -421,6 +568,7 @@ def compare_sealed_module_trees(
                 read_blob=read_blob,
                 project_path=project_path,
                 install_prefix=install_prefix or f"modules/{module}",
+                root_wheel_paths=root_wheel_paths or {},
             )
             if excused is None:
                 return SealedModuleProof(
@@ -431,32 +579,23 @@ def compare_sealed_module_trees(
                 )
             if excused:
                 continue
-        if path == pyproject_path:
-            seal_entry = seal_entries.get(path)
-            installed_entry = installed_entries.get(path)
-            if (
-                seal_entry is not None
-                and installed_entry is not None
-                and seal_entry[0] == installed_entry[0]
-            ):
-                seal_bytes = read_blob(seal_entry[1])
-                installed_bytes = read_blob(installed_entry[1])
-                if seal_bytes is None or installed_bytes is None:
-                    return SealedModuleProof(
-                        module,
-                        False,
-                        reason="the sealed pyproject image could not be read",
-                        local_unreadable=True,
-                    )
-                if _sealed_pyproject_exception_accepted(
-                    seal_bytes=seal_bytes,
-                    installed_bytes=installed_bytes,
-                    receipt_version=receipt_version,
-                    project_path=project_path,
-                    install_prefix=install_prefix or f"modules/{module}",
-                    root_wheel_paths=root_wheel_paths or {},
-                ):
-                    continue
+        seal_entry = seal_entries.get(path)
+        installed_entry = installed_entries.get(path)
+        if (
+            seal_entry is not None
+            and installed_entry is not None
+            and seal_entry[0] == installed_entry[0]
+        ):
+            normalized = _normalized_equal(seal_entry, installed_entry, read_blob)
+            if normalized is None:
+                return SealedModuleProof(
+                    module,
+                    False,
+                    reason="a sealed module image could not be read",
+                    local_unreadable=True,
+                )
+            if normalized:
+                continue
         divergent.append(path)
     if divergent:
         return SealedModuleProof(

@@ -113,7 +113,7 @@ def _wheel_pin_files(
     files: dict[str, list[Path]] = {}
     for dependency_name in ("quickscale-core", "quickscale-ui"):
         pinned = _dependency_write._pinned_wheel_file(
-            project_path, project_dependencies.get(dependency_name)
+            project_path, project_dependencies.get(dependency_name), dependency_name
         )
         if pinned is not None:
             files.setdefault(dependency_name, []).append(pinned)
@@ -127,7 +127,7 @@ def _wheel_pin_files(
         )
         for dependency_name in ("quickscale-core", "quickscale-ui"):
             pinned = _dependency_write._pinned_wheel_file(
-                install_path, module_dependencies.get(dependency_name)
+                install_path, module_dependencies.get(dependency_name), dependency_name
             )
             if pinned is not None:
                 files.setdefault(dependency_name, []).append(pinned)

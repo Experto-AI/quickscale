@@ -15,6 +15,7 @@ import tomllib
 
 import yaml
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -26,7 +27,6 @@ import quickscale_core.utils.git_tags as _git_tags
 from quickscale_core.generator.runtime_pins import LOCKSTEP_DISTRIBUTIONS
 
 import quickscale_cli.commands._module_update_index as _module_update_index
-import quickscale_cli.utils._dependency_io as _dependency_io
 import quickscale_cli.commands._module_update_ownership as _module_update_ownership
 
 
@@ -269,32 +269,458 @@ def _root_wheel_paths(
     return wheels
 
 
-def _head_root_wheels(project_path: Path) -> dict[str, Path]:
-    """Return wheel paths the committed ``HEAD`` root pin selects.
-
-    Root evidence comes from the committed tree only, so an
-    uncommitted root edit cannot retroactively authorize a module
-    wheel pin.  Unreadable or absent evidence yields an empty map.
-    """
-    return _root_wheel_paths(
-        _module_update_ownership._commit_path_bytes(
-            project_path, "HEAD", "pyproject.toml"
-        ),
-        project_path,
-    )
-
-
 def _tree_entry_at(
     project_path: Path, commit: str, prefix: str, pyproject_rel: str
 ) -> tuple[str, str] | None:
-    """Return the (mode, blob) entry at *prefix/pyproject_rel* in *commit*."""
-    tree = _module_update_index._commit_tree_at(project_path, commit, prefix)
-    if tree is None:
+    """Return the (mode, blob) entry at *prefix/pyproject_rel* in *commit*.
+
+    A readably absent or non-tree module subtree yields ``None`` (no
+    preserved evidence); a subtree object Git cannot read raises
+    ``OSError`` so the proof classifies the history local-unreadable
+    instead of treating the preserved pin as a proved edit.
+    """
+    status, tree = _module_update_index._tree_entry_status(project_path, commit, prefix)
+    if status == "unreadable":
+        raise OSError(
+            f"cannot read recorded module tree at {commit} for the seal receipt"
+        )
+    if status != "present" or tree is None:
         return None
     return _module_update_index._tree_entry_map(project_path, tree).get(pyproject_rel)
 
 
-def _install_commit_preserved_entry(
+def _differing_blob_unreadable(
+    project_path: Path,
+    installed_tree: str,
+    seal_entries: dict[str, tuple[str, str]],
+) -> bool:
+    """Return whether a differing entry's blob cannot be read.
+
+    The tree listing stays readable when a blob object is lost, so
+    entry hashes alone would name the path divergent; the content
+    comparison cannot be completed instead (for the pin image
+    included), which is local evidence trouble.  Entries equal to
+    the seal need no comparison and never count.
+    """
+    installed = _module_update_index._tree_entry_map(project_path, installed_tree)
+    for path, entry in installed.items():
+        if seal_entries.get(path) == entry:
+            continue
+        if _module_update_ownership._blob_bytes(project_path, entry[1]) is None:
+            return True
+        seal_entry = seal_entries.get(path)
+        if seal_entry is not None and (
+            _module_update_ownership._blob_bytes(project_path, seal_entry[1]) is None
+        ):
+            return True
+    return False
+
+
+def _state_entry_at(project_path: Path, sha: str, module: str) -> dict[str, Any] | None:
+    """Return *sha*'s recorded ``ModuleState`` entry for *module*, if any.
+
+    A commit with no recorded state (or no entry for *module*) yields
+    ``None``.  A recorded state that cannot be listed or read raises
+    ``OSError`` so the proof classifies the history local-unreadable
+    instead of crossing the gap.
+    """
+    listing = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        [  # noqa: S607 - PATH-resolved executable by design
+            "git",
+            "ls-tree",
+            "-z",
+            sha,
+            "--",
+            ".quickscale/state.yml",
+        ],
+        cwd=project_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if listing.returncode != 0:
+        raise OSError(
+            f"cannot read recorded state at {sha} for the seal receipt: "
+            f"{listing.stderr.strip()}"
+        )
+    if not listing.stdout.strip("\0"):
+        return None
+    state_bytes = _module_update_ownership._commit_path_bytes(
+        project_path, sha, ".quickscale/state.yml"
+    )
+    if state_bytes is None:
+        raise OSError(f"cannot read recorded state at {sha} for the seal receipt")
+    try:
+        document = yaml.safe_load(state_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, yaml.YAMLError) as error:
+        raise OSError(
+            f"cannot parse recorded state at {sha} for the seal receipt: {error}"
+        ) from error
+    modules = document.get("modules") if isinstance(document, dict) else None
+    entry = modules.get(module) if isinstance(modules, dict) else None
+    return entry if isinstance(entry, dict) else None
+
+
+def _receipt_entry_matches(
+    entry: dict[str, Any] | None,
+    receipt_version: str,
+    receipt_commit_sha: str,
+    receipt_branch: str | None,
+) -> bool:
+    """Return whether one recorded state entry carries the full receipt."""
+    if entry is None:
+        return False
+    if entry.get("version") != receipt_version:
+        return False
+    if entry.get("commit_sha") != receipt_commit_sha:
+        return False
+    return receipt_branch is None or entry.get("branch") == receipt_branch
+
+
+def _receipt_matches_at(
+    project_path: Path,
+    sha: str,
+    module: str,
+    receipt_version: str,
+    receipt_commit_sha: str,
+    receipt_branch: str | None,
+) -> bool:
+    """Return whether *sha* records the full receipt in its state entry."""
+    return _receipt_entry_matches(
+        _state_entry_at(project_path, sha, module),
+        receipt_version,
+        receipt_commit_sha,
+        receipt_branch,
+    )
+
+
+def _installation_identity(entry: dict[str, Any] | None) -> dict[str, Any]:
+    """Return the installation-identity fields of one recorded state entry.
+
+    Identity is every recorded field except the mutable ``options``:
+    the receipt fields plus the installation timestamps and prefix.
+    The pin under proof is never part of selection, so a merge whose
+    record hybridizes one branch's identity with another branch's
+    options and pin still binds to the identity's installation.
+    """
+    if entry is None:
+        return {}
+    return {key: value for key, value in entry.items() if key != "options"}
+
+
+def _receipt_introduction_commit(
+    project_path: Path,
+    start: str,
+    module: str,
+    receipt_version: str,
+    receipt_commit_sha: str,
+    receipt_branch: str | None,
+) -> tuple[str | None, list[tuple[str, str | None]]]:
+    """Return the receipt introduction commit and its lineage segments.
+
+    The walk follows the first-parent state history from *start* to the
+    oldest commit recording the full receipt, stopping at the first
+    older commit recording a removal, a readably absent state, or a
+    different receipt; a state entry Git cannot read raises
+    ``OSError`` instead.  A temporary readable absence is transparent
+    when the entry restored after it has the same installation
+    identity as the entry before it (the walk continues to the
+    original introduction), and a boundary when the identity
+    changes, so a state-only restoration of the same receipt never
+    earns fresh preservation for the module image it happens to
+    carry.  A merge commit is never itself the
+    introduction when a parent already carries the receipt: the walk
+    descends the carrying parent whose installation identity (see
+    ``_installation_identity``) equals the merge record's identity,
+    to the introducing commit there, so a merge importing the
+    receipt cannot authorize a pin edited after the actual
+    installation, and a merge keeping one branch's installation
+    identity still proves by that branch's introduction even when its
+    options or pin came from the other branch.  A merge whose no
+    parent carries the receipt, or whose identity no carrying parent
+    matches, conjured its record in resolution and yields no
+    introduction.  Identity-tied carrying parents share one
+    installation identity and bind to the first such parent.
+
+    Segments are ``(segment start, excluded stop)`` first-parent
+    chains: each restart at a selected parent closes the segment
+    above its merge, and the final segment ends at the introduction
+    commit inclusive.  Root-wheel evidence is scanned only on these
+    segments, so a later merge cannot supply it retroactively.
+    """
+    current = start
+    segments: list[tuple[str, str | None]] = []
+    while True:
+        segment_start = current
+        result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            [  # noqa: S607 - PATH-resolved executable by design
+                "git",
+                "log",
+                "--first-parent",
+                "--format=%H %P",
+                current,
+                "--",
+                ".quickscale/state.yml",
+            ],
+            cwd=project_path,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            raise OSError(
+                f"cannot read state history for the seal receipt: {result.stderr.strip()}"
+            )
+
+        def _selected_parent(
+            sha: str,
+            parents: tuple[str, ...],
+            entry: dict[str, Any] | None,
+        ) -> str | None:
+            """Return the carrying parent lineage *sha*'s record selects."""
+            carrying = [
+                parent
+                for parent in parents
+                if _receipt_matches_at(
+                    project_path,
+                    parent,
+                    module,
+                    receipt_version,
+                    receipt_commit_sha,
+                    receipt_branch,
+                )
+            ]
+            if not carrying:
+                return None
+            pool = [
+                parent
+                for parent in carrying
+                if _installation_identity(_state_entry_at(project_path, parent, module))
+                == _installation_identity(entry)
+            ]
+            if not pool:
+                return None
+            return pool[0]
+
+        candidate: str | None = None
+        candidate_parents: tuple[str, ...] = ()
+        candidate_selected: str | None = None
+        candidate_entry: dict[str, Any] | None = None
+        restart_from: str | None = None
+        restart_merge: str | None = None
+        absence_pending = False
+        for line in result.stdout.splitlines():
+            fields = line.split()
+            if not fields:
+                continue
+            sha = fields[0]
+            entry = _state_entry_at(project_path, sha, module)
+            if entry is None:
+                # Readable absence (state or module entry deleted) is
+                # a boundary only when the installation identity
+                # changes across it.  Restoring the identical entry
+                # after a temporary absence is transparent: the walk
+                # continues to the original introduction instead of
+                # blessing the restoration commit's module image.
+                if candidate is None:
+                    break
+                absence_pending = True
+                continue
+            if absence_pending and _installation_identity(
+                entry
+            ) != _installation_identity(candidate_entry):
+                break
+            absence_pending = False
+            if not _receipt_entry_matches(
+                entry, receipt_version, receipt_commit_sha, receipt_branch
+            ):
+                break
+            parents = tuple(fields[1:])
+            selected: str | None = None
+            if len(parents) > 1:
+                selected = _selected_parent(sha, parents, entry)
+                if selected is None:
+                    return None, segments
+                if selected != parents[0]:
+                    restart_from = selected
+                    restart_merge = sha
+                    break
+            candidate = sha
+            candidate_parents = parents
+            candidate_selected = selected
+            candidate_entry = entry
+        if restart_from is not None:
+            segments.append((segment_start, restart_merge))
+            current = restart_from
+            continue
+        if candidate is None:
+            return None, segments
+        if len(candidate_parents) <= 1:
+            segments.append((segment_start, None))
+            return candidate, segments
+        # The oldest matching commit is a merge whose first parent
+        # carries the receipt: descend the selected lineage for the
+        # true introduction instead of blessing the merge commit.
+        segments.append((segment_start, candidate))
+        current = candidate_selected or candidate_parents[0]
+
+
+def _segment_pyproject_commits(
+    project_path: Path,
+    start: str,
+    stop: str | None,
+    introduction: str,
+    pyproject_path: str,
+) -> list[tuple[str, ...]]:
+    """Return one lineage segment's pyproject-touching commits, newest first.
+
+    The range is explicit per segment (``stop..start`` for a segment
+    above a restart merge, ``introduction^..start`` for the final
+    segment) so a boundary commit that never touched the pyproject
+    still bounds the scan, and commits from the unselected
+    first-parent side below a restart merge never enter it.
+    """
+    if stop is not None:
+        range_spec = f"{stop}..{start}"
+    else:
+        parents = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            [  # noqa: S607 - PATH-resolved executable by design
+                "git",
+                "rev-list",
+                "--parents",
+                "-1",
+                introduction,
+            ],
+            cwd=project_path,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if parents.returncode != 0:
+            raise OSError(
+                "cannot read root pin history for the seal receipt: "
+                f"{parents.stderr.strip()}"
+            )
+        range_spec = (
+            f"{introduction}^..{start}" if len(parents.stdout.split()) > 1 else start
+        )
+    result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        [  # noqa: S607 - PATH-resolved executable by design
+            "git",
+            "log",
+            "--first-parent",
+            "--format=%H %P",
+            range_spec,
+            "--",
+            pyproject_path,
+        ],
+        cwd=project_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise OSError(
+            "cannot read root pin history for the seal receipt: "
+            f"{result.stderr.strip()}"
+        )
+    return [tuple(line.split()) for line in result.stdout.splitlines() if line.strip()]
+
+
+def _root_wheels_at(project_path: Path, sha: str) -> dict[str, Path]:
+    """Return the root wheels selected by *sha*'s root pyproject.
+
+    A readably absent root pyproject yields no wheels; a recorded
+    root pyproject whose blob cannot be read raises ``OSError`` so
+    the proof classifies the history local-unreadable instead of
+    treating the historical selection as absent.
+    """
+    listing = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        [  # noqa: S607 - PATH-resolved executable by design
+            "git",
+            "ls-tree",
+            "-z",
+            sha,
+            "--",
+            "pyproject.toml",
+        ],
+        cwd=project_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if listing.returncode != 0:
+        raise OSError(
+            f"cannot read recorded root pyproject at {sha} for the seal receipt: "
+            f"{listing.stderr.strip()}"
+        )
+    if not listing.stdout.strip("\0"):
+        return {}
+    document_bytes = _module_update_ownership._commit_path_bytes(
+        project_path, sha, "pyproject.toml"
+    )
+    if document_bytes is None:
+        raise OSError(
+            f"cannot read recorded root pyproject at {sha} for the seal receipt"
+        )
+    return _root_wheel_paths(document_bytes, project_path)
+
+
+def _lineage_root_wheels(
+    project_path: Path,
+    segments: list[tuple[str, str | None]],
+    introduction: str,
+    prefix: str,
+    pyproject_rel: str,
+    installed_entries: Iterable[tuple[str, str]],
+) -> dict[str, tuple[Path, ...]]:
+    """Return root wheels selected when each installed pin image was introduced.
+
+    For each distinct installed pyproject entry, the pin-introduction
+    commit is the oldest commit on the selected installation lineage
+    (the walk's first-parent segments, bounded by explicit ranges)
+    carrying that exact entry; only the root pin in that commit's
+    tree supplies reuse evidence for it.  A root selection arriving
+    later — by merge, by an unrelated edit, or retired before the
+    introduction — therefore never authorizes the pin, while a
+    genuine writer-reuse commit (which emits the module pin under
+    the root pin already selecting the wheel) does.
+    """
+    lineage: list[tuple[str, ...]] = []
+    for start, stop in segments:
+        lineage.extend(
+            _segment_pyproject_commits(
+                project_path, start, stop, introduction, f"{prefix}/{pyproject_rel}"
+            )
+        )
+    remaining = set(installed_entries)
+    introduction_by_entry: dict[tuple[str, str], str] = {}
+    for fields in lineage:
+        if not remaining:
+            break
+        if len(fields) > 2:
+            # A merge commit never introduces a pin image for this
+            # binding: its tree can combine one branch's module pin
+            # with another branch's root selection, evidence no
+            # single writer ever produced.
+            continue
+        sha = fields[0]
+        entry = _tree_entry_at(project_path, sha, prefix, pyproject_rel)
+        for installed in list(remaining):
+            if entry == installed:
+                introduction_by_entry[installed] = sha
+    found: dict[str, set[Path]] = {}
+    for sha in introduction_by_entry.values():
+        wheels = _root_wheels_at(project_path, sha)
+        for distribution, wheel in wheels.items():
+            found.setdefault(distribution, set()).add(wheel)
+    return {
+        distribution: tuple(sorted(paths, key=str))
+        for distribution, paths in found.items()
+    }
+
+
+def _install_lineage_evidence(
     project_path: Path,
     prefix: str,
     pyproject_rel: str,
@@ -302,24 +728,29 @@ def _install_commit_preserved_entry(
     receipt_version: str,
     receipt_commit_sha: str,
     receipt_branch: str | None,
-) -> tuple[str, str] | None:
-    """Return the pyproject entry from the receipt's installation commit.
+    installed_entries: Iterable[tuple[str, str]] = (),
+) -> tuple[tuple[str, str] | None, dict[str, tuple[Path, ...]]]:
+    """Return (preserved entry, lineage root wheels) for the receipt.
 
-    The installation commit is the oldest commit of the current
-    uninterrupted installation whose recorded ``ModuleState`` entry
-    for *module* matches the full receipt (version, commit and
-    branch): a same-version reseal records a new commit, and matching
-    the version alone would bind preservation to the superseded
-    seal's image.  The walk stops at the first older commit recording
-    a removal or a different receipt, so a previous installation of
-    the same release cannot authorize the current one's pins.  Later
-    same-receipt state commits cannot retroactively authorize a pin
-    edit, because the oldest full-receipt commit still carries the
-    image the current installation itself committed.  Unreadable or
-    truncated history raises ``OSError`` so the proof classifies it
-    local-unreadable instead of inferring preservation across the
-    gap; a shallow repository yields no preserved evidence.  No
-    matching commit yields ``None``.
+    The installation commit is the introduction commit of the current
+    uninterrupted installation (see ``_receipt_introduction_commit``):
+    a same-version reseal records a new commit, and matching the
+    version alone would bind preservation to the superseded seal's
+    image.  The walk stops at the first older commit recording a
+    removal, a readably absent state, or a different receipt, so a
+    previous installation of the same release cannot authorize the
+    current one's pins.  Later same-receipt state commits cannot
+    retroactively authorize a pin edit, because the introduction
+    commit still carries the image the current installation itself
+    committed; a merge importing the receipt from another branch
+    descends to that branch's introduction instead of blessing the
+    merge commit's possibly edited image.  Root-wheel evidence is
+    likewise bound to the selected lineage (see
+    ``_lineage_root_wheels``).  Unreadable or truncated history
+    raises ``OSError`` so the proof classifies it local-unreadable
+    instead of inferring preservation across the gap; a shallow
+    repository yields no preserved evidence.  No matching commit
+    yields ``(None, {})``.
     """
     shallow = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
         ["git", "rev-parse", "--is-shallow-repository"],  # noqa: S607
@@ -329,113 +760,19 @@ def _install_commit_preserved_entry(
         check=False,
     )
     if shallow.returncode == 0 and shallow.stdout.strip() == "true":
-        return None
-    result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        [  # noqa: S607 - PATH-resolved executable by design
-            "git",
-            "log",
-            "--first-parent",
-            "--format=%H",
-            "HEAD",
-            "--",
-            ".quickscale/state.yml",
-        ],
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        check=False,
+        return None, {}
+    introduction, segments = _receipt_introduction_commit(
+        project_path,
+        "HEAD",
+        module,
+        receipt_version,
+        receipt_commit_sha,
+        receipt_branch,
     )
-    if result.returncode != 0:
-        raise OSError(
-            f"cannot read state history for the seal receipt: {result.stderr.strip()}"
-        )
-    oldest: str | None = None
-    for sha in result.stdout.splitlines():
-        state_bytes = _module_update_ownership._commit_path_bytes(
-            project_path, sha.strip(), ".quickscale/state.yml"
-        )
-        if state_bytes is None:
-            raise OSError(
-                f"cannot read recorded state at {sha.strip()} for the seal receipt"
-            )
-        try:
-            document = yaml.safe_load(state_bytes.decode("utf-8"))
-        except (UnicodeDecodeError, yaml.YAMLError) as error:
-            raise OSError(
-                f"cannot parse recorded state at {sha.strip()} for the seal receipt: {error}"
-            ) from error
-        modules = document.get("modules") if isinstance(document, dict) else None
-        entry = modules.get(module) if isinstance(modules, dict) else None
-        if not isinstance(entry, dict):
-            break
-        if entry.get("version") != receipt_version:
-            break
-        if entry.get("commit_sha") != receipt_commit_sha:
-            break
-        if receipt_branch is not None and entry.get("branch") != receipt_branch:
-            break
-        oldest = sha.strip()
-    if oldest is None:
-        return None
-    return _tree_entry_at(project_path, oldest, prefix, pyproject_rel)
-
-
-def _receipt_problem(
-    module_state: Any,
-) -> tuple[str, str, str, str | None] | str:
-    """Return the receipt fields, or a refusal reason when incomplete.
-
-    A recorded branch must be the canonical split branch; an absent
-    branch derives the canonical one.  Version and commit are required:
-    without them no seal can be resolved at all.
-    """
-    name = str(module_state.name)
-    version = module_state.version
-    commit_sha = module_state.commit_sha
-    if not version or not commit_sha:
-        return (
-            "the seal receipt recorded in state is incomplete "
-            "(version and commit_sha are required)"
-        )
-    try:
-        canonical_branch = _git_naming.resolve_split_branch(name)
-    except _git_errors.GitError as error:
-        return f"invalid split reference for {name}: {error}"
-    recorded_branch = getattr(module_state, "branch", None)
-    if recorded_branch is not None and recorded_branch != canonical_branch:
-        return (
-            f"seal receipt branch {recorded_branch!r} is not the "
-            f"canonical split branch {canonical_branch!r}"
-        )
-    return name, str(version), str(commit_sha), recorded_branch
-
-
-def _install_evidence(
-    project_path: Path,
-    prefix: str,
-    name: str,
-    version: str,
-    commit_sha: str,
-    recorded_branch: str | None,
-) -> tuple[str, str, tuple[str, str] | None, dict[str, Path]]:
-    """Return (pyproject_rel, install_prefix, preserved_entry, root_wheels).
-
-    The pyproject path follows the writer's effective install path;
-    preserved evidence is the receipt installation commit's exact
-    entry, shared by both trees so a downgrade committed into HEAD
-    cannot authorize the staged tree it also occupies.
-    """
-    install_prefix = prefix
-    pyproject_rel = "pyproject.toml"
-    install_path = _dependency_io.resolve_embedded_module_install_path(
-        project_path, name
+    if introduction is None:
+        return None, {}
+    preserved = _tree_entry_at(project_path, introduction, prefix, pyproject_rel)
+    root_wheels = _lineage_root_wheels(
+        project_path, segments, introduction, prefix, pyproject_rel, installed_entries
     )
-    if install_path is not None:
-        relative_install = install_path.relative_to(project_path / prefix)
-        if relative_install.parts:
-            install_prefix = f"{prefix}/{relative_install.as_posix()}"
-            pyproject_rel = f"{relative_install.as_posix()}/pyproject.toml"
-    preserved = _install_commit_preserved_entry(
-        project_path, prefix, pyproject_rel, name, version, commit_sha, recorded_branch
-    )
-    return pyproject_rel, install_prefix, preserved, _head_root_wheels(project_path)
+    return preserved, root_wheels
