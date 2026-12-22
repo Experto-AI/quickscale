@@ -948,7 +948,7 @@ class TestProvedRailwayTarget:
         deploy = Mock(return_value=Mock(returncode=0, stdout="", stderr=""))
         patches = (
             patch(
-                "quickscale_cli.commands._context._attempt_provenance_repair_if_needed",
+                "quickscale_cli.commands._context_provenance._attempt_provenance_repair_if_needed",
                 Mock(),
             ),
             patch(
@@ -1230,7 +1230,7 @@ class TestChangedIntentDiscardCarry:
             )
         for patcher in patchers + (
             patch(
-                "quickscale_cli.commands._context._attempt_provenance_repair_if_needed",
+                "quickscale_cli.commands._context_provenance._attempt_provenance_repair_if_needed",
                 Mock(),
             ),
             patch(

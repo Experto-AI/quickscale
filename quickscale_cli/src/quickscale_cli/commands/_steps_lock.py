@@ -21,6 +21,7 @@ import quickscale_cli.commands._apply_intent as _apply_intent
 import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._context as _context
 import quickscale_cli.commands._context_contract as _context_contract
+import quickscale_cli.commands._context_provenance as _context_provenance
 import quickscale_cli.commands.apply_support as _apply_support
 import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._split_refs as _split_refs
@@ -196,7 +197,7 @@ def _enforce_refreshed_delta_gate(
     needs_adoption = _context._context_needs_adoption_refresh(ctx)
     writes_without_steps = _config._normalization_pending(
         ctx
-    ) or _context._provenance_repair_might_be_needed(ctx)
+    ) or _context_provenance._provenance_repair_might_be_needed(ctx)
     if (
         (needs_adoption or writes_without_steps)
         and not ctx.delta.has_changes
@@ -212,7 +213,7 @@ def _enforce_refreshed_delta_gate(
         ctx.existing_state,
         has_pending_post_embed_recovery=ctx.has_pending_post_embed_recovery,
         has_pending_provenance_repair=(
-            _context._provenance_repair_might_be_needed(ctx)
+            _context_provenance._provenance_repair_might_be_needed(ctx)
         ),
         has_pending_adoption=needs_adoption,
         has_pending_normalization=_config._normalization_pending(ctx),
@@ -244,7 +245,7 @@ def _persist_desired_and_repair_provenance(
 
     if verify_lock is not None:
         verify_lock()
-    _context._attempt_provenance_repair_if_needed(
+    _context_provenance._attempt_provenance_repair_if_needed(
         ctx,
         defer_save=(
             needs_adoption

@@ -16,6 +16,7 @@ import quickscale_core.advisory_lock as _advisory_lock
 import quickscale_cli.commands._state as _state_2
 import quickscale_cli.commands._context as _context
 import quickscale_cli.commands._context_contract as _context_contract
+import quickscale_cli.commands._context_provenance as _context_provenance
 import quickscale_cli.commands._split_refs as _split_refs
 import quickscale_cli.commands._steps as _steps
 import quickscale_cli.commands._generation as _generation
@@ -1353,7 +1354,9 @@ def test_executed_apply_records_adoption_under_its_own_lock(
     monkeypatch.setattr(_state_2, "_warn_version_drift_for_apply", Mock())
     monkeypatch.setattr(_context, "_refresh_context_after_lock", Mock())
     monkeypatch.setattr(_split_refs, "_validate_split_ref_override_coverage", Mock())
-    monkeypatch.setattr(_context, "_attempt_provenance_repair_if_needed", Mock())
+    monkeypatch.setattr(
+        _context_provenance, "_attempt_provenance_repair_if_needed", Mock()
+    )
     monkeypatch.setattr(_context, "_handle_delta_and_existing_state", Mock())
     monkeypatch.setattr(_steps, "_execute_apply_steps_locked", execute_locked)
 
@@ -1762,7 +1765,9 @@ def test_locked_apply_path_records_confirmation_on_no_delta(
 
     monkeypatch.setattr(_context, "_refresh_context_after_lock", Mock())
     monkeypatch.setattr(_split_refs, "_validate_split_ref_override_coverage", Mock())
-    monkeypatch.setattr(_context, "_attempt_provenance_repair_if_needed", repair)
+    monkeypatch.setattr(
+        _context_provenance, "_attempt_provenance_repair_if_needed", repair
+    )
     monkeypatch.setattr(_context, "_handle_delta_and_existing_state", handle_delta)
     monkeypatch.setattr(_steps, "_execute_apply_steps_locked", execute_locked)
     monkeypatch.setattr(_context, "_regenerate_managed_wiring_for_apply", regenerate)
@@ -2328,7 +2333,9 @@ def _patch_apply_preflight(
     monkeypatch.setattr(_split_refs, "_validate_split_ref_override_coverage", Mock())
     monkeypatch.setattr(_generation, "_display_config_summary", Mock())
     monkeypatch.setattr(
-        _context, "_provenance_repair_might_be_needed", Mock(return_value=False)
+        _context_provenance,
+        "_provenance_repair_might_be_needed",
+        Mock(return_value=False),
     )
     monkeypatch.setattr(_context, "_refresh_context_after_lock", Mock())
     monkeypatch.setattr(_steps, "_execute_apply_steps", execute)
@@ -2751,7 +2758,9 @@ def test_apply_enforces_vintage_before_execution(
     monkeypatch.setattr(_split_refs, "_validate_split_ref_override_coverage", Mock())
     monkeypatch.setattr(_generation, "_display_config_summary", Mock())
     monkeypatch.setattr(
-        _context, "_provenance_repair_might_be_needed", Mock(return_value=False)
+        _context_provenance,
+        "_provenance_repair_might_be_needed",
+        Mock(return_value=False),
     )
     monkeypatch.setattr(_context, "_handle_delta_and_existing_state", Mock())
     monkeypatch.setattr(_generation, "_check_output_directory", Mock())
@@ -3834,7 +3843,9 @@ def _run_no_delta_apply(
     monkeypatch.setattr(_split_refs, "_validate_split_ref_override_coverage", Mock())
     monkeypatch.setattr(_generation, "_display_config_summary", Mock())
     monkeypatch.setattr(
-        _context, "_provenance_repair_might_be_needed", Mock(return_value=False)
+        _context_provenance,
+        "_provenance_repair_might_be_needed",
+        Mock(return_value=False),
     )
     monkeypatch.setattr(_context, "_refresh_context_after_lock", Mock())
     monkeypatch.setattr(_steps, "_execute_apply_steps", execute)
@@ -4252,7 +4263,9 @@ def test_apply_adopts_managed_steps_without_a_confirmation_flag(
     monkeypatch.setattr(_split_refs, "_validate_split_ref_override_coverage", Mock())
     monkeypatch.setattr(_generation, "_display_config_summary", Mock())
     monkeypatch.setattr(
-        _context, "_provenance_repair_might_be_needed", Mock(return_value=False)
+        _context_provenance,
+        "_provenance_repair_might_be_needed",
+        Mock(return_value=False),
     )
     monkeypatch.setattr(_context, "_refresh_context_after_lock", Mock())
     monkeypatch.setattr(_steps, "_execute_apply_steps", execute)
@@ -4361,7 +4374,9 @@ def test_executed_apply_records_package_steps_after_a_delta(
 
     monkeypatch.setattr(_context, "_refresh_context_after_lock", Mock())
     monkeypatch.setattr(_split_refs, "_validate_split_ref_override_coverage", Mock())
-    monkeypatch.setattr(_context, "_attempt_provenance_repair_if_needed", Mock())
+    monkeypatch.setattr(
+        _context_provenance, "_attempt_provenance_repair_if_needed", Mock()
+    )
     monkeypatch.setattr(_context, "_handle_delta_and_existing_state", Mock())
     monkeypatch.setattr(_steps, "_execute_apply_steps_locked", execute_locked)
 
@@ -4578,7 +4593,9 @@ def test_status_missing_marker_repair_sequence(
     monkeypatch.setattr(_split_refs, "_validate_split_ref_override_coverage", Mock())
     monkeypatch.setattr(_generation, "_display_config_summary", Mock())
     monkeypatch.setattr(
-        _context, "_provenance_repair_might_be_needed", Mock(return_value=False)
+        _context_provenance,
+        "_provenance_repair_might_be_needed",
+        Mock(return_value=False),
     )
     monkeypatch.setattr(_context, "_refresh_context_after_lock", Mock())
     monkeypatch.setattr(_steps, "_execute_apply_steps", Mock())

@@ -210,7 +210,7 @@ class TestSplitRefApplyContract:
             ),
             patch("quickscale_cli.commands._generation._display_config_summary"),
             patch(
-                "quickscale_cli.commands._context._provenance_repair_might_be_needed",
+                "quickscale_cli.commands._context_provenance._provenance_repair_might_be_needed",
                 return_value=False,
             ),
             patch("quickscale_cli.commands._context._handle_delta_and_existing_state"),
@@ -306,7 +306,7 @@ class TestSplitRefApplyContract:
             ),
             patch("quickscale_cli.commands._generation._display_config_summary"),
             patch(
-                "quickscale_cli.commands._context._provenance_repair_might_be_needed",
+                "quickscale_cli.commands._context_provenance._provenance_repair_might_be_needed",
                 return_value=False,
             ),
             patch("quickscale_cli.commands._context._handle_delta_and_existing_state"),

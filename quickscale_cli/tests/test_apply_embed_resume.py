@@ -1699,7 +1699,7 @@ class TestFirstProvisionAdmission:
         (project / "quickscale.yml").write_text(generate_yaml(_config()))
 
         with patch(
-            "quickscale_cli.commands._context._attempt_provenance_repair_if_needed"
+            "quickscale_cli.commands._context_provenance._attempt_provenance_repair_if_needed"
         ) as repair:
             generation, result = self._invoke_retry(
                 tmp_path,
