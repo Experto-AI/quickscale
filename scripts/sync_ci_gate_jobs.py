@@ -355,6 +355,14 @@ def _validate_hosted_jobs(
             raise GeneratorError(f"{label}: gate {gate_id!r} has an invalid postgres_profile")
         if job.get("name") != spec["display_name"] or job.get("runs-on") != "ubuntu-24.04":
             raise GeneratorError(f"{label}: jobs.{job_id} static display metadata drifted")
+        if strict:
+            # Owned field like the check command: a stale pre-edit timeout is
+            # drift that --write projects, so only the generated text must match.
+            expected_timeout = spec.get("timeout_minutes")
+            if job.get("timeout-minutes") != (
+                str(expected_timeout) if expected_timeout is not None else None
+            ):
+                raise GeneratorError(f"{label}: jobs.{job_id} timeout drifted")
         steps = _job_steps(job, job_id)
         if strict:
             expected_steps = 6 if profile else 5
@@ -430,13 +438,14 @@ def _validate_workflow_projection(
     Validate the workflow shape and all registry-bound static metadata.
 
     ``strict=True`` (post-generation) requires the registry's exact hosted job
-    IDs, ``needs`` lists, and check commands.  ``strict=False`` (pre-edit)
-    locates the hosted jobs by their registry-owned display names so a registry
-    ``ci_job`` or Make-target edit can be projected by ``--write``;
-    static display and step metadata is validated identically in both modes
-    except that a stale action pin is tolerated pre-edit, exactly like a stale
-    ``needs`` list or check command, so ``--write`` can project a catalog
-    refresh into the marked region.
+    IDs, ``needs`` lists, check commands, and hosted job timeouts.
+    ``strict=False`` (pre-edit) locates the hosted jobs by their
+    registry-owned display names so a registry ``ci_job`` or Make-target edit
+    can be projected by ``--write``; static display and step metadata is
+    validated identically in both modes except that a stale action pin is
+    tolerated pre-edit, exactly like a stale ``needs`` list, check command,
+    or hosted job timeout, so ``--write`` can project a catalog refresh into
+    the marked region.
     """
     workflow = _parse_workflow(text, label)
     jobs = workflow.get("jobs")
@@ -472,11 +481,14 @@ def _render_job(gate: dict[str, Any], job_id: str, make_target: str) -> str:
         if profile
         else ""
     )
+    timeout = (
+        f"    timeout-minutes: {spec['timeout_minutes']}\n" if "timeout_minutes" in spec else ""
+    )
     return (
         f"  {job_id}:\n"
         f"    name: {spec['display_name']}\n"
         "    runs-on: ubuntu-24.04\n"
-        f"{services}"
+        f"{timeout}{services}"
         "\n"
         "    steps:\n"
         f"{checkout}"

@@ -1128,6 +1128,20 @@ class TestRegistryMetadataFields:
         with pytest.raises(SchemaValidationError, match="must be a dict"):
             _validate_registry(self._registry_with([null_object]))
 
+    def test_hosted_timeout_minutes_is_validated(self) -> None:
+        """A job timeout is a positive strict integer; anything else fails closed."""
+        gate = self._hosted_gate()
+        gate["hosted"]["timeout_minutes"] = 5
+        assert _validate_registry(self._registry_with([gate]))
+
+        for timeout in (0, -1, True, "5", None):
+            invalid = self._hosted_gate()
+            invalid["hosted"]["timeout_minutes"] = timeout
+            with pytest.raises(
+                SchemaValidationError, match="hosted.timeout_minutes must be a positive integer"
+            ):
+                _validate_registry(self._registry_with([invalid]))
+
     def test_hosted_postgres_profile_is_validated(self) -> None:
         """A profile name is safe lowercase text; anything else fails closed."""
         gate = self._hosted_gate()
@@ -1689,25 +1703,29 @@ class TestGeneratedWiringCurrency:
             assert gate_docs_module._guide_prose_violations(text, gates) == []
             assert "`make check-gate-suites`" in text
 
-    def test_guide_prose_rejects_hosted_vintage_claims(self) -> None:
-        """A hosted or unqualified-CI claim for the local-only vintage gate is rejected."""
+    def test_guide_prose_derives_vintage_hosted_membership_from_registry(self) -> None:
+        """Hosted vintage claims pass now that vintage is hosted."""
         gates = sync_ci_gate_jobs_module._parse_registry(DEFAULT_REGISTRY)
         for prose in (
-            "It currently binds twenty-one hosted jobs, including the "
-            "generated-project contract vintage gate.",
+            "The hosted vintage gate runs on every pull request.",
             "`check-project-contract-vintage`; CI checks the pull-request "
             "range from a full-history checkout.",
             "CI checks `make check-project-contract-vintage` on pull requests.",
         ):
-            violations = gate_docs_module._guide_prose_violations(prose, gates)
-            assert any("vintage" in violation for violation in violations), prose
-        accepted = (
-            "`make check-project-contract-vintage` is bound to the local "
-            "contexts only; the generated roster lists it without a hosted job."
+            assert gate_docs_module._guide_prose_violations(prose, gates) == [], prose
+        violations = gate_docs_module._guide_prose_violations(
+            "The hosted set includes `quality`.", gates
         )
-        assert gate_docs_module._guide_prose_violations(accepted, gates) == []
-        local_ci = "Local CI checks `make check-project-contract-vintage`."
-        assert gate_docs_module._guide_prose_violations(local_ci, gates) == []
+        assert any("quality" in violation for violation in violations)
+        # The same hosted vintage claim is rejected when a synthetic registry
+        # marks vintage non-hosted: membership is derived, never hardcoded.
+        synthetic = json.loads(json.dumps(gates))
+        vintage = next(gate for gate in synthetic if gate["id"] == "check-project-contract-vintage")
+        vintage["required_contexts"] = ["local-serial", "local-parallel"]
+        violations = gate_docs_module._guide_prose_violations(
+            "The hosted vintage gate runs on every pull request.", synthetic
+        )
+        assert any("vintage" in violation for violation in violations)
 
     def test_guide_prose_rejects_stated_job_totals(self) -> None:
         """A restated hosted/verify job total is rejected in favor of the roster."""
@@ -2284,6 +2302,51 @@ class TestHostedCiGateGeneration:
         assert write.returncode == 0, write.stderr
         assert "make check-core-compat-renamed\n" in workflow_path.read_text(encoding="utf-8")
 
+    def test_cli_timeout_drift_is_projected(self, tmp_path: Path) -> None:
+        """A stale job timeout is generated-text drift: --check diffs it, --write fixes it."""
+        workflow_path = tmp_path / "ci.yml"
+        current = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
+        workflow_path.write_text(
+            current.replace("    timeout-minutes: 5\n", "    timeout-minutes: 10\n", 1),
+            encoding="utf-8",
+        )
+        command = [sys.executable, str(Path(sync_ci_gate_jobs_module.__file__))]
+        args = ["--workflow", str(workflow_path), "--registry", str(DEFAULT_REGISTRY)]
+
+        check = subprocess.run(
+            [*command, "--check", *args],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert check.returncode == 1, check.stderr
+        assert "timeout-minutes: 10" in check.stdout
+        write = subprocess.run(
+            [*command, "--write", *args],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert write.returncode == 0, write.stderr
+        assert workflow_path.read_text(encoding="utf-8") == current
+
+        clean = subprocess.run(
+            [*command, "--check", *args],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert clean.returncode == 0, clean.stderr
+
+    def test_strict_validation_rejects_timeout_drift(self) -> None:
+        """Post-generation validation rejects a stale hosted job timeout."""
+        registry = _parse_registry(DEFAULT_REGISTRY)
+        stale = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8").replace(
+            "    timeout-minutes: 5\n", "    timeout-minutes: 10\n", 1
+        )
+        with pytest.raises(GeneratorError, match="timeout drifted"):
+            sync_ci_gate_jobs_module._validate_workflow_projection(stale, registry, strict=True)
+
     def test_atomic_write_cleans_temporary_file_on_replace_failure(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -2812,6 +2875,7 @@ class TestOneStationFixtureProjection:
         in ``verify.yml`` (the tag path's station), never as a second step.
         """
         gates, fixture = self._fixture_gates()
+        fixture["hosted"]["timeout_minutes"] = 5
         target = fixture["bindings"]["make_target"]
 
         workflow = expected_workflow_text(
@@ -2819,9 +2883,11 @@ class TestOneStationFixtureProjection:
         )
         assert "  fixture-gate:\n" in workflow
         assert "name: Fixture Gate\n" in workflow
+        assert "    timeout-minutes: 5\n" in workflow
         assert f"make {target}\n" in workflow
         parsed = _parse_workflow(workflow, "fixture ci.yml")
         assert "fixture-gate" in parsed["jobs"]["test"]["needs"]
+        assert parsed["jobs"]["fixture-gate"]["timeout-minutes"] == "5"
         assert "services" not in parsed["jobs"]["fixture-gate"]
 
         publish = expected_publish_workflow_text(
