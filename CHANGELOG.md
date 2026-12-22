@@ -42,6 +42,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Staged contract vintage checks share one pipeline.** The staged gate's ordinary and
     merge-resolution paths run through shared helpers behind its existing `--staged` interface, so
     every staged refusal, inherited-merge check and verdict is unchanged.
+  - **Malformed contract check targets refuse under any step id.** The contract vintage gate
+    refuses a declared check target with zero or multiple modes, or a malformed mode value,
+    under existing ids as well as new ones, in range and staged runs with inherited merge
+    declarations included, while well-shaped shipped declarations keep passing.
   - **Contract vintage emission discovery shares its archive and cache reads.** Emission mapping and per-revision template sources extract each compared revision's tree through one archive helper, and all four per-revision and checked-out derivations cache through the shared memoizer, so mapping comparisons, fallback verdicts and staged, merge and endpoint outcomes are unchanged.
   - **Contract vintage recording and selection are split by responsibility.** Adoption recording (automatic and confirmed passes and the module-mint refusal) and step selection and filtering live in bounded sibling modules behind the existing contract-vintage re-exports, so evidence, credit and refusal outcomes are unchanged.
   - **Contract steps declare their evidence boundary.** The project-contract declaration index fixes the existing unmarked steps it grandfathers and the release that introduced the structured-evidence marker, and the loader refuses a step that is neither marked nor grandfathered at assembly, so a new step cannot silently keep a historical reading while every existing step keeps its current reading.

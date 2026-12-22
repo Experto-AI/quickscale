@@ -26,6 +26,12 @@ declaration declares (within the sweep from the direct-upgrade floor's
 published tag) collides.  A byte-equivalent move between a manifest block
 and its release-file entry is neither a removal nor a new step.
 
+A check target declaring zero or multiple modes, or a malformed mode
+value, refuses at the compared head revision whatever the step's age:
+the shape rule covers every declared step, not only newly declared ids.
+The staged index is held to the same rule, inherited merge declarations
+included.
+
 The rule applies when the declaration exists at the base tree: a range
 starting before the declaration was introduced is exempt, and deleting
 the declaration later cannot switch enforcement off.  The ``*_since``
@@ -57,6 +63,7 @@ _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
+from _vintage_check_modes import _step_check_shape_violations as _step_check_shape_violations
 from _vintage_classes import _step_class_violations as _step_class_violations
 from _vintage_classes import region_changes_confined as region_changes_confined
 from _vintage_declaration import DECLARATION_PATH as DECLARATION_PATH
@@ -221,8 +228,16 @@ def _declared_surface_violations(
     mapping_changed: bool,
     runtime_adoption_checked: bool,
 ) -> list[Violation]:
-    """Return identity, module-vintage, and step-class violations for the diff."""
+    """Return check-shape, identity, module-vintage, and step-class violations for the diff."""
     violations: list[Violation] = []
+    if _declaration_exists_at(head):
+        violations.extend(
+            _step_check_shape_violations(
+                commit=head,
+                subject=subject,
+                steps=_declared_step_bodies_at(head),
+            )
+        )
     if declaration_changed:
         before_bodies = _declared_step_bodies_at(base)
         after_bodies = _declared_step_bodies_at(head)
