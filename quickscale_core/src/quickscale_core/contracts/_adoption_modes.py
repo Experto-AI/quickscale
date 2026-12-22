@@ -8,7 +8,9 @@ matching statements execute or supply the effective runtime setting),
 :mod:`tomllib`, and ``toml_lockstep_dependency`` additionally requires that
 dependency's declared version range to overlap the declared ``quickscale-core``
 pin and admit the step's minimum release.  A ``package_call`` target is
-proved by the sibling :mod:`_adoption_package_call`.  A
+proved by the sibling :mod:`_adoption_package_call`.  A ``managed_region``
+target is proved by the marker-paired region body named by its title carrying
+the declared text as live (non-comment) lines.  A
 ``sealed_module`` target (a
 non-optional ``modules/<module>/`` target requiring exactly that module and
 declaring no other mode) is proved instead by a caller-supplied sealed-tree
@@ -684,3 +686,62 @@ def sealed_module_problem(
     if proof.divergent_paths:
         return f"{reason}: {', '.join(proof.divergent_paths)}"
     return reason
+
+
+def managed_region_markers(title: str) -> tuple[str, str]:
+    """Return the start and end marker texts for the region named *title*.
+
+    The format is the canonical managed-region pair the generator splices
+    (``generator.project_blocks.ManagedRegion``): a start marker
+    ``# QuickScale <title> (managed)`` and its end marker.
+    """
+    return f"# QuickScale {title} (managed)", f"# End QuickScale {title}"
+
+
+def managed_region_problem(source: str, title: str, expected: str) -> str | None:
+    """Return why *source* lacks the declared live region text, or ``None``.
+
+    The pair for *title* must appear as whole stripped lines exactly once
+    and in order; a missing, half, duplicate or out-of-order pair fails
+    closed.  Every non-blank line of *expected* must appear among the
+    region body's live lines: a body line whose stripped form starts with
+    ``#`` is a comment and never satisfies an obligation line, and text
+    outside the markers never counts.  Lines outside the region, and any
+    further body lines, are unconstrained, so custom surrounding code
+    passes.  Comparison is per stripped line, so region indentation and
+    CRLF or LF endings do not affect the result.
+    """
+    start_marker, end_marker = managed_region_markers(title)
+    # Split only on LF: a bare CR is not a line separator to Docker or Git,
+    # so it must not manufacture a live line out of a commented one.
+    lines = source.replace("\r\n", "\n").split("\n")
+    starts = [index for index, line in enumerate(lines) if line.strip() == start_marker]
+    ends = [index for index, line in enumerate(lines) if line.strip() == end_marker]
+    if not starts and not ends:
+        return f"target carries no managed region {title!r}"
+    if len(starts) != 1 or len(ends) != 1:
+        return (
+            f"target carries a malformed managed region {title!r}: "
+            f"found {len(starts)} start and {len(ends)} end markers"
+        )
+    if ends[0] <= starts[0]:
+        return f"target carries the end marker for managed region {title!r} before its start marker"
+    expected_lines = [
+        line.strip()
+        for line in expected.replace("\r\n", "\n").split("\n")
+        if line.strip()
+    ]
+    if not expected_lines:
+        return "declared managed-region text is empty"
+    live_lines = {
+        line.strip()
+        for line in lines[starts[0] + 1 : ends[0]]
+        if line.strip() and not line.strip().startswith("#")
+    }
+    missing = [line for line in expected_lines if line not in live_lines]
+    if missing:
+        return (
+            f"managed region {title!r} does not carry the declared live "
+            f"text: {', '.join(repr(line) for line in missing)}"
+        )
+    return None

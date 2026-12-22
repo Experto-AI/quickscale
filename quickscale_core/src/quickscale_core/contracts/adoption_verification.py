@@ -198,7 +198,8 @@ def _deferred_by_deterministic_write(
     An embedded module's source is installed by the update, a managed file is
     rewritten wholesale, and a region target is deferred only while its
     declared text falls inside a region body whose marker pair exists and the
-    sync therefore refreshes.  A missing root Poetry dependency is deferred
+    sync therefore refreshes; a ``managed_region`` failure declares no text
+    alternative and is never deferred to a region sync.  A missing root Poetry dependency is deferred
     when the caller's shipped declaration for the pending dependency sync
     names that dependency, because the sync adds it before the recorder
     re-verifies the step; the post-write gate refuses a run whose sync did not

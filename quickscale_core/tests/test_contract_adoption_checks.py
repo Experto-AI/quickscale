@@ -152,6 +152,8 @@ def _check(
     manifest_dependency: str | None = None,
     python_ast_contains: str | None = None,
     package_call: str | None = None,
+    managed_region: str | None = None,
+    managed_region_contains: str | None = None,
     toml_dependency: str | None = None,
     toml_lockstep_dependency: str | None = None,
     requires_modules: tuple[str, ...] = (),
@@ -168,6 +170,8 @@ def _check(
                 manifest_dependency=manifest_dependency,
                 python_ast_contains=python_ast_contains,
                 package_call=package_call,
+                managed_region=managed_region,
+                managed_region_contains=managed_region_contains,
                 toml_dependency=toml_dependency,
                 toml_lockstep_dependency=toml_lockstep_dependency,
             ),
@@ -2131,6 +2135,454 @@ def test_package_call_beside_another_mode_is_refused() -> None:
                         },
                         "minimum": "0.91.0",
                         "title": "Adopt the facade call",
+                        "adoption_steps": ["Adopt it."],
+                    }
+                ]
+            }
+        )
+
+
+_REGION_TITLE = "frontend build output"
+_REGION_LINE = "COPY --from=frontend-builder /app/static/frontend /app/static/frontend"
+
+
+def _region_source(
+    body: str,
+    *,
+    before: str = "",
+    after: str = "",
+    title: str = _REGION_TITLE,
+    indent: str = "",
+) -> str:
+    return (
+        f"{before}"
+        f"{indent}# QuickScale {title} (managed)\n"
+        f"{body}"
+        f"{indent}# End QuickScale {title}\n"
+        f"{after}"
+    )
+
+
+def _region_check(**kwargs: str) -> ContractContentCheck:
+    return _check(
+        "Dockerfile",
+        managed_region=kwargs.get("title", _REGION_TITLE),
+        managed_region_contains=kwargs.get("expected", _REGION_LINE),
+    )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _region_source(f"{_REGION_LINE}\n"),
+        _region_source(
+            f"# rationale\n{_REGION_LINE}\nanother body line\n",
+            before="FROM python:3.14\n",
+            after="CMD custom\n",
+        ),
+        _region_source(
+            f"  {_REGION_LINE}\n",
+            indent="  ",
+        ),
+        _region_source(f"{_REGION_LINE}\n", before="# custom heading\n"),
+    ],
+)
+def test_managed_region_passes_on_the_correct_body(tmp_path: Path, source: str) -> None:
+    """A live obligation line inside the pair passes; surrounding code is free."""
+    (tmp_path / "Dockerfile").write_text(source, encoding="utf-8")
+
+    result = _result(_step(check=_region_check()), tmp_path, package="example")
+
+    assert result.outcome == CHECK_PASSED
+    assert result.reason == ""
+
+
+def test_managed_region_passes_on_crlf_and_multiline_obligations(
+    tmp_path: Path,
+) -> None:
+    """CRLF endings and several declared lines verify like their LF forms."""
+    source = _region_source("first obligation\nsecond obligation\n").replace(
+        "\n", "\r\n"
+    )
+    (tmp_path / "Dockerfile").write_bytes(source.encode("utf-8"))
+    check = _check(
+        "Dockerfile",
+        managed_region=_REGION_TITLE,
+        managed_region_contains="first obligation\nsecond obligation",
+    )
+
+    result = _result(_step(check=check), tmp_path, package="example")
+
+    assert result.outcome == CHECK_PASSED
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _region_source(f"# {_REGION_LINE}\n"),
+        _region_source(
+            "# rationale only\n",
+            before=f"{_REGION_LINE}\n",
+        ),
+        _region_source(
+            "some other live line\n",
+            after=f"{_REGION_LINE}\n",
+        ),
+        f"{_REGION_LINE}\n",
+    ],
+)
+def test_managed_region_fails_unless_the_obligation_is_live_inside(
+    tmp_path: Path, source: str
+) -> None:
+    """Commented, outside-marker and unmarked snippets prove nothing."""
+    (tmp_path / "Dockerfile").write_text(source, encoding="utf-8")
+
+    result = _result(_step(check=_region_check()), tmp_path, package="example")
+
+    assert result.outcome == CHECK_FAILED
+    assert result.contains is None
+    assert result.contains_any == ()
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        f"# QuickScale {_REGION_TITLE} (managed)\n{_REGION_LINE}\n",
+        f"# End QuickScale {_REGION_TITLE}\n{_REGION_LINE}\n",
+        _region_source(f"{_REGION_LINE}\n")
+        + f"# QuickScale {_REGION_TITLE} (managed)\n",
+        f"# End QuickScale {_REGION_TITLE}\n{_REGION_LINE}\n"
+        f"# QuickScale {_REGION_TITLE} (managed)\n",
+        _region_source(f"{_REGION_LINE}\n", title="other region"),
+    ],
+)
+def test_managed_region_fails_closed_on_a_malformed_pair(
+    tmp_path: Path, source: str
+) -> None:
+    """Half, duplicate, out-of-order and wrong-title pairs fail closed."""
+    (tmp_path / "Dockerfile").write_text(source, encoding="utf-8")
+
+    result = _result(_step(check=_region_check()), tmp_path, package="example")
+
+    assert result.outcome == CHECK_FAILED
+
+
+def test_managed_region_markers_match_the_generator_pair() -> None:
+    """The predicate copy of the marker format cannot drift from the generator."""
+    from quickscale_core.contracts._adoption_modes import managed_region_markers
+    from quickscale_core.generator.project_blocks import REGIONS
+
+    for region in REGIONS:
+        assert managed_region_markers(region.title) == (
+            region.start_marker,
+            region.end_marker,
+        )
+
+
+def test_managed_region_bare_cr_does_not_uncomment_a_command(tmp_path: Path) -> None:
+    """A bare CR is not a line separator, so a commented command stays commented."""
+    (tmp_path / "Dockerfile").write_bytes(
+        _region_source(f"# disabled\r{_REGION_LINE}\n").encode("utf-8")
+    )
+
+    result = _result(_step(check=_region_check()), tmp_path, package="example")
+
+    assert result.outcome == CHECK_FAILED
+
+
+def test_managed_region_fails_when_one_declared_line_is_commented(
+    tmp_path: Path,
+) -> None:
+    """Every declared line must be live; one commented line fails the target."""
+    (tmp_path / "Dockerfile").write_text(
+        _region_source("first obligation\n# second obligation\n"),
+        encoding="utf-8",
+    )
+    check = _check(
+        "Dockerfile",
+        managed_region=_REGION_TITLE,
+        managed_region_contains="first obligation\nsecond obligation",
+    )
+
+    result = _result(_step(check=check), tmp_path, package="example")
+
+    assert result.outcome == CHECK_FAILED
+    assert "second obligation" in result.reason
+
+
+def test_managed_region_contains_resolves_the_package_placeholder(
+    tmp_path: Path,
+) -> None:
+    """The expected text expands ``{package}`` like a ``contains`` target."""
+    (tmp_path / "Dockerfile").write_text(
+        _region_source("run example check\n"), encoding="utf-8"
+    )
+    check = _check(
+        "Dockerfile",
+        managed_region=_REGION_TITLE,
+        managed_region_contains="run {package} check",
+    )
+
+    passing = _result(_step(check=check), tmp_path, package="example")
+    assert passing.outcome == CHECK_PASSED
+
+    unresolvable = _result(_step(check=check), tmp_path, package=None)
+    assert unresolvable.outcome == CHECK_FAILED
+    assert "cannot be resolved" in unresolvable.reason
+
+
+def test_managed_region_lone_half_fails_closed(tmp_path: Path) -> None:
+    """A directly constructed half declaration never passes by fall-through."""
+    (tmp_path / "Dockerfile").write_text(
+        _region_source(f"{_REGION_LINE}\n"), encoding="utf-8"
+    )
+    check = _check("Dockerfile", managed_region=_REGION_TITLE)
+
+    result = _result(_step(check=check), tmp_path, package="example")
+
+    assert result.outcome == CHECK_FAILED
+    assert "declared together" in result.reason
+
+
+def test_managed_region_on_a_module_target_is_not_sealed_adjudicated(
+    tmp_path: Path,
+) -> None:
+    """A modal region target under ``modules/`` keeps its region reading."""
+    target = tmp_path / "modules" / "synthetic" / "notes.txt"
+    target.parent.mkdir(parents=True)
+    target.write_text(_region_source("region obligation\n"), encoding="utf-8")
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(
+                path="modules/synthetic/notes.txt",
+                managed_region=_REGION_TITLE,
+                managed_region_contains="region obligation",
+            ),
+        ),
+        requires_modules=(_SEALED_MODULE,),
+    )
+
+    result = _sealed_result(_step(check=check), tmp_path, provider=None)
+
+    assert result.outcome == CHECK_PASSED
+
+
+def test_contains_keeps_its_whole_file_reading_on_a_region_file(
+    tmp_path: Path,
+) -> None:
+    """Historical text forms are not retroactively confined to a region body."""
+    (tmp_path / "Dockerfile").write_text(
+        _region_source(
+            "# rationale only\n",
+            before=f"{_REGION_LINE}\n",
+        ),
+        encoding="utf-8",
+    )
+
+    result = _result(
+        _step(check=_check("Dockerfile", contains=_REGION_LINE)),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_PASSED
+
+
+def test_managed_region_absent_optional_target_is_not_applicable(
+    tmp_path: Path,
+) -> None:
+    """Optionality skips an absent region target like every other mode."""
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(
+                path="Dockerfile",
+                managed_region=_REGION_TITLE,
+                managed_region_contains=_REGION_LINE,
+                optional=True,
+            ),
+        )
+    )
+
+    result = _result(_step(check=check), tmp_path, package="example")
+
+    assert result.outcome == CHECK_NOT_APPLICABLE
+    assert result.passed
+
+
+def test_managed_region_declaration_loads_in_both_forms() -> None:
+    """The single-target shorthand and the targets list carry the pair."""
+    from quickscale_core.manifest.loader_sections import _parse_project_contract_vintage
+
+    shorthand = _parse_project_contract_vintage(
+        {
+            "steps": [
+                {
+                    "id": "fixture-managed-region",
+                    "class": "manual",
+                    "content_check": {
+                        "path": "Dockerfile",
+                        "managed_region": _REGION_TITLE,
+                        "managed_region_contains": _REGION_LINE,
+                    },
+                    "minimum": "0.91.0",
+                    "title": "Adopt the region",
+                    "adoption_steps": ["Adopt it."],
+                }
+            ]
+        }
+    )
+    shorthand_check = shorthand.steps[0].content_check
+    assert shorthand_check is not None
+    assert shorthand_check.targets[0].managed_region == _REGION_TITLE
+    assert shorthand_check.targets[0].managed_region_contains == _REGION_LINE
+
+    listed = _parse_project_contract_vintage(
+        {
+            "steps": [
+                {
+                    "id": "fixture-managed-region-listed",
+                    "class": "manual",
+                    "content_check": {
+                        "targets": [
+                            {
+                                "path": "Dockerfile",
+                                "managed_region": _REGION_TITLE,
+                                "managed_region_contains": _REGION_LINE,
+                            }
+                        ]
+                    },
+                    "minimum": "0.91.0",
+                    "title": "Adopt the region",
+                    "adoption_steps": ["Adopt it."],
+                }
+            ]
+        }
+    )
+    listed_check = listed.steps[0].content_check
+    assert listed_check is not None
+    assert listed_check.targets[0].managed_region == _REGION_TITLE
+    assert listed_check.targets[0].managed_region_contains == _REGION_LINE
+
+
+def test_managed_region_declaration_with_a_bare_cr_loads() -> None:
+    """A bare CR inside the declared text is one live line, not a comment split."""
+    from quickscale_core.manifest.loader_sections import _parse_project_contract_vintage
+
+    declaration = _parse_project_contract_vintage(
+        {
+            "steps": [
+                {
+                    "id": "fixture-managed-region-bare-cr",
+                    "class": "manual",
+                    "content_check": {
+                        "path": "Dockerfile",
+                        "managed_region": _REGION_TITLE,
+                        "managed_region_contains": f"live\r# {_REGION_LINE}",
+                    },
+                    "minimum": "0.91.0",
+                    "title": "Adopt the region",
+                    "adoption_steps": ["Adopt it."],
+                }
+            ]
+        }
+    )
+
+    check = declaration.steps[0].content_check
+    assert check is not None
+    assert check.targets[0].managed_region_contains == f"live\r# {_REGION_LINE}"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"managed_region": _REGION_TITLE},
+        {"managed_region_contains": _REGION_LINE},
+        {"managed_region": "", "managed_region_contains": _REGION_LINE},
+        {"managed_region": " padded ", "managed_region_contains": _REGION_LINE},
+        {"managed_region": "two\nlines", "managed_region_contains": _REGION_LINE},
+        {"managed_region": _REGION_TITLE, "managed_region_contains": ""},
+        {"managed_region": _REGION_TITLE, "managed_region_contains": "\n\n"},
+        {
+            "managed_region": _REGION_TITLE,
+            "managed_region_contains": "# rationale\nlive obligation",
+        },
+        {"managed_region": 42, "managed_region_contains": _REGION_LINE},
+        {"managed_region": _REGION_TITLE, "managed_region_contains": 42},
+    ],
+)
+def test_managed_region_malformed_declaration_is_refused(extra: dict) -> None:
+    """The pair must be declared together with usable title and text."""
+    from quickscale_core.manifest import ManifestError
+    from quickscale_core.manifest.loader_sections import _parse_project_contract_vintage
+
+    with pytest.raises(ManifestError, match="managed_region"):
+        _parse_project_contract_vintage(
+            {
+                "steps": [
+                    {
+                        "id": "fixture-managed-region-malformed",
+                        "class": "manual",
+                        "content_check": {"path": "Dockerfile", **extra},
+                        "minimum": "0.91.0",
+                        "title": "Adopt the region",
+                        "adoption_steps": ["Adopt it."],
+                    }
+                ]
+            }
+        )
+
+
+def test_managed_region_beside_another_mode_is_refused() -> None:
+    """Exactly one mode per target: the region pair cannot sit beside contains."""
+    from quickscale_core.manifest import ManifestError
+    from quickscale_core.manifest.loader_sections import _parse_project_contract_vintage
+
+    with pytest.raises(ManifestError, match="exactly one"):
+        _parse_project_contract_vintage(
+            {
+                "steps": [
+                    {
+                        "id": "fixture-managed-region-mixed",
+                        "class": "manual",
+                        "content_check": {
+                            "path": "Dockerfile",
+                            "contains": _REGION_LINE,
+                            "managed_region": _REGION_TITLE,
+                            "managed_region_contains": _REGION_LINE,
+                        },
+                        "minimum": "0.91.0",
+                        "title": "Adopt the region",
+                        "adoption_steps": ["Adopt it."],
+                    }
+                ]
+            }
+        )
+
+
+def test_managed_region_mixed_with_a_targets_list_is_refused() -> None:
+    """The shorthand region keys cannot sit beside a targets list."""
+    from quickscale_core.manifest import ManifestError
+    from quickscale_core.manifest.loader_sections import _parse_project_contract_vintage
+
+    with pytest.raises(ManifestError):
+        _parse_project_contract_vintage(
+            {
+                "steps": [
+                    {
+                        "id": "fixture-managed-region-shorthand-mixed",
+                        "class": "manual",
+                        "content_check": {
+                            "targets": [
+                                {
+                                    "path": "Dockerfile",
+                                    "managed_region": _REGION_TITLE,
+                                    "managed_region_contains": _REGION_LINE,
+                                }
+                            ],
+                            "managed_region": _REGION_TITLE,
+                        },
+                        "minimum": "0.91.0",
+                        "title": "Adopt the region",
                         "adoption_steps": ["Adopt it."],
                     }
                 ]

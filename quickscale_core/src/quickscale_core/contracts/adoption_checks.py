@@ -3,7 +3,8 @@
 A ``manual`` project-contract step names user-owned generated files.  Its
 declared ``content_check`` proves the project carries the change through text,
 digest, logging coverage, manifest setting/dependency, YAML value, AST-matched
-Python, a live verified package call, TOML Poetry dependency
+Python, a live verified package call, a live managed-region body,
+TOML Poetry dependency
 (lockstep-checked when declared), or — for a
 non-optional ``modules/<module>/`` target requiring exactly that module and
 declaring no other mode — a sealed-module proof of the installed tree at or
@@ -37,6 +38,7 @@ from ._adoption_contains import (
     expand_contains,
     expand_contains_any,
     malformed_sealed_results,
+    managed_region_result,
     module_target_name,
     sealed_module_result,
     sealed_module_shape_failure,
@@ -543,6 +545,7 @@ def _check_target(
         _manifest_target_result(step.id, target, data, resolved, relative_path),
         _structured_text_result(step.id, target, data, relative_path, step.minimum),
         _digest_or_logging_result(step.id, target, data, relative_path),
+        managed_region_result(step.id, target, data, relative_path, package),
         contains_result(step.id, target, data, relative_path, contains, contains_any),
     ):
         if result is not None:

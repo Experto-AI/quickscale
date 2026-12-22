@@ -15,6 +15,7 @@ from string import Formatter
 
 from quickscale_core.contracts._adoption_modes import (
     SealedModuleProofProvider,
+    managed_region_problem,
     sealed_module_problem,
     sealed_module_shape_problem,
 )
@@ -40,7 +41,9 @@ class ContentCheckResult:
     a failure its pending write or sync can satisfy.  ``contains_any``
     carries every resolved alternative of an alternatives failure (with
     ``contains`` holding the first for single-text callers), so preflight
-    can defer when a pending sync renders any one of them.
+    can defer when a pending sync renders any one of them.  A
+    ``managed_region`` failure carries neither field and is never
+    deferred to a region sync.
     """
 
     step_id: str
@@ -182,6 +185,8 @@ def declares_other_mode(target: ContentCheckTarget) -> bool:
             target.manifest_dependency,
             target.python_ast_contains,
             target.package_call,
+            target.managed_region,
+            target.managed_region_contains,
             target.toml_dependency,
             target.toml_lockstep_dependency,
             target.yaml_path,
@@ -271,6 +276,60 @@ def sealed_module_result(
         minimum_version=minimum_version,
         prove=prove,
     )
+    if problem is None:
+        return ContentCheckResult(
+            step_id=step_id, path=relative_path, outcome=CHECK_PASSED
+        )
+    return ContentCheckResult(
+        step_id=step_id,
+        path=relative_path,
+        outcome=CHECK_FAILED,
+        reason=problem,
+    )
+
+
+def managed_region_result(
+    step_id: str,
+    target: ContentCheckTarget,
+    data: bytes,
+    relative_path: str,
+    package: str | None,
+) -> ContentCheckResult | None:
+    """Return the managed-region verdict for one target, or ``None``.
+
+    The failure carries no ``contains``/``contains_any`` alternatives, so
+    preflight never defers it to a pending region sync.
+    """
+    if target.managed_region is None and target.managed_region_contains is None:
+        return None
+    if target.managed_region is None or target.managed_region_contains is None:
+        return ContentCheckResult(
+            step_id=step_id,
+            path=relative_path,
+            outcome=CHECK_FAILED,
+            reason=(
+                "'managed_region' and 'managed_region_contains' must be "
+                "declared together"
+            ),
+        )
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return ContentCheckResult(
+            step_id=step_id,
+            path=relative_path,
+            outcome=CHECK_FAILED,
+            reason="target is not valid UTF-8",
+        )
+    expected = expand_contains(target.managed_region_contains, package)
+    if expected is None:
+        return ContentCheckResult(
+            step_id=step_id,
+            path=relative_path,
+            outcome=CHECK_FAILED,
+            reason="declared managed-region text cannot be resolved for this project",
+        )
+    problem = managed_region_problem(text, target.managed_region, expected)
     if problem is None:
         return ContentCheckResult(
             step_id=step_id, path=relative_path, outcome=CHECK_PASSED

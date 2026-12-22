@@ -25,29 +25,75 @@ def _declared_mode_problem(raw_target: dict[str, Any], label: str) -> str | None
         raw_target.get("yaml_path") is not None
         or raw_target.get("yaml_equals") is not None
     )
-    declared_modes = sum(
-        raw_target.get(field) is not None
-        for field in (
-            "contains",
-            "contains_any",
-            "sha256",
-            "logging_handlers_require_filter",
-            "manifest_enabled_setting",
-            "manifest_dependency",
-            "python_ast_contains",
-            "toml_dependency",
-            "toml_lockstep_dependency",
-            "package_call",
+    region_mode = (
+        raw_target.get("managed_region") is not None
+        or raw_target.get("managed_region_contains") is not None
+    )
+    declared_modes = (
+        sum(
+            raw_target.get(field) is not None
+            for field in (
+                "contains",
+                "contains_any",
+                "sha256",
+                "logging_handlers_require_filter",
+                "manifest_enabled_setting",
+                "manifest_dependency",
+                "python_ast_contains",
+                "toml_dependency",
+                "toml_lockstep_dependency",
+                "package_call",
+            )
         )
-    ) + int(yaml_mode)
+        + int(yaml_mode)
+        + int(region_mode)
+    )
     if declared_modes != 1:
         return (
             f"'{label}' must declare exactly one of 'contains', 'contains_any', "
             "'sha256', 'logging_handlers_require_filter', "
             "'manifest_enabled_setting', "
             "'manifest_dependency', 'python_ast_contains', 'toml_dependency', "
-            "'toml_lockstep_dependency', 'package_call', or the "
+            "'toml_lockstep_dependency', 'package_call', the "
+            "'managed_region'/'managed_region_contains' pair, or the "
             "'yaml_path'/'yaml_equals' pair"
+        )
+    return None
+
+
+def _managed_region_mode_problem(raw_target: dict[str, Any], label: str) -> str | None:
+    """Return why the managed-region mode is malformed, or ``None``."""
+    title = raw_target.get("managed_region")
+    contains = raw_target.get("managed_region_contains")
+    if title is None and contains is None:
+        return None
+    if (
+        not isinstance(title, str)
+        or not title
+        or not isinstance(contains, str)
+        or not contains
+    ):
+        return (
+            f"'{label}' must declare 'managed_region' and "
+            "'managed_region_contains' together as non-empty strings"
+        )
+    if title.strip() != title or "\n" in title or "\r" in title:
+        return (
+            f"'{label}.managed_region' must be a single-line region title "
+            "without surrounding whitespace"
+        )
+    # Split only on LF after CRLF normalization, matching the runtime
+    # predicate: a bare CR must not manufacture a comment line here.
+    declared_lines = contains.replace("\r\n", "\n").split("\n")
+    if not any(line.strip() for line in declared_lines):
+        return (
+            f"'{label}.managed_region_contains' must declare at least one "
+            "non-blank line"
+        )
+    if any(line.strip().startswith("#") for line in declared_lines if line.strip()):
+        return (
+            f"'{label}.managed_region_contains' must declare live lines "
+            "only; a comment line can never satisfy the region"
         )
     return None
 
@@ -155,6 +201,9 @@ def _mode_value_problem(raw_target: dict[str, Any], label: str) -> str | None:
     package_call_problem = _package_call_problem(raw_target, label)
     if package_call_problem is not None:
         return package_call_problem
+    region_problem = _managed_region_mode_problem(raw_target, label)
+    if region_problem is not None:
+        return region_problem
     return _yaml_mode_problem(raw_target, label)
 
 
@@ -192,6 +241,8 @@ def _parse_contract_content_target(raw_target: Any, label: str) -> ContentCheckT
         toml_dependency=raw_target.get("toml_dependency"),
         toml_lockstep_dependency=raw_target.get("toml_lockstep_dependency"),
         package_call=raw_target.get("package_call"),
+        managed_region=raw_target.get("managed_region"),
+        managed_region_contains=raw_target.get("managed_region_contains"),
         yaml_path=raw_target.get("yaml_path"),
         yaml_equals=raw_target.get("yaml_equals"),
         optional=optional,
@@ -207,7 +258,8 @@ def _parse_contract_content_check(
     ``contains``, ``contains_any``, ``sha256``,
     ``logging_handlers_require_filter``, ``manifest_enabled_setting``,
     ``manifest_dependency``, ``python_ast_contains``, ``toml_dependency``,
-    ``toml_lockstep_dependency``, ``package_call`` and the
+    ``toml_lockstep_dependency``, ``package_call``, the
+    ``managed_region``/``managed_region_contains`` pair and the
     ``yaml_path``/``yaml_equals`` pair,
     or a non-empty ``targets`` list of
     such targets.  The forms are mutually exclusive, so a check never mixes a
@@ -244,6 +296,8 @@ def _parse_contract_content_check(
                 "toml_dependency",
                 "toml_lockstep_dependency",
                 "package_call",
+                "managed_region",
+                "managed_region_contains",
                 "yaml_path",
                 "yaml_equals",
             )
@@ -288,6 +342,8 @@ def _parse_contract_content_check(
                         "toml_lockstep_dependency"
                     ),
                     "package_call": raw_check.get("package_call"),
+                    "managed_region": raw_check.get("managed_region"),
+                    "managed_region_contains": raw_check.get("managed_region_contains"),
                     "yaml_path": raw_check.get("yaml_path"),
                     "yaml_equals": raw_check.get("yaml_equals"),
                     "optional": raw_check.get("optional", False),
