@@ -293,7 +293,7 @@ Parsed `git show <rev>:<path>` as YAML, using inline steps or the four release f
 
 **QST18 C2, change the write format for project adoption.** Bounded to the writer slice with C1 readers already present. A source walk of `git grep -n adopted_contract_steps -- quickscale_cli/src` gives the following order.
 
-1. `K/contract_vintage.py:253–385,402–492` must emit keys on both automatic and confirmed paths, keeping prior tokens and comparing resolved credit. Reuse `K/_contract_vintage_tokens.py:179–241` and `C/contracts/_adoption_derivation.py:236–339` for completion and gaps.
+1. `K/contract_vintage.py:253–385,402–492` must emit keys on both automatic and confirmed paths, keeping prior tokens and comparing resolved credit. Reuse `K/_contract_vintage_tokens.py:179–241` and `C/contracts/_adoption_derivation.py:236–379` for completion and gaps.
 2. `K/_state.py:232–284` must change fresh stamping and first-install union together. `K/_apply_evidence.py:219–225` must use the same representation for reconstructed evidence.
 3. Before enabling those writes, exercise `quickscale_cli/tests/test_contract_vintage_dual_read.py`, `test_contract_vintage_recorder_retries.py` and `test_contract_vintage_boundary_windows.py` with old-only, mixed, uncredited module and interrupted writes. Reverting the writer alone must leave a reader of both.
 4. The full rollout also has readers at `K/_context_contract.py:177–186`, `_context.py:694` and `deployment_commands.py:147`. R:322–359 sequences apply, update and deployment integration separately. Do not equate release completion with every installed module credited.
