@@ -1062,7 +1062,7 @@ Orders 230–238, 241, 242, 244, 245 and 247–249 check text in embedded source
 
 **Guard 90 and migration.** Make the local vintage check reject a fresh embedded text target and accept a scoped structured manifest witness that proves the change. Where no such witness exists, extend the proof model before removing existing coverage. Issue successor IDs, preserve legacy credits and test a stale embed versus a sealed update. Do not edit historical predicates in place.
 
-**Progress.** QST63 delivered the sealed-delivery proof at update finalization for Forms: the final installed tree is compared with the re-resolved seal tag tree apart from the module pyproject lockstep-pin images, proven delivery settles the adopted Forms module failures at plain finalization (a confirming run still requires the declared witness), and divergence stays pending with upstream or override guidance; apply, deploy and status keep verifying the declared text witness until successors recast it. Successor steps carrying the proof for the remaining module-only orders stay with QST65; the vintage gate rejection of fresh embedded text targets stays with QST64.
+**Progress.** QST63 delivered the sealed-delivery proof at update finalization for Forms: the final installed tree is compared with the re-resolved seal tag tree apart from the module pyproject lockstep-pin images, proven delivery settles the adopted Forms module failures at plain finalization (a confirming run still requires the declared witness), and divergence stays pending with upstream or override guidance; apply, deploy and status keep verifying the declared text witness until successors recast it. QST82 has implemented the journal-independent form of that proof in the track worktree (unmerged): a core-owned seam derives its receipt from `ModuleState` version/commit/branch, applies only the closed enumerated module pyproject pin forms shared by writers and readers, proves a clean committed project after journal removal with no Git writes over LF and CRLF alike under Git text normalization, rejects stale, edited and genuinely older seals, and leaves manual host actions as separate declared steps; a seal failure is never acknowledgement-bypassable. Successor steps carrying the proof for the remaining module-only orders stay with QST65; the vintage gate rejection of fresh embedded text targets stays with QST64.
 
 <a id="release-browser-required"></a>
 
@@ -1121,6 +1121,8 @@ Orders 240, 244 and 250 couple credit to Docker copy text, a settings statement 
 **Compliance** New checks in user-owned files must verify a declared package call, schema key, tracked file or managed region. A project may choose its implementation behind that boundary.
 
 **Guard 94 and migration.** Classify each target, including alternatives. Reject command strings outside markers, accept a real kit invocation or marker pair. Move shared policy into an owned helper or region first, then add successor checks. Preserve edited files, prior identifiers and release-specific upgrade instructions.
+
+**Progress.** QST82 has implemented the journal-independent installed proof in the track worktree (unmerged), the proof its share of this gap depends on: closed enumerated managed exceptions shared by writers and readers, manual host actions kept as separate declared steps, and a recorded acknowledgement class (seal failures are never bypassable) with its operator recovery. The gap stays open through QST112/QST113, QST67, QST66 and the remaining linked slices.
 
 <a id="railway-domain-summary"></a>
 

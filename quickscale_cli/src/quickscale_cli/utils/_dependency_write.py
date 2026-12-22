@@ -1,9 +1,5 @@
 """TOML rewriting helpers for generated-project dependency syncing.
-
-Implementation detail of
-:mod:`quickscale_cli.utils.module_dependency_sync`; that module re-exports
-every name defined here (Module Conventions rule 28), so existing import
-paths and test patch targets keep working.
+Implementation detail of :mod:`quickscale_cli.utils.module_dependency_sync`; that module re-exports every name defined here (Module Conventions rule 28), so existing import paths and test patch targets keep working.
 """
 
 from __future__ import annotations
@@ -18,7 +14,11 @@ from typing import Any, Mapping
 
 
 import quickscale_cli.utils._dependency_io as _dependency_io
-from quickscale_core.generator.runtime_pins import _lockstep_pin
+import quickscale_core.contracts._adoption_sealed as _adoption_sealed
+from quickscale_core.generator.runtime_pins import (
+    LOCKSTEP_DISTRIBUTIONS,
+    _lockstep_pin,
+)
 from quickscale_core.version import __version__ as CORE_VERSION
 
 
@@ -315,12 +315,7 @@ def _remove_managed_module_path_dependency(
 ) -> bool:
     """Remove one module's managed path dependency from the project pyproject.
 
-    With a resolved package name, the entry is pruned only when its key matches
-    and its ``path`` resolves to the module's install path.  When the module
-    tree is already absent, the former module root is the remaining identity,
-    so a path at or below it is pruned.  A version pin, a wheel path, or a user
-    replacement from another location is preserved.  Returns True when an
-    entry was removed.
+    With a resolved package name, the entry is pruned only when its key matches and its ``path`` resolves to the module's install path.  When the module tree is already absent, the former module root is the remaining identity, so a path at or below it is pruned.  A version pin, a wheel path, or a user replacement from another location is preserved.  Returns True when an entry was removed.
     """
     pyproject_path = project_path / "pyproject.toml"
     if not pyproject_path.exists():
@@ -424,11 +419,7 @@ def _parse_wheel_version(
 ) -> tuple[int, tuple[int, ...], tuple[int, int, int, int]] | None:
     """Parse a wheel version into a PEP 440-ordered comparable key.
 
-    Returns ``(epoch, release, phase)`` where phase orders ``.devN`` before
-    pre-releases (a < b < rc), the final release, then ``.postN``.  Forms
-    outside the pattern — local-version labels and pre-release-plus-post
-    combinations, whose ordering this parser does not implement — return
-    ``None`` and never supersede a pin.
+    Returns ``(epoch, release, phase)`` where phase orders ``.devN`` before pre-releases (a < b < rc), the final release, then ``.postN``.  Forms outside the pattern — local-version labels and pre-release-plus-post combinations, whose ordering this parser does not implement — return ``None`` and never supersede a pin.
     """
     match = _WHEEL_VERSION_PATTERN.match(raw.strip())
     if match is None:
@@ -510,14 +501,7 @@ def _superseding_candidate_wheel(
 ) -> Path | None:
     """Return the wheelhouse wheel that supersedes an existing wheel pin.
 
-    A committed wheel pin is a deliberate local resolution, but a staged
-    candidate wheel ordering at or after the pinned wheel (PEP 440)
-    supersedes it: that is how an unpublished version upgrade reaches a
-    wheel-pinned project.  An older candidate — a pre-release of the
-    pinned final, for example — never downgrades an existing pin, a
-    candidate naming the same file needs no repin, and unsupported
-    version forms supersede nothing.  Ambiguous or missing candidates
-    supersede nothing; the resolver raises for those where it applies.
+    A committed wheel pin is a deliberate local resolution, but a staged candidate wheel ordering at or after the pinned wheel (PEP 440) supersedes it: that is how an unpublished version upgrade reaches a wheel-pinned project.  An older candidate — a pre-release of the pinned final, for example — never downgrades an existing pin, a candidate naming the same file needs no repin, and unsupported version forms supersede nothing.  Ambiguous or missing candidates supersede nothing; the resolver raises for those where it applies.
     """
     current_raw = _wheel_entry_version(dep_value)
     if current_raw is None:
@@ -543,10 +527,7 @@ def _accepted_candidate_wheel(
 ) -> Path | None:
     """Return the staged candidate accepted for every existing pin of a distribution.
 
-    One artifact decision per distribution: the candidate must order at
-    or after every pinned wheel (the pinned file itself reuses trivially).
-    Anything else — missing, ambiguous, older than some pin, or an
-    unsupported version form — accepts nothing.
+    One artifact decision per distribution: the candidate must order at or after every pinned wheel (the pinned file itself reuses trivially).  Anything else — missing, ambiguous, older than some pin, or an unsupported version form — accepts nothing.
     """
     candidates = _wheelhouse_candidates(dependency_name, wheelhouse)
     if len(candidates) != 1:
@@ -576,26 +557,81 @@ def _has_unresolvable_path_dependency(
     return False
 
 
-#: Distributions shipped from this repository whose module pyproject entries
-#: point at sibling paths that do not exist inside a generated project. Their
-#: published replacement is the lockstep release spec derived from the running
-#: core version.
-_LOCKSTEP_PATH_DEPENDENCIES: frozenset[str] = frozenset(
-    {"quickscale-core", "quickscale-ui"}
-)
+#: Distributions shipped from this repository whose module pyproject entries point at sibling paths that do not exist inside a generated project. Their published replacement is the lockstep release spec derived from the running core version.
+_LOCKSTEP_PATH_DEPENDENCIES: frozenset[str] = frozenset(LOCKSTEP_DISTRIBUTIONS)
+
+
+def _wheel_pin_form_enabled() -> bool:
+    """Return whether the sealed reader excuses the writer's wheel form."""
+    return "wheel_pin" in _adoption_sealed.SEALED_MODULE_MANAGED_EXCEPTIONS
 
 
 def _published_path_dependency_spec(dep_name: str) -> str | None:
     """Return the published spec for a monorepo path dependency (rule 39).
 
-    Module manifests list dependency names only, and a path-style dependency
-    (``quickscale-core`` or ``quickscale-ui``) is unresolvable inside a
-    generated project, so its replacement spec is the bounded lockstep release
-    spec derived from the running core version.  An unknown path dependency has
-    no published spec.
+    Module manifests list dependency names only, and a path-style dependency (``quickscale-core`` or ``quickscale-ui``) is unresolvable inside a generated project, so its replacement spec is the bounded lockstep release spec derived from the running core version.  An unknown path dependency has no published spec.
     """
-    if dep_name in _LOCKSTEP_PATH_DEPENDENCIES:
+    if (
+        dep_name in _LOCKSTEP_PATH_DEPENDENCIES
+        and "lockstep_pin" in _adoption_sealed.SEALED_MODULE_MANAGED_EXCEPTIONS
+    ):
         return _lockstep_pin(CORE_VERSION)
+    return None
+
+
+def _resolvable_path_override(
+    project_path: Path,
+    install_path: Path,
+    dep_name: str,
+    dep_value: Any,
+    wheelhouse: Path | None,
+    *,
+    on_prepare: Callable[[Path, bytes], None] | None = None,
+    on_publish: Callable[[Path, bytes], None] | None = None,
+    stage_dir: Path | None = None,
+    supersede_wheel_pins: bool,
+    project_dependencies: Mapping[str, Any] | None,
+    rejected_candidates: frozenset[str],
+) -> Any:
+    """Return the override for a resolvable path dependency, or ``None``.
+
+    A resolvable path stays untouched unless repin mode allows a staged candidate wheel to supersede an existing wheel pin (a version upgrade reaching a wheel-pinned project through its module trees).  One artifact decision governs the distribution: when the project already pins a wheel the candidate does not supersede (same file, or older than the pinned wheel), reuse that artifact instead of copying over it — the root pin decision already declined the candidate.
+    """
+    candidate = (
+        _superseding_candidate_wheel(dep_name, dep_value, wheelhouse)
+        if supersede_wheel_pins
+        else None
+    )
+    if candidate is None or dep_name in rejected_candidates:
+        return None
+    pinned_wheel = _pinned_wheel_file(
+        project_path, (project_dependencies or {}).get(dep_name)
+    )
+    if pinned_wheel is not None and _wheel_pin_form_enabled():
+        pinned_raw = _wheel_filename_version(pinned_wheel.name)
+        candidate_raw = _wheel_filename_version(candidate.name)
+        if (
+            pinned_raw is not None
+            and candidate_raw is not None
+            and (
+                candidate.name == pinned_wheel.name
+                or not _wheel_version_at_least(candidate_raw, pinned_raw)
+            )
+        ):
+            return {
+                "path": Path(os.path.relpath(pinned_wheel, install_path)).as_posix()
+            }
+    local_wheel = _dependency_io._resolve_local_wheel_dependency(
+        project_path,
+        install_path,
+        dep_name,
+        wheelhouse,
+        stage_dir=stage_dir,
+        on_prepare=on_prepare,
+        on_publish=on_publish,
+    )
+    if local_wheel is not None and _wheel_pin_form_enabled():
+        return local_wheel
     return None
 
 
@@ -619,62 +655,28 @@ def _build_path_dependency_overrides(
         if dep_path is None:
             continue
         if dep_path.exists():
-            # A resolvable path stays untouched unless repin mode allows a
-            # staged candidate wheel to supersede an existing wheel pin (a
-            # version upgrade reaching a wheel-pinned project through its
-            # module trees).  One artifact decision governs the
-            # distribution: when the project already pins a wheel the
-            # candidate does not supersede (same file, or older than the
-            # pinned wheel), reuse that artifact instead of copying over
-            # it — the root pin decision already declined the candidate.
-            candidate = (
-                _superseding_candidate_wheel(dep_name, dep_value, wheelhouse)
-                if supersede_wheel_pins
-                else None
-            )
-            if candidate is None or dep_name in rejected_candidates:
-                continue
-            pinned_wheel = _pinned_wheel_file(
-                project_path, (project_dependencies or {}).get(dep_name)
-            )
-            if pinned_wheel is not None:
-                pinned_raw = _wheel_filename_version(pinned_wheel.name)
-                candidate_raw = _wheel_filename_version(candidate.name)
-                if (
-                    pinned_raw is not None
-                    and candidate_raw is not None
-                    and (
-                        candidate.name == pinned_wheel.name
-                        or not _wheel_version_at_least(candidate_raw, pinned_raw)
-                    )
-                ):
-                    overrides[dep_name] = {
-                        "path": Path(
-                            os.path.relpath(pinned_wheel, install_path)
-                        ).as_posix()
-                    }
-                    continue
-            local_wheel = _dependency_io._resolve_local_wheel_dependency(
+            override = _resolvable_path_override(
                 project_path,
                 install_path,
                 dep_name,
+                dep_value,
                 wheelhouse,
-                stage_dir=stage_dir,
                 on_prepare=on_prepare,
                 on_publish=on_publish,
+                stage_dir=stage_dir,
+                supersede_wheel_pins=supersede_wheel_pins,
+                project_dependencies=project_dependencies,
+                rejected_candidates=rejected_candidates,
             )
-            if local_wheel is not None:
-                overrides[dep_name] = local_wheel
+            if override is not None:
+                overrides[dep_name] = override
             continue
 
-        # An unresolvable module dependency reuses the wheel the project
-        # already pins when there is one: the project pin is the active
-        # artifact decision, so a candidate the root sync declined (older,
-        # same-name, or add-only mode) must never overwrite it here.
+        # An unresolvable module dependency reuses the wheel the project already pins when there is one: the project pin is the active artifact decision, so a candidate the root sync declined (older, same-name, or add-only mode) must never overwrite it here.
         pinned_wheel = _pinned_wheel_file(
             project_path, (project_dependencies or {}).get(dep_name)
         )
-        if pinned_wheel is not None:
+        if pinned_wheel is not None and _wheel_pin_form_enabled():
             overrides[dep_name] = {
                 "path": Path(os.path.relpath(pinned_wheel, install_path)).as_posix()
             }
@@ -690,7 +692,7 @@ def _build_path_dependency_overrides(
                 on_prepare=on_prepare,
                 on_publish=on_publish,
             )
-            if local_wheel is not None:
+            if local_wheel is not None and _wheel_pin_form_enabled():
                 overrides[dep_name] = local_wheel
                 continue
 

@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from quickscale_core.generator.project_blocks import strip_managed_region_content
+from quickscale_core.generator.runtime_pins import LOCKSTEP_DISTRIBUTIONS
 
 import quickscale_cli.commands._module_update_journal as _module_update_journal
 from quickscale_cli.commands._module_update_index import (
@@ -173,13 +174,12 @@ def _commit_root_digest(project_path: Path, commit: str) -> str | None:
 def _ignored_files_under(project_path: Path, relative: str) -> list[str]:
     """Return ignored, untracked files under *relative*.
 
-    ``git status`` hides ignored files, so a resume that recursively deletes a
-    restored root must inspect them separately; bytecode is regenerated and is
-    not operator content.
+    ``git status`` hides ignored files, so a resume that recursively deletes a restored root must inspect them separately; bytecode is regenerated and is not operator content.
     """
     result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
         [  # noqa: S607 - PATH-resolved executable by design
             "git",
+            "--no-optional-locks",
             "ls-files",
             "--others",
             "--ignored",
@@ -258,7 +258,7 @@ def _blob_digest(project_path: Path, blob: str) -> str | None:
 
 #: Distributions whose monorepo module declaration is a path dependency that a
 #: generated project replaces with its published lockstep spec or local wheel.
-_LOCKSTEP_PATH_DEPENDENCIES = frozenset({"quickscale-core", "quickscale-ui"})
+_LOCKSTEP_PATH_DEPENDENCIES = frozenset(LOCKSTEP_DISTRIBUTIONS)
 
 
 def _poetry_dependencies(document: dict[str, Any]) -> dict[str, Any] | None:

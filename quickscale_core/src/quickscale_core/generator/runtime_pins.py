@@ -43,6 +43,13 @@ POSTGRES_DOCKER_TAG: str = f"{POSTGRES_PATCH_VERSION}-alpine"
 # the generator's full release version or a later patch in the same line, so the
 # runtime settings facade and the UI kit ship with the project that imports
 # them. Both distributions are released from this repository at one version.
+#: The lockstep distributions shipped from this repository.  Dependency
+#: writers repin these entries in embedded module declarations and the
+#: sealed-delivery reader excuses exactly these entries, so the writer
+#: and reader policies share this one list.
+LOCKSTEP_DISTRIBUTIONS: tuple[str, ...] = ("quickscale-core", "quickscale-ui")
+
+
 def _lockstep_pin(version: str) -> str:
     """Return the bounded lockstep pin for a QuickScale distribution version."""
     major, minor, *_ = version.split(".")

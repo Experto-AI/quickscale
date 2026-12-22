@@ -11,6 +11,10 @@ mutation.
 from __future__ import annotations
 
 import subprocess
+import tomllib
+
+import yaml
+
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -19,6 +23,11 @@ import quickscale_core.utils.git_errors as _git_errors
 import quickscale_core.utils.git_naming as _git_naming
 import quickscale_core.utils.git_repo as _git_repo
 import quickscale_core.utils.git_tags as _git_tags
+from quickscale_core.generator.runtime_pins import LOCKSTEP_DISTRIBUTIONS
+
+import quickscale_cli.commands._module_update_index as _module_update_index
+import quickscale_cli.utils._dependency_io as _dependency_io
+import quickscale_cli.commands._module_update_ownership as _module_update_ownership
 
 
 class _UpdateSealError(RuntimeError):
@@ -49,7 +58,16 @@ class _UpdateSealPlan:
 def _fetch_remote_commit(remote: str, commit: str, path: Path | None = None) -> None:
     """Fetch one exact remote commit so its tree can be read locally."""
     result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        ["git", "fetch", "--no-tags", "--quiet", "--", remote, commit],  # noqa: S607 - PATH-resolved executable by design
+        [  # noqa: S607 - PATH-resolved executable by design
+            "git",
+            "fetch",
+            "--no-tags",
+            "--no-write-fetch-head",
+            "--quiet",
+            "--",
+            remote,
+            commit,
+        ],
         cwd=path or Path.cwd(),
         capture_output=True,
         text=True,
@@ -219,3 +237,205 @@ def _sealed_tag_tree(
             "recorded target"
         )
     return tag_tree
+
+
+def _lockstep_dependencies(document: object) -> dict[str, object]:
+    """Return one pyproject document's poetry dependencies, or ``{}``."""
+    if not isinstance(document, dict):
+        return {}
+    tool = document.get("tool")
+    poetry = tool.get("poetry") if isinstance(tool, dict) else None
+    dependencies = poetry.get("dependencies") if isinstance(poetry, dict) else None
+    return dependencies if isinstance(dependencies, dict) else {}
+
+
+def _root_wheel_paths(
+    document_bytes: bytes | None, project_path: Path
+) -> dict[str, Path]:
+    """Return resolved root-pinned wheel paths from one root pyproject."""
+    if document_bytes is None:
+        return {}
+    try:
+        dependencies = _lockstep_dependencies(
+            tomllib.loads(document_bytes.decode("utf-8"))
+        )
+    except UnicodeDecodeError, tomllib.TOMLDecodeError:
+        return {}
+    wheels: dict[str, Path] = {}
+    for distribution in LOCKSTEP_DISTRIBUTIONS:
+        value = dependencies.get(distribution)
+        if isinstance(value, dict) and isinstance(value.get("path"), str):
+            wheels[distribution] = (project_path / value["path"]).resolve()
+    return wheels
+
+
+def _head_root_wheels(project_path: Path) -> dict[str, Path]:
+    """Return wheel paths the committed ``HEAD`` root pin selects.
+
+    Root evidence comes from the committed tree only, so an
+    uncommitted root edit cannot retroactively authorize a module
+    wheel pin.  Unreadable or absent evidence yields an empty map.
+    """
+    return _root_wheel_paths(
+        _module_update_ownership._commit_path_bytes(
+            project_path, "HEAD", "pyproject.toml"
+        ),
+        project_path,
+    )
+
+
+def _tree_entry_at(
+    project_path: Path, commit: str, prefix: str, pyproject_rel: str
+) -> tuple[str, str] | None:
+    """Return the (mode, blob) entry at *prefix/pyproject_rel* in *commit*."""
+    tree = _module_update_index._commit_tree_at(project_path, commit, prefix)
+    if tree is None:
+        return None
+    return _module_update_index._tree_entry_map(project_path, tree).get(pyproject_rel)
+
+
+def _install_commit_preserved_entry(
+    project_path: Path,
+    prefix: str,
+    pyproject_rel: str,
+    module: str,
+    receipt_version: str,
+    receipt_commit_sha: str,
+    receipt_branch: str | None,
+) -> tuple[str, str] | None:
+    """Return the pyproject entry from the receipt's installation commit.
+
+    The installation commit is the oldest commit of the current
+    uninterrupted installation whose recorded ``ModuleState`` entry
+    for *module* matches the full receipt (version, commit and
+    branch): a same-version reseal records a new commit, and matching
+    the version alone would bind preservation to the superseded
+    seal's image.  The walk stops at the first older commit recording
+    a removal or a different receipt, so a previous installation of
+    the same release cannot authorize the current one's pins.  Later
+    same-receipt state commits cannot retroactively authorize a pin
+    edit, because the oldest full-receipt commit still carries the
+    image the current installation itself committed.  Unreadable or
+    truncated history raises ``OSError`` so the proof classifies it
+    local-unreadable instead of inferring preservation across the
+    gap; a shallow repository yields no preserved evidence.  No
+    matching commit yields ``None``.
+    """
+    shallow = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "rev-parse", "--is-shallow-repository"],  # noqa: S607
+        cwd=project_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if shallow.returncode == 0 and shallow.stdout.strip() == "true":
+        return None
+    result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        [  # noqa: S607 - PATH-resolved executable by design
+            "git",
+            "log",
+            "--first-parent",
+            "--format=%H",
+            "HEAD",
+            "--",
+            ".quickscale/state.yml",
+        ],
+        cwd=project_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise OSError(
+            f"cannot read state history for the seal receipt: {result.stderr.strip()}"
+        )
+    oldest: str | None = None
+    for sha in result.stdout.splitlines():
+        state_bytes = _module_update_ownership._commit_path_bytes(
+            project_path, sha.strip(), ".quickscale/state.yml"
+        )
+        if state_bytes is None:
+            raise OSError(
+                f"cannot read recorded state at {sha.strip()} for the seal receipt"
+            )
+        try:
+            document = yaml.safe_load(state_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, yaml.YAMLError) as error:
+            raise OSError(
+                f"cannot parse recorded state at {sha.strip()} for the seal receipt: {error}"
+            ) from error
+        modules = document.get("modules") if isinstance(document, dict) else None
+        entry = modules.get(module) if isinstance(modules, dict) else None
+        if not isinstance(entry, dict):
+            break
+        if entry.get("version") != receipt_version:
+            break
+        if entry.get("commit_sha") != receipt_commit_sha:
+            break
+        if receipt_branch is not None and entry.get("branch") != receipt_branch:
+            break
+        oldest = sha.strip()
+    if oldest is None:
+        return None
+    return _tree_entry_at(project_path, oldest, prefix, pyproject_rel)
+
+
+def _receipt_problem(
+    module_state: Any,
+) -> tuple[str, str, str, str | None] | str:
+    """Return the receipt fields, or a refusal reason when incomplete.
+
+    A recorded branch must be the canonical split branch; an absent
+    branch derives the canonical one.  Version and commit are required:
+    without them no seal can be resolved at all.
+    """
+    name = str(module_state.name)
+    version = module_state.version
+    commit_sha = module_state.commit_sha
+    if not version or not commit_sha:
+        return (
+            "the seal receipt recorded in state is incomplete "
+            "(version and commit_sha are required)"
+        )
+    try:
+        canonical_branch = _git_naming.resolve_split_branch(name)
+    except _git_errors.GitError as error:
+        return f"invalid split reference for {name}: {error}"
+    recorded_branch = getattr(module_state, "branch", None)
+    if recorded_branch is not None and recorded_branch != canonical_branch:
+        return (
+            f"seal receipt branch {recorded_branch!r} is not the "
+            f"canonical split branch {canonical_branch!r}"
+        )
+    return name, str(version), str(commit_sha), recorded_branch
+
+
+def _install_evidence(
+    project_path: Path,
+    prefix: str,
+    name: str,
+    version: str,
+    commit_sha: str,
+    recorded_branch: str | None,
+) -> tuple[str, str, tuple[str, str] | None, dict[str, Path]]:
+    """Return (pyproject_rel, install_prefix, preserved_entry, root_wheels).
+
+    The pyproject path follows the writer's effective install path;
+    preserved evidence is the receipt installation commit's exact
+    entry, shared by both trees so a downgrade committed into HEAD
+    cannot authorize the staged tree it also occupies.
+    """
+    install_prefix = prefix
+    pyproject_rel = "pyproject.toml"
+    install_path = _dependency_io.resolve_embedded_module_install_path(
+        project_path, name
+    )
+    if install_path is not None:
+        relative_install = install_path.relative_to(project_path / prefix)
+        if relative_install.parts:
+            install_prefix = f"{prefix}/{relative_install.as_posix()}"
+            pyproject_rel = f"{relative_install.as_posix()}/pyproject.toml"
+    preserved = _install_commit_preserved_entry(
+        project_path, prefix, pyproject_rel, name, version, commit_sha, recorded_branch
+    )
+    return pyproject_rel, install_prefix, preserved, _head_root_wheels(project_path)

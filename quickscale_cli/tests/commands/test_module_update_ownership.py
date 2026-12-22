@@ -21,7 +21,13 @@ import quickscale_cli.commands._contract_vintage_support as _vintage_support
 import quickscale_cli.commands._module_update_seal as _module_update_seal
 from quickscale_cli.commands._module_update_seal import _UpdateSealUnreadableError
 from quickscale_core.utils.git_errors import GitError
-from quickscale_cli.commands._module_update_target import _prove_sealed_delivery
+from quickscale_cli.commands._module_update_target import (
+    _prove_sealed_delivery,
+    _prove_sealed_installation,
+)
+from quickscale_core.contracts._adoption_sealed import (
+    SEALED_PROOF_ACKNOWLEDGEMENT_CLASS,
+)
 import quickscale_core.utils.git_tags as _git_tags
 from quickscale_core.contracts._adoption_contains import (
     CHECK_FAILED,
@@ -2112,6 +2118,913 @@ def test_sealed_delivery_unreadable_baseline_pin_blob_is_local_unreadable(
     assert proof.local_unreadable
     assert not proof.seal_unreadable
     assert proof.divergent_paths == ()
+
+
+def _object_store_snapshot(project: Path) -> tuple[str, ...]:
+    """Return the sorted live object-store file list for *project*."""
+    objects = project / ".git" / "objects"
+    return tuple(
+        sorted(
+            str(path.relative_to(objects))
+            for path in objects.rglob("*")
+            if path.is_file()
+        )
+    )
+
+
+def _git_dir_snapshot(
+    project: Path,
+) -> tuple[tuple[str, bool, int, int, int, int, str], ...]:
+    """Return ``(path, is_dir, size, mtime_ns, ctime_ns, nlink, sha256)`` under `.git`."""
+    import hashlib
+
+    git_dir = project / ".git"
+    rows: list[tuple[str, bool, int, int, int, int, str]] = []
+    for path in sorted(git_dir.rglob("*")):
+        stat = path.stat()
+        digest = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
+        rows.append(
+            (
+                str(path.relative_to(git_dir)),
+                path.is_dir(),
+                stat.st_size,
+                stat.st_mtime_ns,
+                stat.st_ctime_ns,
+                stat.st_nlink,
+                digest,
+            )
+        )
+    return tuple(rows)
+
+
+def _committed_sealed_forms_project(
+    tmp_path: Path,
+    bare: Path,
+    candidate: str,
+    *,
+    core_dependency: str = '">=0.91.0,<0.92.0"',
+    fetch_candidate: bool = True,
+) -> tuple[Path, Path]:
+    """Build a clean committed project carrying the sealed Forms receipt.
+
+    The module tree is the sealed candidate with the given core pin
+    committed, a manual host file sits outside the module tree, and
+    ``ModuleState`` records version/commit/branch.  No update journal
+    exists at any point.
+    """
+    project = tmp_path / "project"
+    _init_repo(project)
+    module = project / "modules" / "forms"
+    _write_forms_tree(
+        module,
+        services=_CANDIDATE_SERVICES,
+        pyproject=_forms_pyproject(core_dependency=core_dependency),
+        version="0.91.0",
+    )
+    host = project / "templates" / "forms" / "page.html"
+    host.parent.mkdir(parents=True)
+    host.write_text("custom host action\n")
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "installed sealed forms")
+    state = QuickScaleState(
+        version="1",
+        project=ProjectState(
+            slug="project",
+            package="project",
+            theme="showcase_react",
+        ),
+        modules={
+            "forms": ModuleState(
+                name="forms",
+                version="0.91.0",
+                commit_sha=candidate,
+                prefix="modules/forms",
+                branch="splits/forms-module",
+                installed_at="2026-01-01T00:00:00",
+            )
+        },
+    )
+    StateManager(project).save(state)
+    _git(project, "add", "-A", "--", ".quickscale")
+    _git(project, "commit", "-qm", "record seal receipt")
+    if fetch_candidate:
+        _git(project, "fetch", "-q", str(bare), candidate)
+    return project, module
+
+
+def test_sealed_installation_proves_without_journal_and_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A clean committed project proves from its receipt alone, write-free.
+
+    No journal exists; the proof derives the seal from the persisted
+    ``ModuleState`` receipt, leaves HEAD, state bytes, the live index
+    and the manual host file byte-identical, and creates no journal.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(tmp_path, bare, candidate)
+    assert not journal._update_journal_path(project).exists()
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    head_before = _git(project, "rev-parse", "HEAD")
+    state_before = (project / ".quickscale" / "state.yml").read_bytes()
+    index_before = (project / ".git" / "index").read_bytes()
+    host_before = (project / "templates" / "forms" / "page.html").read_bytes()
+
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+
+    assert proof.proven
+    assert proof.divergent_paths == ()
+    assert _git(project, "rev-parse", "HEAD") == head_before
+    assert (project / ".quickscale" / "state.yml").read_bytes() == state_before
+    assert (project / ".git" / "index").read_bytes() == index_before
+    assert (project / "templates" / "forms" / "page.html").read_bytes() == host_before
+    assert not journal._update_journal_path(project).exists()
+
+
+def test_sealed_installation_rejects_edit_after_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Freshness is re-proved on read: a post-install edit stays pending."""
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(tmp_path, bare, candidate)
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    (module / "services.py").write_text(_CANDIDATE_SERVICES + "# post-install edit\n")
+    objects_before = _object_store_snapshot(project)
+
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/services.py",)
+    assert _object_store_snapshot(project) == objects_before
+
+
+def test_sealed_installation_accepts_crlf_worktree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A CRLF worktree over LF blobs still proves the sealed delivery.
+
+    Gitattributes normalize the text files to LF when the worktree tree
+    is read, so CRLF checkout bytes hash to the sealed LF blobs.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(tmp_path, bare, candidate)
+    (project / ".gitattributes").write_text(
+        "*.py text eol=lf\n*.toml text eol=lf\n*.yml text eol=lf\n"
+    )
+    _git(project, "add", "-A", "--", ".gitattributes")
+    _git(project, "commit", "-qm", "normalize text checkout")
+    for relative in ("services.py", "pyproject.toml", "module.yml"):
+        path = module / relative
+        path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+
+    assert proof.proven
+    assert proof.divergent_paths == ()
+
+
+def test_sealed_installation_rejects_genuinely_older_seal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A receipt below the required minimum is older, not edited.
+
+    The installed tree is intact, but its seal version is genuinely
+    older than the obligation minimum, so the proof stays unproven
+    with that reason and no divergent path.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, _module = _committed_sealed_forms_project(tmp_path, bare, candidate)
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+
+    proof = _prove_sealed_installation(
+        project,
+        state.modules["forms"],
+        remote=str(bare),
+        minimum_version="0.92.0",
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == ()
+    assert "older" in proof.reason
+
+
+def test_sealed_installation_cold_clone_proves_without_git_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cold clean project fetches seal objects without touching `.git`.
+
+    The split objects were never fetched into the project: the proof
+    imports them into its isolated object store, creates no
+    ``FETCH_HEAD``, and leaves the live object store unchanged.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, _module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, fetch_candidate=False
+    )
+    _git(project, "config", "core.splitIndex", "true")
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    objects_before = _object_store_snapshot(project)
+    git_dir_before = _git_dir_snapshot(project)
+    assert not (project / ".git" / "FETCH_HEAD").exists()
+
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+
+    assert proof.proven
+    assert proof.divergent_paths == ()
+    assert _object_store_snapshot(project) == objects_before
+    assert _git_dir_snapshot(project) == git_dir_before
+    assert not (project / ".git" / "FETCH_HEAD").exists()
+
+
+def test_sealed_installation_preserved_pin_passes_downgrade_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The installed pin image is preserved; an older pin diverges.
+
+    A project whose install commit carries the previous release's pin
+    in its committed module tree proves by that exact image.  Editing
+    that pin down to the 0.89 line after install changes the image, so
+    the proof refuses naming it.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency='">=0.90.0,<0.91.0"'
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+    assert proof.proven
+
+    (module / "pyproject.toml").write_text(
+        _forms_pyproject(core_dependency='">=0.89.0,<0.90.0"')
+    )
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+
+def test_sealed_installation_proves_writer_emitted_wheel_pin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The dependency writer's own wheel pin proves journal-free.
+
+    The real path-dependency writer republishes the module pin as a
+    wheel entry relative to the module install directory; committing
+    that writer output and proving from the receipt alone must pass.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path,
+        bare,
+        candidate,
+        core_dependency=_PATH_PIN,
+    )
+    wheelhouse = tmp_path / "wheelhouse"
+    wheelhouse.mkdir()
+    (wheelhouse / "quickscale_core-0.91.0-py3-none-any.whl").write_bytes(b"wheel")
+    from quickscale_cli.utils._dependency_write import (
+        _patch_module_path_dependencies,
+    )
+
+    _patch_module_path_dependencies(project, {"forms": {}}, wheelhouse)
+    written = (module / "pyproject.toml").read_text()
+    assert ".whl" in written
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale")
+    _git(project, "commit", "-qm", "writer wheel pin")
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+
+    assert proof.proven
+    assert proof.divergent_paths == ()
+
+
+def test_sealed_installation_unrecorded_previous_pin_edit_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Editing a committed receipt pin to the previous release's pin diverges.
+
+    The committed tree carries the receipt lockstep pin; rewriting only
+    the worktree pin to the previous minor's pin matches neither the
+    receipt form nor the install commit's exact image, so the proof
+    refuses naming it, even though the staged tree still carries the
+    receipt pin.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(tmp_path, bare, candidate)
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    (module / "pyproject.toml").write_text(
+        _forms_pyproject(core_dependency='">=0.90.0,<0.91.0"')
+    )
+
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+
+def test_sealed_installation_proves_writer_reused_root_wheel_pin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The writer's reuse of the project-pinned older wheel proves.
+
+    The root pin already selects a committed 0.90.0 wheel; the real
+    dependency writer replaces the seal's path dependency with that
+    exact wheel, relative to the module.  Committing that writer
+    output proves from the receipt plus root-pin evidence.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path,
+        bare,
+        candidate,
+        core_dependency=_PATH_PIN,
+    )
+    wheel_relative = ".quickscale/wheels/quickscale_core-0.90.0-py3-none-any.whl"
+    wheel = project / wheel_relative
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(b"pinned wheel")
+    (project / "pyproject.toml").write_text(
+        f'[tool.poetry.dependencies]\nquickscale-core = {{path = "{wheel_relative}"}}\n'
+    )
+    from quickscale_cli.utils._dependency_write import (
+        _patch_module_path_dependencies,
+    )
+
+    _patch_module_path_dependencies(project, {"forms": {}}, None)
+    written = (module / "pyproject.toml").read_text()
+    assert "quickscale_core-0.90.0" in written
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale", "pyproject.toml")
+    _git(project, "commit", "-qm", "writer reused wheel pin")
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+
+    assert proof.proven
+    assert proof.divergent_paths == ()
+
+
+def test_sealed_installation_committed_pin_downgrade_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Committing a pin downgrade after install does not authorize it.
+
+    The install commit recorded the receipt pin; a later commit that
+    rewrites only the pin to the previous release's pin is judged
+    against that historical image, not against the edited ``HEAD``.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(tmp_path, bare, candidate)
+    (module / "pyproject.toml").write_text(
+        _forms_pyproject(core_dependency='">=0.90.0,<0.91.0"')
+    )
+    _git(project, "add", "-A", "--", "modules/forms")
+    _git(project, "commit", "-qm", "downgrade pin after install")
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+    # A later options-only state commit at the same receipt version
+    # cannot retroactively authorize the downgrade: preservation is
+    # bound to the oldest receipt commit, not the newest state commit.
+    state.modules["forms"].options = {"enabled": False}
+    StateManager(project).save(state)
+    _git(project, "add", "-A", "--", ".quickscale")
+    _git(project, "commit", "-qm", "options only state commit")
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+
+def test_sealed_installation_missing_final_newline_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Deleting the pyproject final newline is not a writer pin form."""
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(tmp_path, bare, candidate)
+    contents = (module / "pyproject.toml").read_bytes()
+    assert contents.endswith(b"\n")
+    (module / "pyproject.toml").write_bytes(contents.removesuffix(b"\n"))
+    _git(project, "add", "-A", "--", "modules/forms")
+    _git(project, "commit", "-qm", "drop final newline")
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+
+def test_sealed_installation_proves_nested_install_layout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A nested install path proves at the writer's effective pyproject."""
+    _restore_real_tag_resolution(monkeypatch)
+    split = tmp_path / "split-forms"
+    _init_repo(split)
+    nested = split / "quickscale_modules" / "forms"
+    nested.mkdir(parents=True)
+    (split / "module.yml").write_text('name: forms\nversion: "0.91.0"\n')
+    (split / "services.py").write_text(_CANDIDATE_SERVICES)
+    (nested / "pyproject.toml").write_text(_forms_candidate_pyproject())
+    _git(split, "add", "-A")
+    _git(split, "commit", "-qm", "sealed candidate")
+    candidate = _git(split, "rev-parse", "HEAD")
+    bare = tmp_path / "remote.git"
+    _git(tmp_path, "init", "--bare", "-q", str(bare))
+    _git(split, "tag", "-a", "splits/forms-module/0.91.0", "-m", "seal", candidate)
+    _git(
+        split,
+        "push",
+        "-q",
+        str(bare),
+        f"{candidate}:refs/heads/splits/forms-module",
+        "refs/tags/splits/forms-module/0.91.0",
+    )
+    project = tmp_path / "project"
+    _init_repo(project)
+    module = project / "modules" / "forms"
+    installed_nested = module / "quickscale_modules" / "forms"
+    installed_nested.mkdir(parents=True)
+    (module / "module.yml").write_text('name: forms\nversion: "0.91.0"\n')
+    (module / "services.py").write_text(_CANDIDATE_SERVICES)
+    (installed_nested / "pyproject.toml").write_text(
+        _forms_pyproject(core_dependency='">=0.91.0,<0.92.0"')
+    )
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "installed nested forms")
+    state = QuickScaleState(
+        version="1",
+        project=ProjectState(slug="project", package="project", theme="showcase_react"),
+        modules={
+            "forms": ModuleState(
+                name="forms",
+                version="0.91.0",
+                commit_sha=candidate,
+                prefix="modules/forms",
+                branch="splits/forms-module",
+                installed_at="2026-01-01T00:00:00",
+            )
+        },
+    )
+    StateManager(project).save(state)
+    _git(project, "add", "-A", "--", ".quickscale")
+    _git(project, "commit", "-qm", "record seal receipt")
+    _git(project, "fetch", "-q", str(bare), candidate)
+    loaded = ProjectStateManager(project).load_state()
+    assert loaded is not None
+
+    proof = _prove_sealed_installation(
+        project, loaded.modules["forms"], remote=str(bare)
+    )
+
+    assert proof.proven
+    assert proof.divergent_paths == ()
+
+
+def test_sealed_installation_copy_failure_is_local_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A full temporary volume during isolation setup is local unreadable.
+
+    The proof classifies workspace preparation failure as local
+    evidence trouble with the repair-and-resume recovery class, never
+    as an unexpected exception escaping the proof.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, _module = _committed_sealed_forms_project(tmp_path, bare, candidate)
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+
+    def _fail_copy(*_args: object, **_kwargs: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_update_index.shutil.copytree", _fail_copy
+    )
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.local_unreadable
+    assert not proof.seal_unreadable
+    assert "workspace could not be prepared" in proof.reason
+
+
+def test_sealed_installation_reseal_binds_current_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A same-version reseal binds preservation to the current receipt.
+
+    The first install records the old seal's commit; the resealed
+    install records the new commit at the same version.  The correct
+    resealed image (new seal content, preserved pin) proves, while
+    reverting only the pyproject to the old seal's image fails.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    _bare_first, first, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, _bare_first, first, core_dependency='">=0.90.0,<0.91.0"'
+    )
+    split = tmp_path / "split-reseal"
+    _init_repo(split)
+    resealed_pyproject = _forms_candidate_pyproject() + 'requests = "^2.32"\n'
+    _write_forms_tree(
+        split,
+        services=_CANDIDATE_SERVICES + "# resealed\n",
+        pyproject=resealed_pyproject,
+        version="0.91.0",
+    )
+    _git(split, "add", "-A")
+    _git(split, "commit", "-qm", "resealed candidate")
+    second = _git(split, "rev-parse", "HEAD")
+    bare = tmp_path / "remote-reseal.git"
+    _git(tmp_path, "init", "--bare", "-q", str(bare))
+    _git(split, "tag", "-a", "splits/forms-module/0.91.0", "-m", "seal", second)
+    _git(
+        split,
+        "push",
+        "-q",
+        str(bare),
+        f"{second}:refs/heads/splits/forms-module",
+        "refs/tags/splits/forms-module/0.91.0",
+    )
+    (module / "services.py").write_text(_CANDIDATE_SERVICES + "# resealed\n")
+    (module / "pyproject.toml").write_text(
+        _forms_pyproject(core_dependency='">=0.90.0,<0.91.0"') + 'requests = "^2.32"\n'
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    state.modules["forms"].commit_sha = second
+    StateManager(project).save(state)
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale")
+    _git(project, "commit", "-qm", "resealed install")
+    _git(project, "fetch", "-q", str(bare), second)
+
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+    assert proof.proven
+
+    (module / "pyproject.toml").write_text(
+        _forms_pyproject(core_dependency='">=0.90.0,<0.91.0"')
+    )
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+    assert not proof.proven
+    assert "modules/forms/pyproject.toml" in proof.divergent_paths
+
+
+def test_sealed_installation_rejects_non_pin_edit_in_install_image(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An extra dependency in the first install image is not a pin form.
+
+    The altered pyproject is itself the preserved entry (committed
+    together with the first receipt state), so only the structural
+    lockstep-only validation can reject it; exact-image matching
+    alone would wrongly excuse it.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project = tmp_path / "project"
+    _init_repo(project)
+    module = project / "modules" / "forms"
+    _write_forms_tree(
+        module,
+        services=_CANDIDATE_SERVICES,
+        pyproject=_forms_pyproject(core_dependency='">=0.91.0,<0.92.0"')
+        + 'requests = "^2.32"\n',
+        version="0.91.0",
+    )
+    state = QuickScaleState(
+        version="1",
+        project=ProjectState(slug="project", package="project", theme="showcase_react"),
+        modules={
+            "forms": ModuleState(
+                name="forms",
+                version="0.91.0",
+                commit_sha=candidate,
+                prefix="modules/forms",
+                branch="splits/forms-module",
+                installed_at="2026-01-01T00:00:00",
+            )
+        },
+    )
+    StateManager(project).save(state)
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "install with extra dependency")
+    _git(project, "fetch", "-q", str(bare), candidate)
+    loaded = ProjectStateManager(project).load_state()
+    assert loaded is not None
+
+    proof = _prove_sealed_installation(
+        project, loaded.modules["forms"], remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+
+def test_sealed_installation_unreadable_history_is_local_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Losing the install state blob refuses as unreadable, never proves."""
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(tmp_path, bare, candidate)
+    (module / "pyproject.toml").write_text(
+        _forms_pyproject(core_dependency='">=0.90.0,<0.91.0"')
+    )
+    _git(project, "add", "-A", "--", "modules/forms")
+    _git(project, "commit", "-qm", "downgrade pin after install")
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+    assert not proof.proven
+
+    commits = _git(
+        project, "log", "--format=%H", "HEAD", "--", ".quickscale/state.yml"
+    ).splitlines()
+    install_commit = commits[-1]
+    entry = _git(project, "ls-tree", install_commit, "--", ".quickscale/state.yml")
+    blob_sha = entry.split()[2]
+    object_path = project / ".git" / "objects" / blob_sha[:2] / blob_sha[2:]
+    assert object_path.is_file()
+    object_path.unlink()
+
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.local_unreadable
+
+
+def test_sealed_installation_staged_downgrade_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A downgrade left only in the index refuses despite a correct worktree."""
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(tmp_path, bare, candidate)
+    (module / "pyproject.toml").write_text(
+        _forms_pyproject(core_dependency='">=0.90.0,<0.91.0"')
+    )
+    _git(project, "add", "-A", "--", "modules/forms")
+    _git(project, "commit", "-qm", "downgrade pin after install")
+    (module / "pyproject.toml").write_text(
+        _forms_pyproject(core_dependency='">=0.91.0,<0.92.0"')
+    )
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert "modules/forms/pyproject.toml" in proof.divergent_paths
+
+
+def test_sealed_installation_missing_module_is_divergence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A committed deletion of the module is divergence, not unreadable."""
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, _module = _committed_sealed_forms_project(tmp_path, bare, candidate)
+    _git(project, "rm", "-q", "-r", "modules/forms")
+    _git(project, "commit", "-qm", "remove module files")
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert not proof.local_unreadable
+    assert proof.divergent_paths == (
+        "modules/forms/module.yml",
+        "modules/forms/pyproject.toml",
+        "modules/forms/services.py",
+    )
+
+    # An empty directory left behind is the same readable absence.
+    (project / "modules" / "forms").mkdir(parents=True)
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert not proof.local_unreadable
+    assert proof.divergent_paths == (
+        "modules/forms/module.yml",
+        "modules/forms/pyproject.toml",
+        "modules/forms/services.py",
+    )
+
+
+def test_sealed_installation_remove_reinstall_binds_current_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A previous installation of the same release cannot authorize pins.
+
+    The first install carries the previous release's pin; after a
+    recorded removal, the same release is reinstalled with the receipt
+    pin.  Editing the current pin back to the old value and committing
+    it must fail, even though that image is preserved in history.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(
+        tmp_path, bare, candidate, core_dependency='">=0.90.0,<0.91.0"'
+    )
+    _git(project, "rm", "-q", "-r", "modules/forms")
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    state.modules = {}
+    StateManager(project).save(state)
+    _git(project, "add", "-A", "--", ".quickscale")
+    _git(project, "commit", "-qm", "remove forms")
+    _write_forms_tree(
+        module,
+        services=_CANDIDATE_SERVICES,
+        pyproject=_forms_pyproject(core_dependency='">=0.91.0,<0.92.0"'),
+        version="0.91.0",
+    )
+    state.modules["forms"] = ModuleState(
+        name="forms",
+        version="0.91.0",
+        commit_sha=candidate,
+        prefix="modules/forms",
+        branch="splits/forms-module",
+        installed_at="2026-01-01T00:00:00",
+    )
+    StateManager(project).save(state)
+    _git(project, "add", "-A", "--", "modules/forms", ".quickscale")
+    _git(project, "commit", "-qm", "reinstall forms")
+    loaded = ProjectStateManager(project).load_state()
+    assert loaded is not None
+    proof = _prove_sealed_installation(
+        project, loaded.modules["forms"], remote=str(bare)
+    )
+    assert proof.proven
+
+    (module / "pyproject.toml").write_text(
+        _forms_pyproject(core_dependency='">=0.90.0,<0.91.0"')
+    )
+    _git(project, "add", "-A", "--", "modules/forms")
+    _git(project, "commit", "-qm", "edit pin back to removed install value")
+    proof = _prove_sealed_installation(
+        project, loaded.modules["forms"], remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+
+def test_sealed_installation_unrelated_merge_cannot_authorize_pin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unrelated merge parent cannot become the install evidence.
+
+    After a rejected post-install pin downgrade, merging an unrelated
+    state-only branch (same receipt, different options) must not make
+    the merge commit look like the installation: the first-parent
+    lineage still binds preservation to the original install commit.
+    """
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(tmp_path, bare, candidate)
+    install_commit = _git(project, "rev-parse", "HEAD")
+    (module / "pyproject.toml").write_text(
+        _forms_pyproject(core_dependency='">=0.90.0,<0.91.0"')
+    )
+    _git(project, "add", "-A", "--", "modules/forms")
+    _git(project, "commit", "-qm", "downgrade pin after install")
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+    assert not proof.proven
+
+    _git(project, "checkout", "-q", "-b", "unrelated-options", install_commit)
+    branch_state = ProjectStateManager(project).load_state()
+    assert branch_state is not None
+    branch_state.modules["forms"].options = {"enabled": False}
+    StateManager(project).save(branch_state)
+    _git(project, "add", "-A", "--", ".quickscale")
+    _git(project, "commit", "-qm", "unrelated options change")
+    _git(project, "checkout", "-q", "-")
+    _git(project, "merge", "-q", "--no-edit", "unrelated-options")
+
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert proof.divergent_paths == ("modules/forms/pyproject.toml",)
+
+
+def test_sealed_installation_worktree_and_staged_deletion_is_divergence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Uncommitted deletions name the missing files on either side."""
+    _restore_real_tag_resolution(monkeypatch)
+    bare, candidate, _branch = _sealed_forms_remote(tmp_path)
+    project, module = _committed_sealed_forms_project(tmp_path, bare, candidate)
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    for relative in ("module.yml", "pyproject.toml", "services.py"):
+        (module / relative).unlink()
+
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert not proof.local_unreadable
+    assert set(proof.divergent_paths) == {
+        "modules/forms/module.yml",
+        "modules/forms/pyproject.toml",
+        "modules/forms/services.py",
+    }
+
+    # Restore the worktree; deleting only from the index is the same
+    # readable absence on the staged side.
+    _git(project, "checkout", "-q", "--", "modules/forms")
+    _git(project, "rm", "-q", "-r", "--cached", "modules/forms")
+    proof = _prove_sealed_installation(
+        project, state.modules["forms"], remote=str(bare)
+    )
+
+    assert not proof.proven
+    assert not proof.local_unreadable
+    assert "modules/forms/pyproject.toml" in proof.divergent_paths
+
+
+def test_sealed_proof_acknowledgement_class_is_never_bypassable() -> None:
+    """The recorded acknowledgement class for seal failures never bypasses."""
+    assert SEALED_PROOF_ACKNOWLEDGEMENT_CLASS == "never_bypassable"
 
 
 def test_finalize_raised_local_failure_resumes_same_transaction(

@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path
 from collections.abc import Iterable
+from dataclasses import dataclass
+
+from pathlib import Path
 from typing import Any, Mapping
 
 from quickscale_cli.commands._module_update_helpers import _MODULE_UPDATE_REMOTE
 from quickscale_cli.commands._module_update_index import (
+    _commit_tree_at,
     _index_tree_at,
+    _isolated_git_object_store,
     _tree_entry_map,
     _worktree_tree_at,
     _write_index_tree,
@@ -24,6 +27,9 @@ import quickscale_cli.commands._module_update_journal as _module_update_journal
 import quickscale_cli.commands._module_update_ownership as _module_update_ownership
 import quickscale_cli.commands._module_update_seal as _module_update_seal
 import quickscale_core.utils.git_errors as _git_errors
+from quickscale_core.contracts._adoption_sealed import (
+    compare_sealed_module_trees,
+)
 
 
 def _module_matches_target(
@@ -93,6 +99,168 @@ class _SealedDeliveryProof:
     reason: str = ""
     seal_unreadable: bool = False
     local_unreadable: bool = False
+
+
+def _prove_sealed_installation(
+    project_path: Path,
+    module_state: Any,
+    *,
+    remote: str,
+    minimum_version: str | None = None,
+) -> _SealedDeliveryProof:
+    """Prove an installed module, isolating every Git object write.
+
+    Isolation setup failures (for example a full temporary volume)
+    are local evidence failures, never unexpected errors: the caller
+    gets the documented repair-and-resume classification.
+    """
+    try:
+        with _isolated_git_object_store(project_path):
+            return _prove_sealed_installation_live(
+                project_path,
+                module_state,
+                remote=remote,
+                minimum_version=minimum_version,
+            )
+    except OSError as error:
+        return _SealedDeliveryProof(
+            str(module_state.name),
+            False,
+            reason=f"seal proof workspace could not be prepared: {error}",
+            local_unreadable=True,
+        )
+
+
+def _prove_sealed_installation_live(
+    project_path: Path,
+    module_state: Any,
+    *,
+    remote: str,
+    minimum_version: str | None = None,
+) -> _SealedDeliveryProof:
+    """Prove an installed module tree from its ModuleState receipt.
+
+    The receipt is ``module_state``'s ``version``/``commit_sha``/``branch``
+    as persisted by the last apply or update: the seal tag for that
+    version must carry the recorded commit's tree, a recorded branch
+    must be the canonical split branch (an absent branch derives the
+    canonical one), and both the worktree and staged
+    module trees must equal the seal tree apart from the core-owned
+    enumerated managed exceptions (see
+    ``SEALED_MODULE_MANAGED_EXCEPTIONS`` in
+    ``quickscale_core.contracts._adoption_sealed``).  No journal,
+    token write or host rewrite participates, so the proof runs
+    unchanged on a clean committed project after the update journal is
+    removed.  Ignored files under the module prefix are divergence, not
+    delivery.  Every unreadable input stays unproven with its reason.
+    """
+    receipt = _module_update_seal._receipt_problem(module_state)
+    if isinstance(receipt, str):
+        return _SealedDeliveryProof(str(module_state.name), False, reason=receipt)
+    name, version, commit_sha, recorded_branch = receipt
+    try:
+        seal_tree = _module_update_seal._sealed_tag_tree(
+            project_path, remote, name, version, commit_sha
+        )
+    except _module_update_seal._UpdateSealUnreadableError as error:
+        return _SealedDeliveryProof(
+            name, False, reason=str(error), seal_unreadable=True
+        )
+    except _module_update_seal._UpdateSealError as error:
+        return _SealedDeliveryProof(name, False, reason=str(error))
+    prefix = f"modules/{name}"
+    try:
+        ignored = tuple(
+            _module_update_ownership._ignored_files_under(project_path, prefix)
+        )
+        worktree_tree = _worktree_tree_at(project_path, prefix)
+        index_tree = _write_index_tree(project_path)
+        staged_tree = _index_tree_at(project_path, index_tree, prefix)
+        seal_entries = _tree_entry_map(project_path, seal_tree)
+        if worktree_tree is None or staged_tree is None:
+            module_dir = project_path / prefix
+            worktree_empty = not module_dir.exists() or not any(
+                path.is_file() for path in module_dir.rglob("*")
+            )
+            staged_absent = index_tree is not None and (
+                _commit_tree_at(project_path, index_tree, prefix) is None
+            )
+            if (worktree_tree is None and worktree_empty) or (
+                staged_tree is None and staged_absent
+            ):
+                return _SealedDeliveryProof(
+                    name,
+                    False,
+                    divergent_paths=tuple(
+                        sorted(f"{prefix}/{path}" for path in seal_entries)
+                    ),
+                    reason="the installed module tree is missing from the project",
+                )
+            return _SealedDeliveryProof(
+                name,
+                False,
+                reason="the final module tree could not be read",
+                local_unreadable=True,
+            )
+        # Both trees judge against the same independent install
+        # evidence: a downgrade committed into HEAD therefore cannot
+        # authorize the staged tree it also occupies.
+        pyproject_rel, install_prefix, install_preserved, head_root_wheels = (
+            _module_update_seal._install_evidence(
+                project_path, prefix, name, version, commit_sha, recorded_branch
+            )
+        )
+        worktree_preserved = install_preserved
+        staged_preserved = install_preserved
+        evidence_by_tree = (
+            (worktree_tree, worktree_preserved),
+            (staged_tree, staged_preserved),
+        )
+        divergent: set[str] = set(ignored)
+        unproven_reason = ""
+        for installed_tree, preserved_entry in evidence_by_tree:
+            root_wheel_paths = head_root_wheels
+            core_proof = compare_sealed_module_trees(
+                module=name,
+                receipt_version=version,
+                seal_entries=seal_entries,
+                installed_entries=_tree_entry_map(project_path, installed_tree),
+                read_blob=lambda blob: _module_update_ownership._blob_bytes(
+                    project_path, blob
+                ),
+                project_path=project_path,
+                minimum_version=minimum_version,
+                preserved_entry=preserved_entry,
+                root_wheel_paths=root_wheel_paths,
+                pyproject_path=pyproject_rel,
+                install_prefix=install_prefix,
+            )
+            if core_proof.local_unreadable:
+                return _SealedDeliveryProof(
+                    name, False, reason=core_proof.reason, local_unreadable=True
+                )
+            if core_proof.proven:
+                continue
+            unproven_reason = core_proof.reason
+            divergent.update(f"{prefix}/{path}" for path in core_proof.divergent_paths)
+    except (
+        _module_update_journal._UpdateJournalError,
+        _git_errors.GitError,
+        OSError,
+    ) as error:
+        return _SealedDeliveryProof(
+            name, False, reason=str(error), local_unreadable=True
+        )
+    if divergent:
+        return _SealedDeliveryProof(
+            name,
+            False,
+            divergent_paths=tuple(sorted(divergent)),
+            reason="the final module tree diverges from the sealed tree",
+        )
+    if unproven_reason:
+        return _SealedDeliveryProof(name, False, reason=unproven_reason)
+    return _SealedDeliveryProof(name, True)
 
 
 def _pyproject_divergence_accepted(

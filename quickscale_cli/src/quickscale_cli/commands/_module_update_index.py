@@ -13,6 +13,8 @@ import os
 import shutil
 import stat
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -246,3 +248,115 @@ def _tree_modes_owned(
         if mode not in allowed:
             return False
     return True
+
+
+def _git_dir_pair(project_path: Path) -> tuple[Path, Path] | None:
+    """Return ``(git_dir, common_dir)`` for *project_path*, or ``None``."""
+    resolved = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        [  # noqa: S607 - PATH-resolved executable by design
+            "git",
+            "rev-parse",
+            "--path-format=absolute",
+            "--absolute-git-dir",
+            "--git-common-dir",
+        ],
+        cwd=project_path,
+        capture_output=True,
+        check=False,
+    )
+    if resolved.returncode != 0:
+        return None
+    lines = resolved.stdout.decode("utf-8").splitlines()
+    if len(lines) != 2:
+        return None
+    return Path(lines[0].strip()), Path(lines[1].strip())
+
+
+@contextmanager
+def _isolated_git_object_store(project_path: Path) -> Iterator[None]:
+    """Run the proof against a throwaway copy of ``.git`` in system temp.
+
+    Fetches, temporary-index staging and auto-maintenance all write
+    Git metadata, and child Git processes do not reliably honor a
+    redirected object directory, so the only write-free boundary is a
+    real copy outside the project: ``GIT_DIR`` points at the copy for
+    the proof's duration and no live inode is linked or written.
+    Linked worktrees, whose git dir is not the common dir, fall back
+    to a temporary object directory over the live store as alternate.
+    When no git directory resolves the proof runs unisolated.
+    """
+    pair = _git_dir_pair(project_path)
+    if pair is None:
+        yield
+        return
+    git_dir, common_dir = pair
+    if git_dir != common_dir or not git_dir.is_dir():
+        with _object_directory_isolation(git_dir, common_dir):
+            yield
+        return
+    with TemporaryDirectory(prefix="quickscale-seal-git-") as temp_root:
+        temp_git = Path(temp_root) / "git"
+        # Real copies only: any hardlink into live ``.git`` bumps the
+        # live inode's link count/ctime, and Git rewrites some files in
+        # place.  The copy lives outside the project, so scratch never
+        # appears under the live git directory either.
+        shutil.copytree(git_dir, temp_git, copy_function=shutil.copy2)
+        config_index = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
+        keys = (
+            "GIT_DIR",
+            "GIT_OBJECT_DIRECTORY",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+            "GIT_WORK_TREE",
+            "GIT_CONFIG_COUNT",
+            f"GIT_CONFIG_KEY_{config_index}",
+            f"GIT_CONFIG_VALUE_{config_index}",
+            f"GIT_CONFIG_KEY_{config_index + 1}",
+            f"GIT_CONFIG_VALUE_{config_index + 1}",
+            f"GIT_CONFIG_KEY_{config_index + 2}",
+            f"GIT_CONFIG_VALUE_{config_index + 2}",
+        )
+        saved = {key: os.environ.get(key) for key in keys}
+        os.environ.pop("GIT_OBJECT_DIRECTORY", None)
+        os.environ.pop("GIT_ALTERNATE_OBJECT_DIRECTORIES", None)
+        os.environ.pop("GIT_WORK_TREE", None)
+        os.environ["GIT_DIR"] = str(temp_git)
+        os.environ["GIT_CONFIG_COUNT"] = str(config_index + 3)
+        os.environ[f"GIT_CONFIG_KEY_{config_index}"] = "core.splitIndex"
+        os.environ[f"GIT_CONFIG_VALUE_{config_index}"] = "false"
+        os.environ[f"GIT_CONFIG_KEY_{config_index + 1}"] = "gc.auto"
+        os.environ[f"GIT_CONFIG_VALUE_{config_index + 1}"] = "0"
+        os.environ[f"GIT_CONFIG_KEY_{config_index + 2}"] = "maintenance.auto"
+        os.environ[f"GIT_CONFIG_VALUE_{config_index + 2}"] = "false"
+        try:
+            yield
+        finally:
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+
+@contextmanager
+def _object_directory_isolation(git_dir: Path, common_dir: Path) -> Iterator[None]:
+    """Fallback isolation for linked worktrees via a temp object store."""
+    live_objects = common_dir / "objects"
+    if not live_objects.is_dir():
+        yield
+        return
+    keys = ("GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES")
+    saved = {key: os.environ.get(key) for key in keys}
+    with TemporaryDirectory(prefix="quickscale-seal-objects-") as temp_dir:
+        existing = saved["GIT_ALTERNATE_OBJECT_DIRECTORIES"]
+        os.environ["GIT_OBJECT_DIRECTORY"] = temp_dir
+        os.environ["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = (
+            f"{live_objects}{os.pathsep}{existing}" if existing else str(live_objects)
+        )
+        try:
+            yield
+        finally:
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
