@@ -685,7 +685,7 @@ def test_mid_cycle_generation_is_refused_despite_current_version(
     """A project sharing the package version has not adopted the step."""
     with pytest.raises(click.Abort):
         enforce_contract_vintage(
-            _state("0.90.0"),
+            _state("0.90.0", modules=("orgs", "billing")),
             {"billing": _billing_manifest()},
             operation="'quickscale update'",
             acknowledged=False,
