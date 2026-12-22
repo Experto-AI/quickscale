@@ -25,6 +25,7 @@ from quickscale_core.contracts.adoption_checks import (
 from quickscale_core.contracts.adoption_verification import (
     manual_content_failures as _manual_content_failures,
     recordable_manual_step_ids as _recordable_manual_step_ids,
+    step_applies_to_installed_modules,
 )
 from quickscale_core.manifest import (
     MECHANICAL_CONTRACT_STEP_CLASSES,
@@ -101,6 +102,7 @@ def _automatic_step_ids(
         step.id
         for step in steps
         if not credit.credits_step(step)
+        and step_applies_to_installed_modules(step, state.modules)
         and (step.step_class == "informational" or step.id in recordable_manual)
     )
 
@@ -287,19 +289,31 @@ def _confirmed_selected_ids(
     failed_step_ids: set[str],
     applied_mechanical: frozenset[str],
     project_path: Path,
+    installed_modules: Iterable[str] | None = None,
 ) -> set[str]:
-    """Return the step ids a confirmation records."""
+    """Return the step ids a confirmation records.
+
+    A step whose module is absent is inapplicable and never selected,
+    even when its check reports not-applicable instead of failing.
+    """
+
+    applicable_steps = [
+        step
+        for step in steps
+        if installed_modules is None
+        or step_applies_to_installed_modules(step, installed_modules)
+    ]
     selected_ids = {
         step.id
-        for step in steps
+        for step in applicable_steps
         if step.step_class == "informational" or step.step_class in applied_mechanical
     }
     # Manual steps record only while verified; package steps only while the
     # effective pin state proves them. Failures stay outstanding with the flag.
     selected_ids.update(
         step.id
-        for step in steps
+        for step in applicable_steps
         if step.step_class == "manual" and step.id not in failed_step_ids
     )
-    selected_ids.update(_satisfied_package_step_ids(steps, project_path))
+    selected_ids.update(_satisfied_package_step_ids(applicable_steps, project_path))
     return selected_ids

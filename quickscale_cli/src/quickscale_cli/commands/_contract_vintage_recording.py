@@ -26,6 +26,7 @@ from quickscale_core.contracts.adoption_checks import (
     satisfied_package_step_ids as _satisfied_package_step_ids,
 )
 from quickscale_core.contracts.adoption_verification import (
+    applicable_project_steps,
     confirmed_content_failures as _confirmed_failures,
 )
 from quickscale_core.manifest import (
@@ -151,20 +152,23 @@ def module_mint_refusal(
         {failure.step_id for failure in failed_checks},
         applied_mechanical,
         project_path,
+        installed_modules=state.modules,
     )
     package_failures = _recorded_package_proof_failures(
         steps, project_path, adopted_steps=credited_ids
     )
-    complete = {step.id for step in steps} <= credited_ids | selected_ids and (
-        not package_failures
-    )
+    complete = {
+        step.id for step in applicable_project_steps(steps, state.modules)
+    } <= credited_ids | selected_ids and (not package_failures)
     if not complete:
         return None
     candidates = _outstanding_modules(credit, declaration_vintages, state.modules)
     if not candidates:
         return None
     target_contract = _confirmed_target_contract(
-        state.project.project_contract, steps, complete
+        state.project.project_contract,
+        applicable_project_steps(steps, state.modules),
+        complete,
     )
     if not _module_vintage_minting_allowed(
         state,
@@ -243,6 +247,7 @@ def _automatic_adoption(
     """Record every step the project proves without a confirmation flag."""
     full_steps = tuple(steps)
     steps = adoption_window_steps(full_steps, state)
+    applicable_steps = applicable_project_steps(steps, state.modules)
     adopted_before = list(state.project.adopted_contract_steps or ())
     current = state.project.project_contract
     declaration_vintages = _shipped_declaration_vintage_entries()
@@ -284,12 +289,17 @@ def _automatic_adoption(
         else ()
     )
     recorded_ids, adopted = _automatic_recorded_ids(
-        steps, step_classes, automatic, package_ids, adopted_before, credited_ids
+        applicable_steps,
+        step_classes,
+        automatic,
+        package_ids,
+        adopted_before,
+        credited_ids,
     )
     recorded_set = set(credited_ids) | set(recorded_ids)
     recorded_set -= {failure.step_id for failure in adopted_failures}
     package_failures, outstanding = _package_failure_outstanding(
-        steps, project_path, recorded_set
+        applicable_steps, project_path, recorded_set
     )
     failed_checks = (
         failed_checks
@@ -298,7 +308,7 @@ def _automatic_adoption(
         + _unrecorded_package_failures(steps, project_path, recorded_set)
     )
     complete = not outstanding
-    target_contract = _confirmed_target_contract(current, steps, complete)
+    target_contract = _confirmed_target_contract(current, applicable_steps, complete)
     if project_path is not None:
         _raise_recorded_manual_lockstep_failures(
             steps, state, project_path, recorded_set, credit
@@ -382,12 +392,12 @@ def _confirmed_adoption(
     """Verify each manual target, then record only the steps that pass."""
     full_steps = tuple(steps)
     steps = adoption_window_steps(full_steps, state)
+    applicable_steps = applicable_project_steps(steps, state.modules)
     adopted_before = list(state.project.adopted_contract_steps or ())
     current = state.project.project_contract
     declaration_vintages = _shipped_declaration_vintage_entries()
     credit = contract_token_credit(adopted_before, full_steps, declaration_vintages)
     credited_ids = credited_step_ids(steps, credit)
-    project_step_ids = {step.id for step in steps}
     failed_checks, adopted_failures = _confirmed_failures(
         steps,
         _state_with_resolved_adoption(state, credited_ids),
@@ -407,7 +417,11 @@ def _confirmed_adoption(
         else MECHANICAL_CONTRACT_STEP_CLASSES
     )
     selected_ids = _confirmed_selected_ids(
-        steps, failed_step_ids, applied_mechanical, project_path
+        steps,
+        failed_step_ids,
+        applied_mechanical,
+        project_path,
+        installed_modules=state.modules,
     )
     # A broken recorded package proof blocks completion and module minting until repaired.
     package_failures = _recorded_package_proof_failures(
@@ -415,10 +429,9 @@ def _confirmed_adoption(
     )
     failed_checks = failed_checks + package_failures
     failing_package_ids = {failure.step_id for failure in package_failures}
-    complete = (
-        project_step_ids <= credited_ids | selected_ids and not failing_package_ids
-    )
-    target_contract = _confirmed_target_contract(current, steps, complete)
+    applicable_ids = {step.id for step in applicable_steps}
+    complete = applicable_ids <= credited_ids | selected_ids and not failing_package_ids
+    target_contract = _confirmed_target_contract(current, applicable_steps, complete)
     completion_recorded = _contract_completion_recorded(state, target_contract)
     include_module_vintages = _module_vintage_minting_allowed(
         state, current, target_contract, complete, direct_upgrade_floor
@@ -443,7 +456,7 @@ def _confirmed_adoption(
     )
     outstanding = tuple(
         step.id
-        for step in steps
+        for step in applicable_steps
         if step.id not in recorded_set or step.id in failing_package_ids
     )
     advance_contract = (

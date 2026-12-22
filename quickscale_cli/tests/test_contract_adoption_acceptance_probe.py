@@ -68,12 +68,29 @@ from quickscale_cli.commands._context import _context_needs_adoption_refresh
 from quickscale_cli.commands._contract_vintage_tokens import project_step_version_key
 from quickscale_cli.commands._module_update import update
 from quickscale_cli.commands.contract_vintage import (
+    check_contract_vintage,
+    enforce_contract_vintage,
+    pending_automatic_step_ids,
     record_automatic_contract_adoption,
     record_contract_adoption,
 )
+from quickscale_core.contracts.adoption_verification import (
+    derive_contract_version,
+    effective_contract_version,
+    pending_contract_steps,
+    recordable_manual_step_ids,
+    step_applies_to_installed_modules,
+)
 from quickscale_core.project_state_manager import ProjectStateManager
 from quickscale_core import __version__ as CORE_VERSION
-from quickscale_core.manifest import load_project_contract_vintage
+from quickscale_core.manifest import (
+    ContractContentCheck,
+    ContractVintage,
+    ContentCheckTarget,
+    ModuleManifest,
+    ProjectContractStep,
+    load_project_contract_vintage,
+)
 from quickscale_core.manifest.loader_sections import _parse_project_contract_vintage
 from quickscale_core.utils import git_tags as _git_tags
 from quickscale_core.utils.git_subtree import run_git_subtree_add
@@ -86,7 +103,12 @@ from test_contract_vintage_recorder_retries import (
     _full_absent_floor_setup,
     _partial_absent_floor_setup,
 )
-from quickscale_core.schema.state_schema import StateManager
+from quickscale_core.schema.state_schema import (
+    ModuleState,
+    ProjectState,
+    QuickScaleState,
+    StateManager,
+)
 
 # Captured at import time, before suite fixtures stub the seal seams; the
 # pre-floor route below restores the real checks (as the sealed-update
@@ -1005,3 +1027,369 @@ def test_apply_predicates_agree_with_full_and_partial_records_around_a_patch(
     assert not _context_needs_adoption_refresh(
         _adoption_predicate_ctx(loaded, full_project)
     )
+
+
+_SEALED_HOST_ID = "synthetic-host-adoption"
+_SEALED_STEP_ID = "synthetic-sealed-adoption"
+_SEALED_HOST_KEY = f"0.91.0/{_SEALED_HOST_ID}"
+_SEALED_STEP_KEY = f"0.91.0/{_SEALED_STEP_ID}"
+
+
+def _sealed_applicability_steps() -> tuple[ProjectContractStep, ...]:
+    """Return one host-target step and one sealed-module step."""
+    host = ProjectContractStep(
+        id=_SEALED_HOST_ID,
+        minimum="0.91.0",
+        title="Adopt the synthetic host marker",
+        step_class="manual",
+        manual_adoption_steps=["Write the host marker."],
+        content_check=ContractContentCheck(
+            targets=(
+                ContentCheckTarget(
+                    path="{package}/settings/production.py",
+                    contains="adopted-host-marker",
+                ),
+            ),
+        ),
+    )
+    sealed = ProjectContractStep(
+        id=_SEALED_STEP_ID,
+        minimum="0.91.0",
+        title="Adopt the synthetic sealed module",
+        step_class="manual",
+        manual_adoption_steps=["Embed the synthetic module."],
+        content_check=ContractContentCheck(
+            targets=(ContentCheckTarget(path="modules/synthetic/pyproject.toml"),),
+            requires_modules=("synthetic",),
+        ),
+    )
+    return (host, sealed)
+
+
+def _sealed_applicability_state(
+    *,
+    modules: tuple[str, ...] = ("orgs",),
+    adopted_steps: tuple[str, ...] = (),
+    contract_version: str | None = None,
+) -> QuickScaleState:
+    """Return a state whose only installed modules are *modules*."""
+    return QuickScaleState(
+        version="1",
+        project=ProjectState(
+            slug="example",
+            package="example",
+            theme="showcase_react",
+            project_contract="0.90.0",
+            contract_version=contract_version,
+            adopted_contract_steps=list(adopted_steps),
+        ),
+        modules={
+            name: ModuleState(
+                name=name,
+                version="0.90.0",
+                prefix=f"modules/{name}",
+                branch=f"splits/{name}-module",
+                installed_at="2026-09-16T00:00:00",
+            )
+            for name in modules
+        },
+    )
+
+
+def _sealed_applicability_project(tmp_path: Path) -> Path:
+    """Return a project carrying the host marker, with pin state written."""
+    project = tmp_path / "sealed-applicability"
+    project.mkdir()
+    settings_dir = project / "example" / "settings"
+    settings_dir.mkdir(parents=True)
+    (settings_dir / "production.py").write_text(
+        'ADOPTED_HOST_MARKER = "adopted-host-marker"\n'
+    )
+    _write_effective_pin_state(project)
+    return project
+
+
+def _load_sealed_state(project: Path, state: QuickScaleState) -> QuickScaleState:
+    """Persist *state* under *project* and reload it through the manager."""
+    StateManager(project).save(state)
+    loaded = ProjectStateManager(project).load_state()
+    assert loaded is not None
+    return loaded
+
+
+def test_absent_sealed_module_is_not_recordable_pending_or_admission_blocking(
+    tmp_path: Path,
+) -> None:
+    """Absent sealed module: not recordable, not pending, admission passes."""
+    project = _sealed_applicability_project(tmp_path)
+    steps = _sealed_applicability_steps()
+    state = _sealed_applicability_state()
+
+    pending = pending_contract_steps(
+        steps,
+        recorded_steps=(),
+        installed_modules=state.modules,
+        direct_upgrade_floor="0.90.0",
+        installed_version="0.91.0",
+    )
+    assert [step.id for step in pending] == [_SEALED_HOST_ID]
+    derived = derive_contract_version(
+        steps,
+        recorded_steps=(_SEALED_HOST_KEY,),
+        installed_modules=state.modules,
+        direct_upgrade_floor="0.90.0",
+    )
+    assert derived == "0.91.0"
+    assert recordable_manual_step_ids(
+        state, steps, project, writes_managed_files=False
+    ) == (_SEALED_HOST_ID,)
+    assert pending_automatic_step_ids(state, project, project_steps=steps) == (
+        _SEALED_HOST_ID,
+    )
+
+    behind = check_contract_vintage(
+        "0.90.0",
+        {},
+        project_steps=steps,
+        adopted_steps=(),
+        direct_upgrade_floor="0.90.0",
+        installed_modules=state.modules,
+    )
+    assert [entry["id"] for entry in behind["project_steps_behind"]] == [
+        _SEALED_HOST_ID
+    ]
+
+    credited = _sealed_applicability_state(adopted_steps=(_SEALED_HOST_ID,))
+    enforce_contract_vintage(
+        credited,
+        {},
+        operation="'quickscale apply'",
+        acknowledged=False,
+        project_steps=steps,
+        direct_upgrade_floor="0.90.0",
+        project_path=project,
+    )
+
+
+def test_absent_sealed_module_never_mints_but_installed_vintage_records(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Automatic and confirmed recording skip the absent sealed step only."""
+    project = _sealed_applicability_project(tmp_path)
+    steps = _sealed_applicability_steps()
+    monkeypatch.setattr(
+        "quickscale_cli.commands.contract_vintage.load_declared_project_steps",
+        lambda: steps,
+    )
+    orgs_vintage = next(
+        entry
+        for entry in load_project_contract_vintage().module_vintages
+        if entry.module == "orgs"
+    )
+    orgs_key = orgs_vintage.version_key or (
+        f"{orgs_vintage.minimum}/orgs/{orgs_vintage.id}"
+    )
+
+    # Automatic recording: the verified host step records, the absent
+    # sealed step never mints its id or its version key.
+    loaded = _load_sealed_state(project, _sealed_applicability_state())
+    record_automatic_contract_adoption(loaded, project)
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    adopted = reloaded.project.adopted_contract_steps or []
+    assert _SEALED_HOST_KEY in adopted
+    assert _SEALED_STEP_ID not in adopted
+    assert _SEALED_STEP_KEY not in adopted
+
+    # Confirmed recording from the same starting bytes: the host step
+    # and the eligible installed orgs vintage record; the absent
+    # sealed step is neither minted nor held against completion.
+    loaded = _load_sealed_state(project, _sealed_applicability_state())
+    record_contract_adoption(loaded, project)
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    adopted = reloaded.project.adopted_contract_steps or []
+    assert _SEALED_HOST_KEY in adopted
+    assert orgs_key in adopted
+    assert _SEALED_STEP_ID not in adopted
+    assert _SEALED_STEP_KEY not in adopted
+
+
+def test_later_unproved_embed_becomes_pending_without_lowering_scalar(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Embedded-but-unproved sealed module pends; the scalar never drops."""
+    project = _sealed_applicability_project(tmp_path)
+    steps = _sealed_applicability_steps()
+    state = _sealed_applicability_state(
+        modules=("orgs", "synthetic"),
+        adopted_steps=(_SEALED_HOST_KEY,),
+        contract_version="0.91.0",
+    )
+
+    pending = pending_contract_steps(
+        steps,
+        recorded_steps=state.project.adopted_contract_steps or (),
+        installed_modules=state.modules,
+        direct_upgrade_floor="0.90.0",
+        installed_version="0.91.0",
+    )
+    assert [step.id for step in pending] == [_SEALED_STEP_ID]
+    assert (
+        effective_contract_version(
+            state,
+            steps,
+            load_project_contract_vintage().module_vintages,
+            direct_upgrade_floor="0.90.0",
+        )
+        == "0.91.0"
+    )
+    with pytest.raises(click.Abort):
+        enforce_contract_vintage(
+            state,
+            {},
+            operation="'quickscale apply'",
+            acknowledged=False,
+            project_steps=steps,
+            direct_upgrade_floor="0.90.0",
+            project_path=project,
+        )
+
+    monkeypatch.setattr(
+        "quickscale_cli.commands.contract_vintage.load_declared_project_steps",
+        lambda: steps,
+    )
+    loaded = _load_sealed_state(project, state)
+    record_automatic_contract_adoption(loaded, project)
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    adopted = reloaded.project.adopted_contract_steps or []
+    assert _SEALED_STEP_ID not in adopted
+    assert _SEALED_STEP_KEY not in adopted
+    assert reloaded.project.contract_version == "0.91.0"
+
+
+def test_absent_module_manifest_does_not_make_sealed_step_behind(
+    tmp_path: Path,
+) -> None:
+    """Admission membership comes from state, not declaration mappings."""
+    project = _sealed_applicability_project(tmp_path)
+    steps = _sealed_applicability_steps()
+    credited = _sealed_applicability_state(adopted_steps=(_SEALED_HOST_ID,))
+    manifests = {
+        "synthetic": ModuleManifest(
+            name="synthetic",
+            version="0.91.0",
+            contract_vintage=ContractVintage(
+                id="synthetic-vintage",
+                minimum="0.91.0",
+                manual_adoption_steps=["Embed the synthetic module."],
+            ),
+        )
+    }
+
+    behind = check_contract_vintage(
+        "0.90.0",
+        manifests,
+        project_steps=steps,
+        adopted_steps=credited.project.adopted_contract_steps,
+        direct_upgrade_floor="0.90.0",
+        installed_modules=credited.modules,
+    )
+    assert behind["project_steps_behind"] == []
+    assert behind["modules_behind"] == []
+
+    enforce_contract_vintage(
+        credited,
+        manifests,
+        operation="'quickscale apply'",
+        acknowledged=False,
+        project_steps=steps,
+        direct_upgrade_floor="0.90.0",
+        project_path=project,
+    )
+
+
+def test_malformed_sibling_target_keeps_absent_sealed_step_applicable() -> None:
+    """A malformed sealed sibling fails before applicability when absent."""
+    mixed = ProjectContractStep(
+        id="synthetic-mixed-sealed",
+        minimum="0.91.0",
+        title="Adopt the synthetic sealed module",
+        step_class="manual",
+        manual_adoption_steps=["Embed the synthetic module."],
+        content_check=ContractContentCheck(
+            targets=(
+                ContentCheckTarget(path="modules/synthetic/pyproject.toml"),
+                ContentCheckTarget(path="modules/synthetic/other.py", optional=True),
+            ),
+            requires_modules=("synthetic",),
+        ),
+    )
+
+    assert step_applies_to_installed_modules(mixed, ("orgs",)) is True
+    pending = pending_contract_steps(
+        (mixed,),
+        recorded_steps=(),
+        installed_modules=("orgs",),
+        direct_upgrade_floor="0.90.0",
+        installed_version="0.91.0",
+    )
+    assert [step.id for step in pending] == ["synthetic-mixed-sealed"]
+
+
+def test_absent_higher_sealed_step_cannot_unlock_module_mint(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Mint preflight judges completion over applicable steps only."""
+    project = tmp_path / "mint-preflight"
+    project.mkdir()
+    _write_effective_pin_state(project)
+    host = ProjectContractStep(
+        id=_SEALED_HOST_ID,
+        minimum="0.90.0",
+        title="Adopt the synthetic host marker",
+        step_class="manual",
+        manual_adoption_steps=["Write the host marker."],
+        content_check=ContractContentCheck(
+            targets=(
+                ContentCheckTarget(
+                    path="{package}/settings/production.py",
+                    contains="adopted-host-marker",
+                ),
+            ),
+        ),
+    )
+    sealed = ProjectContractStep(
+        id=_SEALED_STEP_ID,
+        minimum="0.91.0",
+        title="Adopt the synthetic sealed module",
+        step_class="manual",
+        manual_adoption_steps=["Embed the synthetic module."],
+        content_check=ContractContentCheck(
+            targets=(ContentCheckTarget(path="modules/synthetic/pyproject.toml"),),
+            requires_modules=("synthetic",),
+        ),
+    )
+    monkeypatch.setattr(
+        "quickscale_cli.commands.contract_vintage.load_declared_project_steps",
+        lambda: (host, sealed),
+    )
+    state = _sealed_applicability_state(
+        adopted_steps=(_SEALED_HOST_ID,),
+        contract_version="0.90.0",
+    )
+    state.project.project_contract = None
+    loaded = _load_sealed_state(project, state)
+
+    with pytest.raises(click.ClickException):
+        record_contract_adoption(loaded, project)
+
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    adopted = reloaded.project.adopted_contract_steps or []
+    assert "0.89.0/orgs/sa221-orgs-check-id" not in adopted
+    assert _SEALED_STEP_KEY not in adopted

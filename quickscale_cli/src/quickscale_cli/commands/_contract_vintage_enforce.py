@@ -179,6 +179,7 @@ def enforce_contract_vintage(
         project_steps=full_steps,
         adopted_steps=state.project.adopted_contract_steps,
         direct_upgrade_floor=resolved_floor,
+        installed_modules=frozenset(state.modules),
     )
     allowed_step_ids = {step.id for step in declared_steps}
     steps_behind = [

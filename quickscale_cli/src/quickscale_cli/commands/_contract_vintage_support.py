@@ -21,7 +21,9 @@ from quickscale_core.contracts.adoption_checks import (
     satisfied_package_step_ids as _satisfied_package_step_ids,
 )
 from quickscale_core.contracts.adoption_verification import (
+    applicable_project_steps,
     recorded_lockstep_failures as _recorded_lockstep_failures,
+    step_applies_to_installed_modules,
 )
 from quickscale_core.contracts.resolvers import load_module_manifest_with_fallback
 from quickscale_core.generator.project_blocks import (
@@ -250,6 +252,7 @@ def check_contract_vintage(
     project_steps: Sequence[ProjectContractStep] = (),
     adopted_steps: Sequence[str] | None = None,
     direct_upgrade_floor: str | None = None,
+    installed_modules: Iterable[str] | None = None,
 ) -> dict[str, object]:
     """Compare declared requirements with a project's recorded contract.
 
@@ -265,12 +268,24 @@ def check_contract_vintage(
     token credits a step or module vintage when it is that obligation's
     version key or a unique legacy alias; *manifests* and *requirements*
     supply module vintages with their module name for key derivation.
+
+    *installed_modules* names the modules the project installs; a step
+    or module vintage for a module outside that set is inapplicable and
+    never behind.  Without it, a presented *manifests*/*requirements*
+    mapping names the installed set; with neither, every declared
+    obligation is judged.
     """
     below_floor = direct_upgrade_floor_below(project_contract, direct_upgrade_floor)
     active_steps = active_contract_steps(
         project_steps, project_contract, direct_upgrade_floor
     )
     declared = declared_module_vintage_entries(manifests, requirements)
+    if installed_modules is not None:
+        installed: frozenset[str] | None = frozenset(installed_modules)
+    elif manifests is not None or requirements is not None:
+        installed = frozenset({**(manifests or {}), **(requirements or {})})
+    else:
+        installed = None
     credit = contract_token_credit(
         adopted_steps,
         project_steps,
@@ -289,6 +304,10 @@ def check_contract_vintage(
 
     project_steps_behind: list[dict[str, object]] = []
     for step in active_steps:
+        if installed is not None and not step_applies_to_installed_modules(
+            step, installed
+        ):
+            continue
         if not credit.credits_step(step):
             project_steps_behind.append(
                 {
@@ -305,6 +324,8 @@ def check_contract_vintage(
 
     consumers_behind: list[dict[str, object]] = []
     for consumer, vintage in declared.items():
+        if installed is not None and consumer not in installed:
+            continue
         # Satisfied while the project credits the vintage; only an
         # id-less vintage with no usable version key stays uncredited.
         if not credit.credits_vintage(consumer, vintage):
@@ -432,6 +453,10 @@ def declared_check_target_paths(
             vintage.steps, project_contract, vintage.direct_upgrade_floor
         )
     )
+    if state is not None:
+        modules = getattr(state, "modules", None)
+        if modules is not None:
+            steps = applicable_project_steps(steps, modules)
     paths: list[str] = []
     for step in steps:
         check = step.content_check
@@ -474,7 +499,10 @@ def _active_declared_steps_and_credit(
     credit = contract_token_credit(
         state.project.adopted_contract_steps, declared, vintages
     )
-    return active, credit
+    modules = getattr(state, "modules", None)
+    if modules is None:
+        return active, credit
+    return applicable_project_steps(active, modules), credit
 
 
 def pending_mechanical_step_ids(
@@ -629,6 +657,9 @@ def vintage_completion_pending(state: QuickScaleState, output_path: Path) -> boo
         state.project.project_contract,
         floor,
     )
+    modules = getattr(state, "modules", None)
+    if modules is not None:
+        steps = applicable_project_steps(steps, modules)
     if not steps:
         return False
     credit = contract_token_credit(
