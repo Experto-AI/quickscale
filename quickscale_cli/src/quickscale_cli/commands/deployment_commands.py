@@ -8,6 +8,7 @@ that define them (decisions.md, Split-Facade Seams).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path as Path
 
 import click as click
@@ -336,6 +337,159 @@ def _admit_project_snapshot(
     return state, snapshot
 
 
+def _refuse_pre_lock_blockers(project_path: Path) -> None:
+    """Refuse deploy before the admission lock is created.
+
+    A pending module update or a stateless package conflict refuses
+    before the lock creates ``.quickscale/``; admission re-proves
+    the snapshot under lock.
+    """
+    if _module_update_journal._update_journal_path(project_path).exists():
+        raise click.ClickException(
+            "An interrupted module update is pending. Run 'quickscale update' "
+            "to restore the recorded module set before deploying."
+        )
+    # A stateless package conflict refuses before the lock creates
+    # .quickscale/; admission re-proves it from the snapshot under lock.
+    if _read_snapshot_file(project_path, ".quickscale/state.yml") is None:
+        _stateless_deploy_package(
+            {
+                "quickscale.yml": _read_snapshot_file(project_path, "quickscale.yml"),
+                "Dockerfile": _read_snapshot_file(project_path, "Dockerfile"),
+            }
+        )
+
+
+def _resolve_railway_target(
+    project_path: Path,
+    project_name: str | None,
+    *,
+    acknowledge_contract_vintage: bool,
+    confirm_contract_adoption: bool,
+) -> tuple[str, str]:
+    """Return the app service and retry flags, refusing an unproved target."""
+    if project_name is None:
+        project_name = project_path.name
+    app_service = _railway_project.get_app_service_name(project_name)
+
+    # The --project-name override selects the app service independently
+    # of the generated IaC file, so a conflicting name refuses here,
+    # before any remote setup creates or writes the wrong service.  The
+    # admitted IaC file itself is validated here too: a missing,
+    # malformed, or service-less file refuses before remote setup can
+    # create a project or service for a definition that cannot apply.
+    iac_file = project_path / ".railway" / "railway.py"
+    retry_flags = ""
+    if acknowledge_contract_vintage:
+        retry_flags += " --acknowledge-contract-vintage"
+    if confirm_contract_adoption:
+        retry_flags += " --confirm-contract-adoption"
+    if not iac_file.is_file():
+        raise click.ClickException(
+            "The generated Railway IaC file .railway/railway.py is missing, so "
+            "the deploy cannot prove its target service. Adopt the file "
+            "(contract step 'railway-python-service-settings': create "
+            ".railway/railway.py declaring the service settings from the project "
+            f"contract), then re-run 'quickscale deploy railway "
+            f"--project-name {app_service}{retry_flags}'. Nothing was applied."
+        )
+    declared_service = _deploy_service_config._declared_iac_service_name(
+        iac_file, app_service, retry_flags
+    )
+    if declared_service != app_service:
+        raise click.ClickException(
+            f".railway/railway.py declares the service "
+            f"{declared_service!r}, but this deploy targets "
+            f"{app_service!r}; applying it would configure a "
+            "different service than the upload. Rename the declared "
+            f"service in .railway/railway.py to {app_service!r} (and "
+            "its PARTIAL when the partial names the service), or "
+            f"re-run without --project-name from the project "
+            f"directory named {declared_service!r}. Nothing was "
+            "applied or created."
+        )
+    return app_service, retry_flags
+
+
+def _run_lock_check_and_adoption(
+    project_path: Path,
+    state: _state_schema.QuickScaleState | None,
+    snapshot: dict[str, bytes | None],
+    lock: _advisory_lock.AdvisoryLock,
+    app_service: str,
+    retry_flags: str,
+    *,
+    verify: Callable[[], None],
+    acknowledge_contract_vintage: bool,
+    confirm_contract_adoption: bool,
+) -> _state_schema.QuickScaleState | None:
+    """Run pre-flight and lock checks, then record a confirmed adoption.
+
+    The adoption is recorded after the lock repair and its proof
+    recheck, so confirmation never records against the pre-repair lock,
+    and under the admission lock.  *snapshot* is mutated in place with
+    exactly the bytes this invocation proved; the possibly replaced
+    *state* is returned.
+    """
+    # Step 0: Pre-flight checks
+    click.echo("\n🔍 Running pre-flight checks...")
+    _deploy_steps._check_uncommitted_changes_step()
+    _deploy_steps._verify_railway_files_step(app_service, retry_flags)
+    _deploy_steps._verify_dependencies_step()
+    poetry_metadata = (
+        {
+            relative: snapshot.get(relative)
+            for relative in _railway_project._poetry_metadata_paths(
+                snapshot["pyproject.toml"]
+            )
+        }
+        if snapshot["pyproject.toml"] is not None
+        else {}
+    )
+    repaired_poetry_lock = _deploy_steps._check_poetry_lock_step(
+        verify=verify,
+        pyproject_bytes=snapshot["pyproject.toml"],
+        lock_bytes=snapshot["poetry.lock"],
+        admitted=True,
+        metadata_bytes=poetry_metadata,
+    )
+    if isinstance(repaired_poetry_lock, bytes):
+        # The operator approved the one local repair; exactly the bytes the
+        # step read back are the admitted output. Other edits stay refused.
+        snapshot["poetry.lock"] = repaired_poetry_lock
+        _verify_package_proof_after_lock_repair(
+            state,
+            project_path,
+            acknowledged=acknowledge_contract_vintage or confirm_contract_adoption,
+            confirming=confirm_contract_adoption,
+        )
+    # Record the confirmed adoption after the lock repair and its proof
+    # recheck, so confirmation never records against the pre-repair lock,
+    # and under the admission lock so the write cannot overwrite a
+    # concurrent change.
+    if confirm_contract_adoption:
+        _verify_admitted_snapshot(project_path, snapshot, lock)
+        adoption = _contract_vintage.record_confirmed_adoption(
+            project_path,
+            operation="deploy",
+            lock=lock,
+            expected_state_bytes=snapshot[".quickscale/state.yml"],
+            verify_state_bytes=True,
+            verify_project=verify,
+            admitted=True,
+            admitted_state_bytes=snapshot[".quickscale/state.yml"],
+            legacy_config_bytes=snapshot.get(".quickscale/config.yml"),
+            legacy_hashes_bytes=snapshot.get(".quickscale/file_hashes.yml"),
+        )
+        if adoption.state is not None:
+            state = adoption.state
+        # Advance the expected bytes only from the write this invocation
+        # proved, never from a fresh disk read after return.
+        if adoption.written_state_bytes is not None:
+            snapshot[".quickscale/state.yml"] = adoption.written_state_bytes
+    return state
+
+
 @click.group(cls=QuickScaleGroup)
 def deploy() -> None:
     """Deployment commands for production platforms."""
@@ -392,20 +546,7 @@ def railway(
       set from the confirmed domain when one was obtained
     """
     project_path = Path.cwd()
-    if _module_update_journal._update_journal_path(project_path).exists():
-        raise click.ClickException(
-            "An interrupted module update is pending. Run 'quickscale update' "
-            "to restore the recorded module set before deploying."
-        )
-    # A stateless package conflict refuses before the lock creates
-    # .quickscale/; admission re-proves it from the snapshot under lock.
-    if _read_snapshot_file(project_path, ".quickscale/state.yml") is None:
-        _stateless_deploy_package(
-            {
-                "quickscale.yml": _read_snapshot_file(project_path, "quickscale.yml"),
-                "Dockerfile": _read_snapshot_file(project_path, "Dockerfile"),
-            }
-        )
+    _refuse_pre_lock_blockers(project_path)
     # One admission acquisition covers the local adoption write and the remote
     # phase: a journal or recovery ledger another command left after the
     # pre-lock check above refuses under the lock, and a competing operation
@@ -441,103 +582,24 @@ def railway(
 
         click.echo("🚀 Deploying to Railway...")
 
-        if project_name is None:
-            project_name = project_path.name
-        app_service = _railway_project.get_app_service_name(project_name)
-
-        # The --project-name override selects the app service independently
-        # of the generated IaC file, so a conflicting name refuses here,
-        # before any remote setup creates or writes the wrong service.  The
-        # admitted IaC file itself is validated here too: a missing,
-        # malformed, or service-less file refuses before remote setup can
-        # create a project or service for a definition that cannot apply.
-        iac_file = project_path / ".railway" / "railway.py"
-        retry_flags = ""
-        if acknowledge_contract_vintage:
-            retry_flags += " --acknowledge-contract-vintage"
-        if confirm_contract_adoption:
-            retry_flags += " --confirm-contract-adoption"
-        if not iac_file.is_file():
-            raise click.ClickException(
-                "The generated Railway IaC file .railway/railway.py is missing, so "
-                "the deploy cannot prove its target service. Adopt the file "
-                "(contract step 'railway-python-service-settings': create "
-                ".railway/railway.py declaring the service settings from the project "
-                f"contract), then re-run 'quickscale deploy railway "
-                f"--project-name {app_service}{retry_flags}'. Nothing was applied."
-            )
-        declared_service = _deploy_service_config._declared_iac_service_name(
-            iac_file, app_service, retry_flags
+        app_service, retry_flags = _resolve_railway_target(
+            project_path,
+            project_name,
+            acknowledge_contract_vintage=acknowledge_contract_vintage,
+            confirm_contract_adoption=confirm_contract_adoption,
         )
-        if declared_service != app_service:
-            raise click.ClickException(
-                f".railway/railway.py declares the service "
-                f"{declared_service!r}, but this deploy targets "
-                f"{app_service!r}; applying it would configure a "
-                "different service than the upload. Rename the declared "
-                f"service in .railway/railway.py to {app_service!r} (and "
-                "its PARTIAL when the partial names the service), or "
-                f"re-run without --project-name from the project "
-                f"directory named {declared_service!r}. Nothing was "
-                "applied or created."
-            )
 
-        # Step 0: Pre-flight checks
-        click.echo("\n🔍 Running pre-flight checks...")
-        _deploy_steps._check_uncommitted_changes_step()
-        _deploy_steps._verify_railway_files_step(app_service, retry_flags)
-        _deploy_steps._verify_dependencies_step()
-        poetry_metadata = (
-            {
-                relative: snapshot.get(relative)
-                for relative in _railway_project._poetry_metadata_paths(
-                    snapshot["pyproject.toml"]
-                )
-            }
-            if snapshot["pyproject.toml"] is not None
-            else {}
-        )
-        repaired_poetry_lock = _deploy_steps._check_poetry_lock_step(
+        state = _run_lock_check_and_adoption(
+            project_path,
+            state,
+            snapshot,
+            lock,
+            app_service,
+            retry_flags,
             verify=_verify_admission,
-            pyproject_bytes=snapshot["pyproject.toml"],
-            lock_bytes=snapshot["poetry.lock"],
-            admitted=True,
-            metadata_bytes=poetry_metadata,
+            acknowledge_contract_vintage=acknowledge_contract_vintage,
+            confirm_contract_adoption=confirm_contract_adoption,
         )
-        if isinstance(repaired_poetry_lock, bytes):
-            # The operator approved the one local repair; exactly the bytes the
-            # step read back are the admitted output. Other edits stay refused.
-            snapshot["poetry.lock"] = repaired_poetry_lock
-            _verify_package_proof_after_lock_repair(
-                state,
-                project_path,
-                acknowledged=acknowledge_contract_vintage or confirm_contract_adoption,
-                confirming=confirm_contract_adoption,
-            )
-        # Record the confirmed adoption after the lock repair and its proof
-        # recheck, so confirmation never records against the pre-repair lock,
-        # and under the admission lock so the write cannot overwrite a
-        # concurrent change.
-        if confirm_contract_adoption:
-            _verify_admitted_snapshot(project_path, snapshot, lock)
-            adoption = _contract_vintage.record_confirmed_adoption(
-                project_path,
-                operation="deploy",
-                lock=lock,
-                expected_state_bytes=snapshot[".quickscale/state.yml"],
-                verify_state_bytes=True,
-                verify_project=_verify_admission,
-                admitted=True,
-                admitted_state_bytes=snapshot[".quickscale/state.yml"],
-                legacy_config_bytes=snapshot.get(".quickscale/config.yml"),
-                legacy_hashes_bytes=snapshot.get(".quickscale/file_hashes.yml"),
-            )
-            if adoption.state is not None:
-                state = adoption.state
-            # Advance the expected bytes only from the write this invocation
-            # proved, never from a fresh disk read after return.
-            if adoption.written_state_bytes is not None:
-                snapshot[".quickscale/state.yml"] = adoption.written_state_bytes
 
         # A stale preflight must not reach the first Railway call: a changed
         # input or a lost lock acquisition refuses here.

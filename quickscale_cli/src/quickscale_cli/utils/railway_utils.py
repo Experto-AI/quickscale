@@ -1,7 +1,7 @@
 """Railway CLI interaction utilities for deployment.
 
 The implementation lives in private sibling modules grouped by concern
-(``_railway_cli``, ``_railway_project``); this module re-exports public names for unchanged import paths and resolves
+(``_railway_cli``, ``_railway_poetry``, ``_railway_project``); this module re-exports public names for unchanged import paths and resolves
 collaborators through the sibling modules that define them (decisions.md,
 Split-Facade Seams).
 """
@@ -41,10 +41,12 @@ from quickscale_cli.utils._railway_cli import (
     set_railway_variables_batch as set_railway_variables_batch,
     upgrade_railway_cli as upgrade_railway_cli,
 )
-from quickscale_cli.utils._railway_project import (
+from quickscale_cli.utils._railway_poetry import (
     check_poetry_lock_consistency as check_poetry_lock_consistency,
-    check_uncommitted_changes as check_uncommitted_changes,
     fix_poetry_lock as fix_poetry_lock,
+)
+from quickscale_cli.utils._railway_project import (
+    check_uncommitted_changes as check_uncommitted_changes,
     generate_django_secret_key as generate_django_secret_key,
     generate_railway_domain as generate_railway_domain,
     get_app_service_name as get_app_service_name,

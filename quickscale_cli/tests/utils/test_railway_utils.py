@@ -27,10 +27,12 @@ from quickscale_cli.utils._railway_cli import (
     set_railway_variables_batch,
     upgrade_railway_cli,
 )
-from quickscale_cli.utils._railway_project import (
+from quickscale_cli.utils._railway_poetry import (
     check_poetry_lock_consistency,
-    check_uncommitted_changes,
     fix_poetry_lock,
+)
+from quickscale_cli.utils._railway_project import (
+    check_uncommitted_changes,
     generate_django_secret_key,
     get_app_service_name,
     get_deployment_url,
@@ -1894,6 +1896,43 @@ class TestCheckPoetryLockConsistency:
         assert is_consistent is False
         assert "not found" in message.lower()
         assert "poetry lock" in message.lower()
+
+    def test_unreadable_pyproject_refuses_before_poetry(self, tmp_path, monkeypatch):
+        """A read error at the probe boundary refuses instead of invoking Poetry."""
+        from quickscale_core.utils.regular_file import ProjectInputError
+
+        monkeypatch.chdir(tmp_path)
+        pyproject = tmp_path / "pyproject.toml"
+        pyproject.write_text('[tool.poetry.dependencies]\npython = "^3.14"')
+        poetry_lock = tmp_path / "poetry.lock"
+        poetry_lock.write_text("")
+
+        with (
+            patch(
+                "quickscale_cli.utils._railway_project.read_regular_bytes",
+                side_effect=ProjectInputError("Permission denied"),
+            ),
+            patch("subprocess.run") as mock_run,
+        ):
+            is_consistent, message = check_poetry_lock_consistency()
+
+        assert is_consistent is False
+        assert "Error reading pyproject.toml" in message
+        mock_run.assert_not_called()
+
+    def test_admitted_context_uses_project_metadata_seam(self, tmp_path):
+        """The baseline metadata patch seam also governs the admitted copy."""
+        from quickscale_cli.utils._railway_poetry import _write_poetry_context
+
+        pyproject = b'[project]\nname = "x"\nreadme = "README.md"\n'
+        with patch(
+            "quickscale_cli.utils._railway_project._poetry_metadata_paths",
+            return_value=(),
+        ) as mock_paths:
+            _write_poetry_context(tmp_path, pyproject, {"README.md": b"hello"})
+
+        mock_paths.assert_called_once_with(pyproject)
+        assert not (tmp_path / "README.md").exists()
 
     def test_poetry_not_available(self, tmp_path, monkeypatch):
         """Test when poetry command is not available."""

@@ -196,7 +196,6 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | QST82 | Establish journal-independent installed proof | 1 | — | Required |
-| QST105 | Compact Railway project and deploy entrypoints | 3 | — | Required |
 | QST83 | Establish declaration compatibility and marker identity | 4 | QST82 | Required |
 | QST84 | Implement installed-module evidence | 4 | QST83 | Required |
 | QST85 | Unify installed-module applicability | 4 | QST84 | Required |
@@ -216,7 +215,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST98 | Compact step-class vintage gate core | 4 | QST76 | Required |
 | QST58 | Normalize Analytics and Auth flags | 2 | QST47 | Required |
 | QST99 | Compact emission vintage gate core | 4 | QST98 | Required |
-| QST106 | Bound Apply state and admission owners | 3 | QST81, QST105 | Required |
+| QST106 | Bound Apply state and admission owners | 3 | QST81 | Required |
 | QST89 | Normalize Backups flags | 2 | QST58 | Required |
 | QST75 | Normalize CRM and Forms flags | 2 | QST89 | Required |
 | QST90 | Normalize Listings and Notifications flags | 2 | QST75 | Required |
@@ -237,7 +236,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST107 | Compact Apply context owner | 1 | QST106 | Required |
 | QST111 | Bound Orgs publication marker complexity | 2 | QST110, QST94 | Required |
 | QST108 | Compact contract vintage owners | 1 | QST85, QST81, QST107, QST100, QST66 | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST112, QST113, QST82, QST83, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST105, QST106, QST107, QST108, QST109, QST110, QST111 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST112, QST113, QST82, QST83, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST106, QST107, QST108, QST109, QST110, QST111 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -254,23 +253,23 @@ Run shared validation on the merged baseline.
 |---|---|---|---|
 | 1 | — | QST82 → QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST114 → QST115 → QST66 → QST107 → QST108 → QST71 | QST72 |
 | 2 | — | QST47 → QST97 → QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 | QST74 |
-| 3 | — | QST105 → QST81 → QST60 → QST112 → QST113 → QST67 → QST106 | QST73 |
+| 3 | — | QST81 → QST60 → QST112 → QST113 → QST67 → QST106 | QST73 |
 | 4 | — | QST83 → QST84 → QST85 → QST86 → QST87 → QST88 → QST64 → QST19 → QST76 → QST98 → QST99 | QST29 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST82 → QST65 … QST71 ► QST72
 Track 2: — ► QST47 → QST97 … QST111 ► QST74
-Track 3: — ► QST105 → QST81 … QST106 ► QST73
+Track 3: — ► QST81 → QST60 … QST106 ► QST73
 Track 4: — ► QST83 → QST84 … QST99 ► QST29
-Next ready work: QST105 (Track 3)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST82 | in progress in `quickscale-wt-track1` (dirty tree) | yes: resume note `61136074ecdb68c250cac9e69cc17427168c0cc3` | task + vintage + focused fixtures + sealed Forms/journal-removal controls | after a clean review of `588a16924dd95d2e5f51b4ec5a3ca533df9e929f..HEAD`, serialized queue | — |
 | 2 | QST47 | no: QST64, QST81 | no: parked checkpoint `archive/QST47-settings`, deferred until QST64 lands (see QST47 body) | task + `make check-module-conventions` + Blog/Billing settings tests | clean review in queue | QST64, QST81 |
-| 3 | QST105 | yes: no open dependency | yes: no open dependency | task + Railway project and deployment command suites + `make quality` | clean review in queue | — |
+| 3 | QST81 | in progress in `quickscale-wt-track3` (dirty tree) | no: QST64 | task + vintage + fresh-apply split-ref and sealed-embed fixtures | clean review in queue | QST64 |
 | 4 | QST83 | no: QST82 | — | task + vintage + focused reader/gate fixtures | clean review in queue | QST82 |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
@@ -283,7 +282,6 @@ prerequisite changes before resuming it.
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
 | QST82 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 1 | — | B |
-| QST105 | confirmed baseline quality gate | 2-full | 3 | — | C |
 | QST83 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | QST82 | D |
 | QST84 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | QST83 | E |
 | QST85 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | QST84 | F |
@@ -303,7 +301,7 @@ prerequisite changes before resuming it.
 | QST98 | arch `upgrade-path-manual-ledger` | 2-full | 4 | QST76 | M |
 | QST58 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST47 | N |
 | QST99 | arch `upgrade-path-manual-ledger` | 2-full | 4 | QST98 | N |
-| QST106 | confirmed baseline quality gate | 2-full | 3 | QST81, QST105 | P |
+| QST106 | confirmed baseline quality gate | 2-full | 3 | QST81 | P |
 | QST89 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST58 | O |
 | QST75 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST89 | P |
 | QST90 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST75 | Q |
@@ -324,7 +322,7 @@ prerequisite changes before resuming it.
 | QST107 | confirmed baseline quality gate | 2-full | 1 | QST106 | AC |
 | QST111 | confirmed baseline quality gate | 2-full | 2 | QST110, QST94 | AA |
 | QST108 | confirmed baseline quality gate | 2-full | 1 | QST85, QST81, QST107, QST100, QST66 | AD |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST112, QST113, QST82, QST83, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST105, QST106, QST107, QST108, QST109, QST110, QST111 | AE |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST112, QST113, QST82, QST83, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST106, QST107, QST108, QST109, QST110, QST111 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
@@ -390,7 +388,7 @@ controls; the corresponding implementation delivers the tests, guidance and chan
 Delete delivered bodies and schedule rows at merge. New IDs use QST.
 Track 2 maintains the roadmap tool. Emitted ID cleanup stays with N11.
 
-**Baseline quality controls.** `make quality` on the integration baseline identified 13 blocking complexity functions, 12 oversized production files, two unused admin parameters and one duplicate slug save block. Independent extraction repairs address four complexity findings; the subsequent scan confirms seven remaining complexity findings and 17 total blocking findings; the DR execute extraction removes the `execute` complexity and oversized `dr_commands.py` findings from the nine-and-22 census that followed moving artifact metadata and integrity reads to their existing owner (the report and completeness owners are now below 800 lines). QST105–QST111 own the remaining confirmed quality failures, with module source changes gated by QST64 and QST81. Reproduce each finding on its merged prerequisite and record the per-slice gate evidence. The Blog active-content test retains its failing witness until QST97 replaces it; this known baseline failure cannot be credited as green release evidence. Reproduce the baseline failure on the merged prerequisite and record it with the gate result; existing closure and user-triage rules apply if a named gate remains red.
+**Baseline quality controls.** `make quality` on the integration baseline identified 13 blocking complexity functions, 12 oversized production files, two unused admin parameters and one duplicate slug save block. Independent extraction repairs address four complexity findings; the subsequent scan confirms seven remaining complexity findings and 17 total blocking findings; the DR execute extraction removes the `execute` complexity and oversized `dr_commands.py` findings from the nine-and-22 census that followed moving artifact metadata and integrity reads to their existing owner (the report and completeness owners are now below 800 lines). QST106–QST111 own the remaining confirmed quality failures, with module source changes gated by QST64 and QST81. Reproduce each finding on its merged prerequisite and record the per-slice gate evidence. The Blog active-content test retains its failing witness until QST97 replaces it; this known baseline failure cannot be credited as green release evidence. Reproduce the baseline failure on the merged prerequisite and record it with the gate result; existing closure and user-triage rules apply if a named gate remains red.
 
 **Adoption during delivery.** Before QST64, satisfy the existing vintage gate with scoped structured
 evidence. Preserve per-module coverage and the ban on fresh embedded text checks. If no existing
@@ -689,7 +687,7 @@ policy. The default threat model in Rules applies throughout.
   **Acceptance** Two fixtures assert the token ledger, `contract_version` and `project_contract` at each stage. Lifecycle: a project generated without the module earns no sealed credit and its completion scalar is not held back by the absent module's step (the scalar may complete the successor release with the step inapplicable); later embedding the module unproved on the normal apply/update path leaves the step pending while the persisted scalar stays unchanged at its recorded value — monotonic, never lowered; the proved embed then records the step. First provision: a fresh `apply --split-ref` embed of a pre-seal branch stamps no `sealed_module` successor credit, the step stays pending on read, and the initial persisted `contract_version` stays below the successor's release (derived from actual credits by the fresh writer) while `project_contract` records the generation release; the fixture asserts the actual command outcome at each transition (including any unfinished-Apply admission state a refused post-write gate leaves behind) and completes to the proved embed only through the supported route the merged interface defines — retry/update where admission allows it, else the A8-classified acknowledgement or explicit recovery path named by the fixture, never by asserting ledger snapshots alone — whereupon the embed records and the scalar advances. Non-sealed fresh tokens are unchanged. The user manual's fresh-snapshot account, the Plan/Apply state reference's fresh-stamping paragraphs and the declaration header's fresh-stamp sentences move with this change. No sealed declaration lands in QST47, QST60 or QST65 before these controls pass.
   **Dependencies** QST64.
   **Lifecycle and recovery controls** Assert public command outcomes and admission state at each transition, including interruption and retry; use the QST82 acknowledgement classification and documented operator recovery, never a journal-derived receipt or a manual ledger edit.
-  **Sizing** One writer boundary behind the QST64 reader kind; queued on Track 3 after QST105 and serialized against QST52's `_state.py` work.
+  **Sizing** One writer boundary behind the QST64 reader kind; serialized against QST52's `_state.py` work.
   **Gate** Task + vintage + fresh-apply split-ref and sealed-embed fixtures.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · guard 90
 
@@ -731,22 +729,14 @@ policy. The default threat model in Rules applies throughout.
 
 - [x] **QST102 — Bound DR execute command complexity. Tier 2-full, Track 3.**
 
-- [ ] **QST105 — Compact Railway project and deploy entrypoints. Tier 2-full, Track 3.**
-  Before publication. **Scope** Split provider project handling and deploy command flow; preserve public command and patch surfaces, exact outcomes and no-write refusal controls.
-  **Files** `quickscale_cli/src/quickscale_cli/utils/_railway_project.py`, `quickscale_cli/src/quickscale_cli/commands/deployment_commands.py`.
-  **Baseline evidence** `railway` CC 26; `_railway_project.py` 870 lines.
-  **Acceptance** Reproduce the named quality findings against the merged prerequisite; each touched production Python file stays below 800 lines, named functions below CC 21, no new blocking duplication or dead code, with the named behavior regression controls passing. Re-run the quality gate and retain any unrelated failing controls pending their own tickets.
-  **Dependencies** Independent.
-  **Sizing** One bounded owner change; split before implementation if discovery exceeds the slice-size boundary.
-  **Gate** Task + Railway project and deployment command suites + `make quality`.
-  why → confirmed baseline quality gate
+- [x] **QST105 — Compact Railway project and deploy entrypoints. Tier 2-full, Track 3.**
 
 - [ ] **QST106 — Bound Apply state and admission owners. Tier 2-full, Track 3.**
   Before publication. **Scope** Separate snapshot assembly and locked apply gate stages preserving fresh credit, resumed intent and partial embed semantics.
   **Files** `quickscale_cli/src/quickscale_cli/commands/_state.py`, `quickscale_cli/src/quickscale_cli/commands/_steps_lock.py`.
   **Baseline evidence** `_build_project_state_snapshot` CC 21 and `_run_locked_apply_gates` CC 27; `_state.py` 834 lines.
   **Acceptance** Reproduce the named quality findings against the merged prerequisite; each touched production Python file stays below 800 lines, named functions below CC 21, no new blocking duplication or dead code, with the named behavior regression controls passing. Re-run the quality gate and retain any unrelated failing controls pending their own tickets.
-  **Dependencies** QST81, QST105.
+  **Dependencies** QST81.
   **Sizing** One bounded owner change; split before implementation if discovery exceeds the slice-size boundary.
   **Gate** Task + Apply recovery, fresh credit and state tests + `make quality`.
   why → confirmed baseline quality gate

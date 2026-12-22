@@ -90,7 +90,7 @@ def mock_preflight_checks(has_changes=False, all_valid=True):
             patch("quickscale_cli.utils._railway_project.verify_railway_dependencies")
         )
         mock_poetry_lock = stack.enter_context(
-            patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+            patch("quickscale_cli.utils._railway_poetry.check_poetry_lock_consistency")
         )
         mock_settings = stack.enter_context(
             patch(
@@ -1445,10 +1445,10 @@ class TestRailwayCommand:
 
         with mock_preflight_checks():
             with patch(
-                "quickscale_cli.utils._railway_project.check_poetry_lock_consistency"
+                "quickscale_cli.utils._railway_poetry.check_poetry_lock_consistency"
             ) as mock_poetry_check:
                 with patch(
-                    "quickscale_cli.utils._railway_project.fix_poetry_lock"
+                    "quickscale_cli.utils._railway_poetry.fix_poetry_lock"
                 ) as mock_fix:
                     with patch(
                         "quickscale_cli.utils._railway_cli.is_railway_cli_installed"
@@ -1536,7 +1536,7 @@ class TestRailwayCommand:
 
         with mock_preflight_checks():
             with patch(
-                "quickscale_cli.utils._railway_project.check_poetry_lock_consistency"
+                "quickscale_cli.utils._railway_poetry.check_poetry_lock_consistency"
             ) as mock_poetry_check:
                 mock_poetry_check.return_value = (False, "poetry.lock is inconsistent")
 
