@@ -105,7 +105,7 @@ excludes and pops it, so a staged `apply` interrupted after the wiring stage che
 but before capture, then retried with the wiring stage skipped, re-derives the refusal by
 byte equality and records the refused bytes nowhere (the threaded set drives only the
 warning). A post-write refusal on staged `apply` rolls its stage cursor back to the wiring stage (the adoption-only route has no staged cursor);
-stage, so the adoption rerun re-runs wiring and capture — never resuming past a completed
+so the adoption rerun re-runs wiring and capture — never resuming past a completed
 capture stage to record the manual token while leaving the adopted shim untracked. The
 same currency rule covers interruption after capture but before the post-write gate: a
 resumed staged `apply` verifies, before recording, that every pair/shim file present at
@@ -277,13 +277,14 @@ and on module-free no-delta `apply` through the unrecorded-managed refresh trigg
 slice adds beside the pending-mechanical routing (a registered pair/shim/declaration
 destination present at candidate bytes with no managed hash record routes a no-delta apply
 into wiring and capture, proven by a literal module-free no-delta control asserting the
-hash persists and no credit changes). When both refuse, the shim outcomes govern exit and the manual successor and the
-declaration additionally stays unrecorded until its own hand adoption, which the same
-adoption commit may carry. In the QST114 window alone (before QST115's composer) the same
+hash persists and no credit changes). When both refuse, the shim outcomes govern exit and the manual successor stays
+outstanding while the declaration additionally stays unrecorded until its own hand
+adoption, which the same adoption commit may carry. In the QST114 window alone (before QST115's composer) the same
 order applies with the settings sequence installed as order 244 declares it: order 244
 still records existing embeds and its predicate is untouched by this slice — its three
-targets are the settings sequence, the sealed helper and the shell tag, none of which the
-shim change moves. The window order QST114 amends into orders 203/206/244 prose and into
+targets are the settings sequence, the embedded helper's preserved `contains` witness
+(sealed-module evidence arrives only with successor A in QST115) and the shell tag, none
+of which the shim change moves. The window order QST114 amends into orders 203/206/244 prose and into
 `project_migration_procedure.md` (predicates byte-identical) is the complete pre-run commit
 above with the raw sequence installed, then the one plain recording command for the embed
 state. A QST114 fixture with no pre-seeded pair executes that sequence literally from a
@@ -412,7 +413,10 @@ plumbing are one refusal invariant that cannot merge independently without basel
 refused bytes, and its shared-production-file work serializes by QST81/QST98/QST106
 dependencies plus a QST113 dependency ordering its in-place declaration prose amendments
 after the build declaration slices (append-only additions alone would not serialize them),
-while its classifier addition is a literal destination-set entry. Gate: Task plus vintage, the generated-project lane, and the
+while its classifier addition is a literal destination-set entry. In-place declaration
+amendments by QST114/QST115 against other declaration tickets serialize at merge
+(rebase), as append-only additions already do; no schedule ordering edges are added for
+them (user triage 2026-12-21). Gate: Task plus vintage, the generated-project lane, and the
 managed-file/drift, emission-fixture and legacy-declaration positive/refusal controls.
 
 ### QST115 — CSP composer
@@ -461,8 +465,9 @@ declaration-only exit 0 both commands with the declaration unrecorded
 until its hand-adoption rerun records its hash; never falsely credited) until the adoption
 reruns; the post-composer first-cutover fixture follows the migration-procedure guidance as
 transitioned by this slice literally; the exact-manifest gate is green on the refreshed fixture. Gate: Task
-plus vintage, the booted header controls, the facade unit table, the exact-manifest control
-and the intermediate-upgrade and first-cutover controls.
+plus vintage, the generated-project lane including the non-skipped `-m browser` CSP run
+(`test_generated_csp_browser.py`), the booted header controls, the facade unit table, the
+exact-manifest control and the intermediate-upgrade and first-cutover controls.
 
 ### QST66 — final activation, successors and browser proof
 
