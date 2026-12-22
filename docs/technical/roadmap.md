@@ -259,7 +259,7 @@ Next ready work: QST19 (Track 3), QST88 (Track 4)
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST65 | no: QST64, QST75, QST81 | yes | roadmap controls | clean review in queue | QST64, QST75, QST81 |
-| 2 | QST47 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | QST64, QST81 |
+| 2 | QST47 | no: QST64, QST81 | yes | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | QST64, QST81 |
 | 3 | QST19 | yes: no open dependency | yes | release + `make check-project-contract-vintage` + `sync_ci_gate_jobs.py --check` + hosted run record | clean review in queue | — |
 | 4 | QST88 | yes: no open dependency | yes | task + vintage + focused reader/gate fixtures | clean review in queue | — |
 
