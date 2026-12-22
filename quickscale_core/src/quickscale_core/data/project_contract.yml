@@ -18,7 +18,10 @@
 # any tokens already recorded by union; readers credit a recorded token that
 # is the obligation's release-keyed version key or a legacy id unique across
 # the declaration. A fresh project snapshot stamps `contract_version` with
-# the generation release and records active steps by version key. `apply` and
+# the generation release and records active steps by version key, except
+# sealed-module steps: their tokens stay withheld until the adopted proof
+# evaluates them, and a withheld applicable sealed step leaves the fresh
+# scalar at the last fully credited release below its release. `apply` and
 # `update` record an `informational` step and a `manual` step whose declared
 # check passes with no flag, write and record the `managed`/`region` classes
 # themselves, and record a `package` step whose installed pin proves it. A

@@ -147,7 +147,10 @@ after the mark was stored can leave an older vintage pending while the stored
 scalar stands. Writers record newly adopted steps and first-install module
 vintages by their release-keyed version key, preserve legacy tokens already
 in `adopted_contract_steps` by union, stamp a fresh snapshot's
-`contract_version` with the generation release, and persist the derived
+`contract_version` with the generation release while withholding
+sealed-module step tokens until the adopted proof evaluates them, so a
+withheld applicable sealed step leaves the fresh scalar at the last fully
+credited release below its release, and persist the derived
 monotonic scalar on each locked recording write; a recorded package proof that
 fails on that run blocks advancement through its release without lowering a
 stored scalar.  An absent `project_contract`

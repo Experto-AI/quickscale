@@ -9,6 +9,7 @@ import paths keep working.
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -21,18 +22,16 @@ from quickscale_core.schema.delta import ConfigDelta
 
 import quickscale_core as _quickscale_core
 import quickscale_core.config as _config_2
+import quickscale_core.contracts._adoption_applicability as _adoption_applicability
+import quickscale_core.contracts.adoption_verification as _adoption_verification
 import quickscale_core.contracts.module_options as _module_options
+import quickscale_core.manifest as _core_manifest
 import quickscale_core.manifest.loader as _loader
 import quickscale_core.schema.state_schema as _state_schema
 import quickscale_cli.commands._apply_evidence as _apply_evidence
 import quickscale_cli.commands._config as _config
-from quickscale_cli.commands._contract_vintage_support import (
-    active_adoption_step_ids,
-)
-from quickscale_cli.commands._contract_vintage_tokens import (
-    adoption_version_keys,
-)
-from quickscale_core.manifest import load_project_contract_vintage
+import quickscale_cli.commands._contract_vintage_support as _contract_vintage_support
+import quickscale_cli.commands._contract_vintage_tokens as _contract_vintage_tokens
 
 
 def _populate_consolidated_tracking_from_legacy(
@@ -73,16 +72,75 @@ def _populate_consolidated_tracking_from_legacy(
             module_state.installed_at = module_info.installed_at
 
 
+def _fresh_adoption_ledger(
+    embedded_modules: list[str], project_contract: str
+) -> tuple[list[str], str | None]:
+    """Return the tokens and completion scalar a fresh ledger earns.
+
+    Sealed-module steps stay uncredited: a fresh generation has not
+    evaluated the adopted proof for the sealed tree, so their tokens
+    are withheld until a later recording write proves them.  Every
+    other active step keeps fresh stamping, and the scalar keeps the
+    generation release unless a withheld applicable sealed step holds
+    derived completion below that release.
+    """
+    declaration = _core_manifest.load_project_contract_vintage()
+    active_ids = _contract_vintage_support.active_adoption_step_ids(
+        embedded_modules, project_contract
+    )
+    sealed_ids = {
+        step.id
+        for step in declaration.steps
+        if _adoption_applicability._is_well_formed_sealed_step(step)
+    }
+    active_id_set = set(active_ids)
+    applicable_sealed_withheld = any(
+        step.id in active_id_set
+        and step.id in sealed_ids
+        and _adoption_verification.step_applies_to_installed_modules(
+            step, embedded_modules
+        )
+        for step in declaration.steps
+    )
+    stamped_ids = [step_id for step_id in active_ids if step_id not in sealed_ids]
+    module_entries = [
+        (entry.module or "", entry) for entry in declaration.module_vintages
+    ]
+    tokens = _contract_vintage_tokens.adoption_version_keys(
+        stamped_ids,
+        declaration.steps,
+        module_entries,
+    )
+    if not applicable_sealed_withheld:
+        return tokens, project_contract
+    tagged_vintages = tuple(
+        replace(
+            vintage,
+            module=vintage.module or module_name,
+            version_key=_contract_vintage_tokens.module_vintage_version_key(
+                module_name, vintage
+            ),
+        )
+        for module_name, vintage in module_entries
+    )
+    derived = _adoption_verification.derive_contract_version(
+        declaration.steps,
+        tagged_vintages,
+        recorded_steps=tokens,
+        installed_modules=embedded_modules,
+        direct_upgrade_floor=declaration.direct_upgrade_floor,
+    )
+    return tokens, derived
+
+
 def _fresh_adoption_tokens(
     embedded_modules: list[str], project_contract: str
 ) -> list[str]:
     """Return release-keyed adoption tokens for a fresh project ledger."""
-    declaration = load_project_contract_vintage()
-    return adoption_version_keys(
-        active_adoption_step_ids(embedded_modules, project_contract),
-        declaration.steps,
-        [(entry.module or "", entry) for entry in declaration.module_vintages],
+    tokens, _contract_version = _fresh_adoption_ledger(
+        embedded_modules, project_contract
     )
+    return tokens
 
 
 def _initial_snapshot_state(
@@ -95,20 +153,23 @@ def _initial_snapshot_state(
 ) -> _state_schema.QuickScaleState:
     """Return the base state the embedded-module records are written onto."""
     if existing_state is None:
+        generation_version = _quickscale_core.__version__
+        adopted_tokens, contract_version = _fresh_adoption_ledger(
+            embedded_modules, generation_version
+        )
         return _state_schema.QuickScaleState(
             version="1",
             project=_state_schema.ProjectState(
                 slug=qs_config.project.slug,
                 package=qs_config.project.package,
                 theme=qs_config.project.theme,
-                project_contract=_quickscale_core.__version__,
-                contract_version=_quickscale_core.__version__,
+                project_contract=generation_version,
+                contract_version=contract_version,
                 # A fresh generation carries the current templates, so it has
-                # adopted every active declared step; retired pre-floor
-                # steps are not stamped on a fresh ledger.
-                adopted_contract_steps=_fresh_adoption_tokens(
-                    embedded_modules, _quickscale_core.__version__
-                ),
+                # adopted every active declared step except sealed-module
+                # steps, whose adopted proof has not evaluated them yet;
+                # retired pre-floor steps are not stamped on a fresh ledger.
+                adopted_contract_steps=adopted_tokens,
                 created_at=timestamp,
                 last_applied=timestamp,
             ),

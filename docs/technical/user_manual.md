@@ -349,7 +349,10 @@ are preserved by union; each recording write also persists the monotonic `contra
 completion scalar without lowering a stored value (except a plain update whose publication
 depended on the sealed Forms proof, which leaves the scalar unchanged), and a fresh project
 snapshot stamps
-`contract_version` at generation. The plain run advances
+`contract_version` at generation while withholding sealed-module step tokens
+until the adopted proof evaluates them, so a withheld applicable sealed step
+leaves the fresh scalar at the last fully credited release below its release.
+The plain run advances
 `project_contract` when every active project step is recorded and the state carries no covering
 `contract_version` (a legacy ledger; at or after the floor, the retired pre-floor steps are not
 required for advancement). A state with no recorded `project_contract` whose stored

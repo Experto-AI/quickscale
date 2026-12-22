@@ -7,6 +7,7 @@ import quickscale_cli.commands._finalize as _finalize
 from quickscale_cli.utils._railway_api import RailwayLink
 from quickscale_cli.utils._railway_cli import RailwayLinkState
 from pathlib import Path
+from types import SimpleNamespace
 import subprocess
 import tomllib
 from unittest.mock import ANY, Mock, patch
@@ -133,6 +134,12 @@ from quickscale_core.schema.state_schema import (
 from quickscale_core.config import ConfigError
 from quickscale_core.generator import ProjectGenerator
 from quickscale_core.manifest.loader import ManifestError
+import quickscale_cli.commands._contract_vintage_support as _contract_vintage_support
+from quickscale_core.manifest import (
+    ContractContentCheck,
+    ContentCheckTarget,
+    ProjectContractStep,
+)
 
 
 _PROVED_RAILWAY_TARGET = RailwayLink(
@@ -3527,6 +3534,146 @@ class TestSyncProjectUiDependency:
         with pytest.raises(DependencySyncError, match="quickscale-ui"):
             sync_project_ui_dependency(tmp_path, wheelhouse)
         assert ">=0.90.0,<0.91.0" in (tmp_path / "pyproject.toml").read_text()
+
+
+# ============================================================================
+# Fresh snapshot sealed-module token withholding
+# ============================================================================
+
+
+class TestFreshSealedTokenWithholding:
+    """Fresh ledgers withhold sealed tokens until adopted proof evaluates them."""
+
+    def _steps(
+        self, *, sealed_optional: bool = False, with_plain_next: bool = True
+    ) -> tuple[ProjectContractStep, ...]:
+        plain = ProjectContractStep(
+            id="fixture-plain-step",
+            minimum="0.90.0",
+            title="Plain fixture step",
+            step_class="manual",
+            manual_adoption_steps=["Adopt the plain step."],
+            content_check=ContractContentCheck(
+                targets=(ContentCheckTarget(path="README.md", contains="plain"),)
+            ),
+        )
+        plain_next = ProjectContractStep(
+            id="fixture-plain-next-step",
+            minimum="0.91.0",
+            title="Plain next-release fixture step",
+            step_class="manual",
+            manual_adoption_steps=["Adopt the plain next-release step."],
+            content_check=ContractContentCheck(
+                targets=(ContentCheckTarget(path="README.md", contains="next"),)
+            ),
+        )
+        sealed = ProjectContractStep(
+            id="fixture-sealed-step",
+            minimum="0.91.0",
+            title="Sealed fixture step",
+            step_class="manual",
+            manual_adoption_steps=["Adopt the sealed step."],
+            content_check=ContractContentCheck(
+                targets=(
+                    ContentCheckTarget(
+                        path="modules/forms/pyproject.toml",
+                        optional=sealed_optional,
+                    ),
+                ),
+                requires_modules=("forms",),
+            ),
+        )
+        if with_plain_next:
+            return plain, plain_next, sealed
+        return plain, sealed
+
+    def _fresh_snapshot(
+        self,
+        tmp_path,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        embedded_modules: list[str],
+        sealed_optional: bool = False,
+        with_plain_next: bool = True,
+    ):
+        steps = self._steps(
+            sealed_optional=sealed_optional, with_plain_next=with_plain_next
+        )
+        declaration = SimpleNamespace(
+            steps=steps,
+            module_vintages=(),
+            direct_upgrade_floor="0.90.0",
+        )
+        # Both declaration loaders must serve the constructed declaration:
+        # the snapshot writer resolves its loader at call time, while
+        # active-step-id selection binds its own loader in its module.
+        monkeypatch.setattr(
+            "quickscale_core.manifest.load_project_contract_vintage",
+            lambda: declaration,
+        )
+        monkeypatch.setattr(
+            _contract_vintage_support,
+            "load_project_contract_vintage",
+            lambda: declaration,
+        )
+        config = Mock()
+        config.project.slug = "myapp"
+        config.project.package = "myapp"
+        config.project.theme = "showcase_react"
+        config.modules = {}
+        delta = Mock()
+        delta.config_deltas = {}
+        return _build_project_state_snapshot(
+            tmp_path, config, None, embedded_modules, delta
+        )
+
+    def test_fresh_snapshot_withholds_installed_sealed_token_and_holds_scalar(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """An embedded sealed step earns no fresh token or scalar credit."""
+        snapshot = self._fresh_snapshot(
+            tmp_path, monkeypatch, embedded_modules=["forms"]
+        )
+
+        assert snapshot.project.project_contract == CORE_VERSION
+        assert snapshot.project.adopted_contract_steps == [
+            "0.90.0/fixture-plain-step",
+            "0.91.0/fixture-plain-next-step",
+        ]
+        assert snapshot.project.contract_version == "0.90.0"
+
+    def test_fresh_snapshot_withholds_absent_sealed_token_without_holding_scalar(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """A sealed step for an absent module stays inapplicable on a fresh ledger."""
+        snapshot = self._fresh_snapshot(
+            tmp_path,
+            monkeypatch,
+            embedded_modules=[],
+            with_plain_next=False,
+        )
+
+        assert snapshot.project.project_contract == CORE_VERSION
+        assert snapshot.project.adopted_contract_steps == ["0.90.0/fixture-plain-step"]
+        assert snapshot.project.contract_version == CORE_VERSION
+
+    def test_fresh_snapshot_stamps_malformed_sealed_shape(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """An optional sealed-shaped target is not a well-formed sealed step."""
+        snapshot = self._fresh_snapshot(
+            tmp_path,
+            monkeypatch,
+            embedded_modules=["forms"],
+            sealed_optional=True,
+        )
+
+        assert snapshot.project.adopted_contract_steps == [
+            "0.90.0/fixture-plain-step",
+            "0.91.0/fixture-plain-next-step",
+            "0.91.0/fixture-sealed-step",
+        ]
+        assert snapshot.project.contract_version == CORE_VERSION
 
 
 # ============================================================================
