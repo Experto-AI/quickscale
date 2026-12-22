@@ -256,14 +256,14 @@ Track 1: — ► QST85 → QST65 … QST71 ► QST72
 Track 2: — ► QST47 → QST97 … QST116 ► QST74
 Track 3: — ► QST19 → QST81 … QST67 ► QST73
 Track 4: — ► QST86 → QST87 … QST98 ► QST29
-Next ready work: none ready
+Next ready work: QST19 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST85 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task + vintage + focused reader/gate fixtures | clean review in queue | — |
+| 1 | QST85 | in progress in `quickscale-wt-track1` (2 commits ahead) | yes | task + vintage + focused reader/gate fixtures | clean review in queue | — |
 | 2 | QST47 | no: QST64, QST81 | yes | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | QST64, QST81 |
-| 3 | QST19 | in progress in `quickscale-wt-track3` (dirty tree) | yes | release + `make check-project-contract-vintage` + `sync_ci_gate_jobs.py --check` + hosted run record | clean review in queue | — |
+| 3 | QST19 | yes: no open dependency | yes | release + `make check-project-contract-vintage` + `sync_ci_gate_jobs.py --check` + hosted run record | clean review in queue | — |
 | 4 | QST86 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task + vintage + focused reader/gate fixtures | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
