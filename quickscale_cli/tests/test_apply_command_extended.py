@@ -10073,7 +10073,7 @@ class TestApplyFailureSummaryParity:
                 ),
             ),
             patch(
-                "quickscale_cli.commands._state._build_project_state_snapshot",
+                "quickscale_cli.commands._state_snapshot._build_project_state_snapshot",
                 return_value=QuickScaleState(
                     version="1",
                     project=ProjectState(
@@ -10399,7 +10399,7 @@ class TestApplyFailureSummaryParity:
                 ),
             ),
             patch(
-                "quickscale_cli.commands._state._build_project_state_snapshot",
+                "quickscale_cli.commands._state_snapshot._build_project_state_snapshot",
                 side_effect=ValueError("oops"),
             ),
             patch(
@@ -10451,7 +10451,7 @@ class TestApplyFailureSummaryParity:
                 ),
             ),
             patch(
-                "quickscale_cli.commands._state._build_project_state_snapshot",
+                "quickscale_cli.commands._state_snapshot._build_project_state_snapshot",
                 return_value=QuickScaleState(
                     version="1",
                     project=ProjectState(
@@ -10521,7 +10521,7 @@ class TestApplyFailureSummaryParity:
                 ),
             ),
             patch(
-                "quickscale_cli.commands._state._build_project_state_snapshot",
+                "quickscale_cli.commands._state_snapshot._build_project_state_snapshot",
                 return_value=QuickScaleState(
                     version="1",
                     project=ProjectState(
@@ -10599,7 +10599,7 @@ class TestApplyFailureSummaryParity:
                 ),
             ),
             patch(
-                "quickscale_cli.commands._state._build_project_state_snapshot",
+                "quickscale_cli.commands._state_snapshot._build_project_state_snapshot",
                 return_value=QuickScaleState(
                     version="1",
                     project=ProjectState(
@@ -10681,7 +10681,7 @@ class TestApplyFailureSummaryParity:
                 ),
             ),
             patch(
-                "quickscale_cli.commands._state._build_project_state_snapshot",
+                "quickscale_cli.commands._state_snapshot._build_project_state_snapshot",
                 return_value=QuickScaleState(
                     version="1",
                     project=ProjectState(
@@ -10767,7 +10767,7 @@ class TestApplyFailureSummaryParity:
                 ),
             ),
             patch(
-                "quickscale_cli.commands._state._build_project_state_snapshot",
+                "quickscale_cli.commands._state_snapshot._build_project_state_snapshot",
                 return_value=QuickScaleState(
                     version="1",
                     project=ProjectState(
@@ -10856,7 +10856,7 @@ class TestApplyFailureSummaryParity:
                 ),
             ),
             patch(
-                "quickscale_cli.commands._state._build_project_state_snapshot",
+                "quickscale_cli.commands._state_snapshot._build_project_state_snapshot",
                 return_value=QuickScaleState(
                     version="1",
                     project=ProjectState(
@@ -10950,7 +10950,7 @@ class TestApplyFailureSummaryParity:
                 ),
             ),
             patch(
-                "quickscale_cli.commands._state._build_project_state_snapshot",
+                "quickscale_cli.commands._state_snapshot._build_project_state_snapshot",
                 return_value=QuickScaleState(
                     version="1",
                     project=ProjectState(
@@ -11048,7 +11048,7 @@ class TestApplyFailureSummaryParity:
                 ),
             ),
             patch(
-                "quickscale_cli.commands._state._build_project_state_snapshot",
+                "quickscale_cli.commands._state_snapshot._build_project_state_snapshot",
                 return_value=QuickScaleState(
                     version="1",
                     project=ProjectState(
@@ -11163,7 +11163,7 @@ class TestApplyFailureSummaryParity:
                 ),
             ),
             patch(
-                "quickscale_cli.commands._state._build_project_state_snapshot",
+                "quickscale_cli.commands._state_snapshot._build_project_state_snapshot",
                 return_value=QuickScaleState(
                     version="1",
                     project=ProjectState(

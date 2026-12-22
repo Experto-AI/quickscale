@@ -37,6 +37,7 @@ import quickscale_cli.commands._types as _types
 import quickscale_core.apply.steps.types as _types_2
 import quickscale_core.apply.steps as _steps
 import quickscale_cli.commands._state as _state
+import quickscale_cli.commands._state_snapshot as _state_snapshot
 import quickscale_cli.commands._context as _context
 import quickscale_core.schema.state_schema as _state_schema
 import quickscale_cli.commands._config as _config
@@ -453,7 +454,7 @@ def _exec_step_post_embed_snapshot(
     step_ctx = _context._build_step_context(ctx, embedded_modules=embedded_modules)
 
     def _build_snapshot() -> QuickScaleState | None:
-        return _state._build_project_state_snapshot(
+        return _state_snapshot._build_project_state_snapshot(
             ctx.output_path,
             ctx.qs_config,
             ctx.existing_state,

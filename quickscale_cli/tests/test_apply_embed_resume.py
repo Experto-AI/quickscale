@@ -980,7 +980,7 @@ class TestScheduledEmbedClassification:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Real binder/writer: interruption before the marker, plain retry stamps."""
-        import quickscale_cli.commands._state as _state_module
+        import quickscale_cli.commands._state_snapshot as _state_snapshot_module
 
         project, orgs_source, orgs_sha = _first_apply_project(tmp_path)
         calls: list[str] = []
@@ -988,7 +988,7 @@ class TestScheduledEmbedClassification:
         with (
             self._public_apply_stack(orgs_source, orgs_sha, calls),
             patch.object(
-                _state_module,
+                _state_snapshot_module,
                 "_build_project_state_snapshot",
                 side_effect=RuntimeError("interrupted before snapshot"),
             ),
