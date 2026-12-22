@@ -946,6 +946,8 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The snapshot fresh-token writer binds its declaration collaborators at import time instead of resolving them through their defining modules; resolve them at call time when that module is next owned. (found in QST106)
 - Preflight deferral treats every `modules/` failure as sync-repairable, including sealed-module declaration-shape failures no sync can repair; exclude sealed shape failures when the sealed kind is activated. (found in QST84)
 - The hosted-projection docstring's identical-validation sentence omits the pre-existing pre-edit tolerance for a stale hosted PostgreSQL profile step/service. (found in QST19)
+- The package-call template scan matches comment/verbatim end tags by first word only, so a named verbatim block or an end tag carrying arguments diverges from Django's exact end-state. (found in QST86)
+- The package-call liveness model shares one sequential bindings namespace across non-constant arms, and leaves empty-literal loop/comprehension bodies, lazy generator-expression bodies, the `__name__` guard, `assert False` fallthrough, handler-type references, and bare package-root imports unresolved. (found in QST86)
 
 **Additional activation watches.** Automated restore fencing, concurrent retention and
 unattended multi-surface DR retry stay out of scope under Operating Scale (see the operator
