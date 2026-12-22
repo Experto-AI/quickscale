@@ -267,7 +267,7 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 1 | QST82 | in progress in `quickscale-wt-track1` (dirty tree) | yes: resume note `20fac9e0883011403a21ce32967dc94d3bdee26e` | task + vintage + focused fixtures + sealed Forms/journal-removal controls | after a clean review of `588a16924dd95d2e5f51b4ec5a3ca533df9e929f..HEAD`, serialized queue | — |
 | 2 | QST47 | no: QST64, QST81 | no: parked checkpoint `archive/QST47-settings`, deferred until QST64 lands (see QST47 body) | task + `make check-module-conventions` + Blog/Billing settings tests | clean review in queue | QST64, QST81 |
-| 3 | QST81 | in progress in `quickscale-wt-track3` (dirty tree) | — | task + vintage + fresh-apply split-ref and sealed-embed fixtures | clean review in queue | QST64 |
+| 3 | QST81 | no: QST64 | — | task + vintage + fresh-apply split-ref and sealed-embed fixtures | clean review in queue | QST64 |
 | 4 | QST83 | no: QST82 | — | task + vintage + focused reader/gate fixtures | clean review in queue | QST82 |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
