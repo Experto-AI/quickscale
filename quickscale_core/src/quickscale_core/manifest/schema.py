@@ -166,7 +166,8 @@ class ContentCheckTarget:
     of ``contains``, ``contains_any``, ``sha256``,
     ``logging_handlers_require_filter``, ``manifest_enabled_setting``,
     ``manifest_dependency``, ``python_ast_contains``, ``toml_dependency``,
-    ``toml_lockstep_dependency``, ``package_call`` and the
+    ``toml_lockstep_dependency``, ``package_call``, the
+    ``managed_region``/``managed_region_contains`` pair and the
     ``yaml_path``/``yaml_equals`` pair
     is declared per target, so each target has one meaning and never passes
     on an ambiguous comparison.
@@ -230,6 +231,10 @@ class ContentCheckTarget:
             target passes only on a live call or binding of that named
             symbol; a template target passes only on a live tag invocation
             outside a template comment.
+        managed_region: Title declared with ``managed_region_contains`` (one mode);
+            markers ``# QuickScale <title> (managed)`` / ``# End QuickScale <title>``.
+        managed_region_contains: Live body text; commented or outside-marker
+            text fails, surrounding custom code passes; ``{package}`` substitutes.
         optional: A target a project is not required to carry, such as a
             user-owned page only fresh generations emit.  A present target is
             still checked; only its absence proves nothing to migrate.
@@ -253,6 +258,8 @@ class ContentCheckTarget:
     # stay the digest).
     contains_any: tuple[str, ...] | None = None
     package_call: str | None = None
+    managed_region: str | None = None
+    managed_region_contains: str | None = None
 
 
 @dataclass(frozen=True)
