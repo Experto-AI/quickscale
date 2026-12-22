@@ -1,10 +1,12 @@
 """Split generated-project contract declaration parsing.
 
 Split out of :mod:`quickscale_core.manifest.loader_sections` (which owns
-the inline legacy declaration path and the step-body parsers this module
+the inline legacy declaration path and the step-body parser this module
 assembles) so neither file breaches the repository size/complexity gate.
 This module owns the split ``contract_steps/<release>.yml`` assembly, the
-shared direct-upgrade-floor parse, and supersession resolution; the
+shared direct-upgrade-floor parse, supersession resolution and its
+``supersedes`` list parser, the structured-evidence marker parser, and
+structured-evidence boundary parsing and validation; the
 loader facade re-exports the split entry point so
 ``load_project_contract_vintage`` keeps one import surface.
 
@@ -70,6 +72,135 @@ def _parse_direct_upgrade_floor(data: dict[str, Any]) -> str | None:
     )
 
 
+def _parse_structured_evidence_marker(raw_step: dict[str, Any], label: str) -> bool:
+    """Parse one step's optional structured-evidence marker.
+
+    Absent declares the historical unmarked reading; a present value
+    must be a boolean, because a truthy string or number would silently
+    claim the new contract for a step that never declared it.
+    """
+    if "structured_evidence" not in raw_step:
+        return False
+    value = raw_step.get("structured_evidence")
+    if not isinstance(value, bool):
+        raise ManifestError(f"'{label}.structured_evidence' must be a boolean")
+    return value
+
+
+def _parse_structured_evidence_boundary(
+    data: dict[str, Any],
+) -> tuple[str | None, tuple[str, ...]]:
+    """Parse the declaration's structured-evidence introduction boundary.
+
+    The index declares the introduction release and the fixed set of
+    grandfathered unmarked step ids.  Neither field declared leaves the
+    unmarked historical reading untouched (a marked step refuses at
+    validation when no introduction is declared); a grandfathered set without the
+    introduction release is incomplete and refuses, as is a malformed
+    release, a non-list or empty set, a malformed entry, or a repeated
+    entry.  An introduction with no declared set grandfathers nothing.
+    """
+    from quickscale_core.manifest.loader_sections import (  # noqa: PLC0415
+        _validate_declared_minimum,
+    )
+
+    since = (
+        _validate_declared_minimum(
+            data.get("structured_evidence_since"), "'structured_evidence_since'"
+        )
+        if "structured_evidence_since" in data
+        else None
+    )
+    if "structured_evidence_grandfathered_ids" not in data:
+        return since, ()
+    if since is None:
+        raise ManifestError(
+            "'structured_evidence_grandfathered_ids' requires "
+            "'structured_evidence_since' in the declaration index"
+        )
+    raw_ids = data.get("structured_evidence_grandfathered_ids")
+    if not isinstance(raw_ids, list) or not raw_ids:
+        raise ManifestError(
+            "'structured_evidence_grandfathered_ids' must be a non-empty list"
+        )
+    grandfathered_ids: list[str] = []
+    for index, entry in enumerate(raw_ids):
+        if not isinstance(entry, str) or not entry:
+            raise ManifestError(
+                f"'structured_evidence_grandfathered_ids[{index}]' must be a "
+                "non-empty string"
+            )
+        if entry in grandfathered_ids:
+            raise ManifestError(
+                f"'structured_evidence_grandfathered_ids' repeats {entry!r}"
+            )
+        grandfathered_ids.append(entry)
+    return since, tuple(grandfathered_ids)
+
+
+def _validate_structured_evidence_boundary(
+    steps: Sequence[ProjectContractStep],
+    *,
+    since: str | None,
+    grandfathered_ids: tuple[str, ...],
+) -> None:
+    """Refuse an assembled step outside the declared evidence boundary.
+
+    With no introduction declared an unmarked historical declaration
+    loads unchanged and a marked step refuses.  Once declared, every assembled step must carry the
+    marker or sit in the fixed grandfathered set, and every set entry
+    must name an assembled unmarked step: the set is the enumerated
+    then-existing unmarked ids, validated against the assembled ids,
+    never derived from a comparison base.
+    """
+    if since is None:
+        for step in steps:
+            if step.structured_evidence:
+                raise ManifestError(
+                    f"step {step.id!r} is marked 'structured_evidence' but "
+                    "the declaration declares no 'structured_evidence_since'"
+                )
+        return
+    by_id = {step.id: step for step in steps}
+    grandfathered = set(grandfathered_ids)
+    for step_id in grandfathered_ids:
+        assembled = by_id.get(step_id)
+        if assembled is None:
+            raise ManifestError(
+                f"'structured_evidence_grandfathered_ids' names unknown "
+                f"step {step_id!r}"
+            )
+        if assembled.structured_evidence:
+            raise ManifestError(
+                f"'structured_evidence_grandfathered_ids' names marked step {step_id!r}"
+            )
+    for step in steps:
+        if not step.structured_evidence and step.id not in grandfathered:
+            raise ManifestError(
+                f"step {step.id!r} is neither marked 'structured_evidence' "
+                "nor in 'structured_evidence_grandfathered_ids'"
+            )
+
+
+def _parse_step_supersedes(raw_step: dict[str, Any], label: str) -> tuple[str, ...]:
+    """Parse one step's optional ``supersedes`` list of replaced step ids."""
+    if "supersedes" not in raw_step:
+        return ()
+    raw = raw_step.get("supersedes")
+    if not isinstance(raw, list) or not raw:
+        raise ManifestError(f"'{label}.supersedes' must be a non-empty list")
+    supersedes: list[str] = []
+    for index, entry in enumerate(raw):
+        if not isinstance(entry, str) or not entry:
+            raise ManifestError(
+                f"'{label}.supersedes[{index}]' must be a non-empty string"
+            )
+        if entry in supersedes:
+            raise ManifestError(f"'{label}.supersedes' repeats {entry!r}")
+        supersedes.append(entry)
+    return tuple(supersedes)
+
+
 def _validate_supersession(steps: list[ProjectContractStep]) -> None:
     """Resolve and refuse supersessions that name no step, itself, or cycles.
 
@@ -131,6 +262,17 @@ def _validate_supersession(steps: list[ProjectContractStep]) -> None:
                 raise ManifestError(f"supersession cycle includes {current!r}")
             seen.add(current)
             current = superseded_by[current].version_key
+
+
+def _declared_structured_evidence_boundary(
+    steps: Sequence[ProjectContractStep], data: dict[str, Any]
+) -> tuple[str | None, tuple[str, ...]]:
+    """Parse the index boundary and validate assembled steps against it."""
+    since, grandfathered_ids = _parse_structured_evidence_boundary(data)
+    _validate_structured_evidence_boundary(
+        steps, since=since, grandfathered_ids=grandfathered_ids
+    )
+    return since, grandfathered_ids
 
 
 #: The keys one split release file's ``module_steps`` entry may declare.
@@ -389,7 +531,8 @@ def _parse_split_project_contract_vintage(
     loaded order is today's), each step's ``minimum`` must equal its
     file's release, and module entries are exposed after the project
     steps sorted by (release, module).  The index file supplies only
-    ``direct_upgrade_floor`` and ``railway``.
+    ``direct_upgrade_floor``, ``railway`` and the structured-evidence
+    introduction boundary.
     """
     if not release_payloads:
         raise ManifestError(
@@ -417,10 +560,15 @@ def _parse_split_project_contract_vintage(
     )
     _check_legacy_id_uniqueness(steps, module_vintages)
     _check_version_key_collisions(steps, module_vintages)
+    evidence_since, grandfathered_ids = _declared_structured_evidence_boundary(
+        steps, index_data
+    )
 
     return ProjectContractVintage(
         steps=steps,
         railway=_parse_railway_service_settings(index_data),
         direct_upgrade_floor=_parse_direct_upgrade_floor(index_data),
         module_vintages=tuple(module_vintages),
+        structured_evidence_since=evidence_since,
+        structured_evidence_grandfathered_ids=grandfathered_ids,
     )
