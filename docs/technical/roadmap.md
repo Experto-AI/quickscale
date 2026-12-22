@@ -265,7 +265,7 @@ Next ready work: QST83 (Track 4)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST65 | in progress in `quickscale-wt-track1` (dirty tree) | no: QST64, QST75, QST81 | task + vintage + migrated update and rollback probes | clean review in queue | QST64, QST75, QST81 |
+| 1 | QST65 | in progress in `quickscale-wt-track1` (8 commits ahead) | no: QST64, QST75, QST81 | task + vintage + migrated update and rollback probes | clean review in queue | QST64, QST75, QST81 |
 | 2 | QST47 | no: QST64, QST81 | no: parked checkpoint `archive/QST47-settings`, deferred until QST64 lands (see QST47 body) | task + `make check-module-conventions` + Blog/Billing settings tests | clean review in queue | QST64, QST81 |
 | 3 | QST81 | no: QST64 | — | task + vintage + fresh-apply split-ref and sealed-embed fixtures | clean review in queue | QST64 |
 | 4 | QST83 | yes: no open dependency | — | task + vintage + focused reader/gate fixtures | clean review in queue | — |
