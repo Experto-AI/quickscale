@@ -265,7 +265,7 @@ Next ready work: QST19 (Track 3)
 | 1 | QST76 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task + `make check-project-contract-vintage` | clean review in queue | — |
 | 2 | QST99 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task + `make check-project-contract-vintage` | clean review in queue | — |
 | 3 | QST19 | yes: no open dependency | yes | release tier + hosted `verify.yml` run (operator-gated push) | clean review in queue | — |
-| 4 | QST85 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + vintage + focused reader/gate fixtures | clean review in queue | — |
+| 4 | QST85 | in progress in `quickscale-wt-track4` (2 commits ahead) | — | task + vintage + focused reader/gate fixtures | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track until its commits are preserved on an archive branch and the track
