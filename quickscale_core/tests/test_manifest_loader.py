@@ -6168,8 +6168,10 @@ class TestLoadProjectContractVintageSplitLayout:
     def test_shipped_index_and_module_vintages_match_the_pre_move_digest(self) -> None:
         """Index metadata and module vintages are the pre-move baseline too.
 
-        The pin covers the index (floor, ``railway``, the four ``*_since``
-        boundaries) and the four module vintage tuples exactly as they stood
+        The pin covers the index (floor, ``railway``, the ``*_since``
+        boundaries including the structured-evidence introduction and its
+        fixed grandfathered set, added after the move) and the four module
+        vintage tuples exactly as they stood
         before the release-file move, now read from the release files'
         ``module_steps`` entries the manifests' blocks folded into; an
         index-only mutation changes the digest and fails this control.
@@ -6192,7 +6194,7 @@ class TestLoadProjectContractVintageSplitLayout:
             canonical = json.dumps(payload, sort_keys=True, ensure_ascii=False)
             return hashlib.sha256(canonical.encode()).hexdigest()
 
-        pinned = "8e8ac460b0cf6fa4c537f2289cf208bd2808d4ff5be1bee7e49872f8dc4dd92e"
+        pinned = "cc1c51bc397d053f09bd61d42f0b5f23dfc7d32efe7fb2d4830d6c5447594075"
         assert digest({"index": index, "modules": modules}) == pinned
         mutated = yaml.safe_load(yaml.safe_dump(index))
         mutated["direct_upgrade_floor"] = "0.91.0"

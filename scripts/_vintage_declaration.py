@@ -2,7 +2,8 @@
 Declaration sources for the project-contract vintage gate split.
 
 The shipped declaration is an index (``project_contract.yml``: the floor,
-the ``*_since`` boundaries and ``railway``) plus append-only
+the ``*_since`` boundaries including the structured-evidence introduction
+and its fixed grandfathered-id set, and ``railway``) plus append-only
 ``contract_steps/<release>.yml`` files; legacy revisions carry inline
 ``steps:`` in the index instead.  This sibling owns the declaration paths,
 the path predicates every walker shares, and the per-revision source
