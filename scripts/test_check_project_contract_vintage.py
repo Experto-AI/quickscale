@@ -6297,6 +6297,175 @@ def test_configured_pre_commit_runner_rejects_release_file_rewrite(
 
 
 # ---------------------------------------------------------------------------
+# Malformed check targets under existing ids
+# ---------------------------------------------------------------------------
+
+_TWO_MODE_CHECK = (
+    "    content_check:\n"
+    '      path: "<package>/settings/base.py"\n'
+    '      contains: "REST_FRAMEWORK"\n'
+    '      sha256: "' + "a" * 64 + '"\n'
+)
+_ZERO_MODE_CHECK = '    content_check:\n      path: "<package>/settings/base.py"\n'
+_EMPTY_MODE_CHECK = (
+    '    content_check:\n      path: "<package>/settings/base.py"\n      contains: ""\n'
+)
+
+
+def _existing_step_declaration(content_check: str) -> str:
+    return (
+        _CLASSIFIED_DECLARATION
+        + "steps:\n"
+        + _classed_step(
+            step_id="example-existing",
+            step_class="manual",
+            content_check=content_check,
+        )
+    )
+
+
+def _existing_plus_new_declaration(existing_check: str) -> str:
+    return (
+        _CLASSIFIED_DECLARATION
+        + "steps:\n"
+        + _classed_step(
+            step_id="example-existing",
+            step_class="manual",
+            content_check=existing_check,
+        )
+        + _classed_step(
+            step_id="example-new-manual",
+            step_class="manual",
+            content_check=_check_block(),
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("existing_check", "diagnostic"),
+    [
+        (_TWO_MODE_CHECK, "exactly one of contains/contains_any/sha256"),
+        (_ZERO_MODE_CHECK, "exactly one of contains/contains_any/sha256"),
+        (_EMPTY_MODE_CHECK, "empty contains value"),
+    ],
+)
+def test_existing_malformed_check_target_fails_the_range_gate(
+    classed_repository: tuple[Path, str],
+    existing_check: str,
+    diagnostic: str,
+) -> None:
+    """A malformed target under an existing id refuses even beside a valid new step."""
+    repo, _base = classed_repository
+    base = _commit(
+        repo,
+        "declare the existing step",
+        {DECLARATION: _existing_step_declaration(existing_check)},
+    )
+    _commit(
+        repo,
+        "change settings and declare a new step",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _existing_plus_new_declaration(existing_check),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "example-existing" in result.stderr
+    assert diagnostic in result.stderr
+
+
+def test_existing_well_shaped_check_target_passes_the_range_gate(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """An existing id with a well-shaped target keeps its reading in range mode."""
+    repo, _base = classed_repository
+    base = _commit(
+        repo,
+        "declare the existing step",
+        {DECLARATION: _existing_step_declaration(_check_block())},
+    )
+    _commit(
+        repo,
+        "change settings and declare a new step",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _existing_plus_new_declaration(_check_block()),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_existing_malformed_check_target_fails_staged(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The staged gate refuses a malformed target under an existing id."""
+    repo, _base = classed_repository
+    _commit(
+        repo,
+        "declare the existing step",
+        {DECLARATION: _existing_step_declaration(_TWO_MODE_CHECK)},
+    )
+    _stage(
+        repo,
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _existing_plus_new_declaration(_TWO_MODE_CHECK),
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert "example-existing" in result.stderr
+    assert "exactly one of contains/contains_any/sha256" in result.stderr
+
+
+def test_staged_merge_inherited_malformed_check_target_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A staged merge refuses a malformed target inherited from the merge head."""
+    repo, _base = classed_repository
+    _git(repo, "checkout", "-q", "-b", "feature")
+    _commit(
+        repo,
+        "feature declares the existing step",
+        {DECLARATION: _existing_step_declaration(_TWO_MODE_CHECK)},
+    )
+    _git(repo, "checkout", "-q", "-")
+    _commit(repo, "main notes", {"docs/main.md": "main\n"})
+    merge = subprocess.run(
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "--no-commit",
+            "feature",
+        ],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert merge.returncode == 0, merge.stderr
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert "example-existing" in result.stderr
+    assert "exactly one of contains/contains_any/sha256" in result.stderr
+
+
+# ---------------------------------------------------------------------------
 # Structural invariants and exact diagnostics owned by this gate
 # ---------------------------------------------------------------------------
 
