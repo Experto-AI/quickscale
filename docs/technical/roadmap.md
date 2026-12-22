@@ -263,7 +263,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST85 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task + vintage + focused reader/gate fixtures | clean review in queue | — |
-| 2 | QST47 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task + `make check-project-contract-vintage` | clean review in queue | QST64, QST81, QST118 |
+| 2 | QST47 | no: QST64, QST81, QST118 | yes | task + `make check-project-contract-vintage` | clean review in queue | QST64, QST81, QST118 |
 | 3 | QST118 | in progress in `quickscale-wt-track3` (dirty tree) | yes | task + the four named gates and sealed-proof suites | clean review in queue | — |
 | 4 | QST86 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task + vintage + focused reader/gate fixtures | clean review in queue | — |
 
