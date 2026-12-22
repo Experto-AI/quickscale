@@ -66,7 +66,8 @@ references identify source findings, not evidence that their proposed checks hav
 - **Slice size.** About 5 production files / 2 large modules. Decompose work exceeding this boundary before substantive implementation, with separate acceptance, gates and dependency edges for each independently mergeable slice. Each task names its files. Two tasks
   that share a production file run one after the other, even on different tracks. Exception:
   append-only step additions to the declaration's `contract_steps/<release>.yml` files are serialized at merge (rebase on `v91`
-  first), not by dependency edges.
+  first), not by dependency edges. The QST114/QST115 sizing notes carry the narrow form of this exception for their in-place
+  declaration amendments.
 - **Remove a copy, never only add a station.** A fix removes a duplicate or moves the fact to its
   owner. A new gate or parity test must retire or derive an existing copy, or name why generation is
   impossible. Ticket-scoped tooling carries an expiry and is deleted with its ticket.
@@ -194,7 +195,6 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| QST80 | Plan browser analytics and CSP ownership | 2 | — | Required |
 | QST82 | Establish journal-independent installed proof | 1 | — | Required |
 | QST105 | Compact Railway project and deploy entrypoints | 3 | — | Required |
 | QST83 | Establish declaration compatibility and marker identity | 4 | QST82 | Required |
@@ -229,13 +229,15 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST95 | Issue Backups successors | 1 | QST94 | Required |
 | QST96 | Issue Billing and Blog successors | 1 | QST95 | Required |
 | QST100 | Issue remaining Forms successor | 1 | QST96 | Required |
+| QST114 | Deliver analytics reader as managed asset | 1 | QST81, QST98, QST106, QST113 | Required |
+| QST115 | Compose CSP behind package call | 1 | QST114, QST100, QST64, QST81 | Required |
 | QST109 | Bound Blog and Listings publication helpers | 2 | QST64, QST81, QST97, QST96 | Required |
-| QST66 | Prove the browser actually consumes analytics configuration | 1 | QST100, QST80, QST113 | Required |
+| QST66 | Prove the browser actually consumes analytics configuration | 1 | QST100, QST114, QST115, QST113 | Required |
 | QST110 | Compact Blog service owner | 2 | QST109 | Required |
 | QST107 | Compact Apply context owner | 1 | QST106 | Required |
 | QST111 | Bound Orgs publication marker complexity | 2 | QST110, QST94 | Required |
 | QST108 | Compact contract vintage owners | 1 | QST85, QST81, QST107, QST100, QST66 | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST80, QST112, QST113, QST82, QST83, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST66, QST105, QST106, QST107, QST108, QST109, QST110, QST111 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST112, QST113, QST82, QST83, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST105, QST106, QST107, QST108, QST109, QST110, QST111 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -243,22 +245,22 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 A dash means no open prerequisite. Each wave is a feasible set of concurrent deliveries, with no global barrier.
 Run one delivery per track, skip blocked work only after reordering and syncing, and serialize merges.
-Track 1 and Track 3 preserve their active deliveries. Track 2 plans browser evidence while the archived settings checkpoint waits; Track 4 proceeds to QST83; the build-evidence plan is reviewed and its slices are scheduled on Track 3. The reviewed structured-evidence design is linked from the slice tickets. Each separately scheduled planning cycle delivers a reviewed plan, with explicit implementation slices linked from the corresponding ticket before implementation starts.
+Track 1 and Track 3 preserve their active deliveries. Track 2's browser-evidence plan is reviewed, with its slices QST114 and QST115 queued on Track 1, while the archived settings checkpoint waits; Track 4 proceeds to QST83; the build-evidence plan is reviewed and its slices are scheduled on Track 3. The reviewed structured-evidence design is linked from the slice tickets. Each separately scheduled planning cycle delivers a reviewed plan, with explicit implementation slices linked from the corresponding ticket before implementation starts.
 Run shared validation on the merged baseline.
 
 ### Track board
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | QST82 → QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST66 → QST107 → QST108 → QST71 | QST72 |
-| 2 | — | QST80 → QST47 → QST97 → QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 | QST74 |
+| 1 | — | QST82 → QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST114 → QST115 → QST66 → QST107 → QST108 → QST71 | QST72 |
+| 2 | — | QST47 → QST97 → QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 | QST74 |
 | 3 | — | QST105 → QST81 → QST60 → QST112 → QST113 → QST67 → QST106 | QST73 |
 | 4 | — | QST83 → QST84 → QST85 → QST86 → QST87 → QST88 → QST64 → QST19 → QST76 → QST98 → QST99 | QST29 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST82 → QST65 … QST71 ► QST72
-Track 2: — ► QST80 → QST47 … QST111 ► QST74
+Track 2: — ► QST47 → QST97 … QST111 ► QST74
 Track 3: — ► QST105 → QST81 … QST106 ► QST73
 Track 4: — ► QST83 → QST84 … QST99 ► QST29
 Next ready work: none ready
@@ -267,7 +269,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST82 | in progress in `quickscale-wt-track1` (dirty tree) | yes: resume note `61136074ecdb68c250cac9e69cc17427168c0cc3` | task + vintage + focused fixtures + sealed Forms/journal-removal controls | after a clean review of `588a16924dd95d2e5f51b4ec5a3ca533df9e929f..HEAD`, serialized queue | — |
-| 2 | QST80 | in progress in `quickscale-wt-track2` (dirty tree) | yes: resume note `72eff3f05de21d5d840d37ef476c7bb04d92375e` | roadmap controls + reviewed browser plan | after a clean review of `1b8bec9b66bd4087b012793df24dcefd80159c0f..HEAD`, serialized queue | — |
+| 2 | QST47 | no: QST64, QST81 | no: parked checkpoint `archive/QST47-settings`, deferred until QST64 lands (see QST47 body) | task + `make check-module-conventions` + Blog/Billing settings tests | clean review in queue | QST64, QST81 |
 | 3 | QST105 | in progress in `quickscale-wt-track3` (dirty tree) | yes: no open dependency | task + Railway project and deployment command suites + `make quality` | clean review in queue | — |
 | 4 | QST83 | no: QST82 | — | task + vintage + focused reader/gate fixtures | clean review in queue | QST82 |
 
@@ -280,7 +282,6 @@ prerequisite changes before resuming it.
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| QST80 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 2 | — | A |
 | QST82 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 1 | — | B |
 | QST105 | confirmed baseline quality gate | 2-full | 3 | — | C |
 | QST83 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | QST82 | D |
@@ -315,17 +316,19 @@ prerequisite changes before resuming it.
 | QST95 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST94 | W |
 | QST96 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST95 | X |
 | QST100 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST96 | Y |
+| QST114 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST81, QST98, QST106, QST113 | Z |
+| QST115 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST114, QST100, QST64, QST81 | AA |
 | QST109 | confirmed baseline quality gate | 2-full | 2 | QST64, QST81, QST97, QST96 | Y |
-| QST66 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST100, QST80, QST113 | Z |
+| QST66 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST100, QST114, QST115, QST113 | AB |
 | QST110 | confirmed baseline quality gate | 2-full | 2 | QST109 | Z |
-| QST107 | confirmed baseline quality gate | 2-full | 1 | QST106 | AA |
+| QST107 | confirmed baseline quality gate | 2-full | 1 | QST106 | AC |
 | QST111 | confirmed baseline quality gate | 2-full | 2 | QST110, QST94 | AA |
-| QST108 | confirmed baseline quality gate | 2-full | 1 | QST85, QST81, QST107, QST100, QST66 | AB |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST80, QST112, QST113, QST82, QST83, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST66, QST105, QST106, QST107, QST108, QST109, QST110, QST111 | AC |
-| QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AD |
-| QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AD |
-| QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AD |
-| QST29 | arch `upgrade-path-manual-ledger` | 2-full | 4 | QST71 | AD |
+| QST108 | confirmed baseline quality gate | 2-full | 1 | QST85, QST81, QST107, QST100, QST66 | AD |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST112, QST113, QST82, QST83, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST105, QST106, QST107, QST108, QST109, QST110, QST111 | AE |
+| QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
+| QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
+| QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
+| QST29 | arch `upgrade-path-manual-ledger` | 2-full | 4 | QST71 | AF |
 
 Railway submission and project identity converge on deploy,
 while backup retention, DR reporting and public pages use distinct fixtures. Apply, update and
@@ -344,7 +347,7 @@ task dependencies.
 
 - Track 1 owns project identity consumers, adoption writers, installed proof and release closeout.
   Track 3 owns `_state.py` and the apply tests. QST63 proved sealed delivery inside the journaled Forms update finalization, and QST82 supplies the journal-independent proof for Track 4’s evidence slices. The proof lives at a core-owned seam callable by the CLI without a core-to-CLI dependency. Track 1 then issues successors starting with QST65.
-  Track 2’s QST80 plans QST66 from the reviewed structured-evidence design.
+  QST114, QST115 and QST66 follow the reviewed browser-evidence plan from the structured-evidence design.
 - Track 2 owns baseline repairs, the project resolver, public pages and module conventions.
   Track 1 owns `_context.py`.
   The consolidated readers in `_vintage_manifest.py` and `_vintage_module_vintages.py` keep
@@ -421,11 +424,11 @@ policy. The default threat model in Rules applies throughout.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · guard 90
 
 - [ ] **QST66 — Prove the browser actually consumes analytics configuration. Tier 2-full, Track 1.**
-  Before publication. **Scope** Move shared browser reading into a hash-tracked managed asset behind a stable host import. Put CSP policy behind the kit or package call. Supersede mixed 244 and the informational credit with separate delivery and consumer evidence.
-  **Files** `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/src/analytics.ts`, `quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2`, `quickscale_core/src/quickscale_core/generator/generator.py`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`, `quickscale_core/tests/test_generated_csp.py`.
-  **Acceptance** Render a custom shell and both migrated builds. An old build-time reader, missing DOM consumer or absent import stays pending even with correct settings. A working browser reads the configured host with CSP intact. Overrides survive.
-  **Dependencies** QST100, QST80, QST113.
-  **Sizing** Dispatch only independently deliverable slices defined by the reviewed QST80 plan; allocate explicit slice tickets before substantive implementation, revalidating it against the merged prerequisites and serialized after QST113 on the shared `generator.py`; verify compiled output and host integration.
+  Before publication. **Scope** Final activation slice under the [reviewed browser-evidence plan](../planning/browser-evidence-plan.md): QST114 and QST115 deliver the managed reader and the CSP composer (QST115 issuing successors A/C/D); this ticket adds the stale-pair trigger, issues successor B2 and proves browser consumption.
+  **Files** `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/src/analytics.ts`, `quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2`, `quickscale_core/src/quickscale_core/generator/generator.py`, `quickscale_cli/src/quickscale_cli/commands/_context.py`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`, `quickscale_core/tests/test_generated_csp.py`, `quickscale_ui/tests/test_generated_csp_browser.py`, `quickscale_cli/tests/test_contract_adoption_acceptance_probe.py`, `quickscale_cli/tests/commands/test_post_release_migrated_shapes_update.py`, `CHANGELOG.md`.
+  **Acceptance** Render a custom shell and both migrated builds. An old build-time reader, missing DOM consumer or absent import stays pending even with correct settings. A working browser reads the configured host with CSP intact. Overrides survive. A deleted overrides file stays pending on B2 (which carries the overrides-export witness unchanged) even with pristine managed files. A recorded pair later lost or stale regenerates on plain no-delta `apply` through the stale-pair trigger added here. Script-tag and Vite-entry presence stay witnessed by the preserved `sa390`/order-126 readings; a stale built bundle alone is proved by the browser lane, not the ledger.
+  **Dependencies** QST100, QST114, QST115, QST113.
+  **Sizing** Final slice only: stale-pair trigger and B2 successor-declaration step, then browser-proof step, each green before the next, revalidating the plan against the merged QST64/QST81 interfaces first and serialized after build QST113 on the shared `generator.py`; split the proof lane as its own ticket before substantive implementation if discovery exceeds the slice-size boundary.
   **Gate** Task + vintage + generated-project lane and browser CSP tests.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · guard 94, 90
 
@@ -495,6 +498,24 @@ policy. The default threat model in Rules applies throughout.
   **Sizing** One module and one successor.
   **Gate** Task + vintage + migrated update and rollback probes.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · guard 90
+
+- [ ] **QST114 — Deliver analytics reader as managed asset. Tier 2-full, Track 1.**
+  Before publication. **Scope** Deliver the managed reader mechanism in the [reviewed browser-evidence plan](../planning/browser-evidence-plan.md): emit the shipped implementation from its theme template source and manage its declaration pair, ship `frontend/src/analytics.ts` as the managed shim host import with the user-owned overrides file as the custom options surface, register the pair and the shim for managed tracking and regeneration and their destinations as managed in the vintage classifier, issue the manual successor for order 246 plus its managed-class companion in the same change, and reconcile orders 203/206/244 adoption prose plus the migration procedure's analytics sequence to the plan's one hand-create-first order by prose-only amendments with predicates byte-identical. Refused shim or declaration bytes stay untouched and unrecorded — capture records pair/shim paths only at candidate-shipped byte equality and otherwise excludes and pops at the funnel and apply's duplicate capture, resume-safe across an interrupted staged apply — until adoption.
+  **Files** `quickscale_core/src/quickscale_core/project_state_hashes.py`, `scripts/_vintage_classes.py`, `quickscale_cli/src/quickscale_cli/utils/module_wiring_manager.py`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`, `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/src/analytics.ts`, `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/src/quickscaleAnalytics.ts.j2`, `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/src/analyticsOverrides.ts`, `quickscale_cli/src/quickscale_cli/commands/_state.py`, `quickscale_core/src/quickscale_core/apply/steps/wiring.py`, `quickscale_cli/src/quickscale_cli/commands/_context.py`, `quickscale_cli/src/quickscale_cli/commands/_module_update_io.py`, `quickscale_cli/src/quickscale_cli/commands/_remove_plan.py`, `quickscale_cli/src/quickscale_cli/commands/_steps_stages.py`, `quickscale_cli/src/quickscale_cli/commands/_steps.py`, `quickscale_core/tests/test_react_theme_integration.py`, `quickscale_cli/tests/test_apply_command_extended.py`, `quickscale_devtools/src/quickscale_devtools/website_migration/constants.py`, `quickscale_core/tests/fixtures/emission_manifests.json`, `docs/technical/generated_file_ownership.md`, `docs/technical/project_migration_procedure.md`, `docs/technical/user_manual.md`, `docs/technical/generated_project_structure.md`.
+  **Acceptance** Fresh generation records both managed hashes and apply/update regenerates shipped bytes, reporting a local edit as drift; first cutover replaces the declaration and shim only from known shipped bytes and refuses unknown bytes untouched and unrecorded (no managed hash entry, no drift baseline, pair recorded in the same run, registry parity green), with existing projects hand-creating the overrides file from the shipped template carrying the shipped export the manual successor's `contains` witness checks (custom option values pass; missing file or missing export refuses at admission) and hand-adopting the shipped shim before the first recording run, as part of the complete applicable pre-run commit (every order 203/206/240/244/250 non-deferable edit in the same clean tree including `.railway/railway.py` created when absent and one accepted order-240 Dockerfile copy alternative while order 240 is active — conforming build regions before admission once build successors are active in the candidate — pin proof current); the positive control replaces the shipped v0.90 declaration form, builds the generated project and proves a custom overrides option survives, alongside the distinct unknown-shim refusal control; the existing Apply regressions that prepend custom bytes to `analytics.ts` move that customization to the overrides file and keep asserting successful regeneration around it; a module-free v0.90 legacy project carrying the complete pre-run commit regenerates the pair on plain no-delta `apply` through pending-mechanical B1 routing exit 0 with the manual successor recorded (no bypass flags), and the refusal variants assert per command, per path and per route (shim-only: `apply` post-write refusal exit nonzero — staged route cursor rolled back to wiring with pair hashes only persisted, adoption-only route (no staged cursor) persisting the companion — `update` exit 0 with manual successor outstanding; declaration-only: both exit 0 with manual/companion recorded and declaration unrecorded until its hand-adoption rerun records its hash — module-free no-delta `apply` reaching capture through the unrecorded-managed refresh trigger added here, literal control asserting hash persists and credits unchanged), each shim variant followed by an adoption rerun recording the shim hash and manual token; removing analytics leaves the inert pair tracked and the build green; the hardcoded Vite entry and bundle output name are unchanged with the build control proving the bundle is emitted; the manual successor and managed companion together pass the staged vintage gate over every emitted destination in the same change, orders 203/206/244 predicates stay byte-identical while their prose sequences this cutover, and a no-preseed window fixture executes the plan sequence literally (complete pre-run commit → recording run exit 0 records companion, order 244 and manual successor → rebuild; refusal variant per command → adopt shim → rerun records), plus interrupted staged-`apply` fixtures (interrupt after wiring, retry with wiring skipped and refused shim still byte-identical and unrecorded, post-write refusal rolls cursor back to wiring, adoption rerun re-runs wiring and capture asserting both shim hash and manual successor token persisted; and interrupt after capture with adoption before retry, where the resume-time currency check re-runs capture before recording).
+  **Dependencies** QST81, QST98, QST106, QST113.
+  **Sizing** Authorized exception to the slice-size boundary (user decision 2026-12-21): writer, capture and resume plumbing are one refusal invariant that cannot merge independently without baselining refused bytes; shared-production-file serialization is enforced by the QST81, QST98 and QST106 dependencies (`_state.py` and `_vintage_classes.py` ordering, not merge-only coordination) plus the QST113 dependency serializing the shared declaration and guidance files after the build slices, and the classifier addition is a literal destination-set entry. The stale-pair refresh trigger is allocated to QST66, not deferred to discovery. In-place declaration amendments against other declaration tickets serialize at merge (rebase), as append-only additions already do; no ordering edges are added for them (user triage 2026-12-21).
+  **Gate** Task + vintage + generated-project lane + managed-file/drift, emission-fixture and legacy-declaration positive/refusal controls.
+  why → arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · guard 94, 90
+
+- [ ] **QST115 — Compose CSP behind package call. Tier 2-full, Track 1.**
+  Before publication. **Scope** Compose CSP behind a package call in the [reviewed browser-evidence plan](../planning/browser-evidence-plan.md): add the facade composer, replace the raw settings sequence with one call while retaining the media and kit call lines, issue the activated-kind successors for order 244 and for the two legacy witnesses the composer form cannot preserve, retire the hand-reconstructed policy test helpers, and own the prose-only guidance transition (orders 203/206 and `project_migration_procedure.md`) from QST114's raw-sequence window instructions to the composer order, remaining predicates byte-identical.
+  **Files** `quickscale_core/src/quickscale_core/runtime/_csp.py`, `quickscale_core/src/quickscale_core/runtime/settings.py`, `quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`, `quickscale_core/tests/test_runtime_settings_facade.py`, `quickscale_core/tests/test_generated_csp.py`, `quickscale_ui/tests/test_generated_csp_browser.py`, `quickscale_core/tests/fixtures/emission_manifests.json`, `docs/technical/design_system.md`, `docs/technical/project_migration_procedure.md`.
+  **Acceptance** Booted headers are directive-identical across US/EU/self-hosted/disabled/blank-host/no-analytics shapes; the kit hash remains the only inline-script allowance and the `CSP_POLICY` report-only downgrade is preserved; blank origins never raise at import; contributed origins survive; no test hand-copies the assembly; the composer form passes successor A and the `sa377c`/`sa496` successors and the preserved `sa379c`/`sa392b`/`sa415`/`sa390` witnesses on the supported migrated shape with historical credits unchanged and staged/range plus reader acceptance; a migrated-shape intermediate control completes plain `update` adopting the composer by hand edits first, without falsely crediting order 244; v0.90 first-cutover fixtures with no pre-seeded pair prove both bundle cases (absent Docker bundle completing plain apply/update; stale bundle completing the same recording run followed by a local rebuild before deploy, freshness asserted by build/browser control not a step target), with the complete applicable pre-run commit present before admission (hand-created overrides carrying the shipped export, hand-adopted shim, composer/shell edits replacing — never conflated with — the raw order-244 sequence, every applicable order 203/206/240/250 edit, pin proof current), no bypass flags, canonical run exit 0 following the transitioned published guidance literally, and the refusal variants asserted per command, per path and per route (shim-only `apply` post-write refusal — adoption-only companion persisted, staged pair hashes only with staged cursor rollback — / `update` outstanding; declaration-only exit 0 both commands with declaration unrecorded until its adoption rerun through QST114's unrecorded-managed refresh trigger) until the adoption reruns; the exact-manifest gate is green.
+  **Dependencies** QST114, QST100, QST64, QST81.
+  **Sizing** One composer mechanism slice behind the existing facade; split before implementation if discovery exceeds the slice-size boundary.
+  **Gate** Task + vintage + generated-project lane incl. the non-skipped `-m browser` CSP run + booted header controls, facade unit table, exact-manifest, intermediate-upgrade and first-cutover controls.
+  why → arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · guard 94, 90
 
 - [ ] **QST107 — Compact Apply context owner. Tier 2-full, Track 1.**
   Before publication. **Scope** Compact context and preserve facade exports; verify adoption and apply intent outcomes.
@@ -568,17 +589,7 @@ policy. The default threat model in Rules applies throughout.
   **Gate** Task + `make check-module-conventions` and affected module settings integration tests.
   why → coherence `settings-reader-coercion-defaults` · guard 52
 
-- [ ] **QST80 — Plan browser analytics and CSP ownership. Tier 2-full, Track 2.**
-  Before publication. **Scope** First planning cycle of QST66. Inspect the managed browser asset, host import, CSP policy and both migrated build shapes against the structured evidence design. Write the reviewed plan in `docs/planning/browser-evidence-plan.md` and link it from QST66.
-  **Files** `docs/planning/browser-evidence-plan.md`.
-  **Acceptance** Reviewed plan defines separately mergeable implementation slices with explicit dependencies, bounded ownership, acceptance and gates; allocate and schedule each implementation ticket before retiring this planning ticket. The plan names ownership, affected files, tests, stop conditions and the stale or absent consumer controls. Record assumptions about the pending installed proof and successor changes for revalidation after they merge.
-  **Dependencies** Independent.
-  **Sizing** One read-only design cycle with roadmap closeout.
-  **Gate** Roadmap controls + review of the Plan block.
-  **Progress** Checkpoint `72eff3f05de21d5d840d37ef476c7bb04d92375e` on `wt-track2`, not merged, green: browser-evidence plan finished there (reachable hand-create-first admission order with complete pre-run commit orders 203/206/240/244/250, per-route refusal outcomes, resume-safe refused capture, literal fixtures in slices); allocation drafted in salvage snapshot `refs/salvage/QST80-20261221T2023` as QST114/QST115 with QST66 re-scoped final (roadmap edits for the allocation stay in that snapshot until resumption). Three Adaptive cycles without a clean round; the 2026-12-21 triage-authorized cycle (six rounds) closed every finding except the closure criterion below, since triaged 2026-12-21 (see Closure criteria). User decision 2026-12-21 (in-session): QST114 sizing exception authorized with QST81/QST98/QST106/QST113 ordering dependencies.
-  **Closure criteria** None open. User triage (2026-12-21): the declaration-ordering criterion is dropped as an accepted limit — in-place `0.91.0.yml` amendments by QST114/QST115 against other declaration tickets serialize at merge (rebase), as append-only additions already do, with no added schedule ordering edges. Allocate QST114/QST115 and retire this ticket per the done form on resumption; nothing else remains open from review.
-  **Resume** Read `git log -1 72eff3f05de21d5d840d37ef476c7bb04d92375e` first. The next delivery reviews `1b8bec9b66bd4087b012793df24dcefd80159c0f..HEAD` as one delta, checkpoint included.
-  why → arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · guard 94, 90
+- [x] **QST80 — Plan browser analytics and CSP ownership. Tier 2-full, Track 2.**
 
 - [ ] **QST97 — Replace Blog routable-slug witness. Tier 2-full, Track 2.**
   Before publication. **Scope** Issue an explicit successor for `blog-routable-slugs`; preserve original declaration and separate any host override action.
