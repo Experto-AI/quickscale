@@ -1134,13 +1134,14 @@ def test_database_link_rechecks_before_each_retry(monkeypatch) -> None:
 def test_poetry_repair_verifies_after_confirmation(monkeypatch) -> None:
     """A loss after the repair confirmation stops the Poetry dispatch itself."""
     from quickscale_cli.commands import _deploy_steps
+    from quickscale_cli.utils import _railway_poetry
 
     fix = Mock()
-    monkeypatch.setattr(_deploy_steps._railway_project, "fix_poetry_lock", fix)
+    monkeypatch.setattr(_railway_poetry, "fix_poetry_lock", fix)
     monkeypatch.setattr(
-        _deploy_steps._railway_project,
+        _railway_poetry,
         "check_poetry_lock_consistency",
-        lambda: (False, "outdated"),
+        lambda *_args, **_kwargs: (False, "outdated"),
     )
     monkeypatch.setattr(_deploy_steps._interaction, "confirm", lambda *a, **k: True)
 
@@ -1256,6 +1257,7 @@ def test_postgres_verifies_after_progress_output(monkeypatch) -> None:
 def test_poetry_verifies_after_progress_output(monkeypatch, tmp_path) -> None:
     """Poetry repair verifies after its progress message, before the repair."""
     from quickscale_cli.commands import _deploy_steps
+    from quickscale_cli.utils import _railway_poetry
 
     project = tmp_path / "myapp"
     project.mkdir()
@@ -1272,12 +1274,12 @@ def test_poetry_verifies_after_progress_output(monkeypatch, tmp_path) -> None:
 
     monkeypatch.setattr(_deploy_steps.click, "echo", _echo)
     monkeypatch.setattr(
-        _deploy_steps._railway_project,
+        _railway_poetry,
         "check_poetry_lock_consistency",
-        lambda: (False, "outdated"),
+        lambda *_args, **_kwargs: (False, "outdated"),
     )
     monkeypatch.setattr(_deploy_steps._interaction, "confirm", lambda *a, **k: True)
-    monkeypatch.setattr(_deploy_steps._railway_project, "fix_poetry_lock", _fix)
+    monkeypatch.setattr(_railway_poetry, "fix_poetry_lock", _fix)
 
     with patch.object(Path, "cwd", return_value=project):
         _deploy_steps._check_poetry_lock_step(
@@ -1398,7 +1400,7 @@ def test_poetry_lock_check_fails_closed_on_timeout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A timed-out Poetry check refuses instead of reporting success."""
-    from quickscale_cli.utils import _railway_project
+    from quickscale_cli.utils import _railway_poetry, _railway_project
 
     (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
     (tmp_path / "poetry.lock").write_text("", encoding="utf-8")
@@ -1409,7 +1411,7 @@ def test_poetry_lock_check_fails_closed_on_timeout(
 
     monkeypatch.setattr(_railway_project.subprocess, "run", _timeout)
 
-    consistent, message = _railway_project.check_poetry_lock_consistency()
+    consistent, message = _railway_poetry.check_poetry_lock_consistency()
 
     assert consistent is False
     assert "timed out" in message
@@ -1419,7 +1421,7 @@ def test_poetry_lock_check_consumes_admitted_bytes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The Poetry consumer checks a private copy of the admitted bytes."""
-    from quickscale_cli.utils import _railway_project
+    from quickscale_cli.utils import _railway_poetry, _railway_project
 
     monkeypatch.chdir(tmp_path)
     seen: dict[str, bytes] = {}
@@ -1432,7 +1434,7 @@ def test_poetry_lock_check_consumes_admitted_bytes(
 
     monkeypatch.setattr(_railway_project.subprocess, "run", _run)
 
-    consistent, _ = _railway_project.check_poetry_lock_consistency(
+    consistent, _ = _railway_poetry.check_poetry_lock_consistency(
         b"admitted-pyproject", b"admitted-lock", admitted=True
     )
 
@@ -1449,7 +1451,7 @@ def test_poetry_lock_check_restores_the_declared_readme(
     """The private Poetry copy carries the metadata file Poetry validates."""
     import shutil
 
-    from quickscale_cli.utils import _railway_project
+    from quickscale_cli.utils import _railway_poetry
     from quickscale_core.utils.poetry_env import build_isolated_poetry_env
 
     if shutil.which("poetry") is None:
@@ -1486,7 +1488,7 @@ def test_poetry_lock_check_restores_the_declared_readme(
     (project / "README.md").unlink()
     (project / "DETAILS.md").unlink()
 
-    consistent, message = _railway_project.check_poetry_lock_consistency(
+    consistent, message = _railway_poetry.check_poetry_lock_consistency(
         pyproject_bytes,
         lock_bytes,
         admitted=True,
@@ -1498,7 +1500,7 @@ def test_poetry_lock_check_restores_the_declared_readme(
 
     assert consistent is True, message
 
-    missing, _ = _railway_project.check_poetry_lock_consistency(
+    missing, _ = _railway_poetry.check_poetry_lock_consistency(
         pyproject_bytes,
         lock_bytes,
         admitted=True,
@@ -1510,7 +1512,7 @@ def test_poetry_lock_check_restores_the_declared_readme(
 
 def test_poetry_metadata_paths_cover_both_tables() -> None:
     """Both the Poetry and PEP 621 metadata tables are admitted."""
-    from quickscale_cli.utils import _railway_project
+    from quickscale_cli.utils import _railway_poetry
 
     pyproject = (
         b"[project]\n"
@@ -1521,7 +1523,7 @@ def test_poetry_metadata_paths_cover_both_tables() -> None:
         b"license = {file = 'LICENSE'}\n"
     )
 
-    assert set(_railway_project._poetry_metadata_paths(pyproject)) == {
+    assert set(_railway_poetry._poetry_metadata_paths(pyproject)) == {
         "README.md",
         "LICENSE",
     }
@@ -1532,9 +1534,10 @@ def test_poetry_lock_step_does_not_offer_a_repair_when_unverified(
 ) -> None:
     """An incomplete lock check does not ask to regenerate the lock."""
     from quickscale_cli.commands import _deploy_steps
+    from quickscale_cli.utils import _railway_poetry
 
     monkeypatch.setattr(
-        _deploy_steps._railway_project,
+        _railway_poetry,
         "check_poetry_lock_consistency",
         lambda *_args, **_kwargs: (False, "check timed out; re-run when idle"),
     )
@@ -1589,7 +1592,7 @@ def test_poetry_lock_check_reports_a_non_verdict_exit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A signal-terminated check is unverified, not lock drift."""
-    from quickscale_cli.utils import _railway_project
+    from quickscale_cli.utils import _railway_poetry, _railway_project
 
     (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
     (tmp_path / "poetry.lock").write_text("", encoding="utf-8")
@@ -1600,7 +1603,7 @@ def test_poetry_lock_check_reports_a_non_verdict_exit(
         lambda *_args, **_kwargs: SimpleNamespace(returncode=-15, stdout="", stderr=""),
     )
 
-    consistent, message = _railway_project.check_poetry_lock_consistency()
+    consistent, message = _railway_poetry.check_poetry_lock_consistency()
 
     assert consistent is False
     assert "did not complete" in message
@@ -1610,7 +1613,7 @@ def test_poetry_lock_check_admitted_parse_failure_is_unverified(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An admitted check that fails to parse the lock is unverified."""
-    from quickscale_cli.utils import _railway_project
+    from quickscale_cli.utils import _railway_poetry, _railway_project
 
     monkeypatch.setattr(
         _railway_project.subprocess,
@@ -1622,7 +1625,7 @@ def test_poetry_lock_check_admitted_parse_failure_is_unverified(
         ),
     )
 
-    consistent, message = _railway_project.check_poetry_lock_consistency(
+    consistent, message = _railway_poetry.check_poetry_lock_consistency(
         b"probe", b"probe", admitted=True
     )
 

@@ -146,15 +146,15 @@ class TestVerifyDependenciesStep:
 class TestCheckPoetryLockStep:
     """Tests for _check_poetry_lock_step"""
 
-    @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+    @patch("quickscale_cli.utils._railway_poetry.check_poetry_lock_consistency")
     def test_consistent(self, mock_check):
         """Test consistent lock file"""
         mock_check.return_value = (True, "consistent")
         _check_poetry_lock_step()
 
-    @patch("quickscale_cli.utils._railway_project.fix_poetry_lock")
+    @patch("quickscale_cli.utils._railway_poetry.fix_poetry_lock")
     @patch("click.confirm")
-    @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+    @patch("quickscale_cli.utils._railway_poetry.check_poetry_lock_consistency")
     def test_inconsistent_fix_success(
         self, mock_check, mock_confirm, mock_fix, tmp_path
     ):
@@ -173,9 +173,9 @@ class TestCheckPoetryLockStep:
             repaired = _check_poetry_lock_step()
         assert repaired == b"fixed"
 
-    @patch("quickscale_cli.utils._railway_project.fix_poetry_lock")
+    @patch("quickscale_cli.utils._railway_poetry.fix_poetry_lock")
     @patch("click.confirm")
-    @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+    @patch("quickscale_cli.utils._railway_poetry.check_poetry_lock_consistency")
     def test_inconsistent_fix_fails(self, mock_check, mock_confirm, mock_fix):
         """Test inconsistent lock, fix fails, user continues"""
         mock_check.return_value = (False, "outdated")
@@ -184,7 +184,7 @@ class TestCheckPoetryLockStep:
         _check_poetry_lock_step()
 
     @patch("click.confirm")
-    @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+    @patch("quickscale_cli.utils._railway_poetry.check_poetry_lock_consistency")
     def test_inconsistent_user_declines_fix(self, mock_check, mock_confirm):
         """Test inconsistent lock, user declines fix, continues"""
         mock_check.return_value = (False, "outdated")
@@ -192,16 +192,16 @@ class TestCheckPoetryLockStep:
         _check_poetry_lock_step()
 
     @patch("click.confirm")
-    @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+    @patch("quickscale_cli.utils._railway_poetry.check_poetry_lock_consistency")
     def test_lock_not_found(self, mock_check, mock_confirm):
         """Test when lock file not found"""
         mock_check.return_value = (False, "lock not found")
         mock_confirm.return_value = True  # continue anyway
         _check_poetry_lock_step()
 
-    @patch("quickscale_cli.utils._railway_project.fix_poetry_lock")
+    @patch("quickscale_cli.utils._railway_poetry.fix_poetry_lock")
     @patch("click.confirm")
-    @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+    @patch("quickscale_cli.utils._railway_poetry.check_poetry_lock_consistency")
     def test_fix_failure_user_aborts(self, mock_check, mock_confirm, mock_fix, capsys):
         """A failed lock refresh followed by a decline is terminal."""
         mock_check.return_value = (False, "outdated")
@@ -212,7 +212,7 @@ class TestCheckPoetryLockStep:
         assert "Deployment cancelled" in capsys.readouterr().out
 
     @patch("click.confirm")
-    @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+    @patch("quickscale_cli.utils._railway_poetry.check_poetry_lock_consistency")
     def test_declined_fix_then_abort(self, mock_check, mock_confirm, capsys):
         """Declining the fix and then continuing without it is terminal."""
         mock_check.return_value = (False, "outdated")
@@ -222,7 +222,7 @@ class TestCheckPoetryLockStep:
         assert "Deployment cancelled" in capsys.readouterr().out
 
     @patch("click.confirm")
-    @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+    @patch("quickscale_cli.utils._railway_poetry.check_poetry_lock_consistency")
     def test_missing_lock_user_aborts(self, mock_check, mock_confirm, capsys):
         """Declining after a missing lock file is terminal."""
         mock_check.return_value = (False, "lock not found")

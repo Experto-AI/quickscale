@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 from quickscale_cli.commands._deploy_steps import _check_poetry_lock_step
-from quickscale_cli.utils import _dependency_write, _railway_project
+from quickscale_cli.utils import _dependency_write, _railway_poetry
 from quickscale_cli.utils._dependency_sync_ops import lockstep_wheels_available
 from quickscale_core.utils.poetry_env import build_isolated_poetry_env
 
@@ -51,12 +51,12 @@ def test_accepted_poetry_lock_is_not_rewritten(
     lock = lock_path.read_bytes() + b"\n# retain project-owned lock formatting\n"
     lock_path.write_bytes(lock)
     monkeypatch.chdir(tmp_path)
-    consistent, message = _railway_project.check_poetry_lock_consistency(
+    consistent, message = _railway_poetry.check_poetry_lock_consistency(
         pyproject, lock, admitted=True
     )
     assert consistent, message
     repair = Mock(side_effect=AssertionError("An accepted lock must not be repaired"))
-    monkeypatch.setattr(_railway_project, "fix_poetry_lock", repair)
+    monkeypatch.setattr(_railway_poetry, "fix_poetry_lock", repair)
 
     repaired = _check_poetry_lock_step(
         pyproject_bytes=pyproject, lock_bytes=lock, admitted=True

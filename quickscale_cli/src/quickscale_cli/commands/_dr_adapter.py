@@ -17,6 +17,7 @@ import click
 from quickscale_cli.commands._dr_context import DisasterRecoveryContext
 
 import quickscale_cli.utils.project_manager as _project_manager
+import quickscale_core.dr_engine._primitives as _primitives
 from quickscale_core.dr_engine._safe_failures import SAFE_DR_ERROR_MARKER
 
 _DOCKER_TRANSPORT_PATTERN = re.compile(
@@ -259,6 +260,14 @@ def _unframed_adapter_failure(function_name: str, message: str) -> click.ClickEx
     if function_name == "execute_database_restore":
         return _UnconfirmedAdapterOutcome(message)
     return click.ClickException(message)
+
+
+# Sidecar payloads a plan/execute snapshot fetch requests, in order.
+_SNAPSHOT_SIDECAR_PAYLOADS = (
+    _primitives._ENV_VAR_MANIFEST_FILENAME,
+    _primitives._PROMOTION_VERIFICATION_FILENAME,
+    _primitives._RELEASE_METADATA_FILENAME,
+)
 
 
 def _fetch_snapshot_report(
