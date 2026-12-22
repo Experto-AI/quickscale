@@ -164,13 +164,13 @@ def _validate_structured_evidence_boundary(
     by_id = {step.id: step for step in steps}
     grandfathered = set(grandfathered_ids)
     for step_id in grandfathered_ids:
-        step = by_id.get(step_id)
-        if step is None:
+        assembled = by_id.get(step_id)
+        if assembled is None:
             raise ManifestError(
                 f"'structured_evidence_grandfathered_ids' names unknown "
                 f"step {step_id!r}"
             )
-        if step.structured_evidence:
+        if assembled.structured_evidence:
             raise ManifestError(
                 f"'structured_evidence_grandfathered_ids' names marked step {step_id!r}"
             )
