@@ -4,6 +4,8 @@
 import sys
 import quickscale_cli.commands._types as _types
 import quickscale_cli.commands._finalize as _finalize
+from quickscale_cli.utils._railway_api import RailwayLink
+from quickscale_cli.utils._railway_cli import RailwayLinkState
 from pathlib import Path
 import subprocess
 import tomllib
@@ -131,6 +133,29 @@ from quickscale_core.schema.state_schema import (
 from quickscale_core.config import ConfigError
 from quickscale_core.generator import ProjectGenerator
 from quickscale_core.manifest.loader import ManifestError
+
+
+_PROVED_RAILWAY_TARGET = RailwayLink(
+    project_id="project-1",
+    environment_id="production",
+    environment_name="production",
+    environment_is_fork=False,
+    service_id="service-1",
+    service_name="myapp",
+)
+
+
+@pytest.fixture(autouse=True)
+def _unlinked_railway_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Simulate a confirmed-unlinked provider; Railway tests override it.
+
+    Non-Railway pipeline controls must not depend on the operator's installed
+    Railway CLI or connectivity (contributor rule 6.2).
+    """
+    monkeypatch.setattr(
+        "quickscale_cli.utils._railway_cli.get_railway_link_state",
+        lambda *args, **kwargs: RailwayLinkState.UNLINKED,
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -6000,12 +6025,16 @@ class TestExecuteApplySteps:
         railway_json = ctx.output_path / "railway.json"
         assert not railway_json.exists()
 
-        _execute_apply_steps(
-            ctx,
-            force=False,
-            no_docker=False,
-            no_modules=False,
-        )
+        with patch(
+            "quickscale_cli.utils._railway_cli.get_railway_link_state",
+            return_value=RailwayLinkState.UNLINKED,
+        ):
+            _execute_apply_steps(
+                ctx,
+                force=False,
+                no_docker=False,
+                no_modules=False,
+            )
 
         mock_save_state.assert_called_once()
         mock_display_next_steps.assert_called_once()
@@ -6040,7 +6069,7 @@ class TestExecuteApplySteps:
         mock_display_next_steps,
         tmp_path,
     ):
-        """Railway deploy must trigger when .railway directory exists at output_path."""
+        """Railway deploy triggers when the provider reports output_path linked."""
         mock_embed_modules_step.return_value = EmbedModulesResult(
             success=True,
             embedded_modules=[],
@@ -6055,7 +6084,7 @@ class TestExecuteApplySteps:
         mock_run_post.return_value = True
         mock_save_state.return_value = True
 
-        # Create .railway directory so deploy gate triggers
+        # A marker may be present beside the simulated live link; the provider state decides.
         (tmp_path / ".railway").mkdir(parents=True, exist_ok=True)
 
         ctx = Mock()
@@ -6072,9 +6101,19 @@ class TestExecuteApplySteps:
         ctx.qs_config.docker.start = False
         ctx.qs_config.docker.build = True
 
-        with patch(
-            "quickscale_cli.utils._railway_cli.deploy_railway_service",
-        ) as mock_deploy:
+        with (
+            patch(
+                "quickscale_cli.utils._railway_cli.get_railway_link_state",
+                return_value=RailwayLinkState.LINKED,
+            ),
+            patch(
+                "quickscale_cli.utils._railway_api.prove_railway_deploy_target",
+                return_value=_PROVED_RAILWAY_TARGET,
+            ),
+            patch(
+                "quickscale_cli.utils._railway_cli.deploy_railway_service",
+            ) as mock_deploy,
+        ):
             mock_deploy.return_value = Mock(
                 returncode=0, stderr="", stdout="Deploy started"
             )
@@ -6089,6 +6128,9 @@ class TestExecuteApplySteps:
         mock_deploy.assert_called_once_with(
             project_path=tmp_path,
             service_name="myapp",
+            project_id="project-1",
+            environment_id="production",
+            service_id="service-1",
         )
         mock_save_state.assert_called_once()
         mock_display_next_steps.assert_called_once()
@@ -6137,7 +6179,7 @@ class TestExecuteApplySteps:
         mock_sync_module_dependencies.return_value = True
         mock_run_post.return_value = True
 
-        # Create .railway directory so deploy gate triggers
+        # A marker may be present beside the simulated live link; the provider state decides.
         (tmp_path / ".railway").mkdir(parents=True, exist_ok=True)
 
         ctx = Mock()
@@ -6155,6 +6197,14 @@ class TestExecuteApplySteps:
         ctx.qs_config.docker.build = True
 
         with (
+            patch(
+                "quickscale_cli.utils._railway_cli.get_railway_link_state",
+                return_value=RailwayLinkState.LINKED,
+            ),
+            patch(
+                "quickscale_cli.utils._railway_api.prove_railway_deploy_target",
+                return_value=_PROVED_RAILWAY_TARGET,
+            ),
             patch(
                 "quickscale_cli.utils._railway_cli.deploy_railway_service",
             ) as mock_deploy,
@@ -6178,6 +6228,9 @@ class TestExecuteApplySteps:
         mock_deploy.assert_called_once_with(
             project_path=tmp_path,
             service_name="myapp",
+            project_id="project-1",
+            environment_id="production",
+            service_id="service-1",
         )
         mock_save_recovery.assert_called_once()
         mock_save_state.assert_not_called()
@@ -6227,7 +6280,7 @@ class TestExecuteApplySteps:
         mock_sync_module_dependencies.return_value = True
         mock_run_post.return_value = True
 
-        # Create .railway directory so deploy gate triggers
+        # A marker may be present beside the simulated live link; the provider state decides.
         (tmp_path / ".railway").mkdir(parents=True, exist_ok=True)
 
         ctx = Mock()
@@ -6245,6 +6298,14 @@ class TestExecuteApplySteps:
         ctx.qs_config.docker.build = True
 
         with (
+            patch(
+                "quickscale_cli.utils._railway_cli.get_railway_link_state",
+                return_value=RailwayLinkState.LINKED,
+            ),
+            patch(
+                "quickscale_cli.utils._railway_api.prove_railway_deploy_target",
+                return_value=_PROVED_RAILWAY_TARGET,
+            ),
             patch(
                 "quickscale_cli.utils._railway_cli.deploy_railway_service",
                 side_effect=FileNotFoundError("Railway CLI not found"),
@@ -6265,6 +6326,9 @@ class TestExecuteApplySteps:
         mock_deploy.assert_called_once_with(
             project_path=tmp_path,
             service_name="myapp",
+            project_id="project-1",
+            environment_id="production",
+            service_id="service-1",
         )
         mock_save_recovery.assert_called_once()
         mock_save_state.assert_not_called()
@@ -6319,7 +6383,7 @@ class TestExecuteApplySteps:
         mock_run_post.return_value = True
         mock_save_state.return_value = True
 
-        # Create .railway directory so deploy gate triggers
+        # A marker may be present beside the simulated live link; the provider state decides.
         (tmp_path / ".railway").mkdir(parents=True, exist_ok=True)
 
         ctx = Mock()
@@ -6336,9 +6400,19 @@ class TestExecuteApplySteps:
         ctx.qs_config.docker.start = True  # Docker-first project
         ctx.qs_config.docker.build = True
 
-        with patch(
-            "quickscale_cli.utils._railway_cli.deploy_railway_service",
-        ) as mock_deploy:
+        with (
+            patch(
+                "quickscale_cli.utils._railway_cli.get_railway_link_state",
+                return_value=RailwayLinkState.LINKED,
+            ),
+            patch(
+                "quickscale_cli.utils._railway_api.prove_railway_deploy_target",
+                return_value=_PROVED_RAILWAY_TARGET,
+            ),
+            patch(
+                "quickscale_cli.utils._railway_cli.deploy_railway_service",
+            ) as mock_deploy,
+        ):
             mock_deploy.return_value = Mock(
                 returncode=0, stderr="", stdout="Deploy started"
             )
@@ -6353,6 +6427,9 @@ class TestExecuteApplySteps:
         mock_deploy.assert_called_once_with(
             project_path=tmp_path,
             service_name="myapp",
+            project_id="project-1",
+            environment_id="production",
+            service_id="service-1",
         )
         mock_save_state.assert_called_once()
         mock_display_next_steps.assert_called_once()

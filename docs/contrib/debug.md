@@ -49,6 +49,14 @@ or CI stage writes. Scoped and partial runs both print a warning that they are
 not a substitute for the full tier command — see
 [Scoping and Rerun Variables](../technical/validation_policy.md#scoping-and-rerun-variables).
 
+A test that fails in the gate but passes alone is not flaky until it also passes
+with the gate's own selection. When the gate log has a `Check: make check …`
+line, rerun the test with the `SECTIONS` and `MODULE` values it prints:
+
+```bash
+SECTIONS='modules' MODULE=blog poetry run pytest scripts/test_<area>.py --tb=short -o addopts= --no-cov
+```
+
 See [testing.md](testing.md) for the full repo-specific testing map.
 
 ## AI-Assisted Failure Analysis

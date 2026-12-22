@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import quickscale_cli.utils._railway_cli as _railway_cli
@@ -87,10 +88,17 @@ class RailwayLink:
     service_name: str
 
 
-def _json_command(args: list[str], operation: str) -> Any:
+def _json_command(
+    args: list[str], operation: str, project_path: Path | None = None
+) -> Any:
     """Run one Railway JSON command and return its parsed payload."""
     try:
-        result = _railway_cli.run_railway_command(args, timeout=30)
+        if project_path is None:
+            result = _railway_cli.run_railway_command(args, timeout=30)
+        else:
+            result = _railway_cli.run_railway_command(
+                args, timeout=30, cwd=project_path
+            )
     except (FileNotFoundError, TimeoutError) as error:
         raise RailwayApiError(f"Unable to {operation}: {error}") from error
     if result.returncode != 0:
@@ -202,9 +210,12 @@ def _assert_write_is_confined(
 
 def _prove_project_service(
     app_service: str,
+    project_path: Path | None = None,
 ) -> tuple[dict[str, Any], str, str, str]:
     """Read the linked project and prove its one app service."""
-    project = _json_command(["status", "--json"], "read the linked Railway project")
+    project = _json_command(
+        ["status", "--json"], "read the linked Railway project", project_path
+    )
     if not isinstance(project, dict):
         raise RailwayApiError("Railway status did not return a project object.")
     project_id = _text(project.get("id")) or _text(project.get("projectId"))
@@ -221,12 +232,14 @@ def _prove_project_service(
     return project, project_id, service_id, service_name
 
 
-def _prove_linked_environment() -> tuple[
-    dict[str, Any], str, str, dict[str, dict[str, Any]]
-]:
+def _prove_linked_environment(
+    project_path: Path | None = None,
+) -> tuple[dict[str, Any], str, str, dict[str, dict[str, Any]]]:
     """Read the one linked environment and index every environment by id."""
     payload = _json_command(
-        ["environment", "list", "--json"], "read the linked Railway environment"
+        ["environment", "list", "--json"],
+        "read the linked Railway environment",
+        project_path,
     )
     if not isinstance(payload, dict):
         raise RailwayApiError(
@@ -264,10 +277,14 @@ def _prove_linked_environment() -> tuple[
     return linked_environment, environment_id, environment_name, environments
 
 
-def _prove_service_list(service_id: str, app_service: str) -> None:
+def _prove_service_list(
+    service_id: str, app_service: str, project_path: Path | None = None
+) -> None:
     """Prove the linked service list still names the same app service."""
     services_payload = _json_command(
-        ["service", "list", "--json"], "read the linked Railway services"
+        ["service", "list", "--json"],
+        "read the linked Railway services",
+        project_path,
     )
     if not isinstance(services_payload, list) or not all(
         isinstance(row, dict) for row in services_payload
@@ -289,6 +306,13 @@ def _prove_service_list(service_id: str, app_service: str) -> None:
             "The linked Railway service changed while the deploy read it; "
             "re-run the deploy so it applies settings to the service it proved."
         )
+    if str(service_rows[0].get("name", "")).casefold() != app_service.casefold():
+        raise RailwayApiError(
+            "The linked Railway service list no longer names the app "
+            f"service {app_service!r} it proved by id; the service changed "
+            "while the deploy read it. Re-run the deploy so it applies "
+            "settings to the service it proved."
+        )
 
 
 def resolve_railway_link(app_service: str) -> RailwayLink:
@@ -306,6 +330,72 @@ def resolve_railway_link(app_service: str) -> RailwayLink:
     )
     _prove_service_list(service_id, app_service)
     _assert_write_is_confined(project, environments, linked_environment)
+    return RailwayLink(
+        project_id=project_id,
+        environment_id=environment_id,
+        environment_name=environment_name,
+        environment_is_fork=_environment_is_fork(linked_environment),
+        service_id=service_id,
+        service_name=service_name,
+    )
+
+
+def prove_railway_deploy_target(
+    app_service: str,
+    project_path: Path | None = None,
+) -> RailwayLink:
+    """Prove the linked project, environment and service an upload is bound to.
+
+    The proof shares standalone deploy's project, linked-environment
+    and service-list reads, taken at *project_path* when given.  Unlike
+    :func:`resolve_railway_link` it applies no settings-write confinement:
+    the caller pins the returned selectors on its upload, which confines
+    the upload to that one environment without spanning the project, so
+    multiple non-fork environments refuse nothing here.
+
+    Raises:
+        RailwayApiError: When any read cannot prove exactly one linked
+            project, environment and app service at *project_path*.
+    """
+    project, project_id, service_id, service_name = _prove_project_service(
+        app_service, project_path
+    )
+    linked_environment, environment_id, environment_name, _environments = (
+        _prove_linked_environment(project_path)
+    )
+    # The two reads are separate responses: a delayed environment list can
+    # still mark another project's environment linked while this status
+    # reports a different project.  The assembled tuple is only proved when
+    # the status itself contains the linked environment.
+    project_environment_ids = {
+        _text(node.get("id")) for node in _connection_nodes(project.get("environments"))
+    }
+    if environment_id not in project_environment_ids:
+        raise RailwayApiError(
+            "The linked Railway environment is absent from the project "
+            "status; the two reads disagree on the target. Re-run after "
+            "relinking the project."
+        )
+    # Membership alone cannot prove the environment is *still* linked: a
+    # delayed environment-list response can name the previously linked
+    # environment of this same project after the active link moved.  A
+    # second read initiated after the first completed must agree, or the
+    # proof refuses instead of assembling a target from two moments.
+    _again_environment, again_environment_id, _again_name, _again_all = (
+        _prove_linked_environment(project_path)
+    )
+    if again_environment_id != environment_id:
+        raise RailwayApiError(
+            "The linked Railway environment changed while proving the "
+            "target; the two reads disagree. Re-run after relinking the "
+            "project."
+        )
+    # The service identity comes from the single status read above: a
+    # delayed status response can still name the previously linked
+    # service after the app service was replaced.  The independent
+    # service-list read must agree on the same service id, or the
+    # proof refuses instead of binding an upload to a stale service.
+    _prove_service_list(service_id, app_service, project_path)
     return RailwayLink(
         project_id=project_id,
         environment_id=environment_id,

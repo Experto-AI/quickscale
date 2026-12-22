@@ -337,7 +337,14 @@ class RecoveryLedger:
             the earlier CLI cannot prove no submission happened.  Only a
             fresh bind under a tracking CLI stamps ``1`` -- replay writes
             never upgrade a legacy ledger, or they would erase exactly
-            that ambiguity.
+            that ambiguity.  ``2`` is the operator reconciliation stamp
+            the dashboard-proof edit sets after reconciling a recorded
+            or pre-tracking submission; a reconciled retry that still
+            owes step 14 admits only under that stamp, never under the
+            format-1 shape a fresh bind writes untouched.  ``3`` is the
+            positive-proof stamp: the operator proved a deployment the
+            interrupted apply created exists, so the retry checkpoints
+            step 14 without submitting again, wherever the cursor sits.
         operation_token: Per-operation identity minted at bind time and
             carried across every rewrite of this ledger.  Embed
             checkpoints record it so a retry can prove the pending

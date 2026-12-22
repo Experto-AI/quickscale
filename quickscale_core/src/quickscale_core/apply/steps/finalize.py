@@ -58,8 +58,9 @@ def step_railway_deploy(
 
     Args:
         ctx: Core-safe step context.
-        is_railway_linked: Whether the project carries a Railway link
-            marker (an IaC-only ``.railway`` directory does not count).
+        is_railway_linked: Whether the provider confirms this project is
+            linked to Railway at its output path (the CLI adapter decides;
+            a local ``.railway`` marker alone does not count).
         deploy_railway_fn: Callable that deploys the Railway service.
             May raise ``FileNotFoundError`` or ``TimeoutError``.
         get_service_name_fn: Callable that returns the Railway service

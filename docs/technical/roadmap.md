@@ -194,14 +194,10 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| QST63 | Prove installed module delivery before credit | 1 | — | Required |
 | QST80 | Plan browser analytics and CSP ownership | 2 | — | Required |
-| QST52 | Use provider link state for requested Apply deploys | 3 | — | Required |
-| QST82 | Establish journal-independent installed proof | 1 | QST63 | Required |
-| QST101 | Bound Railway service configuration complexity | 4 | — | Required |
-| QST102 | Bound DR execute command complexity | 3 | QST52 | Required |
-| QST103 | Compact DR restore owner | 4 | QST101 | Required |
-| QST105 | Compact Railway project and deploy entrypoints | 3 | QST102, QST101 | Required |
+| QST82 | Establish journal-independent installed proof | 1 | — | Required |
+| QST102 | Bound DR execute command complexity | 3 | — | Required |
+| QST105 | Compact Railway project and deploy entrypoints | 3 | QST102 | Required |
 | QST83 | Establish declaration compatibility and marker identity | 4 | QST82 | Required |
 | QST84 | Implement installed-module evidence | 4 | QST83 | Required |
 | QST85 | Unify installed-module applicability | 4 | QST84 | Required |
@@ -237,10 +233,10 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST109 | Bound Blog and Listings publication helpers | 2 | QST64, QST81, QST97, QST96 | Required |
 | QST66 | Prove the browser actually consumes analytics configuration | 1 | QST100, QST80, QST113 | Required |
 | QST110 | Compact Blog service owner | 2 | QST109 | Required |
-| QST107 | Compact Apply context owner | 1 | QST63, QST106 | Required |
+| QST107 | Compact Apply context owner | 1 | QST106 | Required |
 | QST111 | Bound Orgs publication marker complexity | 2 | QST110, QST94 | Required |
 | QST108 | Compact contract vintage owners | 1 | QST85, QST81, QST107, QST100, QST66 | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST63, QST80, QST52, QST112, QST113, QST82, QST83, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST66, QST101, QST102, QST103, QST105, QST106, QST107, QST108, QST109, QST110, QST111 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST80, QST112, QST113, QST82, QST83, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST66, QST102, QST105, QST106, QST107, QST108, QST109, QST110, QST111 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -248,33 +244,33 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 A dash means no open prerequisite. Each wave is a feasible set of concurrent deliveries, with no global barrier.
 Run one delivery per track, skip blocked work only after reordering and syncing, and serialize merges.
-Track 1 and Track 3 preserve their active deliveries. Track 2 plans browser evidence while the archived settings checkpoint waits; Track 4 proceeds to QST101 with the build-evidence plan reviewed and its slices scheduled on Track 3. The reviewed structured-evidence design is linked from the slice tickets. Each separately scheduled planning cycle delivers a reviewed plan, with explicit implementation slices linked from the corresponding ticket before implementation starts.
+Track 1 and Track 3 preserve their active deliveries. Track 2 plans browser evidence while the archived settings checkpoint waits; Track 4 proceeds to QST83; the build-evidence plan is reviewed and its slices are scheduled on Track 3. The reviewed structured-evidence design is linked from the slice tickets. Each separately scheduled planning cycle delivers a reviewed plan, with explicit implementation slices linked from the corresponding ticket before implementation starts.
 Run shared validation on the merged baseline.
 
 ### Track board
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | QST63 → QST82 → QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST66 → QST107 → QST108 → QST71 | QST72 |
+| 1 | — | QST82 → QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST66 → QST107 → QST108 → QST71 | QST72 |
 | 2 | — | QST80 → QST47 → QST97 → QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 | QST74 |
-| 3 | — | QST52 → QST102 → QST105 → QST81 → QST60 → QST112 → QST113 → QST67 → QST106 | QST73 |
-| 4 | — | QST101 → QST103 → QST83 → QST84 → QST85 → QST86 → QST87 → QST88 → QST64 → QST19 → QST76 → QST98 → QST99 | QST29 |
+| 3 | — | QST102 → QST105 → QST81 → QST60 → QST112 → QST113 → QST67 → QST106 | QST73 |
+| 4 | — | QST83 → QST84 → QST85 → QST86 → QST87 → QST88 → QST64 → QST19 → QST76 → QST98 → QST99 | QST29 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► QST63 → QST82 … QST71 ► QST72
+Track 1: — ► QST82 → QST65 … QST71 ► QST72
 Track 2: — ► QST80 → QST47 … QST111 ► QST74
-Track 3: — ► QST52 → QST102 … QST106 ► QST73
-Track 4: — ► QST101 → QST103 … QST99 ► QST29
-Next ready work: none ready
+Track 3: — ► QST102 → QST105 … QST106 ► QST73
+Track 4: — ► QST83 → QST84 … QST99 ► QST29
+Next ready work: QST102 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST63 | in progress in `quickscale-wt-track1` (8 commits ahead) | yes: resume note `e6cb190f896d8765df321a9550e6f1a54652fd01` | task + vintage + sealed Forms update fixtures | after a clean review of `e5befc712fd8a8a19f476e783900879d687bc0e5..HEAD`, serialized queue | — |
-| 2 | QST80 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes: resume note `ba1b09ad7dface5cbee20e39348c0db561193354` | roadmap controls + reviewed browser plan | clean review in queue | — |
-| 3 | QST52 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note `6a046f449bc4c8c16df1b7f95c3f01197b499823` | task + simulated Railway status matrix | after a clean review of `80edb31eeda52600a07f4286386942ea0a3873c0..HEAD`, serialized queue | — |
-| 4 | QST101 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + Railway plan matrix + `make quality` | clean review in queue | — |
+| 1 | QST82 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: resume note `61136074ecdb68c250cac9e69cc17427168c0cc3` | task + vintage + focused fixtures + sealed Forms/journal-removal controls | after a clean review of `588a16924dd95d2e5f51b4ec5a3ca533df9e929f..HEAD`, serialized queue | — |
+| 2 | QST80 | in progress in `quickscale-wt-track2` (3 commits ahead) | yes: resume note `72eff3f05de21d5d840d37ef476c7bb04d92375e` | roadmap controls + reviewed browser plan | after a clean review of `1b8bec9b66bd4087b012793df24dcefd80159c0f..HEAD`, serialized queue | — |
+| 3 | QST102 | yes: no open dependency | yes: no open dependency | task + DR command suite + `make quality` | clean review in queue | — |
+| 4 | QST83 | no: QST82 | — | task + vintage + focused reader/gate fixtures | clean review in queue | QST82 |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track until its commits are preserved on an archive branch and the track
@@ -285,14 +281,10 @@ prerequisite changes before resuming it.
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| QST63 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | — | A |
 | QST80 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 2 | — | A |
-| QST52 | tech `apply-railway-marker-only`, coherence `railway-link-discovery` · gaps 87 | 2-full | 3 | — | A |
-| QST82 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 1 | QST63 | B |
-| QST101 | confirmed baseline quality gate | 2-full | 4 | — | B |
-| QST102 | confirmed baseline quality gate | 2-full | 3 | QST52 | B |
-| QST103 | confirmed baseline quality gate | 2-full | 4 | QST101 | C |
-| QST105 | confirmed baseline quality gate | 2-full | 3 | QST102, QST101 | C |
+| QST82 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 1 | — | B |
+| QST102 | confirmed baseline quality gate | 2-full | 3 | — | B |
+| QST105 | confirmed baseline quality gate | 2-full | 3 | QST102 | C |
 | QST83 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | QST82 | D |
 | QST84 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | QST83 | E |
 | QST85 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | QST84 | F |
@@ -328,10 +320,10 @@ prerequisite changes before resuming it.
 | QST109 | confirmed baseline quality gate | 2-full | 2 | QST64, QST81, QST97, QST96 | Y |
 | QST66 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST100, QST80, QST113 | Z |
 | QST110 | confirmed baseline quality gate | 2-full | 2 | QST109 | Z |
-| QST107 | confirmed baseline quality gate | 2-full | 1 | QST63, QST106 | AA |
+| QST107 | confirmed baseline quality gate | 2-full | 1 | QST106 | AA |
 | QST111 | confirmed baseline quality gate | 2-full | 2 | QST110, QST94 | AA |
 | QST108 | confirmed baseline quality gate | 2-full | 1 | QST85, QST81, QST107, QST100, QST66 | AB |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST63, QST80, QST52, QST112, QST113, QST82, QST83, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST66, QST101, QST102, QST103, QST105, QST106, QST107, QST108, QST109, QST110, QST111 | AC |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST80, QST112, QST113, QST82, QST83, QST84, QST85, QST86, QST87, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST76, QST98, QST99, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST66, QST102, QST105, QST106, QST107, QST108, QST109, QST110, QST111 | AC |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AD |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AD |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AD |
@@ -353,7 +345,7 @@ task dependencies.
 ### Ownership and merge coordination
 
 - Track 1 owns project identity consumers, adoption writers, installed proof and release closeout.
-  Track 3 owns `_state.py` and the apply tests. QST63 and QST82 supply journal-independent proof for Track 4’s evidence slices. The proof lives at a core-owned seam callable by the CLI without a core-to-CLI dependency. Track 1 then issues successors starting with QST65.
+  Track 3 owns `_state.py` and the apply tests. QST63 proved sealed delivery inside the journaled Forms update finalization, and QST82 supplies the journal-independent proof for Track 4’s evidence slices. The proof lives at a core-owned seam callable by the CLI without a core-to-CLI dependency. Track 1 then issues successors starting with QST65.
   Track 2’s QST80 plans QST66 from the reviewed structured-evidence design.
 - Track 2 owns baseline repairs, the project resolver, public pages and module conventions.
   Track 1 owns `_context.py`.
@@ -361,7 +353,7 @@ task dependencies.
   their gate interfaces and semantics stable after QST78. The final settings sweep feeds QST65.
 - Track 3 owns manual staging, retention, recovery commands and apply retries.
   Keep publication fixtures separate from Track 4’s hosted workflows. Use the shared provider
-  outcome rules in QST52. QST60 owns the Storage command/support and command convention
+  outcome rules in the implementation contract's step-14 paragraph. QST60 owns the Storage command/support and command convention
   guard, including a scoped Storage delivery declaration. QST112 and QST113 own the build templates
   and their zone check after QST64, and QST67 proves the built image. QST81 gates every
   sealed declaration at the fresh-project credit writer before QST47, QST60 or QST65 ships one.
@@ -397,7 +389,7 @@ controls; the corresponding implementation delivers the tests, guidance and chan
 Delete delivered bodies and schedule rows at merge. New IDs use QST.
 Track 2 maintains the roadmap tool. Emitted ID cleanup stays with N11.
 
-**Baseline quality controls.** `make quality` on the integration baseline identified 13 blocking complexity functions, 12 oversized production files, two unused admin parameters and one duplicate slug save block. Independent extraction repairs address four complexity findings; the subsequent scan confirms nine remaining complexity findings and 22 total blocking findings after moving artifact metadata and integrity reads to their existing owner (the report and completeness owners are now below 800 lines). QST101–QST103 and QST105–QST111 own the remaining confirmed quality failures, with module source changes gated by QST64 and QST81. Reproduce each finding on its merged prerequisite and record the per-slice gate evidence. The Blog active-content test retains its failing witness until QST97 replaces it; this known baseline failure cannot be credited as green release evidence. Reproduce the baseline failure on the merged prerequisite and record it with the gate result; existing closure and user-triage rules apply if a named gate remains red.
+**Baseline quality controls.** `make quality` on the integration baseline identified 13 blocking complexity functions, 12 oversized production files, two unused admin parameters and one duplicate slug save block. Independent extraction repairs address four complexity findings; the subsequent scan confirms nine remaining complexity findings and 22 total blocking findings after moving artifact metadata and integrity reads to their existing owner (the report and completeness owners are now below 800 lines). QST102 and QST105–QST111 own the remaining confirmed quality failures, with module source changes gated by QST64 and QST81. Reproduce each finding on its merged prerequisite and record the per-slice gate evidence. The Blog active-content test retains its failing witness until QST97 replaces it; this known baseline failure cannot be credited as green release evidence. Reproduce the baseline failure on the merged prerequisite and record it with the gate result; existing closure and user-triage rules apply if a named gate remains red.
 
 **Adoption during delivery.** Before QST64, satisfy the existing vintage gate with scoped structured
 evidence. Preserve per-module coverage and the ban on fresh embedded text checks. If no existing
@@ -419,17 +411,7 @@ policy. The default threat model in Rules applies throughout.
 
 - [x] **QST31 — Record outstanding installed module vintages. Tier 2-full, Track 1.**
 
-- [ ] **QST63 — Prove installed module delivery before credit. Tier 2-full, Track 1.**
-  Before publication. **Scope** Compare final installed module content to the approved seal with enumerated managed exceptions. Pilot Forms in read-only proof mode. Separate module delivery from custom host actions.
-  **Files** `quickscale_cli/src/quickscale_cli/commands/_module_update_seal.py`, `quickscale_cli/src/quickscale_cli/commands/_module_update_finalize.py`, `quickscale_cli/src/quickscale_cli/commands/_contract_vintage_support.py`, `quickscale_core/src/quickscale_core/contracts/adoption_verification.py`, `quickscale_cli/tests/commands/test_module_update_ownership.py`.
-  **Acceptance** An unchanged sealed result proves delivery after an upstream helper rename. A stale local merge, unknown exception or edited file stays pending with upstream or override guidance. No token writes or host rewrites in this slice.
-  **Dependencies** Independent.
-  **Sizing** Remaining work (merge-back of the reviewed checkpoint delta plus step 7/10 base sync and rebalance; no code edits expected) fits one Tier 2-full dispatch because the resume re-review covers the whole checkpoint delta.
-  **Gate** Task + vintage + sealed Forms update fixtures.
-  **Progress** Checkpoint `e6cb190f896d8765df321a9550e6f1a54652fd01` on `wt-track1`, not merged, green: ownership suite 49 passed on the checkpoint tree; the cycle-2 review reached a clean round over `e5befc712..8c5e93ba4` (guidance ordering, two-route seal text, header retry strip); merge-back stopped because the main worktree was dirty with another session's work, since committed as `47e435a33`. The Blog routable-slug failure is assigned to QST97; the Social witness fixture is repaired on the current base.
-  **Closure criteria** (1) Merge the checkpoint delta into `v91` with no code change beyond sync-conflict resolution in the roadmap. (2) Run the Gate (task + vintage + sealed Forms fixtures) on the merged tree; the Blog routable-slug failure assigned to QST97 is the only known base failure and does not block this delivery. (3) Close per the done form (body/row/edges retired, sync, CHANGELOG line, audit delivered wording restored).
-  **Resume** Read `git log -1 e6cb190f896d8765df321a9550e6f1a54652fd01` first. The next delivery reviews `e5befc712fd8a8a19f476e783900879d687bc0e5..HEAD` as one delta, checkpoint included.
-  why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · guard 90
+- [x] **QST63 — Prove installed module delivery before credit. Tier 2-full, Track 1.**
 
 - [ ] **QST65 — Pilot Forms module successor. Tier 2-full, Track 1.**
   Before publication. **Scope** Issue the Forms public-page metadata successor (order 248); keep custom form actions explicit; inventory module-only orders 230–238, 241, 242, 245 and 247–249 by actual applicable module for subsequent batches; reserve mixed 244 for analytics.
@@ -462,9 +444,13 @@ policy. The default threat model in Rules applies throughout.
   Before publication. **Scope** Implement the Step 0 prerequisite in the [reviewed design](../planning/structured-evidence.md), rechecking A1–A8 with the merged QST63 interface.
   **Files** `quickscale_cli/src/quickscale_cli/commands/_module_update_seal.py`, `quickscale_cli/src/quickscale_cli/commands/_module_update_finalize.py`, `quickscale_core/src/quickscale_core/contracts/adoption_verification.py`, `quickscale_cli/tests/commands/test_module_update_ownership.py`
   **Acceptance** Expose a core-owned proof callable by CLI without a core-to-CLI import. Persist or derive receipt from ModuleState version/commit/branch; use closed enumerated managed exceptions shared by writers and readers. Prove complete installed content on a clean committed project after journal removal without writes, accept LF and CRLF, reject stale/edited and genuinely older seals, preserve manual host actions and record the existing acknowledgement class and supported operator recovery.
-  **Dependencies** QST63.
+  **Dependencies** Independent.
   **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
   **Gate** Task + vintage + focused reader/gate fixtures + sealed Forms update and journal-removal controls.
+  **Progress** Checkpoint `61136074ecdb68c250cac9e69cc17427168c0cc3` on `wt-track1`, not merged, green: focused sealed/ownership suites pass (82 passed); full gate incomplete (pre-existing blog witness + core conftest failures identical on base, cli workers crashed under parallel load, vintage passes). Two Adaptive cycles ended without a clean round.
+  **Closure criteria** (1) Install binding across merges: preservation evidence derives from the actual receipt installation's ancestry, so an unrelated merge or a merge importing the receipt from another branch cannot authorize a pin edited after install, while genuine install images still prove. (2) Readable-deletion classification: a successfully read absent module prefix (worktree or staged, including an empty directory and a staged subtree object that cannot be read) is distinguished — absent is divergence naming both sides' mismatches, unreadable stays local-unreadable.
+  **User triage (2026-12-22)** Keep both closure criteria for one further cycle: bind preservation to the actual receipt installation across merges, and classify readable deletions per side with both sides' mismatches named. No split, deferral or drop.
+  **Resume** Read `git log -1 61136074ecdb68c250cac9e69cc17427168c0cc3` first. The next delivery reviews `588a16924dd95d2e5f51b4ec5a3ca533df9e929f..HEAD` as one delta, checkpoint included.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · guard 90, 94
 
 - [ ] **QST93 — Issue Social and Notifications successors. Tier 2-full, Track 1.**
@@ -517,7 +503,7 @@ policy. The default threat model in Rules applies throughout.
   **Files** `quickscale_cli/src/quickscale_cli/commands/_context.py`.
   **Baseline evidence** `_context.py` 824 lines.
   **Acceptance** Reproduce the named quality findings against the merged prerequisite; each touched production Python file stays below 800 lines, named functions below CC 21, no new blocking duplication or dead code, with the named behavior regression controls passing. Re-run the quality gate and retain any unrelated failing controls pending their own tickets.
-  **Dependencies** QST63, QST106.
+  **Dependencies** QST106.
   **Sizing** One bounded owner change; split before implementation if discovery exceeds the slice-size boundary.
   **Gate** Task + Apply recovery suite + `make quality`.
   why → confirmed baseline quality gate
@@ -591,8 +577,9 @@ policy. The default threat model in Rules applies throughout.
   **Dependencies** Independent.
   **Sizing** One read-only design cycle with roadmap closeout.
   **Gate** Roadmap controls + review of the Plan block.
-  **Progress** Checkpoint `ba1b09ad7dface5cbee20e39348c0db561193354` on `wt-track2`, not merged, green (hooks + ticket-ID check): browser-evidence plan committed there; slice allocation drafted in salvage snapshot `refs/salvage/QST80-20261221T1856` as QST112/QST113, IDs now taken by Track 3 build slices on this base — renumber to next free IDs on resume and update every reference. Two Adaptive cycles without a clean round. User triage (2026-12-21): keep both closure criteria — hand-create the overrides file from the shipped template before the first run, and leave a refused shim unrecorded at managed-hash capture until adoption — one further cycle authorized.
-  **Closure criteria** (1) First-admission order: name the reachable order with every non-deferable input present at admission (hand-created overrides before the first run, or an admissible coverage form the classifier accepts without blocking regeneration), reconcile orders 203/206/244 and the migration procedure to that one order, and prove it with a literal no-preseed fixture showing first-run completion and intended credits. (2) Managed-hash capture: a refused custom shim stays byte-identical and unrecorded (no managed hash entry, no drift baseline) until adoption, then records on the rerun, with registry parity green.
+  **Progress** Checkpoint `72eff3f05de21d5d840d37ef476c7bb04d92375e` on `wt-track2`, not merged, green: browser-evidence plan finished there (reachable hand-create-first admission order with complete pre-run commit orders 203/206/240/244/250, per-route refusal outcomes, resume-safe refused capture, literal fixtures in slices); allocation drafted in salvage snapshot `refs/salvage/QST80-20261221T2023` as QST114/QST115 with QST66 re-scoped final (roadmap edits for the allocation stay in that snapshot until resumption). Three Adaptive cycles without a clean round; the 2026-12-21 triage-authorized cycle (six rounds) closed every finding except the closure criterion below, since triaged 2026-12-21 (see Closure criteria). User decision 2026-12-21 (in-session): QST114 sizing exception authorized with QST81/QST98/QST106/QST113 ordering dependencies.
+  **Closure criteria** None open. User triage (2026-12-21): the declaration-ordering criterion is dropped as an accepted limit — in-place `0.91.0.yml` amendments by QST114/QST115 against other declaration tickets serialize at merge (rebase), as append-only additions already do, with no added schedule ordering edges. Allocate QST114/QST115 and retire this ticket per the done form on resumption; nothing else remains open from review.
+  **Resume** Read `git log -1 72eff3f05de21d5d840d37ef476c7bb04d92375e` first. The next delivery reviews `1b8bec9b66bd4087b012793df24dcefd80159c0f..HEAD` as one delta, checkpoint included.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · guard 94, 90
 
 - [ ] **QST97 — Replace Blog routable-slug witness. Tier 2-full, Track 2.**
@@ -685,19 +672,7 @@ policy. The default threat model in Rules applies throughout.
 
 - [x] **QST51 — Preserve unapplied options after a partial embed. Tier 2-full, Track 3.**
 
-- [ ] **QST52 — Use provider link state for requested Apply deploys. Tier 2-full, Track 3.**
-  Before publication. **Scope** Share provider status lookup at the actual output path across intent, execution and recovery. Separate confirmed absence from unknown and revalidate the approved environment.
-  **Files** `quickscale_cli/src/quickscale_cli/commands/_apply_intent.py`, `quickscale_cli/src/quickscale_cli/commands/_finalize.py`, `quickscale_cli/src/quickscale_cli/commands/_state.py`, `quickscale_cli/src/quickscale_cli/utils/_railway_cli.py`, `quickscale_cli/tests/test_apply_command_extended.py`.
-  **Acceptance** Linked without a marker can deploy with consent. A stale marker cannot authorize submission. Offline, changed target and prior ambiguous submission stop with guidance. No lookup triggers an unrequested deploy.
-  **Threat model** Provider status changes or delayed responses.
-  **Dependencies** Independent.
-  **Sizing** Remaining work (adoption-flag persistence fix plus re-review of the checkpoint delta, merge and full gate) fits one Tier 2-full dispatch.
-  **Gate** Task + simulated Railway status matrix.
-  **Progress** Checkpoint `6a046f449bc4c8c16df1b7f95c3f01197b499823` on `wt-track3`, not merged, green: focused suites pass on the checkpoint tree (deploy recovery, recovery intent, railway utils/api, core intent, extended apply steps/consent; MyPy clean on changed adapters). Two Adaptive cycles ended without a clean round; the checkpoint reserves Track 3.
-  **Closure criteria** Persist the bound target digest together with the effective adoption flags when a reconciled retry adds a flag (load the current ledger before replacing its intent; preserve cursor and operation token), and prove the next retry refuses when it drops that newly added flag. Then merge `v91`, run the Gate (task + simulated Railway status matrix) on the merged tree, and close per the done form (body/row/edges retired, sync, CHANGELOG line, audit reconciliation).
-  **User triage (2026-12-21)** Keep the adoption-flag persistence closure criterion for one further cycle; all other acceptance items and the full Gate stand.
-  **Resume** Read `git log -1 6a046f449bc4c8c16df1b7f95c3f01197b499823` first. The next delivery reviews `80edb31eeda52600a07f4286386942ea0a3873c0..HEAD` as one delta, checkpoint included.
-  why → tech `apply-railway-marker-only`, coherence `railway-link-discovery` · guard 87
+- [x] **QST52 — Use provider link state for requested Apply deploys. Tier 2-full, Track 3.**
 
 - [ ] **QST81 — Withhold fresh sealed-module credit until proof. Tier 2-full, Track 3.**
   Before publication. **Scope** Gate the fresh-project snapshot writer (`_fresh_adoption_tokens`) so a fresh ledger never stamps a `sealed_module` successor token from the embed alone: withhold sealed-step tokens until the adopted proof evaluates them, preserving today's fresh stamping for every other step class.
@@ -750,7 +725,7 @@ policy. The default threat model in Rules applies throughout.
   **Files** `quickscale_cli/src/quickscale_cli/commands/dr_commands.py`.
   **Baseline evidence** `execute` CC 119; `dr_commands.py` 1,156 lines.
   **Acceptance** Reproduce the named quality findings against the merged prerequisite; each touched production Python file stays below 800 lines, named functions below CC 21, no new blocking duplication or dead code, with the named behavior regression controls passing. Re-run the quality gate and retain any unrelated failing controls pending their own tickets.
-  **Dependencies** QST52.
+  **Dependencies** Independent.
   **Sizing** One bounded owner change; split before implementation if discovery exceeds the slice-size boundary.
   **Gate** Task + DR command suite + `make quality`.
   why → confirmed baseline quality gate
@@ -760,7 +735,7 @@ policy. The default threat model in Rules applies throughout.
   **Files** `quickscale_cli/src/quickscale_cli/utils/_railway_project.py`, `quickscale_cli/src/quickscale_cli/commands/deployment_commands.py`.
   **Baseline evidence** `railway` CC 26; `_railway_project.py` 870 lines.
   **Acceptance** Reproduce the named quality findings against the merged prerequisite; each touched production Python file stays below 800 lines, named functions below CC 21, no new blocking duplication or dead code, with the named behavior regression controls passing. Re-run the quality gate and retain any unrelated failing controls pending their own tickets.
-  **Dependencies** QST102, QST101.
+  **Dependencies** QST102.
   **Sizing** One bounded owner change; split before implementation if discovery exceeds the slice-size boundary.
   **Gate** Task + Railway project and deployment command suites + `make quality`.
   why → confirmed baseline quality gate
@@ -915,25 +890,9 @@ policy. The default threat model in Rules applies throughout.
   **Gate** Task + `make check-project-contract-vintage`.
   why → arch `upgrade-path-manual-ledger`
 
-- [ ] **QST101 — Bound Railway service configuration complexity. Tier 2-full, Track 4.**
-  Before publication. **Scope** Split the Railway plan render/refuse orchestration by existing responsibilities; preserve provider status and no-write refusal outcomes.
-  **Files** `quickscale_cli/src/quickscale_cli/commands/_deploy_service_config.py`.
-  **Baseline evidence** `_render_and_refuse_railway_plan` CC 54; `_deploy_service_config.py` 1,388 lines.
-  **Acceptance** Reproduce the named quality findings against the merged prerequisite; each touched production Python file stays below 800 lines, named functions below CC 21, no new blocking duplication or dead code, with the named behavior regression controls passing. Re-run the quality gate and retain any unrelated failing controls pending their own tickets.
-  **Dependencies** Independent.
-  **Sizing** One bounded owner change; split before implementation if discovery exceeds the slice-size boundary.
-  **Gate** Task + Railway plan matrix + `make quality`.
-  why → confirmed baseline quality gate
+- [x] **QST101 — Bound Railway service configuration complexity. Tier 2-full, Track 4.**
 
-- [ ] **QST103 — Compact DR restore owner. Tier 2-full, Track 4.**
-  Before publication. **Scope** Separate the existing owned restore responsibilities into bounded siblings; preserve public facade and interruption outcomes.
-  **Files** `quickscale_core/src/quickscale_core/dr_engine/_restore.py`.
-  **Baseline evidence** `_restore.py` 896 lines.
-  **Acceptance** Reproduce the named quality findings against the merged prerequisite; each touched production Python file stays below 800 lines, named functions below CC 21, no new blocking duplication or dead code, with the named behavior regression controls passing. Re-run the quality gate and retain any unrelated failing controls pending their own tickets.
-  **Dependencies** QST101.
-  **Sizing** One bounded owner change; split before implementation if discovery exceeds the slice-size boundary.
-  **Gate** Task + DR restore and completeness suites + `make quality`.
-  why → confirmed baseline quality gate
+- [x] **QST103 — Compact DR restore owner. Tier 2-full, Track 4.**
 
 - [ ] **QST29 — Evaluate three-way merging of site-owned files. Tier 2-full, Track 4.**
   After release. **Scope** Read-only study on bap-web, experto-ai-web and carau-web. Compare base template, new template and site copy after the delivery and analytics pilots.
@@ -1066,7 +1025,6 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - `quickscale_backups_restore --snapshot-id` cannot restore into a different database whose catalog lacks the snapshot row, and `--file` is always refused; a cross-database restore today runs only through the DR adapter (`quickscale dr execute --database`). A fresh target also needs `QS_RUNTIME_DB_PASSWORD` for `predeploy.sh` to grant the runtime role. Document both in the restore runbook. (found in SA448)
 - `quickscale manage <command>` reported "Container not running" against a healthy local stack, while `docker compose exec backend python manage.py …` worked. (found in SA448)
 - Orgs' four-worker integration run can leave a worker database behind when a threaded test still holds a session at teardown; pytest-django reports the failed `DROP DATABASE` as a warning and the run passes. (found in SA614)
-- The Apply `.railway` auto-deploy path still keys on a `.railway` directory the Railway CLI no longer writes; align it with the deploy's link and recovery flow as a v0.91 task. (found in SA596)
 - The `quickscale apply --split-ref` override resolves remote branches only: a sealed `splits/<module>-module/<version>` tag passed to it is refused before embedding, so sealed tags must use the default version-tag path. Document the distinction between pre-seal branch overrides and sealed tags. (found in SA395)
 - experto-ai-web's host make targets source `.env` with `set -a` after inheriting the shell, while Docker Compose gives the shell precedence, so a shell-exported `QS_DB_HOST_PORT` that differs from `.env` can publish one port while the fixture phases use another; the site's `.env` sets no port today. Deferred by the 2026-12-04 triage. (found in SA395)
 - A project data migration that writes FORCE-RLS tenant rows must run inside `org_scope(...)`: the generated tenant-isolation lane builds its test database as the NOBYPASSRLS runtime role and refuses an unscoped insert, while privileged deploy migrations hide it (experto's `case_studies` seed, fixed in the site). Add the rule to organizations.md's non-request paths and the migration procedure's Phase 3 carry notes. (found in SA395)

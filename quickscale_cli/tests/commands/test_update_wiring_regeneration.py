@@ -11,6 +11,7 @@ old/new module set would otherwise fail mid-update.
 """
 
 from __future__ import annotations
+import quickscale_cli.commands._module_update_finalize as _module_update_finalize
 import quickscale_cli.commands._module_update_guard as _module_update_guard
 import quickscale_cli.commands._module_update_io as _module_update_io
 import quickscale_cli.commands._module_update_journal as _module_update_journal
@@ -48,6 +49,26 @@ _REAL_MISSING_REQUIRED = _module_update._missing_required_module_error
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 MODULE_MANIFEST_ROOT = REPO_ROOT / "quickscale_modules"
+
+
+@pytest.fixture(autouse=True)
+def _stub_seal_proof(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep wiring-mechanics fixtures independent of sealed-delivery proof.
+
+    These fixtures embed modules without a real remote seal, so the
+    finalize seal proof cannot run against them; the proof itself has
+    dedicated coverage in test_module_update_ownership.py and the
+    migrated-shape sealed controls.
+    """
+    from quickscale_cli.commands._module_update_target import (
+        _SealedDeliveryProof,
+    )
+
+    def _proven(project_path, target, journal, *, remote):
+        del project_path, journal, remote
+        return _SealedDeliveryProof(target.name, True)
+
+    monkeypatch.setattr(_module_update_finalize, "_prove_sealed_delivery", _proven)
 
 
 @pytest.fixture(autouse=True)

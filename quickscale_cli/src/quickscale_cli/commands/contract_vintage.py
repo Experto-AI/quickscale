@@ -31,6 +31,9 @@ from quickscale_core.contracts.adoption_checks import (
     recorded_package_proof_failures as _recorded_package_proof_failures,
     satisfied_package_step_ids as _satisfied_package_step_ids,
 )
+from quickscale_core.contracts._adoption_sealed import (
+    without_sealed_delivery_failures as _without_sealed_delivery_failures,
+)
 from quickscale_core.contracts.adoption_verification import (
     confirmed_content_failures as _confirmed_failures,
 )
@@ -376,6 +379,45 @@ def module_mint_refusal(
     )
 
 
+def _seal_excused_adopted_failures(
+    steps: Sequence[ProjectContractStep],
+    state: QuickScaleState,
+    project_path: Path | None,
+    credited_ids: frozenset[str],
+    acknowledged: bool,
+    seal_proven_modules: Iterable[str],
+    credit: ContractTokenCredit,
+) -> tuple[tuple[ContentCheckResult, ...], bool]:
+    """Return adopted failures and whether a seal proof excused publication.
+
+    A sealed-delivery proof excuses only this publication refusal.  The
+    unfiltered failures still subtract from the recorded set, report as
+    failed checks and block completion in the caller, so the proof
+    advances no token through failing evidence; when the exception was
+    actually used, the caller skips its scalar write entirely.  Only a
+    non-acknowledged publication depends on the exception:
+    acknowledgement bypasses the refusal on its own, so an acknowledged
+    run keeps its ordinary scalar derivation (its delivery integrity is
+    already enforced by the seal proof).
+    """
+    if project_path is None:
+        return (), False
+    _, adopted_failures = _confirmed_failures(
+        steps, _state_with_resolved_adoption(state, credited_ids), project_path
+    )
+    seal_settled = _without_sealed_delivery_failures(
+        adopted_failures, seal_proven_modules
+    )
+    seal_excused = not acknowledged and len(seal_settled) < len(adopted_failures)
+    if seal_settled and not acknowledged:
+        raise click.ClickException(
+            _with_module_recovery(
+                _format_adopted_check_failures(adopted_failures), credit, state
+            )
+        )
+    return adopted_failures, seal_excused
+
+
 def _automatic_adoption(
     steps: Sequence[ProjectContractStep],
     state: QuickScaleState,
@@ -383,6 +425,7 @@ def _automatic_adoption(
     project_path: Path | None,
     step_classes: frozenset[str],
     acknowledged: bool = False,
+    seal_proven_modules: Iterable[str] = (),
 ) -> _ContractAdoption:
     """Record every step the project proves without a confirmation flag."""
     full_steps = tuple(steps)
@@ -396,17 +439,15 @@ def _automatic_adoption(
         declaration_vintages,
     )
     credited_ids = credited_step_ids(steps, credit)
-    adopted_failures: tuple[ContentCheckResult, ...] = ()
-    if project_path is not None:
-        _, adopted_failures = _confirmed_failures(
-            steps, _state_with_resolved_adoption(state, credited_ids), project_path
-        )
-        if adopted_failures and not acknowledged:
-            raise click.ClickException(
-                _with_module_recovery(
-                    _format_adopted_check_failures(adopted_failures), credit, state
-                )
-            )
+    adopted_failures, seal_excused = _seal_excused_adopted_failures(
+        steps,
+        state,
+        project_path,
+        credited_ids,
+        acknowledged,
+        seal_proven_modules,
+        credit,
+    )
     automatic = (
         _automatic_step_ids(
             steps,
@@ -455,16 +496,22 @@ def _automatic_adoption(
         and target_contract != current
         and not (_uses_floor_completion_window(state) and not complete)
     )
-    scalar_changed = _record_contract_version(
-        state,
-        full_steps,
-        adopted,
-        direct_upgrade_floor=load_direct_upgrade_floor(),
-        failed_step_ids={
-            failure.step_id for failure in (*package_failures, *adopted_failures)
-        },
-        unresolved_step_ids={failure.step_id for failure in failed_checks},
-    )
+    # When publication depended on the seal exception, the stored scalar
+    # stays unchanged: deriving even an earlier complete release here
+    # would advance completion through evidence that still fails.
+    if seal_excused:
+        scalar_changed = False
+    else:
+        scalar_changed = _record_contract_version(
+            state,
+            full_steps,
+            adopted,
+            direct_upgrade_floor=load_direct_upgrade_floor(),
+            failed_step_ids={
+                failure.step_id for failure in (*package_failures, *adopted_failures)
+            },
+            unresolved_step_ids={failure.step_id for failure in failed_checks},
+        )
     already_recorded = not recorded_ids and not advance_contract and not scalar_changed
     adoption = _ContractAdoption(
         target_contract=target_contract,
@@ -631,12 +678,20 @@ def apply_contract_adoption(
     project_path: Path | None = None,
     mechanical_classes: frozenset[str] | None = None,
     acknowledged: bool = False,
+    seal_proven_modules: Iterable[str] = (),
 ) -> _ContractAdoption | None:
     """Apply the declared project vintage to in-memory state.
 
     With *step_classes*: the automatic path records proven steps and advances
     the vintage when complete.  Without: the explicit confirmation records
     only passing steps plus the mechanical steps this run wrote.
+    *seal_proven_modules* names modules whose sealed delivery this run
+    proved; on the automatic path alone it excuses the publication
+    refusal for their adopted module-target failures, while the failures
+    still subtract from the recorded set and block completion.  The
+    confirmed path ignores it: a seal proof never unlocks a confirmation
+    recording or a module mint through evidence that would otherwise
+    fail, and the proof mints no step by itself.
     """
     if not isinstance(state, QuickScaleState):
         return None
@@ -648,6 +703,7 @@ def apply_contract_adoption(
             project_path=project_path,
             step_classes=step_classes,
             acknowledged=acknowledged,
+            seal_proven_modules=seal_proven_modules,
         )
     if project_path is None:
         raise click.ClickException(
@@ -771,6 +827,7 @@ def apply_automatic_contract_adoption(
     project_path: Path,
     *,
     acknowledged: bool = False,
+    seal_proven_modules: Iterable[str] = (),
 ) -> _ContractAdoption | None:
     """Apply every step this project proves without the confirmation flag.
 
@@ -782,6 +839,7 @@ def apply_automatic_contract_adoption(
         step_classes=applied_mechanical_step_classes(project_path),
         project_path=project_path,
         acknowledged=acknowledged,
+        seal_proven_modules=seal_proven_modules,
     )
 
 

@@ -416,6 +416,7 @@ def _read_through_cli_project(
             ).to_record(),
             first_provision=False,
             operation_token=ledger_token,
+            railway_deploy_tracking_format=1,
         )
     )
     shutil.rmtree(project / "modules" / "orgs")
@@ -1323,6 +1324,9 @@ class TestFirstProvisionAdmission:
                 git_index_checkpoint=_git(project, "write-tree"),
                 intent=intent,
                 first_provision=first_provision,
+                # A ledger written by a tracking CLI: no unresolved
+                # Railway submission ambiguity belongs to these embeds.
+                railway_deploy_tracking_format=1,
             )
         )
         return (project / ".quickscale" / "apply-recovery.yml").read_bytes()
@@ -1471,6 +1475,7 @@ class TestFirstProvisionAdmission:
                 git_index_checkpoint=_git(project, "write-tree"),
                 intent=intent,
                 first_provision=True,
+                railway_deploy_tracking_format=1,
             )
         )
         ledger_path = project / ".quickscale" / "apply-recovery.yml"
