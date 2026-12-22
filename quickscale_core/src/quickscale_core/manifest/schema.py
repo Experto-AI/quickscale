@@ -377,9 +377,11 @@ class ProjectContractStep:
         structured_evidence: Whether the step was declared under the
             structured-evidence contract.  The declaration index declares
             the contract's introduction release and the fixed set of
-            grandfathered unmarked ids; the loader refuses at assembly a
-            step that is neither marked nor grandfathered.  Unmarked is
-            the historical reading every existing declaration carries.
+            grandfathered unmarked ids; a declared boundary refuses at
+            assembly a step that is neither marked nor grandfathered,
+            and a marked step refuses when no introduction is declared.
+            Unmarked is the historical reading every existing
+            declaration carries.
     """
 
     id: str
@@ -433,7 +435,9 @@ class ProjectContractVintage:
         structured_evidence_since: The release that introduced the
             structured-evidence contract marker, or ``None`` for a
             declaration that predates it.  Its presence activates the
-            assembly boundary below.
+            assembly boundary below; with no introduction declared an
+            unmarked declaration loads unchanged and a marked step
+            refuses at assembly.
         structured_evidence_grandfathered_ids: The fixed set of
             then-existing unmarked step ids the introduction grandfathered,
             as declared in the index.  A declared boundary refuses an assembled
