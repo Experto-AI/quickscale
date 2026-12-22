@@ -13,7 +13,7 @@ import subprocess
 
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 
 from quickscale_core.contracts._adoption_sealed import toml_literal
@@ -32,6 +32,237 @@ from quickscale_cli.commands._module_update_lineage_state import (
 )
 
 import quickscale_cli.commands._module_update_ownership as _module_update_ownership
+
+
+class _MergeSelection(NamedTuple):
+    """How one matching merge commit resolves in a segment scan."""
+
+    action: str
+    selected: str | None
+    restart_from: str | None
+    restart_merge: str | None
+    restart_identity: dict[str, Any] | None
+
+
+class _ReceiptSegmentScan(NamedTuple):
+    """The outcome of scanning one first-parent segment for the receipt."""
+
+    candidate: str | None
+    candidate_parents: tuple[str, ...]
+    candidate_selected: str | None
+    candidate_entry: dict[str, Any] | None
+    restart_from: str | None
+    restart_merge: str | None
+    restart_identity: dict[str, Any] | None
+    identity_boundary: bool
+    refused: bool
+
+
+def _selected_parent(
+    project_path: Path,
+    sha: str,
+    parents: tuple[str, ...],
+    entry: dict[str, Any] | None,
+    module: str,
+    receipt_version: str,
+    receipt_commit_sha: str,
+    receipt_branch: str | None,
+) -> str | None:
+    """Return the carrying parent lineage *sha*'s record selects."""
+    carrying = [
+        parent
+        for parent in parents
+        if _receipt_matches_at(
+            project_path,
+            parent,
+            module,
+            receipt_version,
+            receipt_commit_sha,
+            receipt_branch,
+        )
+    ]
+    pool = [
+        parent
+        for parent in carrying
+        if _installation_identity(_state_entry_at(project_path, parent, module))
+        == _installation_identity(entry)
+    ]
+    if pool:
+        return pool[0]
+    merge_identity = _installation_identity(entry)
+    for parent in parents:
+        if _state_entry_at(project_path, parent, module) is not None:
+            continue
+        below = _recorded_entry_below_absence(project_path, parent, module)
+        if below is not None and _installation_identity(below[1]) == merge_identity:
+            return parent
+    return None
+
+
+def _resolve_absence(
+    entry: dict[str, Any],
+    candidate_entry: dict[str, Any] | None,
+    expected_identity: dict[str, Any] | None,
+) -> tuple[str, dict[str, Any] | None]:
+    """Return ``(action, expected_identity)`` for the first entry after a gap.
+
+    Restoring the identical entry is transparent; an identity change is
+    a ``boundary`` with a candidate and ``refused`` without one.
+    """
+    if candidate_entry is None:
+        if _installation_identity(entry) != expected_identity:
+            return "refused", expected_identity
+        return "proceed", None
+    if _installation_identity(entry) != _installation_identity(candidate_entry):
+        return "boundary", expected_identity
+    return "proceed", expected_identity
+
+
+def _merge_selection(
+    project_path: Path,
+    sha: str,
+    parents: tuple[str, ...],
+    entry: dict[str, Any] | None,
+    module: str,
+    receipt_version: str,
+    receipt_commit_sha: str,
+    receipt_branch: str | None,
+) -> _MergeSelection:
+    """Return how the matching commit *sha* resolves in a segment scan."""
+    if len(parents) <= 1:
+        return _MergeSelection("proceed", None, None, None, None)
+    selected = _selected_parent(
+        project_path,
+        sha,
+        parents,
+        entry,
+        module,
+        receipt_version,
+        receipt_commit_sha,
+        receipt_branch,
+    )
+    if selected is None:
+        return _MergeSelection("refused", None, None, None, None)
+    if selected != parents[0]:
+        return _MergeSelection(
+            "restart", selected, selected, sha, _installation_identity(entry)
+        )
+    return _MergeSelection("proceed", selected, None, None, None)
+
+
+def _state_history_rows(project_path: Path, current: str) -> list[str]:
+    """Return first-parent state-history rows from *current*, newest first."""
+    result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        [  # noqa: S607 - PATH-resolved executable by design
+            "git",
+            "log",
+            "--first-parent",
+            "--format=%H %P",
+            current,
+            "--",
+            ".quickscale/state.yml",
+        ],
+        cwd=project_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise OSError(
+            f"cannot read state history for the seal receipt: {result.stderr.strip()}"
+        )
+    return result.stdout.splitlines()
+
+
+def _scan_receipt_segment(
+    project_path: Path,
+    rows: list[str],
+    module: str,
+    receipt_version: str,
+    receipt_commit_sha: str,
+    receipt_branch: str | None,
+    expected_identity: dict[str, Any] | None,
+) -> _ReceiptSegmentScan:
+    """Scan one segment's rows for the oldest matching receipt entry."""
+    candidate: str | None = None
+    candidate_parents: tuple[str, ...] = ()
+    candidate_selected: str | None = None
+    candidate_entry: dict[str, Any] | None = None
+    restart_from: str | None = None
+    restart_merge: str | None = None
+    restart_identity: dict[str, Any] | None = None
+    absence_pending = False
+    identity_boundary = False
+    for line in rows:
+        fields = line.split()
+        if not fields:
+            continue
+        sha = fields[0]
+        entry = _state_entry_at(project_path, sha, module)
+        if entry is None:
+            if candidate is None and expected_identity is None:
+                break
+            absence_pending = True
+            continue
+        if absence_pending:
+            action, expected_identity = _resolve_absence(
+                entry, candidate_entry, expected_identity
+            )
+            if action != "proceed":
+                return _ReceiptSegmentScan(
+                    candidate,
+                    candidate_parents,
+                    candidate_selected,
+                    candidate_entry,
+                    restart_from,
+                    restart_merge,
+                    restart_identity,
+                    action == "boundary",
+                    action == "refused",
+                )
+        absence_pending = False
+        if not _receipt_entry_matches(
+            entry, receipt_version, receipt_commit_sha, receipt_branch
+        ):
+            break
+        parents = tuple(fields[1:])
+        selection = _merge_selection(
+            project_path,
+            sha,
+            parents,
+            entry,
+            module,
+            receipt_version,
+            receipt_commit_sha,
+            receipt_branch,
+        )
+        if selection.action != "proceed":
+            return _ReceiptSegmentScan(
+                candidate,
+                candidate_parents,
+                candidate_selected,
+                candidate_entry,
+                selection.restart_from,
+                selection.restart_merge,
+                selection.restart_identity,
+                identity_boundary,
+                selection.action == "refused",
+            )
+        candidate = sha
+        candidate_parents = parents
+        candidate_selected = selection.selected
+        candidate_entry = entry
+    return _ReceiptSegmentScan(
+        candidate,
+        candidate_parents,
+        candidate_selected,
+        candidate_entry,
+        restart_from,
+        restart_merge,
+        restart_identity,
+        identity_boundary,
+        False,
+    )
 
 
 def _receipt_introduction_commit(
@@ -87,136 +318,33 @@ def _receipt_introduction_commit(
     expected_identity: dict[str, Any] | None = None
     while True:
         segment_start = current
-        result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-            [  # noqa: S607 - PATH-resolved executable by design
-                "git",
-                "log",
-                "--first-parent",
-                "--format=%H %P",
-                current,
-                "--",
-                ".quickscale/state.yml",
-            ],
-            cwd=project_path,
-            capture_output=True,
-            text=True,
-            check=False,
+        rows = _state_history_rows(project_path, current)
+        scan = _scan_receipt_segment(
+            project_path,
+            rows,
+            module,
+            receipt_version,
+            receipt_commit_sha,
+            receipt_branch,
+            expected_identity,
         )
-        if result.returncode != 0:
-            raise OSError(
-                f"cannot read state history for the seal receipt: {result.stderr.strip()}"
-            )
-
-        def _selected_parent(
-            sha: str,
-            parents: tuple[str, ...],
-            entry: dict[str, Any] | None,
-        ) -> str | None:
-            """Return the carrying parent lineage *sha*'s record selects."""
-            carrying = [
-                parent
-                for parent in parents
-                if _receipt_matches_at(
-                    project_path,
-                    parent,
-                    module,
-                    receipt_version,
-                    receipt_commit_sha,
-                    receipt_branch,
-                )
-            ]
-            pool = [
-                parent
-                for parent in carrying
-                if _installation_identity(_state_entry_at(project_path, parent, module))
-                == _installation_identity(entry)
-            ]
-            if pool:
-                return pool[0]
-            merge_identity = _installation_identity(entry)
-            for parent in parents:
-                if _state_entry_at(project_path, parent, module) is not None:
-                    continue
-                below = _recorded_entry_below_absence(project_path, parent, module)
-                if (
-                    below is not None
-                    and _installation_identity(below[1]) == merge_identity
-                ):
-                    return parent
-            return None
-
-        candidate: str | None = None
-        candidate_parents: tuple[str, ...] = ()
-        candidate_selected: str | None = None
-        candidate_entry: dict[str, Any] | None = None
-        restart_from: str | None = None
-        restart_merge: str | None = None
-        restart_identity: dict[str, Any] | None = None
-        absence_pending = False
-        identity_boundary = False
-        for line in result.stdout.splitlines():
-            fields = line.split()
-            if not fields:
-                continue
-            sha = fields[0]
-            entry = _state_entry_at(project_path, sha, module)
-            if entry is None:
-                # Readable absence (state or module entry deleted) is
-                # a boundary only when the installation identity
-                # changes across it.  Restoring the identical entry
-                # after a temporary absence is transparent: the walk
-                # continues to the original introduction instead of
-                # blessing the restoration commit's module image.  A
-                # segment restarted inside an absence (an absent
-                # supplying parent) skips to its first recorded entry,
-                # which must carry the restarting merge's identity.
-                if candidate is None and expected_identity is None:
-                    break
-                absence_pending = True
-                continue
-            if absence_pending:
-                if candidate is None:
-                    if _installation_identity(entry) != expected_identity:
-                        return None, segments
-                    expected_identity = None
-                elif _installation_identity(entry) != _installation_identity(
-                    candidate_entry
-                ):
-                    identity_boundary = True
-                    break
-            absence_pending = False
-            if not _receipt_entry_matches(
-                entry, receipt_version, receipt_commit_sha, receipt_branch
-            ):
-                break
-            parents = tuple(fields[1:])
-            selected: str | None = None
-            if len(parents) > 1:
-                selected = _selected_parent(sha, parents, entry)
-                if selected is None:
-                    return None, segments
-                if selected != parents[0]:
-                    restart_from = selected
-                    restart_merge = sha
-                    restart_identity = _installation_identity(entry)
-                    break
-            candidate = sha
-            candidate_parents = parents
-            candidate_selected = selected
-            candidate_entry = entry
+        if scan.refused:
+            return None, segments
+        restart_from = scan.restart_from
         if restart_from is not None:
-            segments.append((segment_start, restart_merge))
+            segments.append((segment_start, scan.restart_merge))
             current = restart_from
-            expected_identity = restart_identity
+            expected_identity = scan.restart_identity
             continue
+        candidate = scan.candidate
         if candidate is None:
             return None, segments
-        if len(candidate_parents) <= 1:
-            if identity_boundary and _identity_seen_below(
+        if len(scan.candidate_parents) <= 1:
+            if scan.identity_boundary and _identity_seen_below(
                 project_path,
                 candidate,
                 module,
-                _installation_identity(candidate_entry),
+                _installation_identity(scan.candidate_entry),
             ):
                 return None, segments
             segments.append((segment_start, None))
@@ -225,8 +353,8 @@ def _receipt_introduction_commit(
         # carries the receipt: descend the selected lineage for the
         # true introduction instead of blessing the merge commit.
         segments.append((segment_start, candidate))
-        expected_identity = _installation_identity(candidate_entry)
-        current = candidate_selected or candidate_parents[0]
+        expected_identity = _installation_identity(scan.candidate_entry)
+        current = scan.candidate_selected or scan.candidate_parents[0]
 
 
 def _root_wheels_at(project_path: Path, sha: str) -> dict[str, Path]:
