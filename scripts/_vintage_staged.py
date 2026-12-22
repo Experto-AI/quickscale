@@ -15,6 +15,7 @@ import os
 import subprocess
 from pathlib import Path
 
+from _vintage_check_modes import _step_check_shape_violations
 from _vintage_classes import (
     _step_class_violations,
     region_changes_confined,
@@ -259,6 +260,17 @@ def _staged_class_violations(
     )
 
 
+def _staged_check_shape_violations() -> list[Violation]:
+    """Return malformed-target violations for every step in the index declaration."""
+    if not _declaration_exists_in_index():
+        return []
+    return _step_check_shape_violations(
+        commit="index",
+        subject="staged changes",
+        steps=_index_declared_step_bodies(),
+    )
+
+
 def _staged_contract_paths(
     paths: tuple[str, ...],
     revisions: tuple[str, ...],
@@ -335,6 +347,7 @@ def _staged_common_violations(
     violations = list(
         _staged_identity_violations(revisions, effective_paths, step_identity_checked)
     )
+    violations.extend(_staged_check_shape_violations())
     template_paths, runtime_paths, module_runtime_paths = _staged_contract_paths(
         effective_paths,
         revisions,
