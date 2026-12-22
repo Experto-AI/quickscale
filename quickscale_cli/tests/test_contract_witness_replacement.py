@@ -22,6 +22,7 @@ from test_contract_vintage_enforcement import (
     _write_declared_content_checks,
 )
 import quickscale_cli.commands._context as _context
+import quickscale_cli.commands._context_provenance as _context_provenance
 import quickscale_cli.commands._module_embed as _module_embed
 import quickscale_cli.commands._module_shared as _module_shared
 import quickscale_cli.commands._module_update as _module_update
@@ -928,7 +929,9 @@ def _patch_supplier_apply_entry(
     monkeypatch.setattr(_apply_support, "_confirm_apply", Mock(return_value=False))
     monkeypatch.setattr(_state_module, "_warn_version_drift_for_apply", Mock())
     monkeypatch.setattr(_context, "_refresh_context_after_lock", Mock())
-    monkeypatch.setattr(_context, "_attempt_provenance_repair_if_needed", Mock())
+    monkeypatch.setattr(
+        _context_provenance, "_attempt_provenance_repair_if_needed", Mock()
+    )
     monkeypatch.setattr(
         "quickscale_cli.commands._split_refs._validate_split_ref_override_coverage",
         Mock(),

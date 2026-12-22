@@ -165,6 +165,7 @@ import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands._generation as _generation
 import quickscale_cli.commands._split_refs as _split_refs
 import quickscale_cli.commands._context as _context
+import quickscale_cli.commands._context_provenance as _context_provenance
 import quickscale_cli.utils.module_checkpoints as _module_checkpoints
 import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._steps as _steps
@@ -389,7 +390,9 @@ def apply(
     # Probe whether provenance repair might be needed before the no-op gate.
     # The actual repair is deferred to the locked path inside
     # _execute_apply_steps (CR-F26-001).
-    has_pending_provenance_repair = _context._provenance_repair_might_be_needed(ctx)
+    has_pending_provenance_repair = (
+        _context_provenance._provenance_repair_might_be_needed(ctx)
+    )
 
     # A normalization-only desired change has no config delta, but it still
     # needs the lock: the write happens only after the project is admitted,

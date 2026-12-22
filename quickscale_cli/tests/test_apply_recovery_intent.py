@@ -1230,7 +1230,7 @@ def _patched_apply_entry(*, patch_split_coverage: bool = True):
             ),
             "provenance": stack.enter_context(
                 patch(
-                    "quickscale_cli.commands._context._attempt_provenance_repair_if_needed",
+                    "quickscale_cli.commands._context_provenance._attempt_provenance_repair_if_needed",
                     Mock(),
                 )
             ),
@@ -2827,7 +2827,7 @@ class TestApplyEntryGate:
                 Mock(),
             ),
             patch(
-                "quickscale_cli.commands._context._attempt_provenance_repair_if_needed",
+                "quickscale_cli.commands._context_provenance._attempt_provenance_repair_if_needed",
                 Mock(),
             ),
             patch(
@@ -2927,7 +2927,7 @@ class TestApplyEntryGate:
                 Mock(),
             ),
             patch(
-                "quickscale_cli.commands._context._attempt_provenance_repair_if_needed",
+                "quickscale_cli.commands._context_provenance._attempt_provenance_repair_if_needed",
                 Mock(),
             ),
             patch(
