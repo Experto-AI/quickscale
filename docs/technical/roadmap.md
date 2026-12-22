@@ -259,14 +259,14 @@ Track 1: — ► QST65 → QST93 … QST71 ► QST72
 Track 2: — ► QST117 → QST47 … QST116 ► QST74
 Track 3: — ► QST19 → QST81 … QST67 ► QST73
 Track 4: — ► QST84 → QST85 … QST99 ► QST29
-Next ready work: none ready
+Next ready work: QST19 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST65 | no: QST64, QST75, QST81 | yes | task + vintage + vintage acceptance and dual-reader suites + `make quality` | clean review in queue | QST64, QST75, QST81 |
 | 2 | QST117 | in progress in `quickscale-wt-track2` (dirty tree) | yes: read-only; the tenancy choice is the user's | reviewed Plan block + roadmap controls | clean review in queue | — |
-| 3 | QST19 | in progress in `quickscale-wt-track3` (dirty tree) | yes | release tier + hosted `verify.yml` run (operator-gated push) | clean review in queue | — |
+| 3 | QST19 | yes: no open dependency | yes | release tier + hosted `verify.yml` run (operator-gated push) | clean review in queue | — |
 | 4 | QST84 | in progress in `quickscale-wt-track4` (dirty tree) | — | task + vintage + focused reader/gate fixtures | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
