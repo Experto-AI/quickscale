@@ -21,7 +21,7 @@ This companion owns repository validation entrypoints, testing standards, covera
 - `make check` - Pre-push gate: lint, typecheck and unit tests (the three unit sections run concurrently), with every repository gate running concurrently in the background (one worker per gate, logs replayed in registry order, every failing gate reported). `CHECK_PARALLEL=0` runs the gates serially after the unit tests.
 - `make check-change [T=<path-or-node>]` - Change tier: the change-aware selection (`make check-fast`), plus one focused pytest node over the named path-or-node when `T=` is given. See [Validation Tiers](#validation-tiers).
 - `make check-task [SECTIONS=...] [MODULE=...]` - Task tier: detected per-section unit runs and per-module integration suites; a repository gate match runs a scoped `make check` instead of the standalone unit dispatch while touched-module integration still runs, and a full-set, unplaced-path or suite-less fallback runs plain `make check`; explicit `SECTIONS=`/`MODULE=` replace detection. See [Validation Tiers](#validation-tiers).
-- `make check-release` - Release tier: the VERSION parity preflight, then every hosted `verify.yml` lane locally except the publish-only seal lane; a green hosted `verify.yml` run on the release branch finishes the tier. It is the single local pre-push validation command. See [Validation Tiers](#validation-tiers).
+- `make check-release` - Release tier: the VERSION parity preflight, then every hosted `verify.yml` lane locally except the publish-only seal lane; a green hosted `verify.yml` run on the `develop` push finishes the tier. It is the single local pre-push validation command. See [Validation Tiers](#validation-tiers).
 - `make check-fast` - Change-aware inner-loop selection: lint, typecheck and unit tests for the sections a changed path touches, plus the registry gates whose `trigger_inputs` match. A change to the gate registry, the `Makefile`, `scripts/gates.mk` or an unplaced path, a detached HEAD or a missing Git repository runs the full local set; `CHECK_FAST_BASE_REF=<ref>` overrides the range base. It prints every skipped gate and is never a substitute for `make check`; `QUIET=1` captures successful lint, typecheck and unit output while the plan and skipped gates stay visible.
 - `make test-integration` - Shared integration-test entrypoint for module suites through the owned PostgreSQL 18 lifecycle and its NOBYPASSRLS role. When `make ci` selects both database stages, it skips its backups worker and rebuilds that module's mean and per-file floor from the coverage stage's phase-2 data, so the backups suite runs once; a single-stage `make ci ONLY=integration` or a standalone run keeps its own backups worker.
 - `make test-cov` - Combined coverage path (core + CLI + UI kit + optional backups module) with dual-threshold enforcement; the measurement phases run concurrently with isolated coverage files. The backups phase also measures the backups module itself, and the combined report omits module paths; when `make ci` selects both database stages, the integration stage reuses that phase-2 measurement.
@@ -51,7 +51,7 @@ This companion owns repository validation entrypoints, testing standards, covera
 - Select the validation tier target below rather than defaulting to the widest command; `make test` is a lower-level test entrypoint, never the per-change check.
 - Scope a run with the target's own variables rather than hand-rolling a pytest invocation: `K=<expr>` narrows by keyword, `ARGS=<flags>` forwards raw pytest flags, and both compose with `SECTIONS=`/`MODULE=`. See [Scoping and Rerun Variables](#scoping-and-rerun-variables).
 - `make ci ONLY=`/`FROM=`/`SKIP_INSTALL=` re-runs part of the local CI pipeline while iterating on a failure. **A partial run never satisfies the `release` tier** — it announces itself as `PARTIAL CI — NOT a full pass` and the tier still owes a complete `make check-release`.
-- Use `make check-release` as the single local pre-push filter for release-tier validation; the hosted `verify.yml` run on the release branch is the authoritative release evidence. While iterating on a failure, run `make retry` to replay only the failed lanes, then finish with one full `make check-release` on the final tree before pushing and confirming the hosted run.
+- Use `make check-release` as the single local pre-push filter for release-tier validation; the hosted `verify.yml` run on the `develop` push is the authoritative release evidence. While iterating on a failure, run `make retry` to replay only the failed lanes, then finish with one full `make check-release` on the final tree before pushing and confirming the hosted run.
 - Use `make version-check` when verifying repository package-version parity.
 - Use `make check-commit-testimony` to validate hosted-workflow, gate-registry, and provisioning-station commit testimony over the selected Git range.
 - Use `make check-gate-suites` when validating the registry's complete `scripts/` conformance population; it is cache-free and does not contribute product coverage.
@@ -68,7 +68,7 @@ run the tier the current work owns and stop there.
 |------|-----------|---------|
 | `change` | one implementation phase, one correction, one edit session | `make check-change T=<path-or-node>` |
 | `task` | a completed plan, a convergence pass, or a delta crossing a package or module boundary | `make check-task` |
-| `release` | milestone or release closeout, version bump, shared build/CI/test infrastructure | `make check-release` — the local pre-push filter (VERSION parity plus every hosted lane except seals); a green hosted `verify.yml` run on the release branch is the authoritative release evidence and finishes the tier |
+| `release` | milestone or release closeout, version bump, shared build/CI/test infrastructure | `make check-release` — the local pre-push filter (VERSION parity plus every hosted lane except seals); a green hosted `verify.yml` run on the `develop` push is the authoritative release evidence and finishes the tier |
 
 **Pick the tier, run its command once.** `make check-change` runs the
 change-aware lint, typecheck, unit sections, matching registry gates and the
@@ -102,7 +102,7 @@ wider one that repeats it is the duplication this policy exists to remove.
   its milestone is not a closeout: it closes at `task`, and its report names
   `release` as deferred to the milestone gate.
 - **`release` is owned by the final gate, not an implementation phase.** When it
-  applies, the hosted `verify.yml` run on the merged release-branch tree after
+  applies, the hosted `verify.yml` run on the `develop` push of the merged release-branch tree after
   independent review is the authoritative release evidence, run by whoever closes
   the work (the Adaptive orchestrator's Final gate). The local `make check-release`
   command is the pre-push filter that earns that push. Implementation phases and
@@ -160,8 +160,9 @@ per worktree; grouped tickets retain their individual acceptance criteria.
    recording evidence does not invalidate the unchanged product candidate.
 5. Merge the exact reviewed and validated product tip, followed by its reviewed
    documentation closeout. The order is one sequence: independent review and the owning
-   local gate come first, then integration/push puts the tip on the release branch, and only
-   then can a green hosted `verify.yml` run on the resulting release-branch commit serve as
+   local gate come first, then integration puts the tip on the release branch and the
+   [`develop` push](publish_procedure.md#part-2--release-procedure) carries it to GitHub, and only
+   then can a green hosted `verify.yml` run on the resulting `develop` merge commit serve as
    the release evidence before the release advances (stamping, sealing, tagging). Local logs
    are the pre-push filter, not the release verdict. If integration changes that binding, obtain the
    renewed evidence before completion. An explicitly authorized partial
@@ -189,7 +190,7 @@ cleanup. An unchanged candidate may be retried with its reason, logs, and attemp
 recorded. Retain prior attempts as immutable evidence and give new attempts
 distinct identifiers; a red result needs diagnosis and cannot be relabeled green.
 Measured candidate bindings and run results belong in delivery and release evidence;
-for a release branch the hosted `verify.yml` result is that release evidence and the
+for a release branch the hosted `verify.yml` result on its `develop` push is that release evidence and the
 local durable logs are its pre-push filter.
 The roadmap states the required candidate and pending acceptance, without copying
 transient tips or working-tree status.
@@ -476,7 +477,7 @@ database stages fail-fast without stopping the driver's later independent lanes;
 a VERSION preflight failure stops the run before any lane, and a failed install
 stage stops the static lane before its gates. Locally that
 command is the pre-push filter for a plan closeout; the hosted `verify.yml` run
-on the release branch is the authoritative `release`-tier evidence; see
+on the `develop` push is the authoritative `release`-tier evidence; see
 [Validation Tiers](#validation-tiers).
 
 **Running them:** `make check-release` runs the release-tier lanes covering both

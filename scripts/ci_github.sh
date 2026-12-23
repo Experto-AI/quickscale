@@ -612,4 +612,4 @@ if [ "${SELECTED_LANES[*]}" != "${EXPECTED_LANES[*]}" ]; then
     echo "⚠ PARTIAL run (lanes: ${SELECTED_LANES[*]}): not a full pass."
     exit 0
 fi
-echo "All local checks passed. Push to the release branch and confirm the hosted run."
+echo "All local checks passed. Push develop and confirm the hosted run."

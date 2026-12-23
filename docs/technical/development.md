@@ -331,7 +331,7 @@ frontend lint cannot run or Chromium cannot install or launch. Commit testimony
 checks every commit `origin/main` lacks; to replay one hosted run's range, set
 `TESTIMONY_BASE_REF` to that run's base (the push's previous head, or the pull
 request's base branch); `make retry` keeps the range a failed run used.
-Then push to the release branch and confirm the hosted run before merging onward:
+Then run the [`develop` push](./publish_procedure.md#part-2--release-procedure) and confirm the hosted run before merging onward:
 the hosted runner's size, load, fresh images and network are not reproducible
 locally. The lower-level `make ci-github` driver is the pre-release component that
 also runs the tag-only module-seal lane; use it only as a diagnostic for that lane.

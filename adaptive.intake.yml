@@ -17,7 +17,7 @@ quality_gate_authority:
       - make check-task
     release:                  # milestone/release closeout, version bump, shared build/CI/test infra
       # The release tier is finished only by a green hosted verify.yml run on
-      # the release branch; this local target is the pre-push filter.
+      # the develop push; this local target is the pre-push filter.
       - make check-release
 
 review_rule_authority:

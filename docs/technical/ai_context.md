@@ -46,7 +46,7 @@ Shared workflows run through `make` targets. The tier bounds the obligation
 |---|---|---|
 | `change` | one phase or one correction | `make check-change T=<path-or-node>` |
 | `task` | completed plan, cross-package delta, generator-template change (generated-project lane included) | `make check-task` |
-| `release` | closeout, version bump, shared build/CI/test infrastructure | `make check-release` (VERSION parity, local pre-push filter; a green hosted `verify.yml` run on the release branch finishes the tier) |
+| `release` | closeout, version bump, shared build/CI/test infrastructure | `make check-release` (VERSION parity, local pre-push filter; a green hosted `verify.yml` run on the `develop` push finishes the tier) |
 
 Scoped runs (`K=`, `ARGS=`, `make ci ONLY=/FROM=/SKIP_INSTALL=`) satisfy no tier
 ([§Scoping and Rerun Variables](./validation_policy.md#scoping-and-rerun-variables)).

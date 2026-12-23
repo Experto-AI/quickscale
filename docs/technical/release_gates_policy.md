@@ -139,12 +139,14 @@ publish-step entry.
 **Rule:** Hosted CI **is** triggered on `vNN` integration branches.
 `.github/workflows/ci.yml` calls the shared `verify.yml` workflow on pushes to
 `main`, `develop` and `v[0-9]*` release branches and on pull requests into
-`main` and `develop`, cancelling superseded runs. A red gate on an integration
-branch therefore fails hosted within the push that introduced it, not at the
-next join.
+`main` and `develop`, cancelling superseded runs. Release branches are not
+pushed: the maintainer pushes only `develop` and `main`
+([publish procedure](publish_procedure.md#part-2--release-procedure)), so release
+branch work fails hosted at its next `develop` push.
 
-**Why:** branch-first verification catches every issue on the release branch;
-the tag then adds only publication (user decision 2026-12-10).
+**Why:** branch-first verification catches every issue before the tag, which then
+adds only publication (user decision 2026-12-10); the hosted run moved to the
+`develop` push (user decision 2026-12-23).
 
 **The local step.** `make check-release` runs the registered gate set locally, E2E and
 privileged lanes included, with its own PostgreSQL lifecycle; the lower-level `make ci`
@@ -154,7 +156,7 @@ context runs a hand-picked subset — the registry records per-gate context
 membership, including the local-only quality thresholds gate and the hosted-only commit-testimony gate. A
 partial run announces itself as `PARTIAL CI — NOT a full pass` and does not count.
 A local green run is the pre-push filter; the hosted `verify.yml` run on the
-branch is the authoritative release evidence.
+`develop` push is the authoritative release evidence.
 
 **Where coverage is mandatory rather than discretionary.** The publish quality check requires
 `_QS_E2E_INTEGRATION_REF=<integration-branch> make check-release` on the exact bytes being published
