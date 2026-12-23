@@ -41,7 +41,7 @@ and lint and typecheck are omitted only when the task plan dispatches no `make
 check`, so run `make lint` and `make typecheck` alongside it; both remain
 required for a task-owned delta, and `make check-change` does not replace the
 task-tier suites. `make check-release` runs VERSION parity and the full CI
-lanes, and the hosted `verify.yml` run on the release branch finishes the
+lanes, and the hosted `verify.yml` run on the `develop` push finishes the
 release tier. Run one tier command rather than stacking a narrower target before
 a wider one that repeats it — and do not reach for a wider command to establish
 a baseline.

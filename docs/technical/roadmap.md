@@ -75,12 +75,12 @@ references identify source findings, not evidence that their proposed checks hav
   measure state instead of trusting this file. The human approves operator gates only: every push,
   tag push, Railway change, restore, deletion and PyPI upload, and triages a ticket that stops under
   **Review convergence**. Release verification is branch-first: the hosted `verify.yml` run on the
-  release branch is the authoritative release evidence and the local `make check` / release-tier
+  `develop` push (release branches are not pushed) is the authoritative release evidence and the local `make check` / release-tier
   commands are the pre-push filter ([validation policy](validation_policy.md#validation-tiers)).
 - **Closeout.** Each task closes at the gate its **Gate** line names, from the `change`/`task` tiers
   in [validation policy](validation_policy.md#validation-tiers); a generator-template change adds a
   generated-project lane, not the release tier. The release gate runs hosted as the `verify.yml`
-  run on the release branch — the authoritative release evidence, with `make check-release`
+  run on the `develop` push — the authoritative release evidence, with `make check-release`
   locally as the pre-push filter — and runs only in the release ticket and
   on a task that touches shared build, CI or test infrastructure. A task's tests, docs, operator/user guidance, guard updates, audit
   reconciliation and one CHANGELOG line are part of that task.
@@ -635,12 +635,12 @@ policy. The default threat model in Rules applies throughout.
 ### Track 3 — Publishing, recovery and apply retries
 
 - [ ] **QST19 — Restore hosted and publish vintage verification. Tier 2-full, Track 3.**
-  Before publication. **Scope** Hosted and publish bindings for the diff gate are restored locally and the registry projections are synced; both local modes are preserved. Remaining: the operator-gated push and recording its hosted run.
+  Before publication. **Scope** Hosted and publish bindings for the diff gate are restored locally and the registry projections are synced; both local modes are preserved. Remaining: the operator-gated `develop` push and recording its hosted run.
   **Files** `scripts/gate_registry.json`, `.github/workflows/verify.yml`, `scripts/gates.mk`, `scripts/test_gate_parity.py`, `docs/technical/validation_policy.md`, `docs/technical/release_gates_policy.md`.
   **Acceptance** The job gates test and publish. Verify current guide claims and parity, record hosted run ID and duration and check generated files for drift.
-  **Progress** Local restoration delivered: `check-project-contract-vintage` declares local-serial, local-parallel, hosted and publish, with hosted order 8 (`full_history` set for the floor-tag ancestry sweep, `timeout_minutes` 5 rendered by the generator) and publish order 6; `project-contract-vintage-gate` sits in `verify.yml` before `check-gate-suites` and in `test` needs after `commit-testimony-gate`; projections are regenerated (`sync_ci_gate_jobs.py --check` clean, gate parity green, `gates.mk` unchanged). The hosted run is pending the operator-gated push of `v91`.
-  **Closure criteria** After the push, record the hosted run ID and duration for the merged tree, confirm the vintage job ran and passed in that run and generated files show no drift, then close per the done form (body, schedule row and edges retired, board synced). No further code change is expected.
-  **Dependencies** Independent. Finishing needs the operator-gated push for the hosted run.
+  **Progress** Local restoration delivered: `check-project-contract-vintage` declares local-serial, local-parallel, hosted and publish, with hosted order 8 (`full_history` set for the floor-tag ancestry sweep, `timeout_minutes` 5 rendered by the generator) and publish order 6; `project-contract-vintage-gate` sits in `verify.yml` before `check-gate-suites` and in `test` needs after `commit-testimony-gate`; projections are regenerated (`sync_ci_gate_jobs.py --check` clean, gate parity green, `gates.mk` unchanged). The hosted run is pending the operator-gated merge of `v91` into `develop` and its push.
+  **Closure criteria** After the `develop` push, record the hosted run ID and duration for the merged tree, confirm the vintage job ran and passed in that run and generated files show no drift, then close per the done form (body, schedule row and edges retired, board synced). No further code change is expected.
+  **Dependencies** Independent. Finishing needs the operator-gated `develop` push for the hosted run.
   **Sizing** Trace registry generation, tags and hosted job ordering.
   **Gate** Release + `make check-project-contract-vintage` and `poetry run python scripts/sync_ci_gate_jobs.py --check`.
   why → arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · guard 100
