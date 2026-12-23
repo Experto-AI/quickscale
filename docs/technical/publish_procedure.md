@@ -88,7 +88,7 @@ base prefix of its own.
 ### 1.2 Release-tier validation
 
 Verification is branch-first. A local green run is the **pre-push filter**; the hosted
-`verify.yml` run that `ci.yml` triggers on the release-branch push is the **authoritative
+`verify.yml` run that `ci.yml` triggers on the `develop` push is the **authoritative
 release evidence** on those exact bytes. The local command below earns the push — it never
 replaces the hosted verdict, and nothing in Part 2 proceeds on a red hosted run.
 `make check-release` is the release-tier command before and after the stamp: it runs every
@@ -205,10 +205,10 @@ the roadmap.
 ### 1.4 What CI re-checks at publish time
 
 `publish.yml` carries no gate of its own: it verifies the tag against `VERSION`, calls the
-same shared `verify.yml` the release branch ran, and publishes the candidate that workflow
+same shared `verify.yml` the `develop` push ran, and publishes the candidate that workflow
 built, by the [publish-path full-coverage decision](release_gates_policy.md#publish-path-gate-coverage) — publish does not
 trust upstream, so the tag run re-verifies the tagged commit end to end. A gate failing there is a real defect: before the tag push, close it by fixing the cause on the
-release branch (see the [Phase 6 failure loop](#phase-6--publish)); after the push, the loop no longer applies and a defect costs a new version. Never close it by
+release branch, then through `develop` (see the [Phase 6 failure loop](#phase-6--publish)); after the push, the loop no longer applies and a defect costs a new version. Never close it by
 declaring an exclusion. The workflow's build job applies the canonical metadata preparation, builds
 the candidate and writes its file/SHA-256 manifest; a separate unprivileged job verifies that
 manifest and installs its exact wheels before either index publisher runs. Each index publisher
@@ -234,19 +234,40 @@ None of these gates may be waived to publish.
 Phases are ordered, and the procedure runs **branch-first**, step by step:
 
 1. Task branches merge into the release branch after their local gates (Phase 1 entry).
-2. Push the release branch and fix there until the hosted `verify.yml` run is green on GitHub
-   (Phase 1 entry).
-3. Stamp and seal on the release branch, push the stamped tree, and get a green hosted run on
-   those bytes (Phases 1–5; restamp on any package or module change).
-4. Merge the release branch into `develop` with `git merge --no-ff` and push `develop` — a
-   confirmation run only (Phase 6).
+2. Merge the release branch into `develop`, push `develop`, and fix on the release branch until
+   the hosted `verify.yml` run is green on GitHub (Phase 1 entry).
+3. Stamp and seal on the release branch, merge the stamped tree into `develop`, and get a green
+   hosted run on that merge commit (Phases 1–5; restamp on any package or module change).
+4. Confirm that `develop` still carries the verified release tree (Phase 6).
 5. Create the annotated release tag on that merge commit and push it explicitly — the
    irreversible publish (Phase 6).
 6. Bring `main` to the tagged merge through the Phase 7 release pull request from `develop`,
    with the closeout record attached (Phase 7).
 
-Phase 1 pushes only the named release branch (mutable and re-enterable); the Phase 2 core
-tooling tag stays local and is never pushed. Phase 3 writes the mutable split branches to the
+The release branch is never pushed: the only core branches this procedure pushes are `develop`,
+and `main` through the release pull request (split branches are publication targets, below).
+Every release-branch change reaches GitHub through one sequence, the **`develop` push**:
+
+```bash
+cd <repository-root> && \
+git fetch origin && \
+git checkout develop && \
+git merge --ff-only origin/develop && \
+git merge --no-ff <release-branch> -m "<message>" && \
+git diff --exit-code <release-branch> HEAD && \
+git push --no-follow-tags origin develop    # explicit ref only — never --tags, never --all
+git checkout <release-branch>
+```
+
+The message is `Merge branch '<release-branch>' into develop` for an unstamped tree and
+`vX.Y.Z: QuickScale X.Y.Z` for a stamped one. The merge commit's tree must equal the release
+tip's tree — the merge adds history, not content — and the chain pushes only when every step
+before the push exits 0. A nonzero equality check means `develop` carries content the release
+branch lacks: merge `develop` into the release branch, validate that tree, and repeat. A stopped
+chain can leave the checkout on `develop`; return to the release branch before working on.
+
+Phase 1 pushes only `develop` (re-enterable: fix on the release branch and push again); the
+Phase 2 core tooling tag stays local and is never pushed. Phase 3 writes the mutable split branches to the
 remote and is re-enterable. Phase 5 pushes the immutable versioned split seal tags,
 correctable only by deleting them deliberately. Phase 6 pushes the annotated core release
 tag and is irreversible.
@@ -287,15 +308,11 @@ push from here; correct through the
 [Phase 5 order](#phase-5--seal-the-split-tags) first (delete the affected seals, republish,
 reseal), whose final step is the push of the corrected stamped tip. An unobservable result
 stops the decision: restore remote access or fetch the missing refs and re-run the probe —
-unknown is not absent and never takes the forward path. Otherwise push the
-branch, naming the ref explicitly and disabling tag following so an unrelated local tag can
-never ride along:
+unknown is not absent and never takes the forward path. Otherwise run the
+`develop` push above.
 
-```bash
-git push --no-follow-tags origin <release-branch>    # explicit ref only — never --tags, never --all
-```
-
-`ci.yml` calls `verify.yml` on a push to a `v[0-9]*` release branch. Fix defects on the
+`ci.yml` calls `verify.yml` on a push to `develop`. `develop` may be red while a fix is in
+progress; nothing moves to `main` or gets tagged from a red run. Fix defects on the
 release branch, re-run the pre-seal filter on the corrected tip (a verdict from the previous
 tip does not carry over), and on a stamped tip send that corrected tip back through the
 seal-state decision above before pushing again — if the fix staled a provisional seal, do
@@ -304,8 +321,7 @@ push again, and
 repeat until that hosted run is green; the hosted
 run, not the pre-seal filter, is the release evidence for the unstamped tree. Only then stamp. The
 `<release-branch>` is also the ref passed to `make check-release` in §1.2. Nothing merges into `main`
-until [Phase 7](#phase-7--close-out); the `develop` merge in Phase 6 is confirmation only and
-does not move `main`. Merge task branches with a merge commit or fast-forward, never squash or
+until [Phase 7](#phase-7--close-out); a `develop` push does not move `main`. Merge task branches with a merge commit or fast-forward, never squash or
 rebase — either rewrites commits that must stay reachable from the tagged merge when it enters
 `main`'s history.
 
@@ -732,12 +748,9 @@ seal-freshness step `make release-check-module-seals` after sealing and before t
 neither verdict carries across this edit. The order is: `make check-release`, push, green
 hosted `verify.yml` run, `make release-tag-check`, tag.
 
-Push the stamped release branch and wait for the hosted `verify.yml` run on those exact bytes
-to go green before Phase 6:
-
-```bash
-git push --no-follow-tags origin <release-branch>    # the stamped, sealed tree — explicit ref only
-```
+Run the [`develop` push](#part-2--release-procedure) with the message
+`vX.Y.Z: QuickScale X.Y.Z`, and wait for the hosted `verify.yml` run on **that merge commit**
+to go green before Phase 6.
 
 That hosted green proves the stamped tree's gates. It does **not** prove the seals:
 `verify.yml` runs the seal-freshness step only on tag runs. The seal evidence for this
@@ -763,7 +776,7 @@ release branch (`cd <repository-root>` first; [decisions.md Rule 4](release_gate
    `make check-release` when the tree changed since its last verdict (seal repair's rejoin
    merges are tree-identical; validation is seal-independent and may run before seal repair).
    Run the publish seal-freshness step `make release-check-module-seals` after resealing and
-   before the push, then push the release branch and take the hosted green on the final
+   before the push, then run the `develop` push and take the hosted green on the final
    stamped tree.
 
 The tooling refuses to move a seal tag on its own; the deletion in step 2 is the explicit,
@@ -773,36 +786,24 @@ deliberate override.
 
 Final CHANGELOG and release-note wording is already committed on the release branch and
 covered by the Phase 5 hosted green — do not edit it here, or the tagged tree would carry
-bytes no authoritative run verified. Require a clean checkout before merging
+bytes no authoritative run verified. Require a clean checkout
 (`git status --porcelain` prints nothing).
 
-**Merge the sealed release branch into `develop` (step 4).** This merge is confirmation only:
-it puts the exact sealed tree onto `develop` so the tag below lands on a commit in `main`'s
-future history via [Phase 7](#phase-7--close-out), and the hosted run on `develop` re-verifies
-it. It does not publish anything.
-
-The merge commit's tree must equal the verified release tip's tree — the merge adds history,
-not content. Confirm that equality **before** pushing `develop`, and bind the tag and the
-confirming run to this exact merge commit (`HEAD` here). The sequence below is chained with
-`&&` from directory entry onward: the push runs only when fetch, checkout, both merges and
-the equality check all exit 0 (expect no diff output), so the tree compared at `HEAD` is the
-`develop` commit being pushed.
+**Confirm the verified tree is on `develop` (step 4).** The Phase 5 `develop` push already put
+the exact sealed tree on `develop`, so the tag below lands on a commit in `main`'s future
+history via [Phase 7](#phase-7--close-out). Bind the tag to that merge commit:
 
 ```bash
 cd <repository-root> && \
 git fetch origin && \
 git checkout develop && \
 git merge --ff-only origin/develop && \
-git merge --no-ff <release-branch> -m "vX.Y.Z: QuickScale X.Y.Z" && \
-git diff --exit-code <release-branch> HEAD && \
-git push --no-follow-tags origin develop
+git diff --exit-code <release-branch> HEAD
 ```
 
-Exit nonzero at the equality check means `develop` carried divergent content into the merge:
-stop, do not tag, and reconcile on the release branch through the failure loop (an earlier
-nonzero exit stops the chain before any push). Watch the hosted
-`verify.yml` run on
-`develop`. If it goes red, use the failure loop below — do not tag a red tree.
+Expect no diff output. A difference means one of the two branches moved after the Phase 5
+green: do not tag; reconcile through the failure loop below. The same applies to a red run on
+`develop` — never tag a red tree.
 
 **Failure loop (until the tag is pushed).** First prove the local tag is still unpublished —
 moving or deleting a pushed tag is never part of this loop:
@@ -830,27 +831,12 @@ git tag -f X.Y.Z    # local tooling tag back at the corrected release tip — st
 ```
 
 After resealing, run the publish seal-freshness step `make release-check-module-seals` before
-the push; a later byte change requires another `make check-release` verdict. Then push the
-release branch until its hosted run is green on the final stamped tree. Merge
-the release branch into `develop` again with the same `--no-ff` message, under the same
-executable equality gate as the first path — the sequence is chained with `&&` from
-directory entry onward, so the push runs only when fetch, checkout, both merges and the
-tree-equality check all exit 0:
-
-```bash
-cd <repository-root> && \
-git fetch origin && \
-git checkout develop && \
-git merge --ff-only origin/develop && \
-git merge --no-ff <release-branch> -m "vX.Y.Z: QuickScale X.Y.Z" && \
-git diff --exit-code <release-branch> HEAD && \
-git push --no-follow-tags origin develop
-```
-
-Then wait for the hosted `verify.yml` run **on that exact replacement merge commit**
+the push; a later byte change requires another `make check-release` verdict. Then repeat the
+[`develop` push](#part-2--release-procedure) with the same `vX.Y.Z: QuickScale X.Y.Z` message
+and wait for the hosted `verify.yml` run **on that exact replacement merge commit**
 to go green — the retry path converges on the same predicate as the first path: no tag
-placement or push until the `develop` merge commit's own hosted run succeeds. Place the
-tag on the new merge commit by the single route in step 5 below: the failure-loop retag
+placement until the `develop` merge commit's own hosted run succeeds. Then repeat step 4 and
+place the tag on the new merge commit by the single route in step 5 below: the failure-loop retag
 above restored a lightweight tooling tag at the corrected release tip, so no annotated tag
 remains to move — always delete the tooling tag, create the annotated tag on this merge
 commit, and push that one ref. Moving an unpublished local tag is free. **Never move a
