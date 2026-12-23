@@ -65,11 +65,11 @@ new step for a runtime change cannot be `informational`: a core runtime change i
 check carries a target under `modules/<name>/` for every changed module, because the core pin does
 not prove the embedded copy.
 A module vintage whose text changes needs a new id in its release-file entry. A module carries at most one vintage in the shipped tree: while the entry is in the release in progress, replace it under the fresh id; renewing an entry in an already released file has no supported path yet — record it as a follow-up rather than rewriting that file or adding a second entry.
-An existing project step's class, content/hash
-check (including every target and its optionality), package minimum, or lockstep witness minimum
-release threshold is its evidence: changing one under the same id must reissue the step, while a
-prose-only edit keeps its id only with an explicit `prose_only: true` marker. That identity rule applies when either compared declaration carries
-`step_identity_since`. A step's identity is `<release>/<name>`, unique in its
+An existing project step's class, content/hash check (including every target and its optionality),
+package minimum, supersession, structured-evidence marker, or lockstep witness minimum release
+threshold is its evidence: changing one under the same id must reissue the step, while a prose-only
+edit keeps its id only with an explicit `prose_only: true` marker. That identity rule applies when
+either compared declaration carries `step_identity_since`. A step's identity is `<release>/<name>`, unique in its
 release file; a new legacy id must stay unused elsewhere while legacy ids remain readable
 aliases, or an adopted project could pass a different step. The contract-vintage gate in the
 static lane fails when any does not. A changed contract gets a new id so already-adopted projects are flagged again. Existing-project `update`, `apply`, and Railway deploy enforce the project-level steps

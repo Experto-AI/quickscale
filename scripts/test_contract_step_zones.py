@@ -923,3 +923,199 @@ def test_shipped_declaration_classifies_with_consistent_totals() -> None:
     lockstep_step = shipped_step_with("from quickscale_ui.settings import KIT_APPS")
     assert by_id[lockstep_step].zone == zones.ZONE_CONTRACT_SEAM
     assert lockstep_step not in _policy_by_step(report)
+
+
+def test_package_call_targets_are_contract_seams() -> None:
+    """A verified package call checks a seam on either declaration form."""
+    report = zones.classify_steps(
+        _declaration(
+            [
+                _step(
+                    "facade-call-step",
+                    "manual",
+                    {
+                        "path": "{package}/settings/base.py",
+                        "package_call": ("quickscale_core.runtime.settings.JsonFormatter"),
+                    },
+                ),
+                _step(
+                    "kit-tag-step",
+                    "manual",
+                    {
+                        "targets": [
+                            {
+                                "path": "templates/base.html",
+                                "package_call": "qs_ui.qs_shell_banner",
+                            }
+                        ]
+                    },
+                ),
+            ]
+        )
+    )
+
+    assert _by_id(report)["facade-call-step"].zone == zones.ZONE_CONTRACT_SEAM
+    assert _by_id(report)["kit-tag-step"].zone == zones.ZONE_CONTRACT_SEAM
+    assert report.policy_targets == ()
+
+
+def test_managed_region_targets_are_managed() -> None:
+    """The region pair classifies by mode, never as project-owned policy."""
+    report = zones.classify_steps(
+        _declaration(
+            [
+                _step(
+                    "region-path-step",
+                    "manual",
+                    {
+                        "path": "docker-compose.yml",
+                        "managed_region": "module environment",
+                        "managed_region_contains": "FOO=bar",
+                    },
+                ),
+                _step(
+                    "plain-path-step",
+                    "manual",
+                    {
+                        "path": "Dockerfile",
+                        "managed_region": "frontend install",
+                        "managed_region_contains": "COPY . .",
+                    },
+                ),
+            ]
+        )
+    )
+
+    assert _by_id(report)["region-path-step"].zone == zones.ZONE_MANAGED
+    assert _by_id(report)["plain-path-step"].zone == zones.ZONE_MANAGED
+    assert report.policy_targets == ()
+
+
+def test_sealed_module_target_is_a_contract_seam() -> None:
+    """A modaless sealed-module target checks the delivery seam, not policy text."""
+    report = zones.classify_steps(
+        _declaration(
+            [
+                _step(
+                    "sealed-single-step",
+                    "manual",
+                    {
+                        "requires_modules": ["forms"],
+                        "path": "modules/forms/src/quickscale_modules_forms/views.py",
+                    },
+                ),
+                _step(
+                    "sealed-targets-step",
+                    "manual",
+                    {
+                        "requires_modules": ["forms"],
+                        "targets": [
+                            {"path": ("modules/forms/src/quickscale_modules_forms/views.py")}
+                        ],
+                    },
+                ),
+            ]
+        )
+    )
+
+    assert _by_id(report)["sealed-single-step"].zone == zones.ZONE_CONTRACT_SEAM
+    assert _by_id(report)["sealed-targets-step"].zone == zones.ZONE_CONTRACT_SEAM
+    assert report.policy_targets == ()
+
+
+def test_structured_evidence_marker_does_not_change_the_zone() -> None:
+    """A marked step classifies exactly like its unmarked equivalent."""
+    check = {
+        "path": "{package}/settings/base.py",
+        "package_call": "quickscale_core.runtime.settings.JsonFormatter",
+    }
+    report = zones.classify_steps(
+        _declaration(
+            [
+                _step("unmarked-step", "manual", check),
+                _step("marked-step", "manual", check, structured_evidence=True),
+            ]
+        )
+    )
+
+    assert _by_id(report)["marked-step"].zone == _by_id(report)["unmarked-step"].zone
+    assert _by_id(report)["marked-step"].zone == zones.ZONE_CONTRACT_SEAM
+
+
+def test_loader_step_dict_carries_the_new_mode_fields() -> None:
+    """Loader conversion keeps package-call and region fields for classification."""
+    target = SimpleNamespace(
+        path="{package}/settings/base.py",
+        contains=None,
+        contains_any=None,
+        sha256=None,
+        logging_handlers_require_filter=None,
+        manifest_enabled_setting=None,
+        manifest_dependency=None,
+        python_ast_contains=None,
+        toml_dependency=None,
+        toml_lockstep_dependency=None,
+        package_call="quickscale_core.runtime.settings.JsonFormatter",
+        managed_region="module environment",
+        managed_region_contains="FOO=bar",
+        yaml_path=None,
+        yaml_equals=None,
+        optional=False,
+    )
+    step = SimpleNamespace(
+        id="converted-step",
+        step_class="manual",
+        minimum="0.90.0",
+        title="converted-step",
+        manual_adoption_steps=["Adopt."],
+        content_check=SimpleNamespace(targets=[target], requires_modules=("forms",)),
+        package_minimum=None,
+        supersedes=(),
+        supersedes_version_keys=(),
+    )
+    entry = zones._loader_step_dict(step)
+
+    converted = entry["content_check"]["targets"][0]
+    assert converted["package_call"] == "quickscale_core.runtime.settings.JsonFormatter"
+    assert converted["managed_region"] == "module environment"
+    assert converted["managed_region_contains"] == "FOO=bar"
+
+
+def test_classify_vintage_package_call_step_is_a_seam() -> None:
+    """The loader-backed path zones a package-call step as a contract seam."""
+    target = SimpleNamespace(
+        path="{package}/settings/base.py",
+        contains=None,
+        contains_any=None,
+        sha256=None,
+        logging_handlers_require_filter=None,
+        manifest_enabled_setting=None,
+        manifest_dependency=None,
+        python_ast_contains=None,
+        toml_dependency=None,
+        toml_lockstep_dependency=None,
+        package_call="quickscale_core.runtime.settings.JsonFormatter",
+        managed_region=None,
+        managed_region_contains=None,
+        yaml_path=None,
+        yaml_equals=None,
+        optional=False,
+    )
+    step = SimpleNamespace(
+        id="package-call-step",
+        minimum="0.90.0",
+        title="package-call-step",
+        step_class="manual",
+        manual_adoption_steps=["Adopt."],
+        content_check=SimpleNamespace(targets=[target], requires_modules=()),
+        package_minimum=None,
+        supersedes=(),
+        supersedes_version_keys=(),
+        version_key="0.90.0/package-call-step",
+    )
+    vintage = SimpleNamespace(direct_upgrade_floor="0.90.0", steps=[step])
+
+    report = zones.classify_vintage(vintage)
+
+    assert _by_id(report)["package-call-step"].zone == zones.ZONE_CONTRACT_SEAM
+    assert report.policy_targets == ()

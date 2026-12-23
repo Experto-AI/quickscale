@@ -35,7 +35,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable, Mapping
 
-from _vintage_check_modes import _content_check_target_problem
+from _vintage_check_modes import _SINGLE_TARGET_KEYS, _content_check_target_problem
 from _vintage_declaration import DECLARATION_PATH
 from _vintage_emission import (
     _destinations_for_template_paths,
@@ -325,9 +325,11 @@ def content_check_problem(raw_check: object) -> str | None:
     ``contains_any``, ``sha256``, ``logging_handlers_require_filter``,
     ``manifest_enabled_setting``, ``manifest_dependency``,
     ``python_ast_contains``, ``toml_dependency``,
-    ``toml_lockstep_dependency`` and the ``yaml_path``/``yaml_equals`` pair,
-    or a non-empty ``targets`` list of
-    such targets (the step-class rule).
+    ``toml_lockstep_dependency``, ``package_call``, the
+    ``managed_region``/``managed_region_contains`` pair and the
+    ``yaml_path``/``yaml_equals`` pair, a modaless sealed-module target
+    under ``modules/<module>/`` requiring exactly that module, or a
+    non-empty ``targets`` list of such targets (the step-class rule).
     """
     if raw_check is None:
         return "declares no content/hash check"
@@ -341,31 +343,15 @@ def content_check_problem(raw_check: object) -> str | None:
         return "declares a content/hash check whose requires_modules is not a list of module names"
 
     if "targets" not in raw_check:
-        return _content_check_target_problem(raw_check)
+        return _content_check_target_problem(raw_check, requires_modules)
 
-    if any(
-        key in raw_check
-        for key in (
-            "path",
-            "contains",
-            "contains_any",
-            "sha256",
-            "logging_handlers_require_filter",
-            "manifest_enabled_setting",
-            "manifest_dependency",
-            "python_ast_contains",
-            "toml_dependency",
-            "toml_lockstep_dependency",
-            "yaml_path",
-            "yaml_equals",
-        )
-    ):
+    if any(key in raw_check for key in _SINGLE_TARGET_KEYS):
         return "declares a content/hash check that mixes one target with a targets list"
     raw_targets = raw_check.get("targets")
     if not isinstance(raw_targets, list) or not raw_targets:
         return "declares a content/hash check whose targets is not a non-empty list"
     for raw_target in raw_targets:
-        problem = _content_check_target_problem(raw_target)
+        problem = _content_check_target_problem(raw_target, requires_modules)
         if problem is not None:
             return problem
     return None

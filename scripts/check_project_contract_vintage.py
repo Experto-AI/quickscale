@@ -18,9 +18,9 @@ shipped module binds its embedded evidence in ``modules/<name>/``).
 
 Per-step identity, module vintages, and alias collisions use the same
 endpoint comparison: an existing step whose semantic body (class, check
-and targets, package minimum, supersession, lockstep threshold) changed
-keeps its id only for a prose edit carrying the ``prose_only: true``
-marker; a module vintage that changed text, lost its id, or was removed
+and targets, package minimum, supersession, structured-evidence marker,
+lockstep threshold) changed keeps its id only for a prose edit carrying
+the ``prose_only: true`` marker; a module vintage that changed text, lost its id, or was removed
 without retiring its module needs a new id; a new legacy id that another
 declaration declares (within the sweep from the direct-upgrade floor's
 published tag) collides.  A byte-equivalent move between a manifest block

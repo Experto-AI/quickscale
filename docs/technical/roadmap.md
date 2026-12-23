@@ -195,8 +195,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| QST88 | Prepare structured-evidence gate shapes and identity | 4 | — | Required |
-| QST64 | Activate structured evidence after gate/runtime parity | 4 | QST88 | Required |
+| QST64 | Activate structured evidence after gate/runtime parity | 4 | — | Required |
 | QST112 | Dockerfile frontend regions and copy successor | 3 | QST64 | Required |
 | QST113 | Compose frontend region and install successor | 3 | QST64, QST112 | Required |
 | QST81 | Prove withheld fresh sealed credit through the lifecycle | 3 | QST64 | Required |
@@ -227,7 +226,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST111 | Bound Orgs publication marker complexity | 2 | QST110, QST94 | Required |
 | QST119 | Publish the orgs solo/saas mode accessor | 2 | QST64, QST81 | Required |
 | QST116 | Show public Blog content to signed-in solo readers and fix post styling | 2 | QST64, QST81, QST119 | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST112, QST113, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST98, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST112, QST113, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST98, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -245,15 +244,15 @@ Run shared validation on the merged baseline.
 | 1 | — | QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST114 → QST115 → QST66 → QST71 | QST72 |
 | 2 | — | QST47 → QST97 → QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 → QST119 → QST116 | QST74 |
 | 3 | — | QST19 → QST81 → QST60 → QST112 → QST113 → QST67 | QST73 |
-| 4 | — | QST88 → QST64 → QST98 | QST29 |
+| 4 | — | QST64 → QST98 | QST29 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST65 → QST93 … QST71 ► QST72
 Track 2: — ► QST47 → QST97 … QST116 ► QST74
 Track 3: — ► QST19 → QST81 … QST67 ► QST73
-Track 4: — ► QST88 → QST64 … QST98 ► QST29
-Next ready work: QST19 (Track 3), QST88 (Track 4)
+Track 4: — ► QST64 → QST98 ► QST29
+Next ready work: QST19 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
@@ -261,7 +260,7 @@ Next ready work: QST19 (Track 3), QST88 (Track 4)
 | 1 | QST65 | no: QST64, QST75, QST81 | yes | roadmap controls | clean review in queue | QST64, QST75, QST81 |
 | 2 | QST47 | no: QST64, QST81 | yes | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | QST64, QST81 |
 | 3 | QST19 | yes: no open dependency | yes | release + `make check-project-contract-vintage` + `sync_ci_gate_jobs.py --check` + hosted run record | clean review in queue | — |
-| 4 | QST88 | yes: no open dependency | yes | task + vintage + focused reader/gate fixtures | clean review in queue | — |
+| 4 | QST64 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task + vintage + focused reader/gate fixtures | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track until its commits are preserved on an archive branch and the track
@@ -272,8 +271,7 @@ prerequisite changes before resuming it.
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| QST88 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | — | I |
-| QST64 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | QST88 | J |
+| QST64 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | — | J |
 | QST112 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 3 | QST64 | M |
 | QST113 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 3 | QST64, QST112 | N |
 | QST81 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 3 | QST64 | K |
@@ -304,7 +302,7 @@ prerequisite changes before resuming it.
 | QST111 | confirmed baseline quality gate | 2-full | 2 | QST110, QST94 | AA |
 | QST119 | site report: experto-ai-web blog, 2026-12-22 | 2-full | 2 | QST64, QST81 | AA |
 | QST116 | site report: experto-ai-web blog, 2026-12-22 | 2-full | 2 | QST64, QST81, QST119 | AB |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST112, QST113, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST98, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119 | AE |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST112, QST113, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST98, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
@@ -706,18 +704,9 @@ policy. The default threat model in Rules applies throughout.
   Before publication. **Scope** Complete fresh-only rejection and module coverage, staged/range integration and runtime policy parity using the [reviewed design](../planning/structured-evidence.md).
   **Files** `scripts/_vintage_classes.py`, `scripts/check_project_contract_vintage.py`, `scripts/_vintage_staged.py`, `quickscale_core/src/quickscale_core/contracts/adoption_checks.py`, `quickscale_core/src/quickscale_core/manifest/loader_contract_steps.py`, `scripts/test_check_project_contract_vintage.py`, `quickscale_cli/tests/test_contract_adoption_acceptance_probe.py`
   **Acceptance** Same fixture corpus gives identical runtime and staged/range verdicts, including inherited merge declarations, floor range, grandfathered Billing, new unmarked and malformed IDs, wrong module coverage, stale/older seals, absent-module controls, live package calls and managed regions. Reject incomplete supersession; preserve historical credits and pending order. Validate Blog/Billing and Storage consumer fixtures only; activate kinds only after parity; sealed successors remain blocked by QST81.
-  **Dependencies** QST88.
-  **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
-  **Gate** Task + vintage + focused reader/gate fixtures + zone and negative declaration fixtures.
-  why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · guard 90, 94
-
-- [ ] **QST88 — Prepare structured-evidence gate shapes and identity. Tier 2-full, Track 4.**
-  Before publication. **Scope** Implement gate mode shape, marker projection and manifest aggregation from the [reviewed design](../planning/structured-evidence.md), with synthetic controls and activation deferred.
-  **Files** `scripts/_vintage_check_modes.py`, `scripts/_vintage_identity.py`, `scripts/_vintage_manifest.py`, `scripts/contract_step_zones.py`, `scripts/test_check_project_contract_vintage.py`, `scripts/test_contract_step_zones.py`
-  **Acceptance** Marker is immutable even with prose_only; fixed index set and new modes are recognized and classified as seams/managed; the universal one-mode rule covers the new modes.
   **Dependencies** Independent.
   **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
-  **Gate** Task + vintage + focused reader/gate fixtures.
+  **Gate** Task + vintage + focused reader/gate fixtures + zone and negative declaration fixtures.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · guard 90, 94
 
 - [ ] **QST98 — Compact step-class vintage gate core. Tier 2-full, Track 4.**

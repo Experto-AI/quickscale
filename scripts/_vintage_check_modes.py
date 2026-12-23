@@ -19,32 +19,113 @@ from _vintage_manifest import DeclaredStep, Violation
 
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
+_SINGLE_MODE_FIELDS = (
+    "contains",
+    "contains_any",
+    "sha256",
+    "logging_handlers_require_filter",
+    "manifest_enabled_setting",
+    "manifest_dependency",
+    "python_ast_contains",
+    "toml_dependency",
+    "toml_lockstep_dependency",
+    "package_call",
+)
+
 
 def _declared_check_modes_problem(raw_target: dict) -> str | None:
     """Return why the target does not declare exactly one check mode."""
     yaml_mode = raw_target.get("yaml_path") is not None or raw_target.get("yaml_equals") is not None
-    declared_modes = sum(
-        raw_target.get(field) is not None
-        for field in (
-            "contains",
-            "contains_any",
-            "sha256",
-            "logging_handlers_require_filter",
-            "manifest_enabled_setting",
-            "manifest_dependency",
-            "python_ast_contains",
-            "toml_dependency",
-            "toml_lockstep_dependency",
-        )
-    ) + int(yaml_mode)
+    region_mode = (
+        raw_target.get("managed_region") is not None
+        or raw_target.get("managed_region_contains") is not None
+    )
+    declared_modes = (
+        sum(raw_target.get(field) is not None for field in _SINGLE_MODE_FIELDS)
+        + int(yaml_mode)
+        + int(region_mode)
+    )
     if declared_modes != 1:
         return (
             "declares a content/hash target with exactly one of "
             "contains/contains_any/sha256/logging_handlers_require_filter/"
             "manifest_enabled_setting/manifest_dependency/python_ast_contains/"
-            "toml_dependency/toml_lockstep_dependency/the "
+            "toml_dependency/toml_lockstep_dependency/package_call/the "
+            "managed_region+managed_region_contains pair/the "
             "yaml_path+yaml_equals pair required"
         )
+    return None
+
+
+def _managed_region_mode_problem(raw_target: dict) -> str | None:
+    """Return why the managed-region mode is malformed, or ``None``."""
+    title = raw_target.get("managed_region")
+    contains = raw_target.get("managed_region_contains")
+    if title is None and contains is None:
+        return None
+    if not isinstance(title, str) or not title or not isinstance(contains, str) or not contains:
+        return (
+            "declares a content/hash target whose managed_region and "
+            "managed_region_contains must be declared together as "
+            "non-empty strings"
+        )
+    if title.strip() != title or "\n" in title or "\r" in title:
+        return (
+            "declares a content/hash target whose managed_region must be "
+            "a single-line region title without surrounding whitespace"
+        )
+    # Split only on LF after CRLF normalization, matching the runtime
+    # predicate: a bare CR must not manufacture a comment line here.
+    declared_lines = contains.replace("\r\n", "\n").split("\n")
+    if not any(line.strip() for line in declared_lines):
+        return (
+            "declares a content/hash target whose managed_region_contains "
+            "must declare at least one non-blank line"
+        )
+    if any(line.strip().startswith("#") for line in declared_lines if line.strip()):
+        return (
+            "declares a content/hash target whose managed_region_contains "
+            "must declare live lines only; a comment line can never "
+            "satisfy the region"
+        )
+    return None
+
+
+_PACKAGE_CALL_MODULES = (
+    "quickscale_core.runtime.settings",
+    "quickscale_ui.settings",
+)
+_PACKAGE_CALL_TEMPLATE_LIBRARY = "qs_ui"
+
+
+def _package_call_shape_problem(value: object) -> str | None:
+    """Return why *value* is not a ``package_call`` name, or ``None``."""
+    if not isinstance(value, str) or not value:
+        return "must be a non-empty string"
+    library_prefix = f"{_PACKAGE_CALL_TEMPLATE_LIBRARY}."
+    if value.startswith(library_prefix):
+        if value.removeprefix(library_prefix).isidentifier():
+            return None
+    else:
+        for module in _PACKAGE_CALL_MODULES:
+            prefix = f"{module}."
+            if value.startswith(prefix) and value.removeprefix(prefix).isidentifier():
+                return None
+    return (
+        "must name a facade symbol as '<module>.<symbol>' for one of "
+        f"{', '.join(_PACKAGE_CALL_MODULES)} or a template tag as "
+        f"'{_PACKAGE_CALL_TEMPLATE_LIBRARY}.<tag>'"
+    )
+
+
+def _package_call_mode_problem(raw_target: dict) -> str | None:
+    """Return why a ``package_call`` value is malformed, or ``None``."""
+    value = raw_target.get("package_call")
+    if value is None:
+        return None
+    problem = _package_call_shape_problem(value)
+    if problem is not None:
+        return f"declares a content/hash target whose package_call {problem}"
     return None
 
 
@@ -133,19 +214,78 @@ def _check_mode_value_problem(raw_target: dict) -> str | None:
     python_problem = _python_ast_mode_problem(raw_target)
     if python_problem is not None:
         return python_problem
+    package_call_problem = _package_call_mode_problem(raw_target)
+    if package_call_problem is not None:
+        return package_call_problem
+    region_problem = _managed_region_mode_problem(raw_target)
+    if region_problem is not None:
+        return region_problem
     return _yaml_check_mode_problem(raw_target)
 
 
-def _content_check_target_problem(raw_target: object) -> str | None:
-    """Return why one declared check target is invalid, or ``None``."""
+def _sealed_target_module(raw_target: dict) -> str | None:
+    """
+    Return the module a modaless sealed-module target names, or ``None``.
+
+    A sealed target declares no mode at all: its path under
+    ``modules/<module>/`` plus the check's ``requires_modules`` naming
+    exactly that module and no ``optional`` marker are the whole
+    declaration, mirroring the runtime reader's sealed dispatch.
+    """
+    if any(raw_target.get(field) is not None for field in _SINGLE_MODE_FIELDS):
+        return None
+    if raw_target.get("yaml_path") is not None or raw_target.get("yaml_equals") is not None:
+        return None
+    if (
+        raw_target.get("managed_region") is not None
+        or raw_target.get("managed_region_contains") is not None
+    ):
+        return None
+    path = raw_target.get("path")
+    if not isinstance(path, str):
+        return None
+    parts = path.split("/")
+    if len(parts) >= 3 and parts[:1] == ["modules"] and parts[1]:
+        return parts[1]
+    return None
+
+
+def _sealed_shape_problem(raw_target: dict, requires_modules: object, module: str) -> str | None:
+    """Return why a modaless sealed-module target is malformed, or ``None``."""
+    if raw_target.get("optional") not in (None, False):
+        return "declares a sealed-module target that must not be optional"
+    if not isinstance(requires_modules, (list, tuple)) or list(requires_modules) != [module]:
+        return f"declares a sealed-module target that must require exactly module {module!r}"
+    return None
+
+
+def _content_check_target_problem(
+    raw_target: object, requires_modules: object = None
+) -> str | None:
+    """
+    Return why one declared check target is invalid, or ``None``.
+
+    When *requires_modules* is omitted, a single-target check carries it
+    on the check mapping itself; a ``targets`` list caller passes the
+    check-level value so a modaless sealed target can be adjudicated.
+    A well-formed sealed target counts as the target's one mode; every
+    other zero-mode target keeps the exactly-one refusal.
+    """
     if not isinstance(raw_target, dict):
         return "declares a malformed content/hash target (must be a mapping)"
     path = raw_target.get("path")
     if not isinstance(path, str) or not path:
         return "declares a content/hash target with no path"
+    if requires_modules is None:
+        requires_modules = raw_target.get("requires_modules", [])
     mode_problem = _declared_check_modes_problem(raw_target)
     if mode_problem is not None:
-        return mode_problem
+        module = _sealed_target_module(raw_target)
+        if module is None:
+            return mode_problem
+        shape_problem = _sealed_shape_problem(raw_target, requires_modules, module)
+        if shape_problem is not None:
+            return shape_problem
     return _check_mode_value_problem(raw_target)
 
 
@@ -161,6 +301,9 @@ _SINGLE_TARGET_KEYS = (
     "python_ast_contains",
     "toml_dependency",
     "toml_lockstep_dependency",
+    "package_call",
+    "managed_region",
+    "managed_region_contains",
     "yaml_path",
     "yaml_equals",
 )
@@ -186,14 +329,14 @@ def _supplied_content_check_problem(raw_check: object) -> str | None:
     ):
         return "declares a content/hash check whose requires_modules is not a list of module names"
     if "targets" not in raw_check:
-        return _content_check_target_problem(raw_check)
+        return _content_check_target_problem(raw_check, requires_modules)
     if any(key in raw_check for key in _SINGLE_TARGET_KEYS):
         return "declares a content/hash check that mixes one target with a targets list"
     raw_targets = raw_check.get("targets")
     if not isinstance(raw_targets, list) or not raw_targets:
         return "declares a content/hash check whose targets is not a non-empty list"
     for raw_target in raw_targets:
-        problem = _content_check_target_problem(raw_target)
+        problem = _content_check_target_problem(raw_target, requires_modules)
         if problem is not None:
             return problem
     return None
