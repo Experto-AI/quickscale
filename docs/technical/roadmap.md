@@ -227,7 +227,9 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST111 | Bound Orgs publication marker complexity | 2 | QST110, QST94 | Required |
 | QST119 | Publish the orgs solo/saas mode accessor | 4 | QST64, QST81 | Required |
 | QST116 | Show public Blog content to signed-in solo readers and fix post styling | 4 | QST64, QST81, QST119 | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST112, QST113, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST98, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119 | Required |
+| QST124 | Import Blog posts through an API: original date, draft, upsert by source | 4 | QST64, QST81, QST116 | Required |
+| QST125 | Render Blog code blocks and quotes correctly without allowing raw HTML | 4 | QST64, QST81, QST124 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST112, QST113, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST98, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119, QST124, QST125 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -245,23 +247,23 @@ Run shared validation on the merged baseline.
 | 1 | — | QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST114 → QST115 → QST66 → QST71 | QST72 |
 | 2 | — | QST47 → QST97 → QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 | QST74 |
 | 3 | — | QST123 → QST81 → QST60 → QST112 → QST113 → QST67 → QST19 | QST73 |
-| 4 | — | QST64 → QST98 → QST119 → QST116 | QST29 |
+| 4 | — | QST64 → QST98 → QST119 → QST116 → QST124 → QST125 | QST29 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST65 → QST93 … QST71 ► QST72
 Track 2: — ► QST47 → QST97 … QST111 ► QST74
 Track 3: — ► QST123 → QST81 … QST19 ► QST73
-Track 4: — ► QST64 → QST98 … QST116 ► QST29
-Next ready work: QST64 (Track 4)
+Track 4: — ► QST64 → QST98 … QST125 ► QST29
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST65 | no: QST64, QST75, QST81 | yes | roadmap controls | clean review in queue | QST64, QST75, QST81 |
 | 2 | QST47 | no: QST64, QST81 | yes | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | QST64, QST81 |
-| 3 | QST123 | in progress in `quickscale-wt-track3` (dirty tree) | yes | task + vintage + fresh-apply split-ref and unproved-embed fixtures | clean review in queue | — |
-| 4 | QST64 | yes: no open dependency | yes | task + vintage + focused reader/gate fixtures | clean review in queue | — |
+| 3 | QST123 | in progress in `quickscale-wt-track3` (2 commits ahead) | yes | task + vintage + fresh-apply split-ref and unproved-embed fixtures | clean review in queue | — |
+| 4 | QST64 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task + vintage + focused reader/gate fixtures | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track until its commits are preserved on an archive branch and the track
@@ -304,7 +306,9 @@ prerequisite changes before resuming it.
 | QST111 | confirmed baseline quality gate | 2-full | 2 | QST110, QST94 | AA |
 | QST119 | site report: experto-ai-web blog, 2026-12-22 | 2-full | 4 | QST64, QST81 | L |
 | QST116 | site report: experto-ai-web blog, 2026-12-22 | 2-full | 4 | QST64, QST81, QST119 | M |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST112, QST113, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST98, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119 | AE |
+| QST124 | site report: experto-ai-web Medium migration, 2026-12-23 | 2-full | 4 | QST64, QST81, QST116 | N |
+| QST125 | site report: experto-ai-web Medium migration, 2026-12-23 | 2-full | 4 | QST64, QST81, QST124 | O |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST112, QST113, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST98, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119, QST124, QST125 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
@@ -331,7 +335,9 @@ dependencies.
   guard, including a scoped Storage delivery declaration. QST112 and QST113 own the build templates
   and their zone check after QST64, and QST67 proves the built image. QST81 gates every
   sealed declaration at the fresh-project credit writer before QST47, QST60 or QST65 ships one.
-- Track 4 owns the vintage gates, the Blog solo public-read pair (QST119, QST116) and the optional three-way merge study.
+- Track 4 owns the vintage gates, the Blog solo public-read pair (QST119, QST116), the Blog import and rendering pair
+  (QST124, QST125) and the optional three-way merge study. QST124 and QST125 share Blog `views.py` and
+  `services.py` with QST47, QST97, QST109 and QST110 on Track 2: merge one at a time and rebase the later one.
   The [reviewed structured-evidence design](../planning/structured-evidence.md) governs the ordered evidence slices. QST98 owns class compaction after QST64.
   Plan blocks are distinct roadmap edits serialized at merge.
 - Track N uses `wt-trackN` at `../quickscale-wt-trackN` for N from 1 through 4. Keep databases,
@@ -729,6 +735,27 @@ policy. The default threat model in Rules applies throughout.
   **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
   **Gate** Task + vintage + Blog module suite, including RLS boundary tests.
   why → site report (experto-ai-web, 2026-12-22)
+
+- [ ] **QST124 — Import Blog posts through an API: original date, draft, upsert by source. Tier 2-full, Track 4.**
+  Before publication. **Scope** Add `POST blog/api/import/` beside the publish API, which stays unchanged. It takes title, slug, content (Markdown), excerpt, original publish date, status (draft or published), `source`, `source_id`, category, tags, featured image id and alt, and a `dry_run` flag. A new post defaults to draft. A second call with the same organization, `source` and `source_id` updates that post. Images keep using `blog/api/media/`. Organization stamping reuses the resolver QST116 changes (System org in solo mode).
+  **Evidence** experto-ai-web, 2026-12-23: 17 Medium posts to migrate. `create_published_post_from_payload` behind `blog/api/publish/` always publishes now, cannot create a draft or update a post, and cannot create a category.
+  **Files** `quickscale_modules/blog/src/quickscale_modules_blog/_import.py` (new), `views.py`, `urls.py`, `services.py`, `models.py`, a new appended migration under `migrations/`, `quickscale_modules/blog/module.yml`, `quickscale_modules/blog/README.md`, `quickscale_modules/blog/tests/`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`.
+  **Acceptance** Create, then re-send: one post, updated in place, same id. The given date is stored as `published_at`; a draft stays off list, detail, feed and sitemap. An update that omits status keeps the current status, and a changed slug is recorded in `slug_history`. A missing category and missing tags are created in the post's organization. `dry_run` returns what would change and writes nothing. A slug owned by another post, a viewer, an anonymous caller and another organization's image id are refused with the existing error envelope. Existing publish and media tests pass unmodified. The new fields are unique per organization only when `source_id` is set, so existing rows migrate untouched. The README states the request and response contract, which experto-ai-blog builds against, and how the rate limit applies to imports.
+  **Threat model** Interruption at any step then a re-run, and two imports of the same `source_id` at once: at most one post results.
+  **Dependencies** QST64, QST81 (scoped seal evidence for the Blog delivery), QST116 (shared `views.py` and organization resolver).
+  **Sizing** One endpoint, two fields and one migration; split before implementation if discovery exceeds the slice-size boundary.
+  **Gate** Task + vintage + Blog module suite, including migration and RLS boundary tests.
+  why → site report (experto-ai-web, 2026-12-23)
+
+- [ ] **QST125 — Render Blog code blocks and quotes correctly without allowing raw HTML. Tier 2-full, Track 4.**
+  Before publication. **Scope** The post page renders `markdownify(escape(content))`, so characters inside code are escaped twice and a blockquote shows a literal `>`. Render Markdown correctly and keep authored HTML and unsafe link or image URLs inert. Removing `escape` alone is not acceptable: `sanitize_rendered_html` checks only `href` schemes.
+  **Files** `quickscale_modules/blog/src/quickscale_modules_blog/views.py`, `quickscale_modules/blog/pyproject.toml` (only if a sanitizer dependency is chosen), `quickscale_modules/blog/tests/test_views.py`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`.
+  **Acceptance** Fenced and inline code show `<`, `>`, `&` and quotes as typed; blockquotes render as quotes; tables, lists, links and images still render. Negative controls: `<script>`, `<iframe>`, event-handler attributes and `javascript:` or `data:` URLs in links and images never reach the page as live markup. The Blog active-content test (see QST97) keeps passing in its current form.
+  **Threat model** A post author is trusted to write Markdown, not to run script in a reader's browser.
+  **Dependencies** QST64, QST81, QST124 (shared `views.py`).
+  **Sizing** One rendering seam with a security boundary.
+  **Gate** Task + vintage + Blog module suite.
+  why → site report (experto-ai-web, 2026-12-23)
 
 - [ ] **QST29 — Evaluate three-way merging of site-owned files. Tier 2-full, Track 4.**
   After release. **Scope** Read-only study on bap-web, experto-ai-web and carau-web. Compare base template, new template and site copy after the delivery and analytics pilots.
