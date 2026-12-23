@@ -49,6 +49,9 @@ RUNTIME_WATCH_FIELD = "runtime_watch_since"
 STEP_CLASSES_FIELD = "step_classes_since"
 RUNTIME_ADOPTION_FIELD = "runtime_adoption_since"
 DIRECT_UPGRADE_FLOOR_FIELD = "direct_upgrade_floor"
+#: Declaration keys of the structured-evidence introduction boundary.
+STRUCTURED_EVIDENCE_SINCE_FIELD = "structured_evidence_since"
+STRUCTURED_EVIDENCE_GRANDFATHERED_FIELD = "structured_evidence_grandfathered_ids"
 
 _MANIFEST_VINTAGES_AT: dict[tuple[str, str], ModuleVintage | None] = {}
 _MANIFEST_PATHS_AT: dict[str, tuple[str, ...]] = {}
@@ -131,7 +134,10 @@ class DeclaredStep:
     ``order``, so the identity rule can tell a prose edit from an unchanged
     step and a layout-only move into a release file (which adds ``order``)
     is not an edit; ``prose_only`` is the explicit reviewed marker that lets
-    a prose edit keep its id.
+    a prose edit keep its id.  ``structured_evidence`` is the per-step
+    structured-evidence marker pass-through; unlike ``prose_only`` it stays
+    in ``body`` so flipping it reads as an edit, and the identity sibling
+    owns its semantic effect.
     """
 
     id: str
@@ -142,6 +148,7 @@ class DeclaredStep:
     prose_only: object = None
     body: object = None
     source: str = ""
+    structured_evidence: object = None
 
 
 def _is_module_manifest_path(path: str) -> bool:
@@ -548,6 +555,112 @@ def _declared_step_ids(content: str, label: str) -> set[str]:
     return set(_declared_step_bodies(content, label))
 
 
+def _is_boundary_version(value: object) -> bool:
+    """Return whether *value* carries the loader's dotted-numeric version language."""
+    if not isinstance(value, str) or not value:
+        return False
+    try:
+        for part in value.split("-")[0].split("."):
+            int(part)
+    except ValueError:
+        return False
+    return True
+
+
+def _structured_evidence_boundary(data: dict, label: str) -> tuple[str | None, tuple[str, ...]]:
+    """
+    Parse one declaration index's structured-evidence boundary, failing closed.
+
+    Mirrors the packaged loader's boundary parse: an introduction with no
+    declared set grandfathers nothing, and a set without the introduction
+    release, a malformed release, a non-list or empty set, a malformed
+    entry, or a repeated entry refuses.
+    """
+    since_raw = data.get(STRUCTURED_EVIDENCE_SINCE_FIELD)
+    if STRUCTURED_EVIDENCE_SINCE_FIELD in data and not _is_boundary_version(since_raw):
+        raise VintageError(
+            f"{DECLARATION_PATH} {label} 'structured_evidence_since' must be a "
+            "valid dotted-numeric version string (e.g. '0.91.0')"
+        )
+    since = since_raw if isinstance(since_raw, str) else None
+    if STRUCTURED_EVIDENCE_GRANDFATHERED_FIELD not in data:
+        return since, ()
+    if since is None:
+        raise VintageError(
+            f"{DECLARATION_PATH} {label} "
+            "'structured_evidence_grandfathered_ids' requires "
+            "'structured_evidence_since' in the declaration index"
+        )
+    raw_ids = data.get(STRUCTURED_EVIDENCE_GRANDFATHERED_FIELD)
+    if not isinstance(raw_ids, list) or not raw_ids:
+        raise VintageError(
+            f"{DECLARATION_PATH} {label} "
+            "'structured_evidence_grandfathered_ids' must be a non-empty list"
+        )
+    grandfathered: list[str] = []
+    for index, entry in enumerate(raw_ids):
+        if not isinstance(entry, str) or not entry:
+            raise VintageError(
+                f"{DECLARATION_PATH} {label} "
+                f"'structured_evidence_grandfathered_ids[{index}]' must be a "
+                "non-empty string"
+            )
+        if entry in grandfathered:
+            raise VintageError(
+                f"{DECLARATION_PATH} {label} "
+                f"'structured_evidence_grandfathered_ids' repeats {entry!r}"
+            )
+        grandfathered.append(entry)
+    return since, tuple(grandfathered)
+
+
+def _validate_structured_evidence_boundary(
+    data: dict, declared: dict[str, DeclaredStep], label: str
+) -> None:
+    """
+    Validate assembled steps against the declaration index's evidence boundary.
+
+    A declaration declaring neither boundary field keeps the historical
+    reading, except that a marked step still refuses without an
+    introduction.  Once an introduction is declared, every set entry must
+    name an assembled unmarked step and every step must be marked or in
+    the fixed set — validated against the assembled ids of the whole
+    declaration, never a comparison base.
+    """
+    since, grandfathered = _structured_evidence_boundary(data, label)
+    if since is None:
+        for step in declared.values():
+            if step.structured_evidence is True:
+                raise VintageError(
+                    f"{DECLARATION_PATH} {label} step {step.id!r} is marked "
+                    "'structured_evidence' but the declaration declares no "
+                    "'structured_evidence_since'"
+                )
+        return
+    grandfathered_set = set(grandfathered)
+    for step_id in grandfathered:
+        assembled = declared.get(step_id)
+        if assembled is None:
+            raise VintageError(
+                f"{DECLARATION_PATH} {label} "
+                f"'structured_evidence_grandfathered_ids' names unknown "
+                f"step {step_id!r}"
+            )
+        if assembled.structured_evidence is True:
+            raise VintageError(
+                f"{DECLARATION_PATH} {label} "
+                f"'structured_evidence_grandfathered_ids' names marked "
+                f"step {step_id!r}"
+            )
+    for step in declared.values():
+        if step.structured_evidence is not True and step.id not in grandfathered_set:
+            raise VintageError(
+                f"{DECLARATION_PATH} {label} step {step.id!r} is neither "
+                "marked 'structured_evidence' nor in "
+                "'structured_evidence_grandfathered_ids'"
+            )
+
+
 def _declared_step_bodies(content: str, label: str) -> dict[str, DeclaredStep]:
     """
     Parse every declared step body for the class rule.
@@ -577,6 +690,11 @@ def _declared_step_bodies(content: str, label: str) -> dict[str, DeclaredStep]:
             raise VintageError(
                 f"{DECLARATION_PATH} {label} step {step_id!r} prose_only must be a boolean"
             )
+        structured_evidence = step.get("structured_evidence")
+        if "structured_evidence" in step and not isinstance(structured_evidence, bool):
+            raise VintageError(
+                f"{DECLARATION_PATH} {label} step {step_id!r} structured_evidence must be a boolean"
+            )
         declared[step_id] = DeclaredStep(
             id=step_id,
             step_class=step.get("class"),
@@ -585,6 +703,7 @@ def _declared_step_bodies(content: str, label: str) -> dict[str, DeclaredStep]:
             supersedes=step.get("supersedes"),
             prose_only=prose_only,
             body={key: value for key, value in step.items() if key not in {"prose_only", "order"}},
+            structured_evidence=structured_evidence,
         )
     return declared
 
@@ -606,15 +725,27 @@ def _aggregate_step_bodies(
 
 
 def _declared_step_bodies_at(commit: str) -> dict[str, DeclaredStep]:
-    return _cached(
-        _DECLARATION_STEPS_AT,
-        commit,
-        lambda: _aggregate_step_bodies(_declaration_contents_at(commit), f"at {commit[:12]}"),
-    )
+    def produce() -> dict[str, DeclaredStep]:
+        label = f"at {commit[:12]}"
+        declared = _aggregate_step_bodies(_declaration_contents_at(commit), label)
+        index_content = _file_at_commit(commit, DECLARATION_PATH)
+        if index_content:
+            _validate_structured_evidence_boundary(
+                _parse_mapping(index_content, f"{DECLARATION_PATH} {label}"),
+                declared,
+                label,
+            )
+        return declared
+
+    return _cached(_DECLARATION_STEPS_AT, commit, produce)
 
 
 def _index_declared_step_bodies() -> dict[str, DeclaredStep]:
-    return _aggregate_step_bodies(_declaration_contents_in_index(), "in the index")
+    declared = _aggregate_step_bodies(_declaration_contents_in_index(), "in the index")
+    index_data = _index_mapping()
+    if index_data is not None:
+        _validate_structured_evidence_boundary(index_data, declared, "in the index")
+    return declared
 
 
 def _index_new_declaration_step_ids(

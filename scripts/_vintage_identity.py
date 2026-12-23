@@ -12,7 +12,9 @@ asked to adopt the new evidence.
 A prose-only edit (title, adoption steps, or any other minimum) keeps its id
 only with the step's explicit ``prose_only: true`` marker, the reviewed claim
 that the edit changes no evidence.  The marker never excuses a change to the
-semantic projection.  The rule applies when either compared declaration
+semantic projection.  The structured-evidence marker is part of that
+projection too, so adding, removing, or changing it needs a new id and
+``prose_only`` cannot excuse it.  The rule applies when either compared declaration
 carries ``step_identity_since``, mirroring the runtime-watch and step-class
 boundaries.
 
@@ -79,16 +81,19 @@ def _semantic_step_digest(step: DeclaredStep) -> str:
 
     The semantic projection is the class, the content/hash check with every
     target and its optionality, a package step's minimum pin, any supersession
-    list, and — for a lockstep dependency witness — the ``minimum`` release
-    that witness enforces.  Other prose fields (title, adoption steps,
-    minimum) stay outside it: they describe the change but do not decide what
-    an adopting project must carry.
+    list, the structured-evidence marker, and — for a lockstep dependency
+    witness — the ``minimum`` release that witness enforces.  Other prose
+    fields (title, adoption steps, minimum) stay outside it: they describe
+    the change but do not decide what an adopting project must carry.  An
+    absent marker and an explicit ``false`` digest identically, mirroring
+    the loader's historical unmarked reading.
     """
     projection: dict[str, object] = {
         "class": step.step_class,
         "content_check": step.content_check,
         "package_minimum": step.package_minimum,
         "supersedes": step.supersedes,
+        "structured_evidence": step.structured_evidence is True,
     }
     lockstep_release = _lockstep_release_threshold(step)
     if lockstep_release is not None:
@@ -119,8 +124,8 @@ def _step_identity_violations(
     A step is compared only against the compared revisions that declare the
     same id; a body inherited unchanged from one of them is not authored here
     (merge resolutions).  A change to the semantic projection — class, check,
-    targets, optionality, package minimum, supersession, or a lockstep
-    witness's release threshold — needs a new id.  A prose-only change may
+    targets, optionality, package minimum, supersession, structured-evidence
+    marker, or a lockstep witness's release threshold — needs a new id.  A prose-only change may
     keep its id only with the step's explicit ``prose_only: true`` marker,
     which is the reviewed claim that the edit changes no evidence.
     """
@@ -157,7 +162,8 @@ def _step_identity_violations(
                 (DECLARATION_PATH,),
                 reason=(
                     f"step {step_id} changed its class, check, targets, or "
-                    "optionality without a new step id"
+                    "optionality, or its structured-evidence marker, "
+                    "without a new step id"
                 ),
             )
         )

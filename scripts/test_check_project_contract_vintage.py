@@ -6615,3 +6615,700 @@ def test_report_output_is_byte_identical(capsys: pytest.CaptureFixture[str]) -> 
         "(see an existing manual step with a content-check target under "
         "modules/<module>/ for an example).\n"
     )
+
+
+# ---------------------------------------------------------------------------
+# Structured-evidence gate shapes, marker identity and manifest boundary
+# ---------------------------------------------------------------------------
+
+_PACKAGE_CALL_CHECK = (
+    "    content_check:\n"
+    '      path: "<package>/settings/base.py"\n'
+    "      package_call: quickscale_core.runtime.settings.JsonFormatter\n"
+)
+_MANAGED_REGION_CHECK = (
+    "    content_check:\n"
+    '      path: "docker-compose.yml"\n'
+    "      managed_region: module environment\n"
+    "      managed_region_contains: |\n"
+    "        FOO=bar\n"
+)
+_SEALED_CHECK = (
+    "    content_check:\n"
+    "      requires_modules: [forms]\n"
+    '      path: "modules/forms/src/quickscale_modules_forms/views.py"\n'
+)
+_SEALED_TARGETS_CHECK = (
+    "    content_check:\n"
+    "      requires_modules: [forms]\n"
+    "      targets:\n"
+    '        - path: "modules/forms/src/quickscale_modules_forms/views.py"\n'
+)
+
+
+def test_new_manual_step_with_a_package_call_check_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A verified package-call target is a well-shaped manual check."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a package-call manual step",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="example-new-manual",
+                step_class="manual",
+                content_check=_PACKAGE_CALL_CHECK,
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_new_manual_step_with_a_managed_region_check_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A managed-region pair target is a well-shaped manual check."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a managed-region manual step",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="example-new-manual",
+                step_class="manual",
+                content_check=_MANAGED_REGION_CHECK,
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_new_manual_step_with_a_sealed_module_check_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A modaless sealed-module target counts as the check's one mode."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a sealed-module manual step",
+        {
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="example-new-manual",
+                step_class="manual",
+                content_check=_SEALED_CHECK,
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_new_manual_step_with_sealed_module_targets_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A sealed target inside a targets list reads the check-level scope."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a sealed-module targets manual step",
+        {
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="example-new-manual",
+                step_class="manual",
+                content_check=_SEALED_TARGETS_CHECK,
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    ("check", "diagnostic"),
+    [
+        (
+            "    content_check:\n"
+            '      path: "<package>/settings/base.py"\n'
+            '      contains: "REST_FRAMEWORK"\n'
+            "      package_call: quickscale_core.runtime.settings.JsonFormatter\n",
+            "exactly one of contains/contains_any/sha256",
+        ),
+        (
+            "    content_check:\n"
+            '      path: "docker-compose.yml"\n'
+            "      managed_region: module environment\n",
+            "managed_region",
+        ),
+        (
+            "    content_check:\n"
+            '      path: "docker-compose.yml"\n'
+            "      managed_region: module environment\n"
+            "      managed_region_contains: |\n"
+            "        # just a comment\n",
+            "comment",
+        ),
+        (
+            "    content_check:\n"
+            '      path: "<package>/settings/base.py"\n'
+            "      package_call: JsonFormatter\n",
+            "package_call",
+        ),
+        (
+            "    content_check:\n"
+            "      requires_modules: [analytics]\n"
+            '      path: "modules/forms/src/quickscale_modules_forms/views.py"\n',
+            "sealed-module",
+        ),
+        (
+            "    content_check:\n"
+            "      requires_modules: [forms]\n"
+            '      path: "modules/forms/src/quickscale_modules_forms/views.py"\n'
+            "      optional: true\n",
+            "sealed-module",
+        ),
+    ],
+)
+def test_new_manual_step_with_a_malformed_structured_check_fails(
+    classed_repository: tuple[Path, str],
+    check: str,
+    diagnostic: str,
+) -> None:
+    """New modes keep the one-mode and value-shape rules at the gate."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a malformed structured-evidence check",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="example-new-manual",
+                step_class="manual",
+                content_check=check,
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "example-new-manual" in result.stderr
+    assert diagnostic in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("existing_check", "diagnostic"),
+    [
+        (
+            "    content_check:\n"
+            '      path: "<package>/settings/base.py"\n'
+            '      contains: "REST_FRAMEWORK"\n'
+            "      package_call: quickscale_core.runtime.settings.JsonFormatter\n",
+            "exactly one of contains/contains_any/sha256",
+        ),
+        (
+            "    content_check:\n"
+            '      path: "docker-compose.yml"\n'
+            "      managed_region: module environment\n",
+            "managed_region",
+        ),
+    ],
+)
+def test_existing_structured_malformed_check_fails_the_range_gate(
+    classed_repository: tuple[Path, str],
+    existing_check: str,
+    diagnostic: str,
+) -> None:
+    """The universal shape rule covers the new modes under existing ids."""
+    repo, _base = classed_repository
+    base = _commit(
+        repo,
+        "declare the existing step",
+        {DECLARATION: _existing_step_declaration(existing_check)},
+    )
+    _commit(
+        repo,
+        "change settings and declare a new step",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _existing_plus_new_declaration(existing_check),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "example-existing" in result.stderr
+    assert diagnostic in result.stderr
+
+
+def _marked_identity_step() -> str:
+    """Return the identity step carrying the structured-evidence marker."""
+    return _IDENTITY_STEP.replace(
+        "    title: Adopt the existing change\n",
+        "    structured_evidence: true\n    title: Adopt the existing change\n",
+    )
+
+
+def _marked_identity_declaration(step: str) -> str:
+    """Return an identity declaration carrying the structured-evidence introduction."""
+    return "step_identity_since: '0.90.0'\nstructured_evidence_since: '0.91.0'\nsteps:\n" + step
+
+
+def test_marker_addition_with_prose_only_fails_identity(
+    identity_repository: tuple[Path, str],
+) -> None:
+    """Adding the marker under an existing id is a semantic change."""
+    repo, base = identity_repository
+    step = _IDENTITY_STEP.replace(
+        "    title: Adopt the existing change\n",
+        "    prose_only: true\n"
+        "    structured_evidence: true\n"
+        "    title: Adopt the existing change clearly\n",
+    )
+    _commit(repo, "mark the adopted step", {DECLARATION: _marked_identity_declaration(step)})
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "example-existing" in result.stderr
+    assert "structured-evidence marker" in result.stderr
+
+
+def test_marker_removal_with_prose_only_fails_identity(
+    identity_repository: tuple[Path, str],
+) -> None:
+    """Removing the marker under an existing id is a semantic change."""
+    repo, _base = identity_repository
+    marked_base = _commit(
+        repo, "mark the step", {DECLARATION: _marked_identity_declaration(_marked_identity_step())}
+    )
+    step = _IDENTITY_STEP.replace(
+        "    title: Adopt the existing change\n",
+        "    prose_only: true\n    title: Adopt the existing change clearly\n",
+    )
+    _commit(repo, "unmark the adopted step", {DECLARATION: _identity_declaration(step)})
+
+    result = _run(repo, "--base-ref", marked_base)
+
+    assert result.returncode == 1
+    assert "example-existing" in result.stderr
+    assert "structured-evidence marker" in result.stderr
+
+
+def test_title_edit_on_a_marked_step_with_prose_only_passes(
+    identity_repository: tuple[Path, str],
+) -> None:
+    """A prose edit that keeps the marker keeps the adopted id."""
+    repo, _base = identity_repository
+    marked_base = _commit(
+        repo, "mark the step", {DECLARATION: _marked_identity_declaration(_marked_identity_step())}
+    )
+    step = _marked_identity_step().replace(
+        "    title: Adopt the existing change\n",
+        "    prose_only: true\n    title: Adopt the existing change clearly\n",
+    )
+    _commit(repo, "clarify the marked step", {DECLARATION: _marked_identity_declaration(step)})
+
+    result = _run(repo, "--base-ref", marked_base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_false_marker_matches_the_absent_reading(
+    identity_repository: tuple[Path, str],
+) -> None:
+    """An explicit false marker reads exactly like the historical absent one."""
+    repo, base = identity_repository
+    step = _IDENTITY_STEP.replace(
+        "    title: Adopt the existing change\n",
+        "    prose_only: true\n"
+        "    structured_evidence: false\n"
+        "    title: Adopt the existing change clearly\n",
+    )
+    _commit(repo, "clarify with a false marker", {DECLARATION: _identity_declaration(step)})
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_non_boolean_marker_fails_closed(identity_repository: tuple[Path, str]) -> None:
+    """A truthy string cannot claim the structured-evidence marker."""
+    repo, base = identity_repository
+    step = _IDENTITY_STEP.replace(
+        "    title: Adopt the existing change\n",
+        "    structured_evidence: 'yes'\n    title: Adopt the existing change\n",
+    )
+    _commit(repo, "misdeclare the marker", {DECLARATION: _identity_declaration(step)})
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 2
+    assert "structured_evidence must be a boolean" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def _marked_classed_step(step_id: str) -> str:
+    """Return one classed manual step carrying the structured-evidence marker."""
+    return _classed_step(
+        step_id=step_id, step_class="manual", content_check=_check_block()
+    ).replace(
+        "    title: Adopt the classified change\n",
+        "    structured_evidence: true\n    title: Adopt the classified change\n",
+    )
+
+
+def _boundary_declaration(*, boundary: str, steps: str) -> str:
+    """Return one inline declaration carrying the structured-evidence boundary."""
+    return (
+        "runtime_watch_since: '0.90.0'\n"
+        "step_classes_since: '0.90.0'\n"
+        "runtime_adoption_since: '0.90.0'\n" + boundary + "steps:\n" + steps
+    )
+
+
+def test_structured_boundary_accepts_marked_and_grandfathered_steps(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A marked new step and a grandfathered unmarked step both read."""
+    repo, base = classed_repository
+    steps = _classed_step(
+        step_id="example-existing", step_class="manual", content_check=_check_block()
+    ) + _marked_classed_step("example-new-manual")
+    _commit(
+        repo,
+        "declare the structured-evidence boundary",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _boundary_declaration(
+                boundary=(
+                    "structured_evidence_since: '0.91.0'\n"
+                    "structured_evidence_grandfathered_ids: [example-existing]\n"
+                ),
+                steps=steps,
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_structured_boundary_without_a_set_grandfathers_nothing(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """An introduction with no declared set admits only marked steps."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare the introduction without a set",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _boundary_declaration(
+                boundary="structured_evidence_since: '0.91.0'\n",
+                steps=_marked_classed_step("example-new-manual"),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    ("boundary", "steps", "diagnostic"),
+    [
+        (
+            "structured_evidence_grandfathered_ids: [example-existing]\n",
+            _classed_step(
+                step_id="example-existing", step_class="manual", content_check=_check_block()
+            ),
+            "requires 'structured_evidence_since'",
+        ),
+        (
+            "structured_evidence_since: '0.91.0'\n"
+            "structured_evidence_grandfathered_ids: [missing-step]\n",
+            _marked_classed_step("example-new-manual"),
+            "names unknown step 'missing-step'",
+        ),
+        (
+            "structured_evidence_since: '0.91.0'\n"
+            "structured_evidence_grandfathered_ids: [example-new-manual]\n",
+            _marked_classed_step("example-new-manual"),
+            "names marked step 'example-new-manual'",
+        ),
+        (
+            "structured_evidence_since: '0.91.0'\n"
+            "structured_evidence_grandfathered_ids: [example-existing, example-existing]\n",
+            _classed_step(
+                step_id="example-existing", step_class="manual", content_check=_check_block()
+            ),
+            "repeats 'example-existing'",
+        ),
+        (
+            "structured_evidence_since: 'not-a-version'\n",
+            _marked_classed_step("example-new-manual"),
+            "structured_evidence_since",
+        ),
+        (
+            "",
+            _marked_classed_step("example-new-manual"),
+            "declares no 'structured_evidence_since'",
+        ),
+        (
+            "structured_evidence_since: '0.91.0'\n"
+            "structured_evidence_grandfathered_ids: [example-existing]\n",
+            _classed_step(
+                step_id="example-existing", step_class="manual", content_check=_check_block()
+            )
+            + _classed_step(
+                step_id="example-new-manual", step_class="manual", content_check=_check_block()
+            ),
+            "neither marked 'structured_evidence' nor in 'structured_evidence_grandfathered_ids'",
+        ),
+    ],
+)
+def test_malformed_structured_boundary_fails_closed(
+    classed_repository: tuple[Path, str],
+    boundary: str,
+    steps: str,
+    diagnostic: str,
+) -> None:
+    """A malformed boundary refuses at manifest parsing, never a guess."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a malformed structured-evidence boundary",
+        {DECLARATION: _boundary_declaration(boundary=boundary, steps=steps)},
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 2
+    assert diagnostic in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_boundary_accepts_a_hyphenated_introduction_release(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The gate accepts the loader's hyphenated introduction-release spelling."""
+    repo, base = classed_repository
+    steps = _classed_step(
+        step_id="example-existing", step_class="manual", content_check=_check_block()
+    ) + _marked_classed_step("example-new-manual")
+    _commit(
+        repo,
+        "declare a hyphenated structured-evidence boundary",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _boundary_declaration(
+                boundary=(
+                    "structured_evidence_since: '0.91.0-rc1'\n"
+                    "structured_evidence_grandfathered_ids: [example-existing]\n"
+                ),
+                steps=steps,
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_boundary_rejects_a_non_decimal_introduction_release(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A non-decimal version segment fails closed, never a traceback."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a malformed structured-evidence boundary",
+        {
+            DECLARATION: _boundary_declaration(
+                boundary="structured_evidence_since: '²'\n",
+                steps=_marked_classed_step("example-new-manual"),
+            )
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 2
+    assert "structured_evidence_since" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_package_call_vocabulary_matches_the_packaged_loader() -> None:
+    """The gate's deliberate copy stays pinned to the loader's vocabulary."""
+    import _vintage_check_modes as check_modes
+
+    from quickscale_core.manifest._package_call import (
+        PACKAGE_CALL_MODULES,
+        PACKAGE_CALL_TEMPLATE_LIBRARY,
+    )
+
+    assert check_modes._PACKAGE_CALL_MODULES == PACKAGE_CALL_MODULES
+    assert check_modes._PACKAGE_CALL_TEMPLATE_LIBRARY == PACKAGE_CALL_TEMPLATE_LIBRARY
+
+
+def _split_boundary_repository(tmp_path: Path) -> tuple[Path, str]:
+    """Build a split repo declaring the structured-evidence introduction."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    index = (
+        "step_identity_since: '0.90.0'\n"
+        "structured_evidence_since: '0.91.0'\n"
+        "structured_evidence_grandfathered_ids: [example-existing]\n"
+    )
+    base = _commit(
+        repo,
+        "initial",
+        {
+            "README.md": "initial\n",
+            DECLARATION: index,
+            DECLARATION_RELEASE: "steps:\n" + _split_step(_IDENTITY_STEP),
+        },
+    )
+    return repo, base
+
+
+def _marked_new_split_step() -> str:
+    """Return the new identity step carrying the structured-evidence marker."""
+    return _IDENTITY_NEW_STEP.replace(
+        "    title: Adopt the new change\n",
+        "    structured_evidence: true\n    title: Adopt the new change\n",
+    )
+
+
+def test_split_marked_step_passes_the_range_gate(tmp_path: Path) -> None:
+    """A marked release-file step reads against the index boundary, not its file."""
+    repo, base = _split_boundary_repository(tmp_path)
+    _commit(
+        repo,
+        "declare a marked split step",
+        {
+            DECLARATION_RELEASE: "steps:\n"
+            + _split_step(_IDENTITY_STEP)
+            + "\n"
+            + _split_step(_marked_new_split_step(), order=1)
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_split_unmarked_step_outside_the_set_fails_the_range_gate(tmp_path: Path) -> None:
+    """A split step neither marked nor grandfathered refuses in range mode."""
+    repo, base = _split_boundary_repository(tmp_path)
+    _commit(
+        repo,
+        "declare an unmarked split step",
+        {
+            DECLARATION_RELEASE: "steps:\n"
+            + _split_step(_IDENTITY_STEP)
+            + "\n"
+            + _split_step(_IDENTITY_NEW_STEP, order=1)
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 2
+    assert "neither marked 'structured_evidence'" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_split_marked_step_passes_staged(tmp_path: Path) -> None:
+    """The staged split path accepts a marked release-file step."""
+    repo, _base = _split_boundary_repository(tmp_path)
+    _stage(
+        repo,
+        {
+            DECLARATION_RELEASE: "steps:\n"
+            + _split_step(_IDENTITY_STEP)
+            + "\n"
+            + _split_step(_marked_new_split_step(), order=1)
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_split_marker_addition_fails_closed(tmp_path: Path) -> None:
+    """Marking a grandfathered split step refuses at the assembled boundary."""
+    repo, base = _split_boundary_repository(tmp_path)
+    marked_step = _IDENTITY_STEP.replace(
+        "    title: Adopt the existing change\n",
+        "    prose_only: true\n"
+        "    structured_evidence: true\n"
+        "    title: Adopt the existing change clearly\n",
+    )
+    _commit(
+        repo,
+        "mark the grandfathered split step",
+        {DECLARATION_RELEASE: "steps:\n" + _split_step(marked_step)},
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 2
+    assert "names marked step 'example-existing'" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_split_boundary_without_since_fails_closed(tmp_path: Path) -> None:
+    """A split grandfathered set without an introduction release refuses."""
+    repo, base = _split_boundary_repository(tmp_path)
+    _commit(
+        repo,
+        "drop the introduction release",
+        {
+            DECLARATION: (
+                "step_identity_since: '0.90.0'\n"
+                "structured_evidence_grandfathered_ids: [example-existing]\n"
+            ),
+            DECLARATION_RELEASE: "steps:\n" + _split_step(_marked_identity_step()),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 2
+    assert "requires 'structured_evidence_since'" in result.stderr
+    assert "Traceback" not in result.stderr

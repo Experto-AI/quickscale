@@ -21,6 +21,9 @@ _TARGET_SCALAR_FIELDS = (
     "python_ast_contains",
     "toml_dependency",
     "toml_lockstep_dependency",
+    "package_call",
+    "managed_region",
+    "managed_region_contains",
     "yaml_path",
     "yaml_equals",
 )

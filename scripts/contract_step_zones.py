@@ -8,14 +8,12 @@ floor, minus ids an active step supersedes) into one zone:
 
 - ``package``: a step in the ``package`` class, proved by the installed
   lockstep pin and carrying no content check;
-- ``contract seam``: a manual step whose targets all check a seam — a
-  structured manifest, dependency-pin or schema-key check, a
-  contains/AST check that an installed package API (the core runtime or
-  the UI kit settings) is called, or a shipped UI-kit template-tag
-  invocation;
-- ``managed file or region``: a step in the ``managed`` or ``region``
-  class, or a manual step whose targets are all hash-tracked managed
-  files, or region files whose check names the region markers;
+- ``contract seam``: a manual step whose targets all check a seam — a structured
+  manifest, dependency-pin or schema-key check, a contains/AST check that an
+  installed package API is called, a verified ``package_call`` or sealed-module
+  target, or a shipped UI-kit template-tag invocation;
+- ``managed file or region``: a ``managed``/``region`` class step, hash-tracked
+  managed files, marker-named region files, or a ``managed_region`` pair target;
 - ``project-owned``: a manual step with at least one target that is
   QuickScale policy text in a generated project file, or text inside an
   embedded module tree;
@@ -87,6 +85,7 @@ _SEAM_MODES = frozenset(
     {
         "manifest_dependency",
         "manifest_enabled_setting",
+        "package_call",
         "toml_dependency",
         "toml_lockstep_dependency",
     }
@@ -292,6 +291,8 @@ class _Classifier:
         """Return managed, region, seam, embedded or project-owned."""
         if path in self._managed_paths or path.startswith(self._managed_prefixes):
             return "managed"
+        if _check_mode(target) == "managed_region":
+            return "region"
         if path in self._region_paths:
             # An alternatives target is region-owned only while every
             # alternative names a region marker: one alternative outside
@@ -303,6 +304,8 @@ class _Classifier:
             if not texts and self._names_region_markers(target, path):
                 return "region"
         if self._is_seam_target(target, path, imported_names):
+            return "seam"
+        if not _check_mode(target) and len(path.split("/")) >= 3 and path.startswith("modules/"):
             return "seam"
         if path.startswith("modules/"):
             return "embedded"
@@ -374,7 +377,7 @@ _TARGET_KEYS = frozenset(
         "yaml_path",
         "yaml_equals",
     }
-)
+) | {"package_call", "managed_region", "managed_region_contains"}
 _CHECK_KEYS = _TARGET_KEYS | {"targets"}
 
 
