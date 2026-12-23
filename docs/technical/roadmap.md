@@ -199,7 +199,8 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST64 | Activate structured evidence after gate/runtime parity | 4 | QST88 | Required |
 | QST112 | Dockerfile frontend regions and copy successor | 3 | QST64 | Required |
 | QST113 | Compose frontend region and install successor | 3 | QST64, QST112 | Required |
-| QST81 | Prove withheld fresh sealed credit through the lifecycle | 3 | QST64 | Required |
+| QST123 | Prove unproved sealed embeds earn no credit | 3 | — | Required |
+| QST81 | Prove sealed credit after proof through the lifecycle | 3 | QST64, QST123 | Required |
 | QST19 | Restore hosted and publish vintage verification | 3 | — | Required |
 | QST47 | Guard ordinary settings reads in Blog and Billing | 2 | QST64, QST81 | Required |
 | QST60 | Move Storage inventory transaction scope into support | 3 | QST64, QST81 | Required |
@@ -225,8 +226,8 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST66 | Prove the browser actually consumes analytics configuration | 1 | QST100, QST114, QST115, QST113 | Required |
 | QST110 | Compact Blog service owner | 2 | QST109 | Required |
 | QST111 | Bound Orgs publication marker complexity | 2 | QST110, QST94 | Required |
-| QST119 | Publish the orgs solo/saas mode accessor | 2 | QST64, QST81 | Required |
-| QST116 | Show public Blog content to signed-in solo readers and fix post styling | 2 | QST64, QST81, QST119 | Required |
+| QST119 | Publish the orgs solo/saas mode accessor | 4 | QST64, QST81 | Required |
+| QST116 | Show public Blog content to signed-in solo readers and fix post styling | 4 | QST64, QST81, QST119 | Required |
 | QST71 | Verify the combined v0.91 candidate | 1 | QST112, QST113, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST98, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
@@ -243,24 +244,24 @@ Run shared validation on the merged baseline.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST114 → QST115 → QST66 → QST71 | QST72 |
-| 2 | — | QST47 → QST97 → QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 → QST119 → QST116 | QST74 |
-| 3 | — | QST81 → QST60 → QST112 → QST113 → QST67 → QST19 | QST73 |
-| 4 | — | QST88 → QST64 → QST98 | QST29 |
+| 2 | — | QST47 → QST97 → QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 | QST74 |
+| 3 | — | QST123 → QST81 → QST60 → QST112 → QST113 → QST67 → QST19 | QST73 |
+| 4 | — | QST88 → QST64 → QST98 → QST119 → QST116 | QST29 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST65 → QST93 … QST71 ► QST72
-Track 2: — ► QST47 → QST97 … QST116 ► QST74
-Track 3: — ► QST81 → QST60 … QST19 ► QST73
-Track 4: — ► QST88 → QST64 … QST98 ► QST29
-Next ready work: none ready
+Track 2: — ► QST47 → QST97 … QST111 ► QST74
+Track 3: — ► QST123 → QST81 … QST19 ► QST73
+Track 4: — ► QST88 → QST64 … QST116 ► QST29
+Next ready work: QST123 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST65 | no: QST64, QST75, QST81 | yes | roadmap controls | clean review in queue | QST64, QST75, QST81 |
 | 2 | QST47 | no: QST64, QST81 | yes | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | QST64, QST81 |
-| 3 | QST81 | no: QST64 | yes | task + vintage + fresh-apply split-ref and sealed-embed fixtures | clean review in queue | QST64 |
+| 3 | QST123 | yes: no open dependency | yes | task + vintage + fresh-apply split-ref and unproved-embed fixtures | clean review in queue | — |
 | 4 | QST88 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task + vintage + focused reader/gate fixtures | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
@@ -276,7 +277,8 @@ prerequisite changes before resuming it.
 | QST64 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · gaps 90, 94 | 2-full | 4 | QST88 | J |
 | QST112 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 3 | QST64 | M |
 | QST113 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 3 | QST64, QST112 | N |
-| QST81 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 3 | QST64 | K |
+| QST123 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 3 | — | I |
+| QST81 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 3 | QST64, QST123 | K |
 | QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 3 | — | D |
 | QST47 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST64, QST81 | L |
 | QST60 | coherence `command-off-refusal-and-atomic` · gaps 99 | 2-full | 3 | QST64, QST81 | L |
@@ -302,8 +304,8 @@ prerequisite changes before resuming it.
 | QST66 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST100, QST114, QST115, QST113 | AB |
 | QST110 | confirmed baseline quality gate | 2-full | 2 | QST109 | Z |
 | QST111 | confirmed baseline quality gate | 2-full | 2 | QST110, QST94 | AA |
-| QST119 | site report: experto-ai-web blog, 2026-12-22 | 2-full | 2 | QST64, QST81 | AA |
-| QST116 | site report: experto-ai-web blog, 2026-12-22 | 2-full | 2 | QST64, QST81, QST119 | AB |
+| QST119 | site report: experto-ai-web blog, 2026-12-22 | 2-full | 4 | QST64, QST81 | L |
+| QST116 | site report: experto-ai-web blog, 2026-12-22 | 2-full | 4 | QST64, QST81, QST119 | M |
 | QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST112, QST113, QST88, QST64, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST98, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
@@ -313,7 +315,7 @@ prerequisite changes before resuming it.
 Class compaction follows QST64 and measures the total after emission compaction. Build integration uses structured host evidence
 and a reviewed plan. The browser delivery retains its module-successor prerequisite. The
 Storage inventory fix uses scoped delivery proof and precedes the final settings sweep so Storage
-changes are serialized. QST64 joins applicability and the gate shapes. QST65 consumes the verified successor map recorded for the closed QST122 slice; QST81's withholding prerequisite has landed. The confirmed baseline quality repairs are required deliveries, scheduled
+changes are serialized. QST64 joins applicability and the gate shapes. QST123 needs only landed readers and the fresh writer; QST81 adds the proved half once QST64 lands. The confirmed baseline quality repairs are required deliveries, scheduled
 against shared owners and structured evidence where module changes require it. QST71 joins every
 required delivery. The optional passes use that fixed candidate. These are the complete task
 dependencies.
@@ -331,7 +333,7 @@ dependencies.
   guard, including a scoped Storage delivery declaration. QST112 and QST113 own the build templates
   and their zone check after QST64, and QST67 proves the built image. QST81 gates every
   sealed declaration at the fresh-project credit writer before QST47, QST60 or QST65 ships one.
-- Track 4 owns the vintage gates and the optional three-way merge study.
+- Track 4 owns the vintage gates, the Blog solo public-read pair (QST119, QST116) and the optional three-way merge study.
   The [reviewed structured-evidence design](../planning/structured-evidence.md) governs the ordered evidence slices. QST98 owns class compaction after QST64.
   Plan blocks are distinct roadmap edits serialized at merge.
 - Track N uses `wt-trackN` at `../quickscale-wt-trackN` for N from 1 through 4. Keep databases,
@@ -599,30 +601,6 @@ policy. The default threat model in Rules applies throughout.
   **Gate** Task + vintage + Orgs publication integration suite + `make quality`.
   why → confirmed baseline quality gate
 
-- [ ] **QST119 — Publish the orgs solo/saas mode accessor. Tier 2-full, Track 2.**
-  Before publication. **Scope** Publish one orgs accessor for the configured solo/saas mode, so a consuming module never reads `QS_ORGS_MODE` itself; point the existing private copies at it.
-  **Files** `quickscale_modules/orgs/src/quickscale_modules_orgs/public_context.py`, `quickscale_modules/orgs/src/quickscale_modules_orgs/_admin_scope.py`, `quickscale_modules/orgs/src/quickscale_modules_orgs/_view_context.py`, `quickscale_modules/orgs/src/quickscale_modules_orgs/middleware.py`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`.
-  **Acceptance** Both modes read correctly through the public name, existing orgs behavior is unchanged, and the changed module carries scoped seal evidence.
-  **Dependencies** QST64, QST81.
-  **Sizing** One accessor; queued by QST116's stop condition.
-  **Gate** Task + vintage + orgs settings and tenancy integration tests.
-  why → site report (experto-ai-web, 2026-12-22)
-
-- [ ] **QST116 — Show public Blog content to signed-in solo readers and fix post styling. Tier 2-full, Track 2.**
-  Before publication. **Scope** In `solo` mode, make public Blog pages serve System-org content to signed-in readers too; keep `saas` behavior. In `solo` mode, new Blog posts default to System-org stamping (API publish and media upload through the shared org resolver, admin add-form default) with an explicit admin choice winning. Add Markdown table styles and top padding for the post body and featured-image cards.
-  **Evidence** experto-ai-web on 0.90.0, 2026-12-22, `solo` mode, two published System-org posts. Signed out, the list and both posts load. Signed in as a superuser, the list is empty and both posts return 404. A Markdown table renders with no cell spacing, and the post text touches the top of its card. `BlogPublicReadMixin.get_public_org` returns `request.org` for signed-in users, and the same code is on `v91`.
-  **Files** `quickscale_modules/blog/src/quickscale_modules_blog/views.py`, `quickscale_modules/blog/src/quickscale_modules_blog/admin.py`, `quickscale_modules/blog/src/quickscale_modules_blog/static/quickscale_blog/css/prose.css`, `quickscale_modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/post_detail.html`, `quickscale_modules/blog/README.md`, `docs/technical/decisions-tenancy.md`, `docs/technical/organizations.md`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`.
-  **Acceptance** A signed-in solo reader gets the same list, detail, category, tag and sitemap content as an anonymous one; drafts stay hidden; `saas` behavior is unchanged (a personal org kept as a saas project's active org keeps current active-org visibility); signed-in and anonymous responses do not share a cache entry wrongly. Solo-mode creation is stamped System org by default via API publish, API media upload and the admin add-form default, with an explicit admin organization choice winning. Tables have visible cell spacing and scroll on narrow screens; post text has top padding.
-  **Plan** (user choice recorded 2026-12-22: solo public reads serve the System org only, saas unchanged; Blog only in this ticket with Listings/Social queued as follow-ups; existing personal-org posts stay in place with no migration (off solo public pages); new solo Blog posts default to System-org stamping). Case table — solo anonymous → System; solo signed-in → System; saas anonymous → System; saas signed-in → active org (unchanged, including a kept personal org as active org); solo personal-org published post → off every Blog public surface for everyone in solo; drafts hidden everywhere; feed → System (unchanged, already auth-invariant).
-  **Plan steps** 1) Revalidate against merged QST64/QST81 interfaces first; stop if either is unmerged or its sealed kind cannot target `views.py`/`admin.py`/`post_detail.html`/`prose.css`. 2) `views.py`: in `BlogPublicReadMixin.get_public_org()`, solo mode (the `QS_ORGS_MODE` source `TenantMiddleware` reads) returns the System org for signed-in readers like anonymous; saas signed-in keeps `request.org`; fail-closed `None` handling outside solo unchanged. Solo creation defaults `organization` to the System org at the shared seam `_resolve_api_org` (publish and media upload, `views.py`) and at the Blog admin add form (`admin.py` `PostAdmin`/`PostAdminForm`, serialized after QST109 in Track 2 queue order; `/admin/` is middleware-exempt, so the studio/form seam owns the default); an explicit admin choice wins; the admin default applies to staff authorized for the System org (platform operator/superuser), unauthorized System selection stays denied by existing admin scope checks, and non-superuser staff authorization is revalidated at that seam. 3) `prose.css`: `.blog-prose` table rules (visible spacing/borders/padding, `overflow-x:auto` scroll on narrow screens, following the `pre` precedent) and post-body top padding; `post_detail.html`: top padding on the featured-image card wrapper; prose rules stay `.blog-prose`-scoped, no new stylesheet. 4) `decisions-tenancy.md`: scoped exception sentences (solo Blog public reads prime the System org like anonymous; solo Blog creation defaults to System-org stamping with explicit admin choice winning; Listings/Social unchanged until their follow-ups); sync the coupled statements in `quickscale_modules/blog/README.md` (org resolution and creating-posts guidance), the `views.py` docstrings (public-read mixin, `_resolve_api_org`, `BlogApiBaseView`, media-upload and publish API views), and `docs/technical/organizations.md` (in solo, Blog as a System-org public-read exception beside public form pages). 5) `0.91.0.yml`: append one Blog successor step (next order, `minimum:"0.91.0"`, `requires_modules:[blog]`) with QST64's sealed kind over the touched Blog files; orders 247/253 markers preserved byte-for-byte, no new embedded-source `contains`/`python_ast_contains`.
-  **Plan tests** New controls (the Blog suite has no solo-mode coverage): solo signed-in parity vs anonymous on list/detail/category/tag/sitemap/feed (System published visible, detail 200), drafts hidden and withdrawn 410 under signed-in solo, solo personal-org published post invisible on public surfaces (saas active-personal-org visibility pinned unchanged), stamping controls (solo API publish and media upload stamp System org; admin add form defaults System in solo for staff authorized to select it and explicit choice wins; non-superuser staff control: authorized own-org choice succeeds, unauthorized System selection denied), existing saas signed-in tests green unmodified, signed-in responses remain `private, no-store`, table/padding template controls, restricted-role RLS signed-in solo read on PostgreSQL. Focused groups: `make test-integration MODULE=blog K=<test-name-or-keyword-expression>` per group (never direct pytest); module suite: `make test-integration MODULE=blog`; then the Gate below.
-  **Recheck (2026-12-22)** Orgs publishes no solo/saas accessor (`_is_saas_mode` is private), so the accessor stop below already applies; QST119 is that slice, and step 2 reads the mode through it.
-  **Plan stop / follow-ups** Stop before product edits if QST64/QST81 are unmerged, if no legitimate solo-mode accessor exists at the mixin seam without Blog reading orgs' `QS_ORGS_MODE` setting directly (queue an orgs-published accessor slice instead of widening this one), if orders 247/253 markers cannot be preserved, or if the Blog admin seam (`admin.py`) cannot carry the solo System-org default without changing orgs' admin base (queue that orgs-base slice instead of widening this one). Queue Listings and Social solo-read follow-ups as separate slices at implementation; this ticket never widens silently.
-  **Dependencies** QST64, QST81 (scoped seal evidence for the Blog delivery), QST119 (published mode accessor).
-  **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
-  **Gate** Task + vintage + Blog module suite, including RLS boundary tests.
-  why → site report (experto-ai-web, 2026-12-22)
-
 - [ ] **QST74 — Continue the coherence audit. Tier 2-full, Track 2.**
   After release. **Scope** Recheck partial population/aspect pairs and prior unverified items. Compare generated output with the installed wheel and record unavailable remote evidence. Use §3c on the units listed under Coverage limits. One bounded continuation pass per dispatch.
   **Files** `docs/others/coherence-audit.md`.
@@ -645,14 +623,23 @@ policy. The default threat model in Rules applies throughout.
   **Gate** Release + `make check-project-contract-vintage` and `poetry run python scripts/sync_ci_gate_jobs.py --check`.
   why → arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · guard 100
 
-- [ ] **QST81 — Prove withheld fresh sealed credit through the lifecycle. Tier 2-full, Track 3.**
-  Before publication. **Scope** Once sealed declarations load, prove QST121's withholding through the public apply and update lifecycle.
+- [ ] **QST123 — Prove unproved sealed embeds earn no credit. Tier 2-full, Track 3.**
+  Before publication. **Scope** Prove QST121's withholding through the public apply and update lifecycle for every unproved path, with a synthetic sealed declaration.
   **Files** `quickscale_cli/tests/test_apply_command_extended.py`.
-  **Acceptance** Two fixtures assert the token ledger, `contract_version` and `project_contract` at each stage. Lifecycle: a project generated without the module earns no sealed credit and its completion scalar is not held back by the absent module's step (the scalar may complete the successor release with the step inapplicable); later embedding the module unproved on the normal apply/update path leaves the step pending while the persisted scalar stays unchanged at its recorded value — monotonic, never lowered; the proved embed then records the step. First provision: a fresh `apply --split-ref` embed of a pre-seal branch stamps no `sealed_module` successor credit, the step stays pending on read, and the initial persisted `contract_version` stays below the successor's release (derived from actual credits by the fresh writer) while `project_contract` records the generation release; the fixture asserts the actual command outcome at each transition (including any unfinished-Apply admission state a refused post-write gate leaves behind) and completes to the proved embed only through the supported route the merged interface defines — retry/update where admission allows it, else the A8-classified acknowledgement or explicit recovery path named by the fixture, never by asserting ledger snapshots alone — whereupon the embed records and the scalar advances. Non-sealed fresh tokens are unchanged. No sealed declaration lands in QST47, QST60 or QST65 before these controls pass.
-  **Dependencies** QST64.
+  **Acceptance** Two fixtures assert the token ledger, `contract_version` and `project_contract` at each stage. Lifecycle: a project generated without the module earns no sealed credit and its completion scalar is not held back by the absent module's step (the scalar may complete the successor release with the step inapplicable); later embedding the module unproved on the normal apply/update path leaves the step pending while the persisted scalar stays unchanged at its recorded value — monotonic, never lowered. First provision: a fresh `apply --split-ref` embed of a pre-seal branch stamps no `sealed_module` successor credit, the step stays pending on read, and the initial persisted `contract_version` stays below the successor's release (derived from actual credits by the fresh writer) while `project_contract` records the generation release. Each fixture asserts the actual command outcome and admission state at each transition, including any unfinished-Apply state a refused post-write gate leaves behind, never ledger snapshots alone. Non-sealed fresh tokens are unchanged.
+  **Dependencies** Independent; consumes the landed sealed reader, applicability rule and fresh writer.
+  **Sizing** Command-level controls, no product code.
+  **Gate** Task + vintage + fresh-apply split-ref and unproved-embed fixtures.
+  why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · guard 90
+
+- [ ] **QST81 — Prove sealed credit after proof through the lifecycle. Tier 2-full, Track 3.**
+  Before publication. **Scope** Once sealed declarations activate, carry QST123's pending fixtures to a proved embed through the public apply and update lifecycle.
+  **Files** `quickscale_cli/tests/test_apply_command_extended.py`.
+  **Acceptance** From each QST123 end state, complete to the proved embed only through the supported route the merged interface defines — retry/update where admission allows it, else the A8-classified acknowledgement or explicit recovery path named by the fixture, never by asserting ledger snapshots alone — whereupon the embed records the step and the scalar advances. No sealed declaration lands in QST47, QST60 or QST65 before these controls pass.
+  **Dependencies** QST64, QST123.
   **Lifecycle and recovery controls** Assert public command outcomes and admission state at each transition, including interruption and retry; use the QST82 acknowledgement classification and documented operator recovery, never a journal-derived receipt or a manual ledger edit.
   **Sizing** Command-level proof behind the QST64 reader kind.
-  **Gate** Task + vintage + fresh-apply split-ref and sealed-embed fixtures.
+  **Gate** Task + vintage + sealed-embed fixtures.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · guard 90
 
 - [ ] **QST60 — Move Storage inventory transaction scope into support. Tier 2-full, Track 3.**
@@ -729,6 +716,30 @@ policy. The default threat model in Rules applies throughout.
   **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
   **Gate** Task + `make check-project-contract-vintage`.
   why → arch `upgrade-path-manual-ledger`
+
+- [ ] **QST119 — Publish the orgs solo/saas mode accessor. Tier 2-full, Track 4.**
+  Before publication. **Scope** Publish one orgs accessor for the configured solo/saas mode, so a consuming module never reads `QS_ORGS_MODE` itself; point the existing private copies at it.
+  **Files** `quickscale_modules/orgs/src/quickscale_modules_orgs/public_context.py`, `quickscale_modules/orgs/src/quickscale_modules_orgs/_admin_scope.py`, `quickscale_modules/orgs/src/quickscale_modules_orgs/_view_context.py`, `quickscale_modules/orgs/src/quickscale_modules_orgs/middleware.py`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`.
+  **Acceptance** Both modes read correctly through the public name, existing orgs behavior is unchanged, and the changed module carries scoped seal evidence.
+  **Dependencies** QST64, QST81.
+  **Sizing** One accessor; queued by QST116's stop condition.
+  **Gate** Task + vintage + orgs settings and tenancy integration tests.
+  why → site report (experto-ai-web, 2026-12-22)
+
+- [ ] **QST116 — Show public Blog content to signed-in solo readers and fix post styling. Tier 2-full, Track 4.**
+  Before publication. **Scope** In `solo` mode, make public Blog pages serve System-org content to signed-in readers too; keep `saas` behavior. In `solo` mode, new Blog posts default to System-org stamping (API publish and media upload through the shared org resolver, admin add-form default) with an explicit admin choice winning. Add Markdown table styles and top padding for the post body and featured-image cards.
+  **Evidence** experto-ai-web on 0.90.0, 2026-12-22, `solo` mode, two published System-org posts. Signed out, the list and both posts load. Signed in as a superuser, the list is empty and both posts return 404. A Markdown table renders with no cell spacing, and the post text touches the top of its card. `BlogPublicReadMixin.get_public_org` returns `request.org` for signed-in users, and the same code is on `v91`.
+  **Files** `quickscale_modules/blog/src/quickscale_modules_blog/views.py`, `quickscale_modules/blog/src/quickscale_modules_blog/admin.py`, `quickscale_modules/blog/src/quickscale_modules_blog/static/quickscale_blog/css/prose.css`, `quickscale_modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/post_detail.html`, `quickscale_modules/blog/README.md`, `docs/technical/decisions-tenancy.md`, `docs/technical/organizations.md`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`.
+  **Acceptance** A signed-in solo reader gets the same list, detail, category, tag and sitemap content as an anonymous one; drafts stay hidden; `saas` behavior is unchanged (a personal org kept as a saas project's active org keeps current active-org visibility); signed-in and anonymous responses do not share a cache entry wrongly. Solo-mode creation is stamped System org by default via API publish, API media upload and the admin add-form default, with an explicit admin organization choice winning. Tables have visible cell spacing and scroll on narrow screens; post text has top padding.
+  **Plan** (user choice recorded 2026-12-22: solo public reads serve the System org only, saas unchanged; Blog only in this ticket with Listings/Social queued as follow-ups; existing personal-org posts stay in place with no migration (off solo public pages); new solo Blog posts default to System-org stamping). Case table — solo anonymous → System; solo signed-in → System; saas anonymous → System; saas signed-in → active org (unchanged, including a kept personal org as active org); solo personal-org published post → off every Blog public surface for everyone in solo; drafts hidden everywhere; feed → System (unchanged, already auth-invariant).
+  **Plan steps** 1) Revalidate against merged QST64/QST81 interfaces first; stop if either is unmerged or its sealed kind cannot target `views.py`/`admin.py`/`post_detail.html`/`prose.css`. 2) `views.py`: in `BlogPublicReadMixin.get_public_org()`, solo mode (the `QS_ORGS_MODE` source `TenantMiddleware` reads) returns the System org for signed-in readers like anonymous; saas signed-in keeps `request.org`; fail-closed `None` handling outside solo unchanged. Solo creation defaults `organization` to the System org at the shared seam `_resolve_api_org` (publish and media upload, `views.py`) and at the Blog admin add form (`admin.py` `PostAdmin`/`PostAdminForm`, lands ahead of QST109, which rebases onto this `admin.py` change; `/admin/` is middleware-exempt, so the studio/form seam owns the default); an explicit admin choice wins; the admin default applies to staff authorized for the System org (platform operator/superuser), unauthorized System selection stays denied by existing admin scope checks, and non-superuser staff authorization is revalidated at that seam. 3) `prose.css`: `.blog-prose` table rules (visible spacing/borders/padding, `overflow-x:auto` scroll on narrow screens, following the `pre` precedent) and post-body top padding; `post_detail.html`: top padding on the featured-image card wrapper; prose rules stay `.blog-prose`-scoped, no new stylesheet. 4) `decisions-tenancy.md`: scoped exception sentences (solo Blog public reads prime the System org like anonymous; solo Blog creation defaults to System-org stamping with explicit admin choice winning; Listings/Social unchanged until their follow-ups); sync the coupled statements in `quickscale_modules/blog/README.md` (org resolution and creating-posts guidance), the `views.py` docstrings (public-read mixin, `_resolve_api_org`, `BlogApiBaseView`, media-upload and publish API views), and `docs/technical/organizations.md` (in solo, Blog as a System-org public-read exception beside public form pages). 5) `0.91.0.yml`: append one Blog successor step (next order, `minimum:"0.91.0"`, `requires_modules:[blog]`) with QST64's sealed kind over the touched Blog files; orders 247/253 markers preserved byte-for-byte, no new embedded-source `contains`/`python_ast_contains`.
+  **Plan tests** New controls (the Blog suite has no solo-mode coverage): solo signed-in parity vs anonymous on list/detail/category/tag/sitemap/feed (System published visible, detail 200), drafts hidden and withdrawn 410 under signed-in solo, solo personal-org published post invisible on public surfaces (saas active-personal-org visibility pinned unchanged), stamping controls (solo API publish and media upload stamp System org; admin add form defaults System in solo for staff authorized to select it and explicit choice wins; non-superuser staff control: authorized own-org choice succeeds, unauthorized System selection denied), existing saas signed-in tests green unmodified, signed-in responses remain `private, no-store`, table/padding template controls, restricted-role RLS signed-in solo read on PostgreSQL. Focused groups: `make test-integration MODULE=blog K=<test-name-or-keyword-expression>` per group (never direct pytest); module suite: `make test-integration MODULE=blog`; then the Gate below.
+  **Recheck (2026-12-22)** Orgs publishes no solo/saas accessor (`_is_saas_mode` is private), so the accessor stop below already applies; QST119 is that slice, and step 2 reads the mode through it.
+  **Plan stop / follow-ups** Stop before product edits if QST64/QST81 are unmerged, if no legitimate solo-mode accessor exists at the mixin seam without Blog reading orgs' `QS_ORGS_MODE` setting directly (queue an orgs-published accessor slice instead of widening this one), if orders 247/253 markers cannot be preserved, or if the Blog admin seam (`admin.py`) cannot carry the solo System-org default without changing orgs' admin base (queue that orgs-base slice instead of widening this one). Queue Listings and Social solo-read follow-ups as separate slices at implementation; this ticket never widens silently.
+  **Dependencies** QST64, QST81 (scoped seal evidence for the Blog delivery), QST119 (published mode accessor).
+  **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
+  **Gate** Task + vintage + Blog module suite, including RLS boundary tests.
+  why → site report (experto-ai-web, 2026-12-22)
 
 - [ ] **QST29 — Evaluate three-way merging of site-owned files. Tier 2-full, Track 4.**
   After release. **Scope** Read-only study on bap-web, experto-ai-web and carau-web. Compare base template, new template and site copy after the delivery and analytics pilots.
@@ -930,10 +941,6 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The hosted-projection docstring's identical-validation sentence omits the pre-existing pre-edit tolerance for a stale hosted PostgreSQL profile step/service. (found in QST19)
 - The package-call template scan matches comment/verbatim end tags by first word only, so a named verbatim block or an end tag carrying arguments diverges from Django's exact end-state. (found in QST86)
 - The package-call liveness model shares one sequential bindings namespace across non-constant arms, and leaves empty-literal loop/comprehension bodies, lazy generator-expression bodies, the `__name__` guard, `assert False` fallthrough, handler-type references, and bare package-root imports unresolved. (found in QST86)
-
-**Additional activation watches.** Automated restore fencing, concurrent retention and
-unattended multi-surface DR retry stay out of scope under Operating Scale (see the operator
-concurrency row above). Existing scoped commands still report their actual outcome.
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain
