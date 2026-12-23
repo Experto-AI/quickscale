@@ -245,23 +245,23 @@ Run shared validation on the merged baseline.
 |---|---|---|---|
 | 1 | — | QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST114 → QST115 → QST66 → QST71 | QST72 |
 | 2 | — | QST47 → QST97 → QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 | QST74 |
-| 3 | — | QST19 → QST81 → QST60 → QST112 → QST113 → QST67 | QST73 |
+| 3 | — | QST81 → QST60 → QST112 → QST113 → QST67 → QST19 | QST73 |
 | 4 | — | QST64 → QST98 → QST119 → QST116 → QST124 → QST125 | QST29 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST65 → QST93 … QST71 ► QST72
 Track 2: — ► QST47 → QST97 … QST111 ► QST74
-Track 3: — ► QST19 → QST81 … QST67 ► QST73
+Track 3: — ► QST81 → QST60 … QST19 ► QST73
 Track 4: — ► QST64 → QST98 … QST125 ► QST29
-Next ready work: QST19 (Track 3)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST65 | no: QST64, QST75, QST81 | yes | roadmap controls | clean review in queue | QST64, QST75, QST81 |
 | 2 | QST47 | no: QST64, QST81 | yes | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | QST64, QST81 |
-| 3 | QST19 | yes: no open dependency | yes | release + `make check-project-contract-vintage` and gate-job sync check | clean review in queue | — |
+| 3 | QST81 | no: QST64 | yes | task + vintage + sealed-embed fixtures | clean review in queue | QST64 |
 | 4 | QST64 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task + vintage + focused reader/gate fixtures | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
