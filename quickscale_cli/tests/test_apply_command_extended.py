@@ -3545,7 +3545,11 @@ class TestFreshSealedTokenWithholding:
     """Fresh ledgers withhold sealed tokens until adopted proof evaluates them."""
 
     def _steps(
-        self, *, sealed_optional: bool = False, with_plain_next: bool = True
+        self,
+        *,
+        sealed_optional: bool = False,
+        with_plain_next: bool = True,
+        sealed_module: str = "forms",
     ) -> tuple[ProjectContractStep, ...]:
         plain = ProjectContractStep(
             id="fixture-plain-step",
@@ -3576,11 +3580,11 @@ class TestFreshSealedTokenWithholding:
             content_check=ContractContentCheck(
                 targets=(
                     ContentCheckTarget(
-                        path="modules/forms/pyproject.toml",
+                        path=f"modules/{sealed_module}/pyproject.toml",
                         optional=sealed_optional,
                     ),
                 ),
-                requires_modules=("forms",),
+                requires_modules=(sealed_module,),
             ),
         )
         if with_plain_next:
@@ -3674,6 +3678,314 @@ class TestFreshSealedTokenWithholding:
             "0.91.0/fixture-sealed-step",
         ]
         assert snapshot.project.contract_version == CORE_VERSION
+
+    # -- Public apply lifecycle fixtures -------------------------------------
+    #
+    # The snapshot controls above prove the fresh writer in isolation.  The
+    # two lifecycle fixtures below drive the public ``apply`` command with a
+    # synthetic sealed step for the storage module: generation and the
+    # subtree embed are faked at their module boundaries (the embed fakes
+    # write the module tree but record no provenance, so the embed stays
+    # unproved), while snapshot assembly, state persistence, the post-write
+    # adoption gate and the unfinished-apply ledger all run for real.
+
+    def _install_declaration(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        steps: tuple[ProjectContractStep, ...],
+    ):
+        """Serve the synthetic declaration at every loader binding apply uses."""
+        declaration = SimpleNamespace(
+            steps=steps,
+            module_vintages=(),
+            direct_upgrade_floor="0.90.0",
+        )
+        monkeypatch.setattr(
+            "quickscale_core.manifest.load_project_contract_vintage",
+            lambda: declaration,
+        )
+        monkeypatch.setattr(
+            _contract_vintage_support,
+            "load_project_contract_vintage",
+            lambda: declaration,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands._contract_vintage_tokens"
+            ".load_project_contract_vintage",
+            lambda: declaration,
+        )
+        for target in (
+            "quickscale_cli.commands.contract_vintage.load_declared_project_steps",
+            "quickscale_cli.commands._context_contract.load_declared_project_steps",
+            "quickscale_cli.commands._contract_vintage_enforce"
+            ".load_declared_project_steps",
+        ):
+            monkeypatch.setattr(target, lambda: steps)
+        return declaration
+
+    @staticmethod
+    def _desired_config_text(module_names: tuple[str, ...]) -> str:
+        """Return the desired-state YAML for a project with *module_names*."""
+        lines = [
+            'version: "1"',
+            "project:",
+            "  slug: myapp",
+            "  package: myapp",
+            "  theme: showcase_react",
+        ]
+        if module_names:
+            lines.append("modules:")
+            lines.extend(f"  {name}: {{}}" for name in module_names)
+        lines.extend(["docker:", "  start: false", ""])
+        return "\n".join(lines)
+
+    def _fake_generation(self, config_text: str, calls: list):
+        """Return a generation stub writing the minimal generated surfaces."""
+
+        def _generate(qs_config, output_path, force, **_kwargs):
+            del qs_config, force, _kwargs
+            calls.append(output_path)
+            output_path.mkdir(parents=True, exist_ok=True)
+            (output_path / "quickscale.yml").write_text(config_text)
+            (output_path / "README.md").write_text("plain next\n")
+            (output_path / "pyproject.toml").write_text(
+                "[tool.poetry.dependencies]\n"
+                'python = ">=3.14,<3.15"\n'
+                'quickscale-core = ">=0.91.0,<0.92.0"\n'
+                'quickscale-ui = ">=0.91.0,<0.92.0"\n'
+            )
+            (output_path / "manage.py").write_text("# generated\n")
+            (output_path / ".gitignore").write_text(".venv/\n.quickscale/*.lock\n")
+            # Effective pin state the package proof reads: the resolved lock
+            # and a fake project interpreter at the declared pin floors.
+            (output_path / "poetry.lock").write_text(
+                '[[package]]\nname = "quickscale-core"\nversion = "0.91.0"\n\n'
+                '[[package]]\nname = "quickscale-ui"\nversion = "0.91.0"\n'
+            )
+            bin_dir = output_path / ".venv" / "bin"
+            bin_dir.mkdir(parents=True, exist_ok=True)
+            script = bin_dir / "python"
+            script.write_text(
+                "#!/bin/sh\n"
+                'printf "%s\\n" '
+                '\'{"quickscale-core": "0.91.0", "quickscale-ui": "0.91.0"}\'\n'
+            )
+            script.chmod(0o755)
+            return None
+
+        return _generate
+
+    @staticmethod
+    def _fake_embed(calls: list):
+        """Return an embed stub writing the module tree without provenance."""
+
+        def _embed(path, module_name, **kwargs):
+            calls.append((module_name, kwargs.get("split_ref")))
+            module_dir = path / "modules" / module_name
+            module_dir.mkdir(parents=True, exist_ok=True)
+            (module_dir / "module.yml").write_text(
+                f'name: {module_name}\nversion: "{CORE_VERSION}"\n'
+            )
+            (module_dir / "pyproject.toml").write_text(
+                '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+            )
+            return True
+
+        return _embed
+
+    def _invoke_apply(
+        self,
+        config_path: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        embed_calls: list,
+        generation_calls: list,
+        generation_text: str,
+        extra_args: tuple[str, ...] = (),
+    ):
+        """Run the public apply command with generation/embed boundaries faked."""
+        from click.testing import CliRunner
+
+        monkeypatch.chdir(tmp_path)
+        with (
+            patch(
+                "quickscale_cli.commands._generation._generate_new_project",
+                side_effect=self._fake_generation(generation_text, generation_calls),
+            ),
+            patch(
+                "quickscale_cli.commands._embedding._embed_module",
+                side_effect=self._fake_embed(embed_calls),
+            ),
+            patch("quickscale_cli.commands._steps._run_managed_artifact_steps"),
+            patch("quickscale_cli.commands._steps._run_env_example_sync_steps"),
+            patch("quickscale_cli.commands._steps._run_module_dependency_steps"),
+            patch("quickscale_cli.commands._steps._run_dependency_setup_step"),
+            patch("quickscale_cli.commands._steps._run_mutable_config_step"),
+        ):
+            return CliRunner().invoke(
+                apply,
+                [str(config_path), "--no-docker", "--yes", *extra_args],
+            )
+
+    @staticmethod
+    def _read_state(project: Path):
+        """Load the persisted applied state for *project*."""
+        state = StateManager(project).load()
+        assert state is not None
+        return state
+
+    @staticmethod
+    def _pending_ids(state, steps: tuple[ProjectContractStep, ...]) -> list[str]:
+        """Return the pending step ids a fresh read derives for *state*."""
+        from quickscale_core.contracts.adoption_verification import (
+            pending_contract_steps,
+        )
+
+        pending = pending_contract_steps(
+            steps,
+            recorded_steps=state.project.adopted_contract_steps or (),
+            installed_modules=state.modules,
+            direct_upgrade_floor="0.90.0",
+            installed_version=CORE_VERSION,
+        )
+        return [step.id for step in pending]
+
+    @staticmethod
+    def _unfinished_resume_step(project: Path) -> str:
+        """Return the resume step of the unfinished-apply ledger for *project*."""
+        from quickscale_core.apply import LedgerManager
+
+        ledger = LedgerManager(project).load()
+        assert ledger is not None
+        assert ledger.resume_checkpoint is not None
+        return ledger.resume_checkpoint.resume_step_id
+
+    def test_later_unproved_embed_stays_pending_without_lowering_scalar(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Absent first, embedded unproved later: pending, scalar unchanged."""
+        steps = self._steps(sealed_module="storage")
+        self._install_declaration(monkeypatch, steps)
+        embed_calls: list = []
+        generation_calls: list = []
+        config_path = tmp_path / "quickscale.yml"
+        empty_text = self._desired_config_text(())
+        config_path.write_text(empty_text)
+        project = tmp_path / "myapp"
+
+        # Stage 1: a project generated without the storage module earns no
+        # sealed credit, and the absent sealed step does not hold the
+        # completion scalar below the successor release.
+        first = self._invoke_apply(
+            config_path,
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=empty_text,
+        )
+
+        assert first.exit_code == 0, first.output
+        assert embed_calls == []
+        state = self._read_state(project)
+        assert "storage" not in state.modules
+        assert state.project.adopted_contract_steps == [
+            "0.90.0/fixture-plain-step",
+            "0.91.0/fixture-plain-next-step",
+        ]
+        assert state.project.contract_version == "0.91.0"
+        assert state.project.project_contract == CORE_VERSION
+        assert self._pending_ids(state, steps) == []
+        assert not (project / ".quickscale" / "apply-recovery.yml").exists()
+
+        # Stage 2: embedding storage unproved on the normal apply path makes
+        # the sealed step pending; the refused post-write gate leaves the
+        # recorded scalar unchanged and the unfinished-apply ledger behind.
+        (project / "quickscale.yml").write_text(self._desired_config_text(("storage",)))
+        second = self._invoke_apply(
+            project / "quickscale.yml",
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=empty_text,
+        )
+
+        assert second.exit_code != 0, second.output
+        assert "fixture-sealed-step" in second.output
+        assert embed_calls == [("storage", None)]
+        assert len(generation_calls) == 1
+        state = self._read_state(project)
+        assert "storage" in state.modules
+        assert state.modules["storage"].commit_sha is None
+        adopted = state.project.adopted_contract_steps or []
+        assert "fixture-sealed-step" not in adopted
+        assert "0.91.0/fixture-sealed-step" not in adopted
+        assert "0.90.0/fixture-plain-step" in adopted
+        assert "0.91.0/fixture-plain-next-step" in adopted
+        assert state.project.contract_version == "0.91.0"
+        assert state.project.project_contract == CORE_VERSION
+        assert self._pending_ids(state, steps) == ["fixture-sealed-step"]
+        assert self._unfinished_resume_step(project)
+
+    def test_fresh_split_ref_embed_earns_no_sealed_credit(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """A fresh split-ref embed stamps no sealed credit; the scalar waits."""
+        steps = self._steps(sealed_module="storage")
+        self._install_declaration(monkeypatch, steps)
+
+        # A pre-seal source commit stands in for the branch the operator
+        # names with --split-ref; its tree carries no seal to prove against.
+        source = tmp_path / "pre-seal-source"
+        source.mkdir()
+        _run_git(source, "init")
+        _run_git(source, "config", "user.email", "quickscale-tests@example.com")
+        _run_git(source, "config", "user.name", "QuickScale Tests")
+        (source / "module.yml").write_text(
+            f'name: storage\nversion: "{CORE_VERSION}"\n'
+        )
+        (source / "pyproject.toml").write_text(
+            '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+        )
+        _run_git(source, "add", "-A")
+        _run_git(source, "commit", "-qm", "pre-seal module content")
+        pre_seal_ref = _run_git(source, "rev-parse", "HEAD").stdout.strip()
+
+        embed_calls: list = []
+        generation_calls: list = []
+        config_path = tmp_path / "quickscale.yml"
+        config_text = self._desired_config_text(("storage",))
+        config_path.write_text(config_text)
+        project = tmp_path / "myapp"
+
+        result = self._invoke_apply(
+            config_path,
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=config_text,
+            extra_args=("--split-ref", f"storage={pre_seal_ref}"),
+        )
+
+        assert result.exit_code != 0, result.output
+        assert "fixture-sealed-step" in result.output
+        assert embed_calls == [("storage", pre_seal_ref)]
+        assert generation_calls == [project]
+
+        state = self._read_state(project)
+        assert "storage" in state.modules
+        assert state.modules["storage"].commit_sha is None
+        assert state.project.project_contract == CORE_VERSION
+        assert state.project.adopted_contract_steps == [
+            "0.90.0/fixture-plain-step",
+            "0.91.0/fixture-plain-next-step",
+        ]
+        assert state.project.contract_version == "0.90.0"
+        assert self._pending_ids(state, steps) == ["fixture-sealed-step"]
+        assert self._unfinished_resume_step(project)
 
 
 # ============================================================================
