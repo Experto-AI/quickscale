@@ -48,6 +48,7 @@ from quickscale_cli.commands._contract_vintage_tokens import (
     shipped_declaration_vintage_entries,
     state_with_resolved_adoption,
 )
+from quickscale_cli.commands._sealed_proof_provider import _sealed_proof_provider
 
 
 def _unadopted_manual_failures(
@@ -70,6 +71,7 @@ def _unadopted_manual_failures(
         package=state.project.package,
         installed_modules=state.modules,
         adopted_steps=credited_step_ids(steps, credit),
+        sealed_proof_provider=_sealed_proof_provider(project_path, state.modules),
     )
 
 
@@ -96,6 +98,7 @@ def _automatic_step_ids(
             project_path,
             writes_managed_files=writes_managed_files,
             pending_dependencies=pending_dependencies,
+            sealed_proof_provider=_sealed_proof_provider(project_path, state.modules),
         )
     )
     return frozenset(
@@ -269,6 +272,7 @@ def _raise_adopted_check_failures(
         writes_managed_files=writes_managed_files,
         include_unadopted=False,
         region_modules=(set(manifests) if manifests is not None else None),
+        sealed_proof_provider=_sealed_proof_provider(project_path, state.modules),
     )
     adopted_failures = tuple(
         failure for failure in failures if failure.step_id in adopted_steps

@@ -16,6 +16,7 @@ import click
 
 import quickscale_cli.commands._contract_vintage_support as _contract_vintage_support
 from quickscale_cli.commands._contract_vintage_support import lock_absent_by_skip
+from quickscale_cli.commands._sealed_proof_provider import _sealed_proof_provider
 from quickscale_cli.commands.contract_vintage import module_mint_refusal
 from quickscale_core.contracts.adoption_checks import (
     ContentCheckResult,
@@ -144,7 +145,10 @@ def _enforce_recorded_adoption_content_for_state(
         adopted_failures = ()
     else:
         _unadopted_failures, adopted_failures = confirmed_content_failures(
-            window_steps, resolved, output_path
+            window_steps,
+            resolved,
+            output_path,
+            sealed_proof_provider=_sealed_proof_provider(output_path, state.modules),
         )
         adopted_failures = without_sealed_delivery_failures(
             adopted_failures, seal_proven_modules
@@ -155,6 +159,7 @@ def _enforce_recorded_adoption_content_for_state(
         package=state.project.package,
         installed_modules=state.modules,
         adopted_steps=credited,
+        sealed_proof_provider=_sealed_proof_provider(output_path, state.modules),
     )
     # The recorder's separate recorded lockstep proof (pin overlap) is not
     # rerun by the content readers above; recheck it here, after the

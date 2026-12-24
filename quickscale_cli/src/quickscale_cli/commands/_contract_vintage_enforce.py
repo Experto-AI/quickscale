@@ -48,6 +48,7 @@ from quickscale_cli.commands._contract_vintage_tokens import (
     credited_step_ids,
     declared_module_vintage_entries,
 )
+from quickscale_cli.commands._sealed_proof_provider import _sealed_proof_provider
 
 
 def _recorded_step_failures(
@@ -83,6 +84,7 @@ def _recorded_step_failures(
         package=state.project.package,
         installed_modules=state.modules,
         adopted_steps=adopted,
+        sealed_proof_provider=_sealed_proof_provider(project_path, state.modules),
     )
 
 

@@ -43,6 +43,7 @@ from quickscale_cli.commands._contract_vintage_recording import (
     _with_module_recovery as _with_module_recovery,
     module_mint_refusal as _module_mint_refusal_impl,
 )
+from quickscale_cli.commands._sealed_proof_provider import _sealed_proof_provider
 from quickscale_core.manifest import (
     ContractVintage,
     ModuleManifest,
@@ -288,9 +289,12 @@ def apply_contract_adoption(
     proved; on the automatic path alone it excuses the publication
     refusal for their adopted module-target failures, while the failures
     still subtract from the recorded set and block completion.  The
-    confirmed path ignores it: a seal proof never unlocks a confirmation
+    confirmed path ignores it: that excuse never unlocks a confirmation
     recording or a module mint through evidence that would otherwise
-    fail, and the proof mints no step by itself.
+    fail, and the excuse mints no step by itself.  A ``sealed_module``
+    check is different: its declared witness is the installed-proof
+    provider both paths supply, so it passes or fails on that proof
+    alone, with no text witness and no excuse.
     """
     if not isinstance(state, QuickScaleState):
         return None
@@ -347,6 +351,7 @@ def enforce_adoption_content(
         installed_modules=state.modules,
         adopted_steps=adopted_steps,
         include_adopted_module_checks=True,
+        sealed_proof_provider=_sealed_proof_provider(project_path, state.modules),
     )
     # A skipped-lock generation has no lock to adjudicate; status and
     # recording still report its proof as unsatisfied.
