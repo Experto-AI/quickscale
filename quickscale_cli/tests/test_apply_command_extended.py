@@ -142,6 +142,17 @@ from quickscale_core.manifest import (
 )
 
 
+import quickscale_core.utils.git_tags as _git_tags
+import quickscale_cli.commands._module_update_seal as _module_update_seal
+from quickscale_cli.commands._module_update_helpers import _MODULE_UPDATE_REMOTE
+
+# Captured at import, before the autouse fixtures stub tag resolution and
+# the update seal preflight, so a lifecycle control can restore the real
+# resolvers for its fixture bare.
+_REAL_RESOLVE_REMOTE_TAG = _git_tags.resolve_remote_tag
+_REAL_PREFLIGHT_UPDATE_SEALS = _module_update_seal._preflight_update_seals
+_REAL_REMOTE_TREES = _module_update_seal._remote_trees
+
 _PROVED_RAILWAY_TARGET = RailwayLink(
     project_id="project-1",
     environment_id="production",
@@ -3682,12 +3693,16 @@ class TestFreshSealedTokenWithholding:
     # -- Public apply lifecycle fixtures -------------------------------------
     #
     # The snapshot controls above prove the fresh writer in isolation.  The
-    # two lifecycle fixtures below drive the public ``apply`` command with a
+    # lifecycle fixtures below drive the public ``apply`` command with a
     # synthetic sealed step for the storage module: generation and the
-    # subtree embed are faked at their module boundaries (the embed fakes
-    # write the module tree but record no provenance, so the embed stays
-    # unproved), while snapshot assembly, state persistence, the post-write
-    # adoption gate and the unfinished-apply ledger all run for real.
+    # subtree embed are faked at their module boundaries (the unproved
+    # embed fake writes the module tree but records no provenance, so the
+    # embed stays unproved; the proved embed fake records provenance
+    # against a fixture bare carrying the annotated seal), while snapshot
+    # assembly, state persistence, the post-write adoption gate, sealed
+    # proof, recording and the unfinished-apply ledger all run for real.
+    # One update fixture at the end of the class instead drives public
+    # ``update`` with a faked subtree pull.
 
     def _install_declaration(
         self,
@@ -3793,6 +3808,101 @@ class TestFreshSealedTokenWithholding:
 
         return _embed
 
+    @staticmethod
+    def _sealed_storage_remote(tmp_path: Path) -> tuple[Path, str, str]:
+        """Build a bare storage remote carrying an annotated 0.91.0 seal.
+
+        The sealed tree is exactly the tree ``_fake_proved_embed`` writes,
+        so the real seal proof (receipt version/commit/branch against the
+        tag tree) can pass on an intact embed.  A predecessor commit with
+        a stale remnant precedes it, for update-route fixtures.
+        Returns ``(bare, candidate sha, predecessor sha)``.
+        """
+        source = tmp_path / "sealed-storage-source"
+        source.mkdir()
+        _run_git(source, "init", "-q")
+        _run_git(source, "checkout", "-qb", "splits/storage-module")
+        _run_git(source, "config", "user.email", "quickscale-tests@example.com")
+        _run_git(source, "config", "user.name", "QuickScale Tests")
+        (source / "module.yml").write_text('name: storage\nversion: "0.88.0"\n')
+        (source / "pyproject.toml").write_text(
+            '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+        )
+        (source / "old.py").write_text("# stale local remnant\n")
+        _run_git(source, "add", "-A")
+        _run_git(source, "commit", "-qm", "pre-seal storage")
+        predecessor = _run_git(source, "rev-parse", "HEAD").stdout.strip()
+        (source / "module.yml").write_text(
+            f'name: storage\nversion: "{CORE_VERSION}"\n'
+        )
+        (source / "old.py").unlink()
+        _run_git(source, "add", "-A")
+        _run_git(source, "commit", "-qm", "sealed storage candidate")
+        candidate = _run_git(source, "rev-parse", "HEAD").stdout.strip()
+        bare = tmp_path / "storage-remote.git"
+        _run_git(tmp_path, "init", "--bare", "-q", str(bare))
+        _run_git(
+            source,
+            "tag",
+            "-a",
+            f"splits/storage-module/{CORE_VERSION}",
+            "-m",
+            "seal storage",
+            candidate,
+        )
+        _run_git(
+            source,
+            "push",
+            "-q",
+            str(bare),
+            f"{candidate}:refs/heads/splits/storage-module",
+            f"refs/tags/splits/storage-module/{CORE_VERSION}",
+        )
+        return bare, candidate, predecessor
+
+    @staticmethod
+    def _fake_proved_embed(calls: list, bare: Path, candidate: str):
+        """Return an embed stub delivering the sealed tree with provenance.
+
+        Unlike ``_fake_embed`` this records the embed provenance the real
+        embed step hands to snapshot assembly, routes the hardcoded module
+        remote at the fixture bare, and fetches the seal commit locally, so
+        the journal-independent proof can evaluate the installed tree.
+        """
+
+        def _embed(path, module_name, **kwargs):
+            calls.append((module_name, kwargs.get("split_ref")))
+            module_dir = path / "modules" / module_name
+            module_dir.mkdir(parents=True, exist_ok=True)
+            (module_dir / "module.yml").write_text(
+                f'name: {module_name}\nversion: "{CORE_VERSION}"\n'
+            )
+            (module_dir / "pyproject.toml").write_text(
+                '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+            )
+            sink = kwargs.get("provenance_sink")
+            if sink is not None:
+                sink.append(
+                    ModuleEmbedProvenance(
+                        module_name=module_name,
+                        prefix=f"modules/{module_name}",
+                        tracking_branch=f"splits/{module_name}-module",
+                        source_ref=candidate,
+                        installed_version=CORE_VERSION,
+                    )
+                )
+            if (path / ".git").exists():
+                _run_git(
+                    path,
+                    "config",
+                    f"url.{bare}.insteadOf",
+                    _MODULE_UPDATE_REMOTE,
+                )
+                _run_git(path, "fetch", "-q", str(bare), candidate)
+            return True
+
+        return _embed
+
     def _invoke_apply(
         self,
         config_path: Path,
@@ -3803,11 +3913,17 @@ class TestFreshSealedTokenWithholding:
         generation_calls: list,
         generation_text: str,
         extra_args: tuple[str, ...] = (),
+        sealed_remote: tuple[Path, str] | None = None,
     ):
         """Run the public apply command with generation/embed boundaries faked."""
         from click.testing import CliRunner
 
         monkeypatch.chdir(tmp_path)
+        embed = (
+            self._fake_proved_embed(embed_calls, *sealed_remote)
+            if sealed_remote is not None
+            else self._fake_embed(embed_calls)
+        )
         with (
             patch(
                 "quickscale_cli.commands._generation._generate_new_project",
@@ -3815,13 +3931,18 @@ class TestFreshSealedTokenWithholding:
             ),
             patch(
                 "quickscale_cli.commands._embedding._embed_module",
-                side_effect=self._fake_embed(embed_calls),
+                side_effect=embed,
             ),
             patch("quickscale_cli.commands._steps._run_managed_artifact_steps"),
             patch("quickscale_cli.commands._steps._run_env_example_sync_steps"),
             patch("quickscale_cli.commands._steps._run_module_dependency_steps"),
             patch("quickscale_cli.commands._steps._run_dependency_setup_step"),
             patch("quickscale_cli.commands._steps._run_mutable_config_step"),
+            patch("quickscale_cli.commands._steps._run_migration_step"),
+            patch(
+                "quickscale_cli.commands._context._regenerate_managed_wiring_for_apply",
+                return_value=True,
+            ),
         ):
             return CliRunner().invoke(
                 apply,
@@ -3929,6 +4050,286 @@ class TestFreshSealedTokenWithholding:
         assert self._pending_ids(state, steps) == ["fixture-sealed-step"]
         assert self._unfinished_resume_step(project)
 
+    def test_later_proved_embed_records_sealed_credit_through_apply(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Absent first, embedded proved later: apply records the sealed step."""
+        steps = self._steps(sealed_module="storage")
+        self._install_declaration(monkeypatch, steps)
+        bare, candidate, _predecessor = self._sealed_storage_remote(tmp_path)
+        monkeypatch.setattr(
+            "quickscale_core.utils.git_tags.resolve_remote_tag",
+            _REAL_RESOLVE_REMOTE_TAG,
+        )
+        monkeypatch.setattr(
+            "quickscale_core.manifest.loader_sections._RELEASE_MODULE_VINTAGES",
+            {},
+        )
+        embed_calls: list = []
+        generation_calls: list = []
+        config_path = tmp_path / "quickscale.yml"
+        empty_text = self._desired_config_text(())
+        config_path.write_text(empty_text)
+        project = tmp_path / "myapp"
+
+        first = self._invoke_apply(
+            config_path,
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=empty_text,
+        )
+        assert first.exit_code == 0, first.output
+        state = self._read_state(project)
+        assert "storage" not in state.modules
+        assert state.project.contract_version == "0.91.0"
+        assert self._pending_ids(state, steps) == []
+
+        (project / "quickscale.yml").write_text(self._desired_config_text(("storage",)))
+        second = self._invoke_apply(
+            project / "quickscale.yml",
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=empty_text,
+            sealed_remote=(bare, candidate),
+        )
+
+        assert second.exit_code == 0, second.output
+        assert embed_calls == [("storage", None)]
+        state = self._read_state(project)
+        assert state.modules["storage"].commit_sha == candidate
+        # The embed run persists the proved receipt; recording the sealed
+        # step is the retry transition below, once the receipt is in state.
+        assert self._pending_ids(state, steps) == ["fixture-sealed-step"]
+
+        third = self._invoke_apply(
+            project / "quickscale.yml",
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=empty_text,
+            sealed_remote=(bare, candidate),
+        )
+        assert third.exit_code == 0, third.output
+        assert embed_calls == [("storage", None)]
+        state = self._read_state(project)
+        assert "0.91.0/fixture-sealed-step" in (
+            state.project.adopted_contract_steps or []
+        )
+        assert state.project.contract_version == "0.91.0"
+        assert state.project.project_contract == CORE_VERSION
+        assert self._pending_ids(state, steps) == []
+        assert not (project / ".quickscale" / "apply-recovery.yml").exists()
+
+    def test_fresh_proved_split_ref_embed_records_sealed_credit(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """A fresh proved split-ref embed records sealed credit; scalar advances."""
+        steps = self._steps(sealed_module="storage")
+        self._install_declaration(monkeypatch, steps)
+        bare, candidate, _predecessor = self._sealed_storage_remote(tmp_path)
+        monkeypatch.setattr(
+            "quickscale_core.utils.git_tags.resolve_remote_tag",
+            _REAL_RESOLVE_REMOTE_TAG,
+        )
+        monkeypatch.setattr(
+            "quickscale_core.manifest.loader_sections._RELEASE_MODULE_VINTAGES",
+            {},
+        )
+        embed_calls: list = []
+        generation_calls: list = []
+        config_path = tmp_path / "quickscale.yml"
+        config_text = self._desired_config_text(("storage",))
+        config_path.write_text(config_text)
+        project = tmp_path / "myapp"
+
+        result = self._invoke_apply(
+            config_path,
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=config_text,
+            extra_args=("--split-ref", f"storage={candidate}"),
+            sealed_remote=(bare, candidate),
+        )
+
+        assert result.exit_code == 0, result.output
+        assert embed_calls == [("storage", candidate)]
+        assert generation_calls == [project]
+        state = self._read_state(project)
+        assert state.project.contract_version == "0.90.0"
+        assert self._pending_ids(state, steps) == ["fixture-sealed-step"]
+        retry = self._invoke_apply(
+            project / "quickscale.yml",
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=config_text,
+            sealed_remote=(bare, candidate),
+        )
+        assert retry.exit_code == 0, retry.output
+        state = self._read_state(project)
+        assert state.modules["storage"].commit_sha == candidate
+        assert state.project.project_contract == CORE_VERSION
+        assert state.project.adopted_contract_steps == [
+            "0.90.0/fixture-plain-step",
+            "0.91.0/fixture-plain-next-step",
+            "0.91.0/fixture-sealed-step",
+        ]
+        assert state.project.contract_version == "0.91.0"
+        assert self._pending_ids(state, steps) == []
+        assert not (project / ".quickscale" / "apply-recovery.yml").exists()
+
+    def test_refused_unproved_embed_completes_via_provenance_repair_retry(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """A refused unproved embed completes when provenance repair fills its receipt."""
+        steps = self._steps(sealed_module="storage")
+        self._install_declaration(monkeypatch, steps)
+        bare, candidate, _predecessor = self._sealed_storage_remote(tmp_path)
+        monkeypatch.setattr(
+            "quickscale_core.utils.git_tags.resolve_remote_tag",
+            _REAL_RESOLVE_REMOTE_TAG,
+        )
+        monkeypatch.setattr(
+            "quickscale_core.manifest.loader_sections._RELEASE_MODULE_VINTAGES",
+            {},
+        )
+        embed_calls: list = []
+        generation_calls: list = []
+        config_path = tmp_path / "quickscale.yml"
+        empty_text = self._desired_config_text(())
+        config_path.write_text(empty_text)
+        project = tmp_path / "myapp"
+
+        first = self._invoke_apply(
+            config_path,
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=empty_text,
+        )
+        assert first.exit_code == 0, first.output
+
+        (project / "quickscale.yml").write_text(self._desired_config_text(("storage",)))
+        refused = self._invoke_apply(
+            project / "quickscale.yml",
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=empty_text,
+        )
+        assert refused.exit_code != 0, refused.output
+        state = self._read_state(project)
+        assert state.modules["storage"].commit_sha is None
+        assert self._pending_ids(state, steps) == ["fixture-sealed-step"]
+        assert self._unfinished_resume_step(project)
+
+        # Explicit recovery: restore the subtree evidence for the sealed
+        # candidate (the tree itself already matches the seal), then a
+        # discard-recovery retry lets provenance repair fill the receipt
+        # and recording re-prove it.  No state file is edited by hand.
+        _run_git(
+            project,
+            "config",
+            f"url.{bare}.insteadOf",
+            _MODULE_UPDATE_REMOTE,
+        )
+        _run_git(project, "fetch", "-q", str(bare), candidate)
+        _run_git(
+            project,
+            "commit",
+            "--allow-empty",
+            "-qm",
+            f"Add module 'storage' from {candidate}\n\n"
+            "git-subtree-dir: modules/storage\n"
+            f"git-subtree-split: {candidate}",
+        )
+        retry = self._invoke_apply(
+            project / "quickscale.yml",
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=empty_text,
+            extra_args=("--discard-recovery",),
+        )
+        assert retry.exit_code == 0, retry.output
+        # The retry schedules no embed: provenance repair, not re-embedding,
+        # supplies the receipt the recording pass then re-proves.
+        assert embed_calls == [("storage", None)]
+        state = self._read_state(project)
+        assert state.modules["storage"].commit_sha == candidate
+        assert "0.91.0/fixture-sealed-step" in (
+            state.project.adopted_contract_steps or []
+        )
+        assert self._pending_ids(state, steps) == []
+        assert not (project / ".quickscale" / "apply-recovery.yml").exists()
+
+    def test_acknowledgement_never_proves_an_unproved_embed(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Acknowledged apply proceeds one run; the sealed step stays pending."""
+        steps = self._steps(sealed_module="storage")
+        self._install_declaration(monkeypatch, steps)
+        embed_calls: list = []
+        generation_calls: list = []
+        config_path = tmp_path / "quickscale.yml"
+        empty_text = self._desired_config_text(())
+        config_path.write_text(empty_text)
+        project = tmp_path / "myapp"
+
+        first = self._invoke_apply(
+            config_path,
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=empty_text,
+        )
+        assert first.exit_code == 0, first.output
+
+        (project / "quickscale.yml").write_text(self._desired_config_text(("storage",)))
+        refused = self._invoke_apply(
+            project / "quickscale.yml",
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=empty_text,
+        )
+        assert refused.exit_code != 0, refused.output
+        assert self._pending_ids(self._read_state(project), steps) == [
+            "fixture-sealed-step"
+        ]
+
+        acknowledged = self._invoke_apply(
+            project / "quickscale.yml",
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=empty_text,
+            extra_args=("--discard-recovery", "--acknowledge-contract-vintage"),
+        )
+
+        assert acknowledged.exit_code == 0, acknowledged.output
+        state = self._read_state(project)
+        assert state.modules["storage"].commit_sha is None
+        assert "0.91.0/fixture-sealed-step" not in (
+            state.project.adopted_contract_steps or []
+        )
+        assert state.project.contract_version == "0.91.0"
+        assert self._pending_ids(state, steps) == ["fixture-sealed-step"]
+
     def test_fresh_split_ref_embed_earns_no_sealed_credit(
         self, tmp_path, monkeypatch: pytest.MonkeyPatch
     ):
@@ -3986,6 +4387,254 @@ class TestFreshSealedTokenWithholding:
         assert state.project.contract_version == "0.90.0"
         assert self._pending_ids(state, steps) == ["fixture-sealed-step"]
         assert self._unfinished_resume_step(project)
+
+    def test_refused_fresh_split_ref_embed_completes_via_recovery_retry(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """The refused fresh split-ref state completes; the scalar advances."""
+        steps = self._steps(sealed_module="storage")
+        self._install_declaration(monkeypatch, steps)
+        bare, candidate, _predecessor = self._sealed_storage_remote(tmp_path)
+        monkeypatch.setattr(
+            "quickscale_core.utils.git_tags.resolve_remote_tag",
+            _REAL_RESOLVE_REMOTE_TAG,
+        )
+        monkeypatch.setattr(
+            "quickscale_core.manifest.loader_sections._RELEASE_MODULE_VINTAGES",
+            {},
+        )
+
+        source = tmp_path / "pre-seal-source"
+        source.mkdir()
+        _run_git(source, "init")
+        _run_git(source, "config", "user.email", "quickscale-tests@example.com")
+        _run_git(source, "config", "user.name", "QuickScale Tests")
+        (source / "module.yml").write_text(
+            f'name: storage\nversion: "{CORE_VERSION}"\n'
+        )
+        (source / "pyproject.toml").write_text(
+            '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+        )
+        _run_git(source, "add", "-A")
+        _run_git(source, "commit", "-qm", "pre-seal module content")
+        pre_seal_ref = _run_git(source, "rev-parse", "HEAD").stdout.strip()
+
+        embed_calls: list = []
+        generation_calls: list = []
+        config_path = tmp_path / "quickscale.yml"
+        config_text = self._desired_config_text(("storage",))
+        config_path.write_text(config_text)
+        project = tmp_path / "myapp"
+
+        refused = self._invoke_apply(
+            config_path,
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=config_text,
+            extra_args=("--split-ref", f"storage={pre_seal_ref}"),
+        )
+        assert refused.exit_code != 0, refused.output
+        state = self._read_state(project)
+        assert state.modules["storage"].commit_sha is None
+        assert state.project.contract_version == "0.90.0"
+        assert self._pending_ids(state, steps) == ["fixture-sealed-step"]
+        assert self._unfinished_resume_step(project)
+
+        # Explicit recovery, as in the later-embed continuation: restore the
+        # subtree evidence for the sealed candidate and route the module
+        # remote at the fixture bare, then retry on a fresh plan.
+        _run_git(
+            project,
+            "config",
+            f"url.{bare}.insteadOf",
+            _MODULE_UPDATE_REMOTE,
+        )
+        _run_git(project, "fetch", "-q", str(bare), candidate)
+        _run_git(
+            project,
+            "commit",
+            "--allow-empty",
+            "-qm",
+            f"Add module 'storage' from {candidate}\n\n"
+            "git-subtree-dir: modules/storage\n"
+            f"git-subtree-split: {candidate}",
+        )
+        retry = self._invoke_apply(
+            project / "quickscale.yml",
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=config_text,
+            extra_args=("--discard-recovery",),
+        )
+
+        assert retry.exit_code == 0, retry.output
+        assert embed_calls == [("storage", pre_seal_ref)]
+        state = self._read_state(project)
+        assert state.modules["storage"].commit_sha == candidate
+        assert state.project.adopted_contract_steps == [
+            "0.90.0/fixture-plain-step",
+            "0.91.0/fixture-plain-next-step",
+            "0.91.0/fixture-sealed-step",
+        ]
+        assert state.project.contract_version == "0.91.0"
+        assert self._pending_ids(state, steps) == []
+        assert not (project / ".quickscale" / "apply-recovery.yml").exists()
+
+    def test_update_records_sealed_step_from_unproved_embed(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Public update pulls the sealed candidate and records the step."""
+        steps = self._steps(sealed_module="storage")
+        self._install_declaration(monkeypatch, steps)
+        bare, candidate, predecessor = self._sealed_storage_remote(tmp_path)
+        monkeypatch.setattr(
+            "quickscale_core.utils.git_tags.resolve_remote_tag",
+            _REAL_RESOLVE_REMOTE_TAG,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands._module_update_seal._preflight_update_seals",
+            _REAL_PREFLIGHT_UPDATE_SEALS,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands._module_update_seal._remote_trees",
+            _REAL_REMOTE_TREES,
+        )
+        monkeypatch.setattr(
+            "quickscale_core.manifest.loader_sections._RELEASE_MODULE_VINTAGES",
+            {},
+        )
+
+        project = tmp_path / "update-project"
+        project.mkdir()
+        _run_git(project, "init", "-q")
+        _run_git(project, "config", "user.email", "quickscale-tests@example.com")
+        _run_git(project, "config", "user.name", "QuickScale Tests")
+        _run_git(
+            project,
+            "config",
+            f"url.{bare}.insteadOf",
+            _MODULE_UPDATE_REMOTE,
+        )
+        (project / "quickscale.yml").write_text(self._desired_config_text(("storage",)))
+        (project / "README.md").write_text("plain next\n")
+        (project / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'quickscale-core = ">=0.91.0,<0.92.0"\n'
+            'quickscale-ui = ">=0.91.0,<0.92.0"\n'
+        )
+        (project / "poetry.lock").write_text(
+            '[[package]]\nname = "quickscale-core"\nversion = "0.91.0"\n\n'
+            '[[package]]\nname = "quickscale-ui"\nversion = "0.91.0"\n'
+        )
+        bin_dir = project / ".venv" / "bin"
+        bin_dir.mkdir(parents=True)
+        script = bin_dir / "python"
+        script.write_text(
+            "#!/bin/sh\n"
+            'printf "%s\\n" '
+            '\'{"quickscale-core": "0.91.0", "quickscale-ui": "0.91.0"}\'\n'
+        )
+        script.chmod(0o755)
+        (project / ".gitignore").write_text(".venv/\n.quickscale/*.lock\n")
+        module_dir = project / "modules" / "storage"
+        module_dir.mkdir(parents=True)
+        (module_dir / "module.yml").write_text('name: storage\nversion: "0.88.0"\n')
+        (module_dir / "pyproject.toml").write_text(
+            '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+        )
+        (module_dir / "old.py").write_text("# stale local remnant\n")
+        StateManager(project).save(
+            QuickScaleState(
+                version="1",
+                project=ProjectState(
+                    slug="myapp",
+                    package="myapp",
+                    theme="showcase_react",
+                    created_at="2025-01-01T00:00:00",
+                    last_applied="2025-01-01T00:00:00",
+                    project_contract="0.90.0",
+                    contract_version="0.90.0",
+                    adopted_contract_steps=["0.90.0/fixture-plain-step"],
+                ),
+                modules={
+                    "storage": ModuleState(
+                        name="storage",
+                        version="0.88.0",
+                        commit_sha=predecessor,
+                        prefix="modules/storage",
+                        branch="splits/storage-module",
+                        installed_at="2025-01-01",
+                        options={},
+                    )
+                },
+            )
+        )
+        _run_git(project, "add", "-A")
+        _run_git(project, "commit", "-qm", "baseline unproved embed")
+
+        def _pull(prefix: str, remote: str, branch: str, squash: bool) -> str:
+            del remote, branch, squash
+            target = project / prefix
+            (target / "module.yml").write_text(
+                f'name: storage\nversion: "{CORE_VERSION}"\n'
+            )
+            (target / "pyproject.toml").write_text(
+                '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+            )
+            (target / "old.py").unlink(missing_ok=True)
+            _run_git(project, "add", "-A")
+            try:
+                _run_git(project, "commit", "-qm", "subtree pull storage")
+            except subprocess.CalledProcessError:
+                pass  # a repeat pull of the same candidate changes nothing
+            return "updated"
+
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands._module_update import update as update_command
+
+        monkeypatch.chdir(project)
+        with (
+            patch(
+                "quickscale_core.utils.git_subtree.run_git_subtree_pull",
+                side_effect=_pull,
+            ),
+            patch(
+                "quickscale_cli.commands._module_embed._sync_module_dependencies",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._module_update_io"
+                "._regenerate_and_record_managed_wiring",
+                return_value=(True, "regenerated"),
+            ),
+            patch(
+                "quickscale_cli.commands._module_update_guard"
+                "._collect_module_content_drift",
+                return_value=[],
+            ),
+        ):
+            result = CliRunner().invoke(update_command, ["--no-preview", "--yes"])
+
+        assert result.exit_code == 0, result.output
+        state = self._read_state(project)
+        assert state.modules["storage"].commit_sha == candidate
+        assert state.modules["storage"].version == CORE_VERSION
+        adopted = state.project.adopted_contract_steps or []
+        assert "0.91.0/fixture-plain-next-step" in adopted
+        assert "0.91.0/fixture-sealed-step" in adopted
+        assert state.project.contract_version == "0.91.0"
+        assert self._pending_ids(state, steps) == []
+        from quickscale_cli.commands._module_update_journal import (
+            _update_journal_path,
+        )
+
+        assert not _update_journal_path(project).exists()
 
 
 # ============================================================================
