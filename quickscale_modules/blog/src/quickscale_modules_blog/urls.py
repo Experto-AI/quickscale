@@ -30,6 +30,7 @@ urlpatterns = [
     path("post/<slug:slug>/", views.PostDetailView.as_view(), name="post_detail"),
     path("api/media/", views.MediaUploadAPIView.as_view(), name="api_upload_media"),
     path("api/publish/", views.PostPublishAPIView.as_view(), name="api_publish_post"),
+    path("api/import/", views.PostImportAPIView.as_view(), name="api_import_post"),
     path(
         "category/<slug:slug>/",
         views.CategoryListView.as_view(),

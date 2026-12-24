@@ -5,7 +5,7 @@ import re
 import warnings
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 from uuid import uuid4
 
@@ -462,6 +462,13 @@ _SLUG_TAKEN_MESSAGE = (
 class Post(TenantModel):
     """Blog post model with Markdown support"""
 
+    # This is local provenance for retrying imports, not a handle to provider
+    # state that QuickScale changes or must reconcile on organization removal.
+    provider_id_classification = {"source_id": "not-provider-backed"}
+
+    if TYPE_CHECKING:
+        category_id: int | None
+
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"
         PUBLISHED = "published", "Published"
@@ -506,6 +513,8 @@ class Post(TenantModel):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     published_at = models.DateTimeField(null=True, blank=True)
+    source = models.CharField(max_length=64, blank=True, editable=False)
+    source_id = models.CharField(max_length=255, null=True, blank=True, editable=False)
     ever_published = models.BooleanField(default=False, editable=False)
     slug_history = models.JSONField(default=list, editable=False)
 
@@ -520,6 +529,11 @@ class Post(TenantModel):
             models.UniqueConstraint(
                 fields=["slug", "organization"],
                 name="quickscale_blog_post_slug_organization_unique",
+            ),
+            models.UniqueConstraint(
+                fields=["organization", "source", "source_id"],
+                condition=models.Q(source_id__isnull=False),
+                name="quickscale_blog_post_source_id_organization_unique",
             ),
         ]
 
@@ -682,7 +696,25 @@ class Post(TenantModel):
             if update_fields is not None and not slug_written:
                 update_fields.add("slug")
 
-    def save(self, *args, **kwargs) -> None:  # type: ignore[no-untyped-def]
+    @staticmethod
+    def _excerpt_from_content(content: str) -> str:
+        """Return the default excerpt for this Markdown content."""
+        plain_text = content.replace("#", "").replace("*", "").replace("`", "")
+        return plain_text[:300] + "..." if len(plain_text) > 300 else plain_text
+
+    def _fill_excerpt(self, update_fields: set[str] | None) -> None:
+        """Fill a blank excerpt when its source is part of the save."""
+        if self.excerpt or not self.content:
+            return
+        if update_fields is not None and not {"content", "excerpt"} & update_fields:
+            return
+        generated_excerpt = self._excerpt_from_content(self.content)
+        if generated_excerpt != self.excerpt:
+            self.excerpt = generated_excerpt
+            if update_fields is not None:
+                update_fields.add("excerpt")
+
+    def save(self, *args, _import_write=False, **kwargs) -> None:  # type: ignore[no-untyped-def]
         """Auto-generate slug and excerpt when their source is in this save."""
         update_fields = kwargs.get("update_fields")
         if update_fields is not None:
@@ -732,35 +764,19 @@ class Post(TenantModel):
             self,
             update_fields,
             published_value=self.Status.PUBLISHED,
+            infer_publication_from_date=self.source_id is None,
         )
 
-        # Auto-generate excerpt from content if not provided
-        if (
-            not self.excerpt
-            and self.content
-            and (
-                update_fields is None
-                or "content" in update_fields
-                or "excerpt" in update_fields
-            )
-        ):
-            # Remove markdown formatting for excerpt
-            plain_text = self.content.replace("#", "").replace("*", "").replace("`", "")
-            generated_excerpt = (
-                plain_text[:300] + "..." if len(plain_text) > 300 else plain_text
-            )
-            if generated_excerpt != self.excerpt:
-                self.excerpt = generated_excerpt
-                if update_fields is not None:
-                    update_fields.add("excerpt")
-
+        # The import plan already resolved explicit excerpt defaults.
+        if not _import_write:
+            self._fill_excerpt(update_fields)
         if update_fields is not None:
             kwargs["update_fields"] = update_fields
 
         super().save(*args, **kwargs)
 
         # Generate thumbnails for featured image
-        if self.featured_image:
+        if not _import_write and self.featured_image:
             self._generate_thumbnails()
 
     def get_absolute_url(self) -> str:

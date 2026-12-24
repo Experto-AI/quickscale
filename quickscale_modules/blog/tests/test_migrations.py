@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 from django.apps import apps as django_apps
-from django.db import connection
+from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.loader import MigrationLoader
 from django.db.models import Model
@@ -21,7 +21,8 @@ pytestmark = [
 ]
 
 APP_LABEL = "quickscale_blog"
-MIG_LEAF = (APP_LABEL, "0003_post_slug_history")
+PRE_IMPORT = (APP_LABEL, "0003_post_slug_history")
+MIG_LEAF = (APP_LABEL, "0004_post_import_source")
 
 
 def _shipped_models() -> list[type[Model]]:
@@ -42,6 +43,7 @@ def test_module_ships_the_frozen_initial_and_appended_migrations() -> None:
     assert names == [
         "0001_initial",
         "0002_alter_authorprofile_avatar_alter_post_featured_image",
+        PRE_IMPORT[1],
         MIG_LEAF[1],
     ]
 
@@ -144,8 +146,6 @@ def test_post_category_composite_fk_clears_only_the_local_key() -> None:
     a raw DELETE inside a rolled-back transaction: the post loses its category
     key while its ``organization_id`` stays intact.
     """
-    from django.db import transaction
-
     from quickscale_modules_blog.models import Category, Post
     from quickscale_modules_orgs.current_org import org_scope
     from quickscale_modules_orgs.models import Organization
@@ -178,3 +178,51 @@ def test_post_category_composite_fk_clears_only_the_local_key() -> None:
         assert post.category_id is None
         assert post.organization_id == org.pk
         transaction.set_rollback(True)
+
+
+def test_import_migration_preserves_legacy_rows_and_adds_conditional_identity(
+    org_a, org_b
+):
+    """Only non-null source IDs collide within the same organization and source."""
+    executor = MigrationExecutor(connection)
+    executor.migrate([PRE_IMPORT])
+    try:
+        old_post = executor.loader.project_state([PRE_IMPORT]).apps.get_model(
+            APP_LABEL, "Post"
+        )
+        first = old_post.objects.create(
+            organization_id=org_a.pk,
+            slug="legacy-one",
+            title="Legacy",
+            content="Original content",
+            status="published",
+            ever_published=True,
+        )
+        second = old_post.objects.create(
+            organization_id=org_a.pk, slug="legacy-two", content="Other original"
+        )
+    finally:
+        executor = MigrationExecutor(connection)
+        executor.migrate([MIG_LEAF])
+
+    posts = executor.loader.project_state([MIG_LEAF]).apps.get_model(APP_LABEL, "Post")
+    original = posts.objects.get(pk=first.pk)
+    assert (original.content, original.status, original.ever_published) == (
+        "Original content",
+        "published",
+        True,
+    )
+    assert original.source == ""
+    assert original.source_id is None
+    assert posts.objects.get(pk=second.pk).source_id is None
+    imports = {"source": "site", "source_id": "external"}
+    posts.objects.create(organization_id=org_a.pk, slug="first-import", **imports)
+    posts.objects.create(organization_id=org_b.pk, slug="first-import", **imports)
+    posts.objects.create(
+        organization_id=org_a.pk,
+        slug="other-source",
+        source="other",
+        source_id="external",
+    )
+    with pytest.raises(IntegrityError), transaction.atomic():
+        posts.objects.create(organization_id=org_a.pk, slug="duplicate", **imports)

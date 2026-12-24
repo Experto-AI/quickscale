@@ -34,6 +34,7 @@ from quickscale_ui.cache import PublicCacheMixin  # type: ignore[import-untyped]
 from quickscale_ui.htmx import HX_REQUEST  # type: ignore[import-untyped]
 
 from . import _storage
+from ._import import import_post
 from .exceptions import (
     BlogMediaUploadValidationError,
     BlogPublishError,
@@ -151,7 +152,7 @@ class BlogApiBaseView(APIView):
 
     Session authentication only, through core's one session authentication
     class (Module Conventions rule 9): DRF enforces CSRF on unsafe methods.
-    Both endpoints require member role in the destination (System in Solo,
+    The endpoints require member role in the destination (System in Solo,
     active org in SaaS) or platform operator access. The throttle is
     attached by ``throttle_scope`` only, through the default scoped throttle
     core's class provides (rule 32): its rate is the module's
@@ -240,6 +241,22 @@ class PostPublishAPIView(BlogApiBaseView):
             },
             status=201,
         )
+
+
+class PostImportAPIView(BlogApiBaseView):
+    """Preview or upsert a Markdown post by its organization and source identity."""
+
+    def post(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        del args, kwargs
+        payload = request.data
+        if not isinstance(payload, Mapping):
+            raise ValidationError("JSON object payload expected")
+
+        with _blog_org_scope(request, request.user) as organization:
+            result, status = import_post(
+                payload, author=request.user, organization=organization
+            )
+        return Response(result, status=status)
 
 
 class BlogPublicReadMixin(PublicSystemOrgReadMixin):
@@ -394,14 +411,17 @@ class PostDetailView(PublicCacheMixin, BlogPublicReadMixin, DetailView):
 
     def _hidden_or_renamed_response(self, slug: str) -> HttpResponse | None:
         """Return 410 for hidden content and 301 for a renamed slug, else ``None``."""
+        publication_evidence = Q(ever_published=True) | Q(
+            source_id__isnull=True, published_at__isnull=False
+        )
         hidden = (
             Post.objects.filter(slug=slug)
-            .only("pk", "ever_published", "published_at")
+            .annotate(was_published=publication_evidence)
+            .values_list("was_published", flat=True)
             .first()
         )
         if hidden is not None:
-            was_published = hidden.ever_published or hidden.published_at is not None
-            return HttpResponseGone() if was_published else None
+            return HttpResponseGone() if hidden else None
 
         renamed = Post.objects.filter(slug_history__contains=[slug])
         published = (
@@ -414,11 +434,7 @@ class PostDetailView(PublicCacheMixin, BlogPublicReadMixin, DetailView):
         )
         if published is not None:
             return redirect(published.get_absolute_url(), permanent=True)
-        withdrawn = (
-            renamed.filter(Q(ever_published=True) | Q(published_at__isnull=False))
-            .only("pk")
-            .first()
-        )
+        withdrawn = renamed.filter(publication_evidence).only("pk").first()
         if withdrawn is not None:
             return HttpResponseGone()
         return None
