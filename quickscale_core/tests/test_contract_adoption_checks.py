@@ -3634,6 +3634,13 @@ def test_media_ownership_check_matches_the_generated_compose_template(
         / "templates"
         / "docker-compose.yml.j2"
     ).read_text(encoding="utf-8")
+    from quickscale_core.generator.project_blocks import (
+        render_project_block_content,
+    )
+
+    frontend_install = render_project_block_content(
+        [], package_name="testproject"
+    ).compose_frontend_install
     rendered = jinja2.Template(template).render(
         postgres_docker_tag="18",
         project_name="testproject",
@@ -3642,6 +3649,7 @@ def test_media_ownership_check_matches_the_generated_compose_template(
         runtime_db_role="quickscale_runtime",
         runtime_db_password="runtime-password",
         module_compose_environment="",
+        compose_frontend_install=frontend_install,
     )
     _write_media_ownership_targets(tmp_path, rendered)
 
@@ -4359,6 +4367,229 @@ def test_dockerfile_region_steps_refuse_at_preflight_and_record_when_conforming(
         "frontend-whole-output-region",
         "dockerfile-frontend-install-region",
     )
+
+
+def _compose_frontend_region_body() -> str:
+    """Return the rendered (unindented) Compose frontend region body."""
+    from quickscale_core.generator.project_blocks import (
+        render_project_block_content,
+    )
+
+    blocks = render_project_block_content([], package_name="example")
+    return blocks.compose_frontend_install
+
+
+def _indented(body: str, indent: str = "    ") -> str:
+    """Indent every non-blank line of *body* as it appears in a Compose file."""
+    return "".join(
+        f"{indent}{line}\n" if line.strip() else "\n" for line in body.splitlines()
+    )
+
+
+def _compose_with_frontend_region(
+    body: str,
+    *,
+    before: str = "",
+    after: str = "",
+) -> str:
+    """Return a Compose file carrying the frontend-install region pair."""
+    return (
+        "services:\n"
+        "  frontend:\n"
+        f"{before}"
+        "    # QuickScale frontend install (managed)\n"
+        f"{body}"
+        "    # End QuickScale frontend install\n"
+        "  backend:\n"
+        "    environment:\n"
+        "      # QuickScale module environment (managed)\n"
+        "      # End QuickScale module environment\n"
+        f"{after}"
+    )
+
+
+def test_shipped_compose_frontend_region_step_passes_on_the_rendered_body(
+    tmp_path: Path,
+) -> None:
+    """The Compose successor passes on the exact rendered body amid custom lines."""
+    body = _compose_frontend_region_body()
+    step = _shipped_step("compose-frontend-install-region")
+
+    assert step.supersedes == ()
+    check = step.content_check
+    assert check is not None
+    declared = _live_lines(check.targets[0].managed_region_contains or "")
+    assert declared == _live_lines(body)
+
+    (tmp_path / "docker-compose.yml").write_text(
+        _compose_with_frontend_region(
+            _indented(body),
+            before="    # custom before the region\n",
+            after="    # custom after the services\n",
+        ),
+        encoding="utf-8",
+    )
+
+    assert [
+        result.outcome
+        for result in check_contract_content(step, tmp_path, package="example")
+    ] == [CHECK_PASSED]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # The command is commented inside the region.
+        (
+            "    # Use corepack without `enable` because this container runs "
+            "as non-root.\n"
+            '    # command: sh -c "corepack pnpm install --no-frozen-lockfile '
+            "--config.fetch-retries=5 && corepack pnpm run build && "
+            'corepack pnpm run dev --host 0.0.0.0"\n'
+        ),
+        # The command was removed from the region body altogether.
+        (
+            "    # Use corepack without `enable` because this container runs "
+            "as non-root.\n"
+        ),
+        # The fetch-retries flag was removed from the live command.
+        (
+            '    command: sh -c "corepack pnpm install --no-frozen-lockfile '
+            "&& corepack pnpm run build && "
+            'corepack pnpm run dev --host 0.0.0.0"\n'
+        ),
+    ],
+)
+def test_compose_frontend_region_rejects_nonconforming_bodies(
+    tmp_path: Path, body: str
+) -> None:
+    """A commented, absent, or flag-trimmed command fails the successor."""
+    (tmp_path / "docker-compose.yml").write_text(
+        _compose_with_frontend_region(body),
+        encoding="utf-8",
+    )
+
+    result = _result(
+        _shipped_step("compose-frontend-install-region"),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert result.contains is None
+    assert result.contains_any == ()
+
+
+def test_compose_frontend_region_rejects_a_command_outside_the_region(
+    tmp_path: Path,
+) -> None:
+    """A command outside the markers fails the successor but keeps 0.89 reading."""
+    command_line = (
+        '    command: sh -c "corepack pnpm install --no-frozen-lockfile '
+        "--config.fetch-retries=5 && corepack pnpm run build && "
+        'corepack pnpm run dev --host 0.0.0.0"\n'
+    )
+    (tmp_path / "docker-compose.yml").write_text(
+        _compose_with_frontend_region(
+            "    # Use corepack without `enable` because this container runs "
+            "as non-root.\n",
+        )
+        + command_line,
+        encoding="utf-8",
+    )
+
+    result = _result(
+        _shipped_step("compose-frontend-install-region"),
+        tmp_path,
+        package="example",
+    )
+    assert result.outcome == CHECK_FAILED
+
+    historical = _result(
+        _shipped_step("compose-frontend-install-retries"),
+        tmp_path,
+        package="example",
+    )
+    assert historical.outcome == CHECK_PASSED
+
+
+def test_compose_frontend_region_removed_flag_names_the_flag(
+    tmp_path: Path,
+) -> None:
+    """A body missing `--config.fetch-retries=5` fails naming the flag."""
+    body = _compose_frontend_region_body().replace("--config.fetch-retries=5", "")
+    (tmp_path / "docker-compose.yml").write_text(
+        _compose_with_frontend_region(_indented(body)),
+        encoding="utf-8",
+    )
+
+    result = _result(
+        _shipped_step("compose-frontend-install-region"),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "--config.fetch-retries=5" in result.reason
+
+
+def test_compose_region_step_refuses_at_preflight_and_records_when_conforming(
+    tmp_path: Path,
+) -> None:
+    """A nonconforming body is refused even on a writing run; conforming records."""
+    from quickscale_core.contracts.adoption_verification import (
+        manual_content_failures,
+        recordable_manual_step_ids,
+    )
+    from quickscale_core.schema.state_schema import ProjectState, QuickScaleState
+
+    step = _shipped_step("compose-frontend-install-region")
+    state = QuickScaleState(
+        version="1",
+        project=ProjectState(
+            slug="example",
+            package="example",
+            theme="showcase_react",
+            project_contract="0.90.0",
+        ),
+    )
+
+    (tmp_path / "docker-compose.yml").write_text(
+        _compose_with_frontend_region('    command: sh -c "corepack pnpm install"\n'),
+        encoding="utf-8",
+    )
+    failures = manual_content_failures(
+        state,
+        (step,),
+        tmp_path,
+        writes_managed_files=True,
+        include_unadopted=True,
+    )
+    assert [failure.step_id for failure in failures] == [
+        "compose-frontend-install-region"
+    ]
+    assert (
+        recordable_manual_step_ids(state, (step,), tmp_path, writes_managed_files=True)
+        == ()
+    )
+
+    (tmp_path / "docker-compose.yml").write_text(
+        _compose_with_frontend_region(_indented(_compose_frontend_region_body())),
+        encoding="utf-8",
+    )
+    assert (
+        manual_content_failures(
+            state,
+            (step,),
+            tmp_path,
+            writes_managed_files=True,
+            include_unadopted=True,
+        )
+        == ()
+    )
+    assert recordable_manual_step_ids(
+        state, (step,), tmp_path, writes_managed_files=True
+    ) == ("compose-frontend-install-region",)
 
 
 def test_adoption_requires_the_threaded_gunicorn_launcher(tmp_path: Path) -> None:

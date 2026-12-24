@@ -77,6 +77,7 @@ def _render(template_name: str, **overrides: object) -> str:
     _blocks = render_project_block_content([], package_name="testproject")
     context.update(
         {
+            "compose_frontend_install": _blocks.compose_frontend_install,
             "dockerfile_frontend_install": _blocks.dockerfile_frontend_install,
             "dockerfile_frontend_build_output": (
                 _blocks.dockerfile_frontend_build_output

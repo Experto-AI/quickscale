@@ -1158,3 +1158,18 @@ steps:
     adoption_steps:
       - "Compare and manually adopt the current Dockerfile frontend-builder install block: this is a manual step because the Dockerfile is user-owned, so the operator edits it. Insert the `# QuickScale frontend install (managed)` and `# End QuickScale frontend install` marker pair around the dependency COPY, its rationale comments, and the install RUN in the frontend-builder stage, and install the conforming region body (the exact rendered text for that surface, carrying the current install command text verbatim) before running `quickscale update` (or `quickscale apply` when no module is embedded) from a clean tree, keeping custom lines outside the markers. A nonconforming body inside the markers is refused at preflight, because a `managed_region` failure carries no region-repair deferral; a commented or outside-marker install fails. Rebuild the image after adopting and confirm the frontend dependencies install."
       - "Run `quickscale update` (or `quickscale apply` when no module is embedded) from a clean tree to record the step once the region body verifies, then rebuild the production image."
+
+  - id: compose-frontend-install-region
+    order: 266
+    class: manual
+    structured_evidence: true
+    minimum: "0.91.0"
+    content_check:
+      path: "docker-compose.yml"
+      managed_region: "frontend install"
+      managed_region_contains: |
+        command: sh -c "corepack pnpm install --no-frozen-lockfile --config.fetch-retries=5 && corepack pnpm run build && corepack pnpm run dev --host 0.0.0.0"
+    title: "Adopt the Compose frontend install as a managed region"
+    adoption_steps:
+      - "Compare and manually adopt the current docker-compose.yml frontend service command block: this is a manual step because docker-compose.yml is user-owned, so the operator edits it. Insert the `# QuickScale frontend install (managed)` and `# End QuickScale frontend install` marker pair around the frontend service rationale comments and the `command:` line, and install the conforming region body (the exact rendered text for that surface, carrying the current command text verbatim, including `--config.fetch-retries=5`) before running `quickscale update` (or `quickscale apply` when no module is embedded) from a clean tree, keeping custom lines outside the markers. A nonconforming body inside the markers is refused at preflight, because a `managed_region` failure carries no region-repair deferral; a commented or outside-marker command, or a removed `--config.fetch-retries=5`, fails. No 0.91.0 step targeted docker-compose.yml for this command before this successor — order 250 is the Railway Python service settings step — and the historical 0.89.0 `compose-frontend-install-retries` substring witness keeps its reading."
+      - "Run `quickscale update` (or `quickscale apply` when no module is embedded) from a clean tree to record the step once the region body verifies, then restart the frontend service and confirm the frontend dependencies install and build."

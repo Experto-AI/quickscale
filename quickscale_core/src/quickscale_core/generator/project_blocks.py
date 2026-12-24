@@ -1,13 +1,12 @@
 """Managed generated-project regions for module-declared blocks.
 
 The generated project's ``Makefile``, ``.github/workflows/ci.yml``,
-``docker-compose.yml``, and ``Dockerfile`` are user-owned.  Each carries one
-or more marker-paired managed regions; every installed module's
-``project_blocks`` declaration renders into the matching region, and the
-Dockerfile's frontend regions render core-owned constant bodies.  Core
-therefore names no module, and
-``quickscale apply``/``update``/``remove`` refresh the regions from the
-installed manifests without rewriting the user-owned lines around them.
+``docker-compose.yml``, and ``Dockerfile`` are user-owned.  Each carries one or more
+marker-paired managed regions; every installed module's ``project_blocks`` declaration
+renders into the matching region, the Dockerfile's frontend regions and the Compose
+frontend install render core-owned constant bodies.  Core therefore names no module,
+and ``quickscale apply``/``update``/``remove`` refresh the regions from the installed
+manifests without rewriting the user-owned lines around them.
 
 Generation emits the same region content the CLI recomputes, so a fresh
 project and an applied one agree byte for byte for the same module set and
@@ -19,11 +18,11 @@ Regions are delimited by::
     ...
     # End QuickScale module make targets
 
-The marker's leading whitespace is the region's indentation; rendered content
-is indented to match.  A project generated before this contract has no
-markers, so the sync leaves it untouched (the contract-vintage step documents
-the one-time adoption).  A file carrying only one of a pair fails explicitly
-instead of silently leaving a half-written region.
+The marker's leading whitespace is the region's indentation; rendered content is
+indented to match.  A project generated before this contract has no markers, so the
+sync leaves it untouched (the contract-vintage step documents the one-time adoption).
+A file carrying only one of a pair fails explicitly instead of silently leaving a
+half-written region.
 """
 
 from __future__ import annotations
@@ -51,6 +50,7 @@ __all__ = [
     "CI_TEST_ENV_REGION_TITLE",
     "CI_STEPS_REGION_TITLE",
     "CI_WORKFLOW_RELATIVE_PATH",
+    "COMPOSE_FRONTEND_INSTALL_REGION_TITLE",
     "COMPOSE_REGION_TITLE",
     "COMPOSE_RELATIVE_PATH",
     "DOCKERFILE_FRONTEND_BUILD_OUTPUT_REGION_TITLE",
@@ -89,6 +89,7 @@ CI_TEST_ENV_REGION_TITLE = "module CI environment"
 CI_STEPS_REGION_TITLE = "module CI steps"
 CI_JOBS_REGION_TITLE = "module CI jobs"
 COMPOSE_REGION_TITLE = "module environment"
+COMPOSE_FRONTEND_INSTALL_REGION_TITLE = "frontend install"
 DOCKERFILE_FRONTEND_INSTALL_REGION_TITLE = "frontend install"
 DOCKERFILE_FRONTEND_BUILD_OUTPUT_REGION_TITLE = "frontend build output"
 
@@ -140,6 +141,17 @@ RUN echo "📦 Copying frontend assets..."
 COPY --from=frontend-builder --chown=django:django /app/static/frontend /app/static/frontend
 RUN echo "✅ Frontend assets copied"
 """
+#: The core-owned Compose frontend-install region body, verbatim.
+_COMPOSE_FRONTEND_INSTALL_BODY = """\
+# Use corepack without `enable` because this container runs as non-root.
+# `corepack enable` writes to /usr/local/bin and fails with EACCES.
+#
+# Raise pnpm's fetch retry budget for the same network resilience the
+# Dockerfile's frontend-builder stage documents: a single stalled registry
+# request otherwise aborts the entire install, leaving `quickscale up`
+# with a failed-to-start frontend on constrained links.
+command: sh -c "corepack pnpm install --no-frozen-lockfile --config.fetch-retries=5 && corepack pnpm run build && corepack pnpm run dev --host 0.0.0.0"
+"""
 
 #: The project-context tokens a declared text block may carry.
 PROJECT_BLOCK_TOKENS = frozenset(
@@ -168,6 +180,7 @@ class ProjectBlockContent:
     ci_steps: str = ""
     ci_jobs: str = ""
     compose_environment: str = ""
+    compose_frontend_install: str = ""
     dockerfile_frontend_install: str = ""
     dockerfile_frontend_build_output: str = ""
 
@@ -198,6 +211,11 @@ REGIONS: tuple[ManagedRegion, ...] = (
     ManagedRegion(CI_WORKFLOW_RELATIVE_PATH, CI_STEPS_REGION_TITLE, "ci_steps"),
     ManagedRegion(CI_WORKFLOW_RELATIVE_PATH, CI_JOBS_REGION_TITLE, "ci_jobs"),
     ManagedRegion(COMPOSE_RELATIVE_PATH, COMPOSE_REGION_TITLE, "compose_environment"),
+    ManagedRegion(
+        COMPOSE_RELATIVE_PATH,
+        COMPOSE_FRONTEND_INSTALL_REGION_TITLE,
+        "compose_frontend_install",
+    ),
     ManagedRegion(
         DOCKERFILE_RELATIVE_PATH,
         DOCKERFILE_FRONTEND_INSTALL_REGION_TITLE,
@@ -578,6 +596,7 @@ def render_project_block_content(
         ci_steps=_render_text_blocks(names, "ci_steps", "module CI steps", tokens),
         ci_jobs=_render_text_blocks(names, "ci_jobs", "module CI jobs", tokens),
         compose_environment=_render_compose(names, resolved_options),
+        compose_frontend_install=_COMPOSE_FRONTEND_INSTALL_BODY,
         dockerfile_frontend_install=_DOCKERFILE_FRONTEND_INSTALL_BODY,
         dockerfile_frontend_build_output=_DOCKERFILE_FRONTEND_BUILD_OUTPUT_BODY,
     )

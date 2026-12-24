@@ -2178,8 +2178,10 @@ COMPOSE_TEMPLATE = "quickscale_core/src/quickscale_core/generator/templates/dock
 #: The shipped Compose template carries a real marker region; the control uses
 #: it so the outside-region line and the region body stay authoritative.
 _COMPOSE_TEMPLATE_TEXT = (REPO_ROOT / COMPOSE_TEMPLATE).read_text(encoding="utf-8")
-_COMPOSE_OUTSIDE_BEFORE = "--config.fetch-retries=5"
-_COMPOSE_OUTSIDE_AFTER = "--config.fetch-retries=6"
+# An outside-region frontend service line: the install command itself now
+# lives in the core-owned frontend-install region body, not the template.
+_COMPOSE_OUTSIDE_BEFORE = "image: node:24.22.1-slim"
+_COMPOSE_OUTSIDE_AFTER = "image: node:24.22.1-alpine"
 _COMPOSE_INSIDE_BEFORE = '{{ module_compose_environment | default("") | indent(6, true) }}'
 _COMPOSE_INSIDE_AFTER = '{{ module_compose_environment | default("cache") | indent(6, true) }}'
 _DOCKERFILE_TEMPLATE_TEXT = (REPO_ROOT / DOCKERFILE_TEMPLATE).read_text(encoding="utf-8")
@@ -2187,10 +2189,17 @@ _PROJECT_BLOCKS_PATH = "quickscale_core/src/quickscale_core/generator/project_bl
 _PROJECT_BLOCKS_V1 = (
     '_DOCKERFILE_FRONTEND_INSTALL_BODY = "install v1\\n"\n'
     '_DOCKERFILE_FRONTEND_BUILD_OUTPUT_BODY = "output v1\\n"\n'
+    '_COMPOSE_FRONTEND_INSTALL_BODY = "compose install v1\\n"\n'
 )
 _PROJECT_BLOCKS_V2 = (
     '_DOCKERFILE_FRONTEND_INSTALL_BODY = "install v2\\n"\n'
     '_DOCKERFILE_FRONTEND_BUILD_OUTPUT_BODY = "output v1\\n"\n'
+    '_COMPOSE_FRONTEND_INSTALL_BODY = "compose install v1\\n"\n'
+)
+_PROJECT_BLOCKS_COMPOSE_V2 = (
+    '_DOCKERFILE_FRONTEND_INSTALL_BODY = "install v1\\n"\n'
+    '_DOCKERFILE_FRONTEND_BUILD_OUTPUT_BODY = "output v1\\n"\n'
+    '_COMPOSE_FRONTEND_INSTALL_BODY = "compose install v2\\n"\n'
 )
 
 _CLASSIFIED_DECLARATION = (
@@ -4389,6 +4398,68 @@ def test_dockerfile_region_body_change_staged_without_a_step_fails(
     assert DOCKERFILE_TEMPLATE in result.stderr
 
 
+def test_compose_region_body_change_without_a_step_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A body-only Compose region edit is a contract change needing a step."""
+    repo, base = classed_repository
+    commit = _commit(
+        repo,
+        "change the compose region body only",
+        {_PROJECT_BLOCKS_PATH: _PROJECT_BLOCKS_COMPOSE_V2},
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert commit[:12] in result.stderr
+    assert COMPOSE_TEMPLATE in result.stderr
+
+
+def test_compose_region_body_change_with_manual_region_step_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A marked manual region step covers a body-only Compose region edit."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "change the compose region body with its step",
+        {
+            _PROJECT_BLOCKS_PATH: _PROJECT_BLOCKS_COMPOSE_V2,
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="example-compose-region",
+                step_class="manual",
+                content_check=(
+                    "    content_check:\n"
+                    '      path: "docker-compose.yml"\n'
+                    '      managed_region: "frontend install"\n'
+                    "      managed_region_contains: |\n"
+                    "        compose install v2\n"
+                ),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_compose_region_body_change_staged_without_a_step_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The staged derivation watches Compose region body edits too."""
+    repo, _base = classed_repository
+    _stage(repo, {_PROJECT_BLOCKS_PATH: _PROJECT_BLOCKS_COMPOSE_V2})
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert COMPOSE_TEMPLATE in result.stderr
+
+
 def test_region_class_requires_a_marker_confined_change(
     classed_repository: tuple[Path, str],
 ) -> None:
@@ -4396,7 +4467,7 @@ def test_region_class_requires_a_marker_confined_change(
     repo, base = classed_repository
     _commit(
         repo,
-        "change the Compose frontend command outside the region",
+        "change a Compose line outside the region",
         {
             COMPOSE_TEMPLATE: _COMPOSE_TEMPLATE_TEXT.replace(
                 _COMPOSE_OUTSIDE_BEFORE, _COMPOSE_OUTSIDE_AFTER
@@ -4420,7 +4491,7 @@ def test_user_owned_region_file_change_with_a_manual_check_passes(
     repo, base = classed_repository
     _commit(
         repo,
-        "change the Compose frontend command with a check",
+        "change a Compose line outside the region with a check",
         {
             COMPOSE_TEMPLATE: _COMPOSE_TEMPLATE_TEXT.replace(
                 _COMPOSE_OUTSIDE_BEFORE, _COMPOSE_OUTSIDE_AFTER
