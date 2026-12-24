@@ -423,8 +423,9 @@ class ProjectGenerator:
             "module_ci_steps": project_blocks.ci_steps,
             "module_ci_jobs": project_blocks.ci_jobs,
             "module_compose_environment": project_blocks.compose_environment,
-            # Core-owned Dockerfile regions: the constant frontend install
-            # and build-output bodies the CLI sync renders.
+            # Core-owned frontend regions: the constant install and
+            # build-output bodies the CLI sync renders.
+            "compose_frontend_install": project_blocks.compose_frontend_install,
             "dockerfile_frontend_install": project_blocks.dockerfile_frontend_install,
             "dockerfile_frontend_build_output": (
                 project_blocks.dockerfile_frontend_build_output

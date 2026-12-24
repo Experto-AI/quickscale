@@ -73,6 +73,7 @@ def test_shipped_declaration_loads_under_its_grandfathered_boundary() -> None:
     )
     assert declaration.structured_evidence_grandfathered_ids
     assert {step.id for step in declaration.steps if step.structured_evidence} == {
+        "compose-frontend-install-region",
         "dockerfile-frontend-install-region",
         "frontend-whole-output-region",
         "blog-ordinary-settings-reads",

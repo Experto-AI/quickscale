@@ -9,9 +9,10 @@ the generator's authoritative emission mapping, evaluated with each
 revision's own generator package), a public ``quickscale_core.runtime``
 module, or a shipped module's runtime tree that differs between the trees
 is a contract change; a generator change that alters the emitted file set
-is one too, as is a change to a core-rendered Dockerfile region body in
-``project_blocks.py``.  Such a change requires the head declaration to declare a step
-id the base declaration's sweep never declared, classified for the changed
+is one too, as is a change to a core-rendered frontend region body
+(Dockerfile or Compose) in ``project_blocks.py``.  Such a change requires
+the head declaration to declare a step id the base declaration's sweep
+never declared, classified for the changed
 surfaces (managed destinations regenerate, region destinations sync inside
 their marker pair, user-owned destinations are ``manual`` with a
 content/hash check, runtime-only changes may be ``package``, and a changed
@@ -73,12 +74,14 @@ from _vintage_declaration import _any_declaration_path as _any_declaration_path
 from _vintage_declaration import _declaration_paths_at as _declaration_paths_at
 from _vintage_declaration import _is_declaration_path as _is_declaration_path
 from _vintage_declaration import _report as _report
+from _vintage_emission import COMPOSE_TEMPLATE_PATH as COMPOSE_TEMPLATE_PATH
 from _vintage_emission import DOCKERFILE_TEMPLATE_PATH as DOCKERFILE_TEMPLATE_PATH
 from _vintage_emission import GENERATOR_PACKAGE_ROOT as GENERATOR_PACKAGE_ROOT
 from _vintage_emission import PACKAGE_ROOT as PACKAGE_ROOT
 from _vintage_emission import PROJECT_BLOCKS_PATH as PROJECT_BLOCKS_PATH
 from _vintage_emission import RUNTIME_PACKAGE_ROOT as RUNTIME_PACKAGE_ROOT
 from _vintage_emission import TEMPLATE_ROOT as TEMPLATE_ROOT
+from _vintage_emission import _core_region_body_contract_paths as _core_region_body_contract_paths
 from _vintage_emission import _dockerfile_body_contract_paths as _dockerfile_body_contract_paths
 from _vintage_emission import _generator_paths as _generator_paths
 from _vintage_emission import (
@@ -179,7 +182,8 @@ def _diff_contract_paths(
         checked_out_fallback=template_candidates and not _revision_mappings_available((base, head)),
     )
     if PROJECT_BLOCKS_PATH in paths:
-        body_paths = _dockerfile_body_contract_paths(
+        emitted_sources = _revision_emitted_sources(base) | _revision_emitted_sources(head)
+        body_paths = _core_region_body_contract_paths(
             paths,
             before_texts=(
                 _file_at_commit(base, PROJECT_BLOCKS_PATH)
@@ -191,10 +195,11 @@ def _diff_contract_paths(
                 if _path_exists_at(head, PROJECT_BLOCKS_PATH)
                 else None
             ),
-            emitted=(
-                DOCKERFILE_TEMPLATE_PATH in _revision_emitted_sources(base)
-                or DOCKERFILE_TEMPLATE_PATH in _revision_emitted_sources(head)
-            ),
+            emitted_paths={
+                path
+                for path in (COMPOSE_TEMPLATE_PATH, DOCKERFILE_TEMPLATE_PATH)
+                if path in emitted_sources
+            },
         )
         template_paths = tuple(dict.fromkeys([*template_paths, *body_paths]))
     runtime_paths = (
