@@ -253,14 +253,14 @@ Track 1: — ► QST65 → QST93 … QST71 ► QST72
 Track 2: — ► QST47 → QST97 … QST111 ► QST74
 Track 3: — ► QST81 → QST60 … QST19 ► QST73
 Track 4: — ► QST98 → QST119 … QST125 ► QST29
-Next ready work: none ready
+Next ready work: QST81 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST65 | no: QST75, QST81 | yes | roadmap controls | clean review in queue | QST75, QST81 |
 | 2 | QST47 | no: QST81 | yes | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | QST81 |
-| 3 | QST81 | in progress in `quickscale-wt-track3` (2 commits ahead) | yes | task + vintage + sealed-embed fixtures | clean review in queue | — |
+| 3 | QST81 | yes: no open dependency | yes | task + vintage + sealed-embed fixtures | clean review in queue | — |
 | 4 | QST98 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task + vintage | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
