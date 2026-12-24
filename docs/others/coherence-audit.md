@@ -1056,7 +1056,7 @@ S/publish.sh 276–322,781–789,1091–1144 runs UI at root and Core and CLI fr
 
 `adoption-embedded-source-checks` · rule-violation · decided · [adoption / R](#adoption-r) · 16/18 new manual steps · tax, ambiguity · high confidence · architectural hand-off
 
-Orders 230–238, 241, 242, 244, 245 and 247–249 check text in embedded source. The other two, 240 and 250, have no embedded target. See 0.91.0.yml 550–861 and the ancestry comparison below. A helper rename can force another witness change and an unchanged marker can outlive the behavior. C/data/project_contract.yml 129–144 requires module evidence. S/_vintage_classes.py 540–586 checks scope and a required path, allowing structured proof.
+Orders 230–238, 241, 242, 244, 245 and 247–249 check text in embedded source. The other two, 240 and 250, have no embedded target. See 0.91.0.yml 550–861 and the ancestry comparison below. A helper rename can force another witness change and an unchanged marker can outlive the behavior. C/data/project_contract.yml 129–144 requires module evidence. S/_vintage_classes.py 460–484, 512–562 checks scope and a required path, allowing structured proof.
 
 **Authority** · decisions-upgrades.md 68–82
 

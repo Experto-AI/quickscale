@@ -412,8 +412,7 @@ the shim before retry, and asserts the resume-time currency check re-runs captur
 recording so hash and token again persist together. This slice records an authorized
 sizing exception in its ticket (user decision 2026-12-21): writer, capture and resume
 plumbing are one refusal invariant that cannot merge independently without baselining
-refused bytes, and its work serializes by the QST98
-dependency (`_vintage_classes.py` for QST98) plus a QST113 dependency ordering its in-place declaration prose amendments
+refused bytes, and its work serializes by a QST113 dependency ordering its in-place declaration prose amendments
 after the build declaration slices (append-only additions alone would not serialize them),
 while its classifier addition is a literal destination-set entry. In-place declaration
 amendments by QST114/QST115 against other declaration tickets serialize at merge
