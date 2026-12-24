@@ -58,7 +58,7 @@ def is_enabled() -> bool:
     Rule 4: the question a caller asks before using an optional module;
     rule 3: the declared setting is read directly, with no default.
     """
-    return bool(settings.QS_BLOG_ENABLED)
+    return settings.QS_BLOG_ENABLED
 
 
 __all__ = [
@@ -175,9 +175,9 @@ def _generated_slug_error(
 
 def _image_upload_limits() -> tuple[int, int, int, set[str]]:
     """Read the module's upload limits and allowed formats."""
-    max_upload_bytes = int(settings.QS_BLOG_API_UPLOAD_MAX_BYTES)
-    max_upload_width = int(settings.QS_BLOG_API_UPLOAD_MAX_WIDTH)
-    max_upload_height = int(settings.QS_BLOG_API_UPLOAD_MAX_HEIGHT)
+    max_upload_bytes = settings.QS_BLOG_API_UPLOAD_MAX_BYTES
+    max_upload_width = settings.QS_BLOG_API_UPLOAD_MAX_WIDTH
+    max_upload_height = settings.QS_BLOG_API_UPLOAD_MAX_HEIGHT
     allowed_formats = {
         str(image_format).upper()
         for image_format in settings.QS_BLOG_API_ALLOWED_IMAGE_FORMATS

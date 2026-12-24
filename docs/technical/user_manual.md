@@ -225,10 +225,10 @@ it.
 | --- | --- | --- |
 | `modules/<name>/` — module code, including its Django templates and static files | Yes | Local edits are unsupported; `quickscale update` refuses and lists them unless `--allow-local-changes` is passed. |
 | Managed wiring and generated pages — `<package>/settings/modules.py`, `<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `frontend/src/quickscaleIslands.ts`, `frontend/src/islands/quickscale/`, `.github/quickscale-ci-env`, and `quickscale-operations.md` | Yes | QuickScale-owned; never edit them. `quickscale status` reports a local edit as managed-file drift. |
-| Marker-paired managed regions inside `Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml` | The region body only | The surrounding lines stay yours. `quickscale status` reports a missing marker pair or a modified region body as region drift. |
+| Marker-paired managed regions inside `Makefile`, `.github/workflows/ci.yml`, `docker-compose.yml`, and the two core-owned regions in `Dockerfile` | The region body only | The surrounding lines stay yours. `quickscale status` reports a missing marker pair or a modified region body as region drift. |
 | `frontend/` — the build-time asset layer | Never, except the managed `frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `frontend/src/quickscaleIslands.ts` and `frontend/src/islands/quickscale/` above | Copied once at generation. New theme features reach existing projects only by manual adoption or migration. |
 | `templates/` — generated `base.html`, error pages, and any overrides of module templates | Never | Module pages extend your `base.html`, which loads the token source from Vite in DEBUG and the compiled React stylesheet otherwise; shell changes in new releases arrive as manual adoption steps. An override hides every later change to the module template it replaces. |
-| Other generated files (`settings/base.py`, `Dockerfile`, `start.sh`, `predeploy.sh`, `gunicorn.conf.py`, CI) | Never | Changes arrive as documented adoption steps; `quickscale status` reports contract-vintage gaps. |
+| Other generated files (`settings/base.py`, `start.sh`, `predeploy.sh`, `gunicorn.conf.py`, CI) | Never | Changes arrive as documented adoption steps; `quickscale status` reports contract-vintage gaps. |
 | Project-owned apps (for example a `properties` app) | Never | Yours entirely. |
 
 **Contract-vintage enforcement.** Before `quickscale update`, an existing-project `quickscale
@@ -505,8 +505,9 @@ following project-owned changes before recording adoption or using
 3. Adopt the current `Dockerfile` frontend-builder stage: install with the working directory at
    `frontend/` so Corepack reads the pinned `packageManager`, then copy the whole project context
    to `/app` before `pnpm run build`, so Tailwind's managed `@source` paths for `templates/` and
-   each embedded `modules/<name>/` exist in the production image build. `quickscale update` never
-   rewrites the Dockerfile.
+   each embedded `modules/<name>/` exist in the production image build. `quickscale update`
+   refreshes only the two managed region bodies inside the Dockerfile and leaves every line
+   outside the markers untouched.
 4. Preserve relative references while moving the design. A `url()` or `@import` target that was
    relative to `frontend/src/` resolves one directory off after the move, so rebase it to the
    equivalent `../src/...` path (or move the referenced file into `frontend/design/`). The

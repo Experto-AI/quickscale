@@ -274,15 +274,18 @@ def _index_tree_status(
 
 
 def _read_index_text(project_path: Path, relative: str) -> str | None:
-    """Return the staged content of *relative*, or ``None`` when unstaged."""
+    """Return the staged content of *relative*, or ``None`` when unstaged.
+
+    Bytes are decoded without newline translation so CRLF staged content
+    compares byte-for-byte with the worktree's CRLF lines.
+    """
     result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
         ["git", "show", f":{relative}"],  # noqa: S607
         cwd=project_path,
         capture_output=True,
-        text=True,
         check=False,
     )
-    return result.stdout if result.returncode == 0 else None
+    return result.stdout.decode("utf-8") if result.returncode == 0 else None
 
 
 def _tree_entry_map(project_path: Path, tree: str) -> dict[str, tuple[str, str]]:

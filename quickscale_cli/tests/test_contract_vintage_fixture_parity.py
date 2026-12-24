@@ -96,7 +96,7 @@ def _assert_status_behind(
     # is absent from the fixture, so the behind census filters by the
     # fixture's installed modules; the declared count counts every step.
     active_all = active_contract_steps(_DECLARATION.steps, baseline, _FLOOR)
-    active = tuple(
+    applicable = tuple(
         step
         for step in active_all
         if step_applies_to_installed_modules(step, installed_modules)
@@ -106,7 +106,7 @@ def _assert_status_behind(
     recorded_ids = {token for token in legacy_tokens if token in step_ids}
     expected = [
         (step.id, step.step_class, step.minimum)
-        for step in active
+        for step in applicable
         if step.id not in recorded_ids
     ]
     assert [

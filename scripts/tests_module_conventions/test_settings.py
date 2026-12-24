@@ -521,6 +521,178 @@ def test_coercing_reader_and_conditional_default_control() -> None:
     assert _violations(checker.rule_3_settings_reads, raw_reader) == []
 
 
+def test_scalar_coercion_reader_control() -> None:
+    """Coherence gap 52: listed modules reject scalar wrappers over typed reads."""
+
+    def scalar_violations(candidate: Module) -> list[str]:
+        return [
+            violation
+            for violation in _violations(checker.rule_3_settings_reads, candidate)
+            if "coerces" in violation and "isinstance()" not in violation
+        ]
+
+    module = _golden_module("blog")
+    wrapped = _with_files(
+        module,
+        services=(
+            "from django.conf import settings\n\n"
+            "def enabled() -> bool:\n"
+            "    return bool(settings.QUICKSCALE_DEMO_ENABLED)\n"
+        ),
+    )
+    assert any(
+        "coerces QUICKSCALE_DEMO_ENABLED with bool()" in violation
+        for violation in scalar_violations(wrapped)
+    )
+    wrapped_int = _with_files(
+        module,
+        services=(
+            "from django.conf import settings\n\n"
+            "def limit() -> int:\n"
+            "    return int(settings.QUICKSCALE_DEMO_API_RATE_LIMIT)\n"
+        ),
+    )
+    assert any(
+        "coerces QUICKSCALE_DEMO_API_RATE_LIMIT with int()" in violation
+        for violation in scalar_violations(wrapped_int)
+    )
+    aliased = _with_files(
+        module,
+        services=(
+            "from django.conf import settings\n\n"
+            "def enabled() -> bool:\n"
+            "    value = settings.QUICKSCALE_DEMO_ENABLED\n"
+            "    return bool(value)\n"
+        ),
+    )
+    assert any(
+        "coerces QUICKSCALE_DEMO_ENABLED with bool()" in violation
+        for violation in scalar_violations(aliased)
+    )
+    nested = _with_files(
+        module,
+        services=(
+            "from django.conf import settings\n\n"
+            "def enabled() -> bool:\n"
+            "    return bool(str(settings.QUICKSCALE_DEMO_ENABLED))\n"
+        ),
+    )
+    nested_violations = scalar_violations(nested)
+    assert len(nested_violations) == 1, nested_violations
+    assert "with bool()" in nested_violations[0]
+    nested_alias = _with_files(
+        module,
+        services=(
+            "from django.conf import settings\n\n"
+            "def enabled() -> bool:\n"
+            "    value = settings.QUICKSCALE_DEMO_ENABLED\n"
+            "    return bool(str(value))\n"
+        ),
+    )
+    nested_alias_violations = scalar_violations(nested_alias)
+    assert len(nested_alias_violations) == 1, nested_alias_violations
+    assert "with bool()" in nested_alias_violations[0]
+    permissive_receiver = _with_files(
+        module,
+        services=(
+            "def enabled(profile_settings) -> bool:\n"
+            "    return bool(profile_settings.QUICKSCALE_DEMO_ENABLED)\n"
+        ),
+    )
+    assert scalar_violations(permissive_receiver) == []
+    direct = _with_files(
+        module,
+        services=(
+            "from django.conf import settings\n\n"
+            "def enabled() -> bool:\n"
+            "    return settings.QUICKSCALE_DEMO_ENABLED\n"
+        ),
+    )
+    assert scalar_violations(direct) == []
+    derived = _with_files(
+        module,
+        services=(
+            "from django.conf import settings\n\n"
+            "def cdn() -> str:\n"
+            "    return settings.QUICKSCALE_DEMO_CDN_URL.strip()\n"
+        ),
+    )
+    assert scalar_violations(derived) == []
+    sequence_copy = _with_files(
+        module,
+        services=(
+            "from django.conf import settings\n\n"
+            "def tags() -> tuple:\n"
+            "    return tuple(settings.QUICKSCALE_DEMO_ALLOWED_TAGS)\n"
+        ),
+    )
+    assert scalar_violations(sequence_copy) == []
+    django_owned = _with_files(
+        module,
+        services=(
+            "from django.conf import settings\n\n"
+            "def backend() -> str:\n"
+            "    return str(settings.EMAIL_BACKEND)\n"
+        ),
+    )
+    assert scalar_violations(django_owned) == []
+    unlisted = _with_files(
+        _golden_module(),
+        services=(
+            "from django.conf import settings\n\n"
+            "def enabled() -> bool:\n"
+            "    return bool(settings.QUICKSCALE_DEMO_ENABLED)\n"
+        ),
+    )
+    assert scalar_violations(unlisted) == []
+    billing = _with_files(
+        _golden_module("billing"),
+        checks=(
+            "from django.conf import settings\n\n"
+            "def check_demo():\n"
+            "    if bool(settings.QUICKSCALE_DEMO_ENABLED):\n"
+            "        return ['on']\n"
+            "    return []\n"
+        ),
+    )
+    assert any(
+        "coerces QUICKSCALE_DEMO_ENABLED with bool()" in violation
+        for violation in scalar_violations(billing)
+    )
+    credential = _with_option(
+        _golden_module("blog"),
+        "api_key_env_var",
+        {
+            "type": "string",
+            "default": "QS_DEMO_API_KEY",
+            "django_setting": "QUICKSCALE_DEMO_API_KEY_ENV_VAR",
+            "description": "Environment variable name holding the demo API key.",
+            "validation": {"pattern": "^(?:[A-Z][A-Z0-9_]*)?$"},
+        },
+    )
+    projected = _with_files(
+        credential,
+        services=(
+            "from django.conf import settings\n\n"
+            "def key() -> str:\n"
+            "    return str(settings.QUICKSCALE_DEMO_API_KEY).strip()\n"
+        ),
+    )
+    assert scalar_violations(projected) == []
+    typed_env_var = _with_files(
+        credential,
+        services=(
+            "from django.conf import settings\n\n"
+            "def key() -> str:\n"
+            "    return str(settings.QUICKSCALE_DEMO_API_KEY_ENV_VAR)\n"
+        ),
+    )
+    assert any(
+        "coerces QUICKSCALE_DEMO_API_KEY_ENV_VAR with str()" in violation
+        for violation in scalar_violations(typed_env_var)
+    )
+
+
 def test_derived_setting_consumer_control() -> None:
     """Coherence proposal 3: a derived setting is read or it is not accepted."""
     module = _golden_module()

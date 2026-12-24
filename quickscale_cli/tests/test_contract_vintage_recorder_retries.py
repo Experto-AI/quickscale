@@ -43,7 +43,38 @@ from test_contract_vintage_dual_read import (
     _module_vintages,
     _state,
 )
-from test_contract_vintage_enforcement import _write_declared_content_checks
+from test_contract_vintage_enforcement import (
+    _record_fixture_region_hashes,
+    _write_declared_content_checks,
+)
+
+import quickscale_cli.commands._sealed_proof_provider as _sealed_proof_provider_module
+from quickscale_cli.commands._module_update_target import _SealedDeliveryProof
+
+
+@pytest.fixture(autouse=True)
+def _stub_sealed_installation_proof(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep recorder fixtures independent of seal receipts.
+
+    Their fixture states carry no real seal receipts; a proved verdict
+    keeps the sealed steps recordable and re-verifiable like the text
+    witnesses the fixtures write, while the proof itself has dedicated
+    coverage in the sealed-module controls.
+    """
+    monkeypatch.setattr(
+        _sealed_proof_provider_module,
+        "_prove_sealed_installation",
+        lambda project_path, module_state, *, remote, minimum_version=None: (
+            _SealedDeliveryProof(
+                str(
+                    module_state.get("name")
+                    if isinstance(module_state, dict)
+                    else getattr(module_state, "name", "unknown")
+                ),
+                True,
+            )
+        ),
+    )
 
 
 def test_recorder_treats_release_keyed_state_as_already_recorded(
@@ -234,6 +265,7 @@ def _partial_absent_floor_setup(project: Path):
         adopted_steps=base_tokens,
         contract_version="0.90.0",
     )
+    _record_fixture_region_hashes(state, project)
     return missing, blocked, state
 
 
@@ -1035,6 +1067,7 @@ def _full_absent_floor_setup(project: Path):
         adopted_steps=base_tokens,
         contract_version="0.90.0",
     )
+    _record_fixture_region_hashes(state, project)
     return missing, base_tokens, state
 
 

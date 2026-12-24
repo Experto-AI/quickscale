@@ -803,18 +803,23 @@ def test_shipped_pending_at_next_release_is_exactly_its_steps() -> None:
     # Order is asserted, not only membership: pending project steps
     # keep the declaration's loaded order. A well-formed sealed-module
     # step whose module this project does not install is inapplicable,
-    # so the no-modules pending call below excludes it.
+    # so the pending call below (blog and billing installed) excludes
+    # the storage sealed step while surfacing the other two.
     expected_next = [
         step.id
         for step in declaration.steps
         if step.minimum == "0.91.0"
         and step.id not in retired_ids
-        and step_applies_to_installed_modules(step, ())
+        and step_applies_to_installed_modules(step, ("blog", "billing"))
     ]
 
+    # Sealed-module steps are pending only once their module is installed;
+    # installing blog and billing surfaces the two ordinary-settings steps
+    # while the storage sealed step stays inapplicable.
     pending = pending_contract_steps(
         declaration.steps,
         recorded_steps=recorded,
+        installed_modules=("blog", "billing"),
         direct_upgrade_floor=floor,
         installed_version="0.91.0",
     )

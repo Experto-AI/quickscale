@@ -54,6 +54,10 @@ from quickscale_core.schema.state_schema import (
     StateManager,
 )
 
+from quickscale_core.contracts._adoption_applicability import (
+    _is_well_formed_sealed_step,
+)
+
 from test_contract_vintage_enforcement import (
     _write_declared_content_checks,
     _write_effective_pin_state,
@@ -148,11 +152,23 @@ def test_check_contract_vintage_matches_for_legacy_and_release_keyed_tokens(
     baseline: str,
 ) -> None:
     """Both token forms leave the same ordered behind lists and counts."""
-    active = _active(baseline)
     recorded = _baseline_steps(baseline)
     recorded_ids = {step.id for step in recorded}
-    expected_behind = [step for step in active if step.id not in recorded_ids]
     installed = ("orgs", "billing")
+    # A sealed step whose module is not installed is inapplicable, so it
+    # is not behind; the installed billing sealed step stays behind. The
+    # census starts from every active step, not the _active() subset.
+    active_all = active_contract_steps(_DECLARATION.steps, baseline, _FLOOR)
+    expected_behind = [
+        step
+        for step in active_all
+        if step.id not in recorded_ids
+        and not (
+            _is_well_formed_sealed_step(step)
+            and step.content_check is not None
+            and step.content_check.requires_modules[0] not in installed
+        )
+    ]
     manifests = load_shipped_contract_manifests(installed)
     vintages = _module_vintages(installed)
     legacy_tokens, key_tokens = _token_pair(
@@ -192,7 +208,10 @@ def test_check_contract_vintage_matches_for_legacy_and_release_keyed_tokens(
 def test_pending_order_with_an_earlier_gap_matches_both_token_forms() -> None:
     """A missing earlier step stays ordered in the pending list on both token forms."""
     active = _active(_FLOOR)
-    missing = {active[index].id for index in (1, 40, 100, len(active) - 1)}
+    # Sealed steps are inapplicable while their module is absent from this
+    # orgs-only fixture, so the gap indexes range over unsealed steps.
+    candidates = [step for step in active if not _is_well_formed_sealed_step(step)]
+    missing = {candidates[index].id for index in (1, 40, 100, len(candidates) - 1)}
     recorded = [step for step in active if step.id not in missing]
     manifests = load_shipped_contract_manifests(("orgs",))
     vintage = manifests["orgs"].contract_vintage

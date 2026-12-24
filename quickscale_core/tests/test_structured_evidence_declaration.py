@@ -72,11 +72,13 @@ def test_shipped_declaration_loads_under_its_grandfathered_boundary() -> None:
         step.id for step in declaration.steps if not step.structured_evidence
     )
     assert declaration.structured_evidence_grandfathered_ids
-    # The first shipped marked step carries structured evidence; every other
-    # shipped step stays in the fixed grandfathered set.
-    assert tuple(step.id for step in declaration.steps if step.structured_evidence) == (
+    assert {step.id for step in declaration.steps if step.structured_evidence} == {
+        "dockerfile-frontend-install-region",
+        "frontend-whole-output-region",
+        "blog-ordinary-settings-reads",
+        "billing-ordinary-settings-reads",
         "storage-inventory-support-transaction-scope",
-    )
+    }
 
 
 def test_split_boundary_accepts_marked_and_grandfathered(tmp_path: Path) -> None:

@@ -316,7 +316,7 @@ class QuickscaleBillingConfig(AppConfig):
         """
         from django.conf import settings
 
-        if not bool(settings.QS_BILLING_ENABLED):
+        if not settings.QS_BILLING_ENABLED:
             return ()
         from quickscale_modules_billing._settings import organization_pricing_page_url
 

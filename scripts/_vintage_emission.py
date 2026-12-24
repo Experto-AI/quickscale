@@ -13,6 +13,8 @@ never through the facade (decisions.md, Split-Facade Seams).
 
 from __future__ import annotations
 
+import ast
+import hashlib
 import io
 import json
 import os
@@ -20,7 +22,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -263,6 +265,67 @@ def _template_contract_paths(
         if path in watched_now
         or (path.startswith(TEMPLATE_ROOT) and (emitted_before(path) or emitted_after(path)))
     )
+
+
+#: The generator module whose constants carry the core-rendered Dockerfile
+#: region bodies, and the template that renders them.
+PROJECT_BLOCKS_PATH = f"{GENERATOR_PACKAGE_ROOT}project_blocks.py"
+DOCKERFILE_TEMPLATE_PATH = f"{TEMPLATE_ROOT}Dockerfile.j2"
+_DOCKERFILE_BODY_NAMES = (
+    "_DOCKERFILE_FRONTEND_INSTALL_BODY",
+    "_DOCKERFILE_FRONTEND_BUILD_OUTPUT_BODY",
+)
+
+
+def _dockerfile_region_bodies(text: str | None) -> tuple[str | None, ...]:
+    """Return the Dockerfile region body constants declared in *text*."""
+    if text is None:
+        return (None,) * len(_DOCKERFILE_BODY_NAMES)
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        return (f"<unparseable:{digest}>",) * len(_DOCKERFILE_BODY_NAMES)
+    values: dict[str, str] = {}
+    for node in tree.body:
+        targets: list[ast.expr] = []
+        value: ast.expr | None = None
+        if isinstance(node, ast.Assign):
+            targets = list(node.targets)
+            value = node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets = [node.target]
+            value = node.value
+        if not isinstance(value, ast.Constant) or not isinstance(value.value, str):
+            continue
+        for target in targets:
+            if isinstance(target, ast.Name) and target.id in _DOCKERFILE_BODY_NAMES:
+                values[target.id] = value.value
+    return tuple(values.get(name) for name in _DOCKERFILE_BODY_NAMES)
+
+
+def _dockerfile_body_contract_paths(
+    paths: tuple[str, ...],
+    *,
+    before_texts: Iterable[str | None],
+    after_text: str | None,
+    emitted: bool,
+) -> tuple[str, ...]:
+    """
+    Return the Dockerfile template path when a core region body changed.
+
+    The Dockerfile frontend-region bodies live in ``project_blocks.py``
+    constants, not in ``Dockerfile.j2``, so a body-only edit changes the
+    emitted Dockerfile and its region sync without touching any watched
+    template.  Yielding the template path makes both derivations classify
+    it as the Dockerfile contract surface.
+    """
+    if PROJECT_BLOCKS_PATH not in paths or not emitted:
+        return ()
+    after = _dockerfile_region_bodies(after_text)
+    if any(_dockerfile_region_bodies(text) != after for text in before_texts):
+        return (DOCKERFILE_TEMPLATE_PATH,)
+    return ()
 
 
 def _generator_paths(paths: tuple[str, ...]) -> tuple[str, ...]:
