@@ -21,6 +21,9 @@ from quickscale_cli.commands._module_update_helpers import (
 )
 from quickscale_core.utils.regular_file import ProjectInputError, read_regular_bytes
 from quickscale_cli.commands._module_update_journal import _UpdateJournalError
+from quickscale_cli.commands._module_update_publication import (
+    _validate_linked_analytics_inputs,
+)
 
 import quickscale_core.advisory_lock as _advisory_lock
 import quickscale_core.config as _config
@@ -339,6 +342,10 @@ def _preflight_local_guards(
     ``quickscale apply``, and a pending journal would make apply refuse it.
     Returns the failing module name, or ``None`` when every module passes.
     """
+    try:
+        _validate_linked_analytics_inputs(project_path)
+    except ValueError as error:
+        raise click.ClickException(str(error)) from error
     for name, module_state in state.modules.items():
         if not _module_update_guard._check_local_pre_pull_guard(
             project_path, name, module_state

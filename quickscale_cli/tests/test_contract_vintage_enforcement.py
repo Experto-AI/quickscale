@@ -387,8 +387,10 @@ def _write_declared_content_checks(
     target, so the fixture writes the minimal file each applicable
     check names.  The project's lockstep pin is written at the declaration's
     release so a package-only step is provable; a test that exercises an
-    older pin replaces the file.  A future sha256 check cannot be preimaged
-    here, so it fails loudly instead of silently skipping the check.
+    older pin replaces the file.  A sha256 check is preimaged from the
+    shipped candidate bytes for a managed destination this fixture can
+    render; any other sha256 check fails loudly instead of silently
+    skipping the check.
 
     The fixture also writes the effective pin state the package proof
     adjudicates — a resolved ``poetry.lock`` and a fake project
@@ -412,10 +414,21 @@ def _write_declared_content_checks(
             continue
         for content_target in check.targets:
             if content_target.sha256 is not None:
-                raise AssertionError(
-                    f"{step.id} declares a sha256 check; this fixture cannot "
-                    "synthesize its target"
+                from quickscale_core.generator.analytics_assets import (
+                    candidate_analytics_bytes,
                 )
+
+                relative = content_target.path.replace("{package}", package)
+                candidates = candidate_analytics_bytes()
+                if relative not in candidates:
+                    raise AssertionError(
+                        f"{step.id} declares a sha256 check; this fixture cannot "
+                        "synthesize its target"
+                    )
+                target = project / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(candidates[relative])
+                continue
             if content_target.path.startswith("modules/"):
                 module_name = content_target.path.split("/")[1]
                 if module_name not in modules:
@@ -598,6 +611,24 @@ def _record_fixture_region_hashes(state: QuickScaleState, project: Path) -> None
     from quickscale_core.project_state_hashes import record_managed_region_hashes
 
     record_managed_region_hashes(state.managed_regions, project)
+
+
+def _record_fixture_analytics_hashes(state: QuickScaleState, project: Path) -> None:
+    """Record candidate analytics hashes like a generated project's applied state."""
+    from quickscale_core.generator.analytics_assets import (
+        READER_MANAGED_RELATIVE_PATHS,
+        analytics_path_at_candidate_bytes,
+    )
+    from quickscale_core.project_state_hashes import hash_managed_file
+    from quickscale_core.schema.state_schema import ManagedFileRecord
+
+    for relative in READER_MANAGED_RELATIVE_PATHS:
+        if analytics_path_at_candidate_bytes(project, relative):
+            state.managed_files[relative] = ManagedFileRecord(
+                path=relative,
+                hash=hash_managed_file(project / relative),
+                applied_at="2025-01-01T00:00:00",
+            )
 
 
 def _state(
@@ -3721,6 +3752,7 @@ def test_no_delta_apply_keeps_completed_keyed_state_with_real_hashes(
     state = _state("0.90.0", modules=("orgs",), adopted_steps=tuple(tokens))
     state.project.contract_version = "0.91.0"
     _record_fixture_region_hashes(state, project)
+    _record_fixture_analytics_hashes(state, project)
     StateManager(project).save(state)
     state_file = project / ".quickscale" / "state.yml"
     before = state_file.read_bytes()
@@ -3752,6 +3784,7 @@ def test_no_delta_apply_skips_unsatisfiable_completion_refresh_until_proof_repai
     tokens = [project_step_version_key(step) for step in active] + [_ORGS_VINTAGE_KEY]
     state = _state("0.91.0", modules=("orgs",), adopted_steps=tuple(tokens))
     _record_fixture_region_hashes(state, project)
+    _record_fixture_analytics_hashes(state, project)
     StateManager(project).save(state)
     state_file = project / ".quickscale" / "state.yml"
     before = state_file.read_bytes()
@@ -3873,6 +3906,7 @@ def _safety_witness_project(tmp_path: Path):
     state = _state("0.90.0", modules=("orgs",), adopted_steps=tuple(base_tokens))
     state.project.contract_version = "0.90.0"
     _record_fixture_region_hashes(state, project)
+    _record_fixture_analytics_hashes(state, project)
     StateManager(project).save(state)
     return project, witness_step, pending, base_tokens, state
 

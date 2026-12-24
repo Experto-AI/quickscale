@@ -430,8 +430,10 @@ env COMPOSE_PROJECT_NAME=bap-sa573 QS_RESOURCE_PREFIX=bapsa573 \
   remain tracked after the repin. Only `merged-ignore-and-redaction-resolution`
   and the SDK refresh were outstanding on the flagged run and did not block
   that delivery; `posthog-csp-from-configured-host` joined this list later. The
-  browser guidance in the informational `posthog-personless-anonymous-captures`
-  step is separate unchecked adoption work that a plain update records without a
-  file witness. A plain update now refuses before pulling while any applicable
-  user-owned witness fails (embedded-module witnesses verify after the pull), so
-  each site completes every applicable manual prerequisite before one plain update.
+  browser guidance in `posthog-personless-anonymous-captures` was informational
+  for that rehearsal. For the current candidate, its manual successor
+  `analytics-reader-shim-adoption` verifies the shipped shim bytes and the
+  overrides export. Both sites follow the
+  [analytics pre-run sequence](../technical/project_migration_procedure.md)
+  before plain update; an applicable user-owned witness can block the pull,
+  while embedded-module witnesses verify after it.

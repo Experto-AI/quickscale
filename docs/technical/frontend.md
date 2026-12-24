@@ -128,10 +128,12 @@ Contract points, all of which must move together:
   so Django templates can hard-reference them. Do not enable content hashing without first
   switching the templates to a manifest-driven tag.
 - Vite inputs are the stylesheet (`src/index.css` → `assets/index.css`), the Alpine runtime
-  (`src/alpine.ts` → `assets/alpine.js`), the analytics module
-  (`src/analytics.ts` → `assets/analytics.js`, initialized from the server-rendered config
-  block in `base.html`, with no build-time PostHog variables), and one entry per declared
-  module or project island. There is no `index.html` input.
+  (`src/alpine.ts` → `assets/alpine.js`), and the analytics shim
+  (`src/analytics.ts` → `assets/analytics.js`, re-exporting the managed reader in
+  `src/quickscaleAnalytics.ts` with the user-owned `src/analyticsOverrides.ts` options,
+  initialized from the server-rendered config block in `base.html`, with no build-time
+  PostHog variables), and one entry per declared module or project island. There is no
+  `index.html` input.
 - `manifest: true` is consumed by django-vite for island entries: a page's `{% vite_asset %}`
   resolves its built filename, and the production Dockerfile copies
   `static/frontend/.vite/manifest.json` beside the assets.

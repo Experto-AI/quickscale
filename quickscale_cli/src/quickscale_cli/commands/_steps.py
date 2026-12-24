@@ -45,6 +45,7 @@ import quickscale_cli.commands._context as _context
 import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._state as _state
 import quickscale_core.apply as _apply
+import quickscale_core.generator.analytics_assets as _analytics_assets
 import quickscale_cli.commands._finalize as _finalize
 import quickscale_cli.commands._generation as _generation
 import quickscale_cli.commands._git_ops as _git_ops
@@ -417,6 +418,63 @@ def _embed_modules_for_apply(
     raise click.Abort()
 
 
+def _refresh_analytics_currency_before_gate(
+    ctx: ApplyContext,
+    *,
+    post_embed_state: Any,
+    checkpoint_tree_id: Any,
+) -> None:
+    """Keep analytics hashes current before the post-write gate records.
+
+    A staged ``apply`` interrupted after wiring or after capture resumes
+    past those steps, so the operator's hand adoption between runs lands
+    at candidate bytes with no hash record. Re-running capture here —
+    before the gate and the final recorder — persists the adopted
+    shim/pair hashes first, so a token can never record ahead of its
+    hash. When the shim still carries refused bytes, the gate below
+    refuses; rolling the resume cursor back to the wiring stage makes
+    the adoption rerun re-run wiring and capture instead of resuming
+    past them.
+    """
+    output_path = getattr(ctx, "output_path", None)
+    managed_files = getattr(post_embed_state, "managed_files", None)
+    if not isinstance(output_path, Path) or not isinstance(managed_files, dict):
+        return
+    if _analytics_assets.analytics_currency_pending(output_path, managed_files):
+        outcome = _state._capture_managed_file_hashes_after_apply(
+            output_path, ctx.qs_config, post_embed_state
+        )
+        if not outcome.success:
+            raise click.ClickException(
+                "Managed analytics capture failed before the adoption "
+                f"gate: {outcome.message}"
+            )
+        if not _state._persist_state_snapshot(output_path, post_embed_state):
+            raise click.ClickException(
+                "Managed analytics hashes were captured but "
+                ".quickscale/state.yml could not be saved; fix the state "
+                "file and re-run 'quickscale apply'."
+            )
+    shim_path = output_path / _analytics_assets.READER_SHIM_RELATIVE_PATH
+    if shim_path.is_file() and not _analytics_assets.analytics_path_at_candidate_bytes(
+        output_path, _analytics_assets.READER_SHIM_RELATIVE_PATH
+    ):
+        marked = _state._mark_apply_in_progress(
+            output_path,
+            checkpoint_tree_id=(
+                checkpoint_tree_id if isinstance(checkpoint_tree_id, str) else "pending"
+            ),
+            resume_step_id="managed module wiring generation",
+        )
+        if not marked:
+            raise click.ClickException(
+                "The apply could not roll its resume cursor back to the "
+                "managed wiring stage in .quickscale/apply-recovery.yml; "
+                "fix or clear the recovery ledger and re-run "
+                "'quickscale apply'."
+            )
+
+
 def _execute_apply_steps_locked(
     ctx: ApplyContext,
     force: bool,
@@ -624,6 +682,12 @@ def _execute_apply_steps_locked(
         checkpoint_tree_id=checkpoint_tree_id,
         should_run=_should_run,
         checkpoint_step=_checkpoint_step,
+    )
+
+    _refresh_analytics_currency_before_gate(
+        ctx,
+        post_embed_state=post_embed_state,
+        checkpoint_tree_id=checkpoint_tree_id,
     )
 
     # A deferred manual check must be satisfied by the writes above before

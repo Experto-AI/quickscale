@@ -18,6 +18,7 @@ from quickscale_core.contracts.module_discovery import (
     release_module_names,
     set_modules_base_path,
 )
+from quickscale_core.generator.analytics_assets import sync_analytics_assets
 from quickscale_core.generator.ci_environment import (
     CI_ENVIRONMENT_RELATIVE_PATH,
     ci_environment_entries,
@@ -404,6 +405,35 @@ def _write_kit_styles(project_path: Path) -> None:
     target_path.write_text(render_kit_styles())
 
 
+def _write_analytics_assets(project_path: Path) -> None:
+    """Write the managed analytics reader pair and shim.
+
+    The shipped reader implementation and its declaration pair land at
+    their managed paths and the thin shim re-exports them, unconditionally
+    (removing the analytics module leaves the inert pair tracked and
+    built). Unknown current bytes at any managed path refuse untouched
+    with a warning naming the adoption; every other managed file still
+    lands and records in the same run, and capture excludes refused
+    paths by byte equality. The user-owned overrides file is created
+    only when absent and never overwritten.
+    """
+    refused = sync_analytics_assets(project_path)
+    if refused:
+        paths = ", ".join(refused)
+        click.secho(
+            "⚠️  Managed analytics files were left untouched because their "
+            f"current bytes are not a shipped form: {paths}. Compare and "
+            "adopt the shipped bytes — move custom init options into "
+            "`frontend/src/analyticsOverrides.ts`, hand-adopt the shipped "
+            "`frontend/src/analytics.ts` shim, and replace a customised "
+            "`frontend/src/posthog-js.d.ts` declaration with the shipped "
+            "one — commit, then re-run 'quickscale apply' (or "
+            "'quickscale update' when the project embeds modules) to "
+            "refresh and record them; no adoption flag is needed.",
+            fg="yellow",
+        )
+
+
 def _write_wiring_files(
     project_path: Path,
     package_name: str,
@@ -423,6 +453,7 @@ def _write_wiring_files(
         _write_island_files(project_path, sorted(specs))
         _write_dev_proxy_routes(project_path, sorted(specs))
         _write_kit_styles(project_path)
+        _write_analytics_assets(project_path)
         _write_ci_environment(project_path, ci_entries)
         _seed_local_environment(project_path, ci_entries)
         _write_operations_page(project_path, operations_page)
