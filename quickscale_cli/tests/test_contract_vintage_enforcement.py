@@ -4766,6 +4766,55 @@ def test_status_missing_marker_repair_sequence(
     assert json.loads(after.output)["drift"]["region_drift"] == []
 
 
+def test_blog_routable_slug_successor_is_the_active_sealed_obligation() -> None:
+    """The sealed successor retires the AST witness; the predecessor stays readable.
+
+    The historical ``blog-routable-slugs`` predicate expects the routable
+    filter as a bare statement, which the shipped chained ``return`` in the
+    Blog list view can never satisfy.  Its sealed successor carries the same
+    Blog targets as path-only sealed evidence, supersedes the predecessor,
+    and is the active obligation at the direct-upgrade floor, while the
+    predecessor declaration remains in the full loaded set so a recorded id
+    stays readable.
+    """
+    declaration = load_project_contract_vintage()
+    steps = {step.id: step for step in declaration.steps}
+    predecessor = steps["blog-routable-slugs"]
+    successor = steps["blog-routable-slugs-sealed"]
+
+    assert successor.structured_evidence is True
+    assert successor.minimum == "0.91.0"
+    assert successor.order > predecessor.order
+    assert successor.supersedes == ("blog-routable-slugs",)
+    assert successor.supersedes_version_keys == ("0.91.0/blog-routable-slugs",)
+    assert _is_well_formed_sealed_step(successor)
+
+    check = successor.content_check
+    predecessor_check = predecessor.content_check
+    assert check is not None and predecessor_check is not None
+    assert check.requires_modules == ("blog",)
+    assert [target.path for target in check.targets] == [
+        target.path for target in predecessor_check.targets
+    ]
+    assert all(
+        target.contains is None
+        and target.python_ast_contains is None
+        and target.sha256 is None
+        and target.managed_region is None
+        and target.optional is False
+        for target in check.targets
+    )
+
+    # The predecessor stays declared (recorded ids remain readable); only
+    # its predicate retires once the successor is active at the floor.
+    assert "blog-routable-slugs" in _DECLARED_STEP_IDS
+    active_ids = {
+        step.id for step in active_contract_steps(declaration.steps, "0.90.0", "0.90.0")
+    }
+    assert "blog-routable-slugs-sealed" in active_ids
+    assert "blog-routable-slugs" not in active_ids
+
+
 def test_every_declared_manual_check_passes_on_a_generated_project(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
