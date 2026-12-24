@@ -197,8 +197,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 |---|---|---|---|---|
 | QST112 | Dockerfile frontend regions and copy successor | 3 | — | Required |
 | QST113 | Compose frontend region and install successor | 3 | QST112 | Required |
-| QST126 | Pass the sealed-module proof to the adoption checks | 3 | — | Required |
-| QST81 | Prove sealed credit after proof through the lifecycle | 3 | QST126 | Required |
+| QST81 | Prove sealed credit after proof through the lifecycle | 3 | — | Required |
 | QST19 | Restore hosted and publish vintage verification | 3 | — | Required |
 | QST47 | Guard ordinary settings reads in Blog and Billing | 2 | QST81 | Required |
 | QST60 | Move Storage inventory transaction scope into support | 3 | QST81 | Required |
@@ -228,7 +227,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST116 | Show public Blog content to signed-in solo readers and fix post styling | 4 | QST81, QST119 | Required |
 | QST124 | Import Blog posts through an API: original date, draft, upsert by source | 4 | QST81, QST116 | Required |
 | QST125 | Render Blog code blocks and quotes correctly without allowing raw HTML | 4 | QST81, QST124 | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST112, QST113, QST126, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST98, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119, QST124, QST125 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST112, QST113, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST98, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119, QST124, QST125 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -245,24 +244,24 @@ Run shared validation on the merged baseline.
 |---|---|---|---|
 | 1 | — | QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST114 → QST115 → QST66 → QST71 | QST72 |
 | 2 | — | QST47 → QST97 → QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 | QST74 |
-| 3 | — | QST126 → QST81 → QST60 → QST112 → QST113 → QST67 → QST19 | QST73 |
+| 3 | — | QST81 → QST60 → QST112 → QST113 → QST67 → QST19 | QST73 |
 | 4 | — | QST98 → QST119 → QST116 → QST124 → QST125 | QST29 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST65 → QST93 … QST71 ► QST72
 Track 2: — ► QST47 → QST97 … QST111 ► QST74
-Track 3: — ► QST126 → QST81 … QST19 ► QST73
+Track 3: — ► QST81 → QST60 … QST19 ► QST73
 Track 4: — ► QST98 → QST119 … QST125 ► QST29
-Next ready work: QST98 (Track 4)
+Next ready work: QST81 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST65 | no: QST75, QST81 | yes | roadmap controls | clean review in queue | QST75, QST81 |
 | 2 | QST47 | no: QST81 | yes | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | QST81 |
-| 3 | QST126 | in progress in `quickscale-wt-track3` (dirty tree) | yes | task + vintage + sealed-embed fixtures | clean review in queue | — |
-| 4 | QST98 | yes: no open dependency | yes | task + vintage | clean review in queue | — |
+| 3 | QST81 | yes: no open dependency | yes | task + vintage + sealed-embed fixtures | clean review in queue | — |
+| 4 | QST98 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task + vintage | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track until its commits are preserved on an archive branch and the track
@@ -275,8 +274,7 @@ prerequisite changes before resuming it.
 |---|---|---|---|---|---|
 | QST112 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 3 | — | M |
 | QST113 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 3 | QST112 | N |
-| QST126 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 3 | — | K |
-| QST81 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 3 | QST126 | K |
+| QST81 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 3 | — | K |
 | QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 3 | — | D |
 | QST47 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST81 | L |
 | QST60 | coherence `command-off-refusal-and-atomic` · gaps 99 | 2-full | 3 | QST81 | L |
@@ -306,7 +304,7 @@ prerequisite changes before resuming it.
 | QST116 | site report: experto-ai-web blog, 2026-12-22 | 2-full | 4 | QST81, QST119 | M |
 | QST124 | site report: experto-ai-web Medium migration, 2026-12-23 | 2-full | 4 | QST81, QST116 | N |
 | QST125 | site report: experto-ai-web Medium migration, 2026-12-23 | 2-full | 4 | QST81, QST124 | O |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST112, QST113, QST126, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST98, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119, QST124, QST125 | AE |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST112, QST113, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST98, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119, QST124, QST125 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
@@ -625,20 +623,11 @@ policy. The default threat model in Rules applies throughout.
   **Gate** Release + `make check-project-contract-vintage` and `poetry run python scripts/sync_ci_gate_jobs.py --check`.
   why → arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · guard 100
 
-- [ ] **QST126 — Pass the sealed-module proof to the adoption checks. Tier 2-full, Track 3.**
-  Before publication. **Scope** Core accepts a `sealed_proof_provider`, but no production caller supplies one, so a `sealed_module` obligation can never read as proved. Forward the provider through the core verification functions and supply it from every CLI admission, recording and recorded-evidence route, built on the delivered journal-independent installed proof.
-  **Files** `quickscale_core/src/quickscale_core/contracts/adoption_checks.py`, `quickscale_core/src/quickscale_core/contracts/adoption_verification.py`, `quickscale_cli/src/quickscale_cli/commands/_context_contract.py`, `quickscale_cli/src/quickscale_cli/commands/_contract_vintage_selection.py`, `quickscale_cli/src/quickscale_cli/commands/_contract_vintage_tokens.py`, `quickscale_cli/src/quickscale_cli/commands/_recorded_evidence.py`, `quickscale_cli/src/quickscale_cli/commands/contract_vintage.py`, `quickscale_cli/src/quickscale_cli/commands/_module_update_target.py`, a new CLI helper module beside them for the provider (`_module_update_target.py` is near the line ceiling), `quickscale_cli/tests/test_contract_adoption_acceptance_probe.py`.
-  **Acceptance** Through the public CLI routes, an intact sealed embed at or above the step's minimum reads as proved and records; an edited, stale, unsealed or older-sealed embed stays pending; an absent module stays inapplicable. Every route that checks content uses the same provider. Core gains no dependency on the CLI.
-  **Dependencies** Independent.
-  **Sizing** Revalidate the caller list against merged QST64 first; if discovery exceeds the slice boundary, split before substantive edits.
-  **Gate** Task + vintage + sealed-embed fixtures.
-  why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · guard 90
-
 - [ ] **QST81 — Prove sealed credit after proof through the lifecycle. Tier 2-full, Track 3.**
   Before publication. **Scope** Once sealed declarations activate, carry the unproved-embed end states to a proved embed through the public apply and update lifecycle.
   **Files** `quickscale_cli/tests/test_apply_command_extended.py`.
   **Acceptance** From each unproved end state, complete to the proved embed only through the supported route the merged interface defines — retry/update where admission allows it, else the A8-classified acknowledgement or explicit recovery path named by the fixture, never by asserting ledger snapshots alone — whereupon the embed records the step and the scalar advances. No sealed declaration lands in QST47, QST60 or QST65 before these controls pass.
-  **Dependencies** QST126.
+  **Dependencies** Independent.
   **Lifecycle and recovery controls** Assert public command outcomes and admission state at each transition, including interruption and retry; use the QST82 acknowledgement classification and documented operator recovery, never a journal-derived receipt or a manual ledger edit.
   **Sizing** Command-level proof behind the QST64 reader kind.
   **Gate** Task + vintage + sealed-embed fixtures.

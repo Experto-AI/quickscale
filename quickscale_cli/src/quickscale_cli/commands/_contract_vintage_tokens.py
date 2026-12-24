@@ -31,6 +31,7 @@ from quickscale_core.manifest import (
     load_project_contract_vintage,
     parse_version_tuple,
 )
+from quickscale_cli.commands._sealed_proof_provider import _sealed_proof_provider
 from quickscale_core.schema.state_schema import QuickScaleState
 
 
@@ -267,7 +268,10 @@ def automatic_completion_advances(
     """Return whether the automatic recorder can advance marker or scalar."""
     resolved = state_with_resolved_adoption(state, credited_ids)
     _, adopted_failures = confirmed_content_failures(
-        window_steps, resolved, project_path
+        window_steps,
+        resolved,
+        project_path,
+        sealed_proof_provider=_sealed_proof_provider(project_path, state.modules),
     )
     if adopted_failures or recorded_package_proof_failures(
         window_steps, project_path, adopted_steps=credited_ids

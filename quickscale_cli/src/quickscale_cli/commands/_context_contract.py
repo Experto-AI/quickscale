@@ -35,6 +35,7 @@ from quickscale_cli.commands._contract_vintage_support import (
     shipped_declaration_vintage_entries,
     state_with_resolved_adoption,
 )
+from quickscale_cli.commands._sealed_proof_provider import _sealed_proof_provider
 from quickscale_cli.commands.contract_vintage import enforce_shipped_contract_vintage
 from quickscale_core.contracts.adoption_checks import recorded_package_proof_failures
 from quickscale_core.contracts.adoption_verification import (
@@ -444,6 +445,7 @@ def _recorded_lockstep_refusals(
         package=state.project.package,
         installed_modules=state.modules,
         adopted_steps=credited,
+        sealed_proof_provider=_sealed_proof_provider(output_path, state.modules),
     )
     dependencies = _declared_poetry_dependencies(output_path)
     sync_added_specs: dict[str, Any] = {}
@@ -541,7 +543,10 @@ def _refuse_unrepaired_recorded_evidence(
     if acknowledged and not confirming:
         return
     _unadopted_failures, failures = confirmed_content_failures(
-        window_steps, resolved, output_path
+        window_steps,
+        resolved,
+        output_path,
+        sealed_proof_provider=_sealed_proof_provider(output_path, state.modules),
     )
     if install_pending:
         embed_delta_modules = frozenset(configured_modules) - frozenset(state.modules)

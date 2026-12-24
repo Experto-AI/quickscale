@@ -74,6 +74,7 @@ from quickscale_cli.commands._contract_vintage_tokens import (
     state_with_resolved_adoption as state_with_resolved_adoption,
     union_recorded_tokens as union_recorded_tokens,
 )
+from quickscale_cli.commands._sealed_proof_provider import _sealed_proof_provider
 from quickscale_cli.commands._contract_vintage_selection import (
     _automatic_step_ids as _automatic_step_ids,
     _confirmed_selected_ids as _confirmed_selected_ids,
@@ -612,6 +613,7 @@ def _raise_recorded_manual_lockstep_failures(
         package=state.project.package,
         installed_modules=state.modules,
         adopted_steps=adopted_steps,
+        sealed_proof_provider=_sealed_proof_provider(project_path, state.modules),
     )
     if failures:
         lines = _pending_module_recovery_lines(credit, state.modules) if credit else []

@@ -33,6 +33,7 @@ from quickscale_core.contracts.adoption_checks import (
     package_proof_problems_by_id,
 )
 from quickscale_core.contracts._adoption_modes import (
+    SealedModuleProofProvider,
     _dependency_range,
     _shared_range_has_version,
     _version_tuple,
@@ -55,6 +56,7 @@ def recorded_lockstep_failures(
     package: str | None,
     installed_modules: Iterable[str] = (),
     adopted_steps: Iterable[str] = (),
+    sealed_proof_provider: SealedModuleProofProvider | None = None,
 ) -> tuple[ContentCheckResult, ...]:
     """Return recorded lockstep dependency proofs that no longer verify."""
     adopted = set(adopted_steps)
@@ -80,6 +82,7 @@ def recorded_lockstep_failures(
                     project_path,
                     package=package,
                     installed_modules=installed_modules,
+                    sealed_proof_provider=sealed_proof_provider,
                 )
                 if not result.passed
             )
@@ -285,6 +288,7 @@ def manual_content_failures(
     writes_managed_files: bool,
     include_unadopted: bool,
     region_modules: Iterable[str] | None = None,
+    sealed_proof_provider: SealedModuleProofProvider | None = None,
 ) -> tuple[ContentCheckResult, ...]:
     """Return the content checks a command boundary must refuse.
 
@@ -314,6 +318,7 @@ def manual_content_failures(
         installed_modules=state.modules,
         adopted_steps=adopted,
         include_adopted_module_checks=True,
+        sealed_proof_provider=sealed_proof_provider,
     )
     if not include_unadopted:
         failures = tuple(failure for failure in failures if failure.step_id in adopted)
@@ -336,6 +341,7 @@ def recordable_manual_step_ids(
     writes_managed_files: bool,
     region_modules: Iterable[str] | None = None,
     pending_dependencies: Iterable[str] = (),
+    sealed_proof_provider: SealedModuleProofProvider | None = None,
 ) -> tuple[str, ...]:
     """Return unadopted manual steps an automatic run can record.
 
@@ -357,6 +363,7 @@ def recordable_manual_step_ids(
         package=state.project.package,
         installed_modules=state.modules,
         adopted_steps=adopted,
+        sealed_proof_provider=sealed_proof_provider,
     )
     if writes_managed_files and failures:
         failures = _without_deferred_failures(
@@ -381,6 +388,8 @@ def confirmed_content_failures(
     steps: Sequence[ProjectContractStep],
     state: QuickScaleState,
     project_path: Path,
+    *,
+    sealed_proof_provider: SealedModuleProofProvider | None = None,
 ) -> tuple[tuple[ContentCheckResult, ...], tuple[ContentCheckResult, ...]]:
     """Return (unadopted failures, adopted failures) for a confirmation.
 
@@ -396,6 +405,7 @@ def confirmed_content_failures(
         installed_modules=state.modules,
         adopted_steps=list(state.project.adopted_contract_steps or ()),
         include_adopted_module_checks=True,
+        sealed_proof_provider=sealed_proof_provider,
     )
     adopted_failures = tuple(
         failure for failure in failures if failure.step_id in adopted_set

@@ -56,6 +56,7 @@ from quickscale_cli.commands._contract_vintage_support import (
     uses_floor_completion_window as _uses_floor_completion_window,
     adoption_window_steps,
 )
+from quickscale_cli.commands._sealed_proof_provider import _sealed_proof_provider
 from quickscale_cli.commands._contract_vintage_tokens import (
     ContractTokenCredit,
     adoption_version_keys as _adoption_version_keys,
@@ -139,6 +140,7 @@ def module_mint_refusal(
         steps,
         _state_with_resolved_adoption(state, credited_ids),
         project_path,
+        sealed_proof_provider=_sealed_proof_provider(project_path, state.modules),
     )
     if adopted_failures:
         return None
@@ -184,6 +186,7 @@ def module_mint_refusal(
         package=state.project.package,
         installed_modules=state.modules,
         adopted_steps=credited_ids,
+        sealed_proof_provider=_sealed_proof_provider(project_path, state.modules),
     )
     if not failures:
         return None
@@ -219,7 +222,10 @@ def _seal_excused_adopted_failures(
     if project_path is None:
         return (), False
     _, adopted_failures = _confirmed_failures(
-        steps, _state_with_resolved_adoption(state, credited_ids), project_path
+        steps,
+        _state_with_resolved_adoption(state, credited_ids),
+        project_path,
+        sealed_proof_provider=_sealed_proof_provider(project_path, state.modules),
     )
     seal_settled = _without_sealed_delivery_failures(
         adopted_failures, seal_proven_modules
@@ -402,6 +408,7 @@ def _confirmed_adoption(
         steps,
         _state_with_resolved_adoption(state, credited_ids),
         project_path,
+        sealed_proof_provider=_sealed_proof_provider(project_path, state.modules),
     )
     if adopted_failures:
         raise click.ClickException(

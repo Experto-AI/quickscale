@@ -31,7 +31,12 @@ shipped package step at the direct-upgrade floor
   ``TypeError``;
 * a manual step whose target file is unchanged still blocks a plain update
   and stays unrecorded, so the probe also pins the alternative branch the
-  finding accepts.
+  finding accepts;
+* a synthetic sealed embed on a real bare remote (annotated split tag,
+  committed project tree, ``ModuleState`` receipt) records through the
+  CLI recording routes only while intact at or above the step minimum;
+  edited, stale, older-sealed and unsealed variants stay pending under
+  the same provider the routes supply.
 
 In the baseline and control fixtures the module pull, lock refresh, and
 managed-wiring regeneration are stubbed: those are about the adoption
@@ -69,10 +74,12 @@ from quickscale_cli.commands._contract_vintage_tokens import project_step_versio
 from quickscale_cli.commands._module_update import update
 from quickscale_cli.commands.contract_vintage import (
     check_contract_vintage,
+    enforce_adoption_content,
     enforce_contract_vintage,
     pending_automatic_step_ids,
     record_automatic_contract_adoption,
     record_contract_adoption,
+    recorded_step_content_failures,
 )
 from quickscale_core.contracts.adoption_verification import (
     derive_contract_version,
@@ -1117,6 +1124,167 @@ def _load_sealed_state(project: Path, state: QuickScaleState) -> QuickScaleState
     return loaded
 
 
+_SEALED_SERVICES = "def typed_value(value):\n    return value\n"
+_SEALED_PATH_PIN = '{path = "../../quickscale_core"}'
+
+
+def _init_git_repo(path: Path) -> None:
+    """Initialize *path* as a quiescent fixture git repository."""
+    path.mkdir(parents=True, exist_ok=True)
+    for command in (
+        ["init", "-q"],
+        ["config", "user.name", "Test User"],
+        ["config", "user.email", "test@example.invalid"],
+        ["config", "gc.auto", "0"],
+        ["config", "maintenance.auto", "false"],
+    ):
+        _git(path, *command)
+
+
+def _write_sealed_synthetic_tree(
+    root: Path,
+    *,
+    core_pin: str,
+    version: str,
+    legacy: bool = False,
+) -> None:
+    """Write one synthetic module tree at *root*."""
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "module.yml").write_text(f'name: synthetic\nversion: "{version}"\n')
+    (root / "services.py").write_text(_SEALED_SERVICES)
+    (root / "pyproject.toml").write_text(
+        "[project]\n"
+        'name = "quickscale-module-synthetic"\n'
+        f'version = "{version}"\n'
+        'requires-python = ">=3.14,<3.15"\n\n'
+        "[tool.poetry.dependencies]\n"
+        'python = ">=3.14,<3.15"\n'
+        f"quickscale-core = {core_pin}\n"
+    )
+    if legacy:
+        (root / "legacy.py").write_text("# stale local remnant\n")
+
+
+def _sealed_synthetic_remote(
+    tmp_path: Path,
+    *,
+    seal_version: str = "0.91.0",
+    push_tag: bool = True,
+) -> tuple[Path, str]:
+    """Build a bare synthetic split remote; return (remote, candidate sha)."""
+    split = tmp_path / "split-synthetic"
+    _init_git_repo(split)
+    _git(split, "checkout", "-b", "splits/synthetic-module")
+    _write_sealed_synthetic_tree(split, core_pin=_SEALED_PATH_PIN, version=seal_version)
+    _git(split, "add", "-A")
+    _git(split, "commit", "-qm", "sealed candidate")
+    candidate = _git(split, "rev-parse", "HEAD")
+    bare = tmp_path / "synthetic-remote.git"
+    _git(tmp_path, "init", "--bare", "-q", str(bare))
+    _git(
+        split,
+        "tag",
+        "-a",
+        f"splits/synthetic-module/{seal_version}",
+        "-m",
+        "seal synthetic",
+        candidate,
+    )
+    _git(
+        split,
+        "push",
+        "-q",
+        str(bare),
+        f"{candidate}:refs/heads/splits/synthetic-module",
+    )
+    if push_tag:
+        _git(
+            split,
+            "push",
+            "-q",
+            str(bare),
+            f"refs/tags/splits/synthetic-module/{seal_version}",
+        )
+    return bare, candidate
+
+
+def _sealed_embed_project(
+    tmp_path: Path,
+    bare: Path,
+    candidate: str,
+    *,
+    receipt_version: str = "0.91.0",
+    legacy: bool = False,
+    edited: bool = False,
+) -> Path:
+    """Build a clean committed project carrying the synthetic sealed receipt.
+
+    The module tree is the sealed candidate with its core pin rewritten
+    to the installed range form, the host marker sits outside the tree,
+    and ``ModuleState`` records version/commit/branch.  No update
+    journal exists at any point, and the hardcoded module remote is
+    routed at the fixture bare through project-scoped git config.
+    """
+    project = tmp_path / "sealed-embed"
+    _init_git_repo(project)
+    settings_dir = project / "example" / "settings"
+    settings_dir.mkdir(parents=True)
+    (settings_dir / "production.py").write_text(
+        'ADOPTED_HOST_MARKER = "adopted-host-marker"\n'
+    )
+    major, minor = receipt_version.split(".")[:2]
+    _write_sealed_synthetic_tree(
+        project / "modules" / "synthetic",
+        core_pin=f'">={receipt_version},<{major}.{int(minor) + 1}.0"',
+        version=receipt_version,
+        legacy=legacy,
+    )
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "installed sealed synthetic")
+    state = QuickScaleState(
+        version="1",
+        project=ProjectState(
+            slug="example",
+            package="example",
+            theme="showcase_react",
+            project_contract="0.90.0",
+        ),
+        modules={
+            "synthetic": ModuleState(
+                name="synthetic",
+                version=receipt_version,
+                commit_sha=candidate,
+                prefix="modules/synthetic",
+                branch="splits/synthetic-module",
+                installed_at="2026-01-01T00:00:00",
+            )
+        },
+    )
+    StateManager(project).save(state)
+    _git(project, "add", "-A", "--", ".quickscale")
+    _git(project, "commit", "-qm", "record seal receipt")
+    _git(project, "fetch", "-q", str(bare), candidate)
+    _git(
+        project,
+        "config",
+        f"url.{bare}.insteadOf",
+        _module_update._MODULE_UPDATE_REMOTE,
+    )
+    if edited:
+        (project / "modules" / "synthetic" / "services.py").write_text(
+            _SEALED_SERVICES + "# post-install edit\n"
+        )
+    return project
+
+
+def _restore_real_sealed_tag_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Undo the suite seal stub so tag lookup reaches the fixture remote."""
+    monkeypatch.setattr(
+        "quickscale_core.utils.git_tags.resolve_remote_tag",
+        _REAL_RESOLVE_REMOTE_TAG,
+    )
+
+
 def test_absent_sealed_module_is_not_recordable_pending_or_admission_blocking(
     tmp_path: Path,
 ) -> None:
@@ -1401,3 +1569,190 @@ def test_absent_higher_sealed_step_cannot_unlock_module_mint(
     )
     assert orgs_key not in adopted
     assert _SEALED_STEP_KEY not in adopted
+
+
+def _sealed_recording_fixture(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    seal_version: str = "0.91.0",
+    push_tag: bool = True,
+    legacy: bool = False,
+    edited: bool = False,
+) -> tuple[Path, tuple[ProjectContractStep, ...]]:
+    """Build the sealed project and point the recording facade at its steps."""
+    _restore_real_sealed_tag_resolution(monkeypatch)
+    bare, candidate = _sealed_synthetic_remote(
+        tmp_path, seal_version=seal_version, push_tag=push_tag
+    )
+    project = _sealed_embed_project(
+        tmp_path,
+        bare,
+        candidate,
+        receipt_version=seal_version,
+        legacy=legacy,
+        edited=edited,
+    )
+    steps = _sealed_applicability_steps()
+    monkeypatch.setattr(
+        "quickscale_cli.commands.contract_vintage.load_declared_project_steps",
+        lambda: steps,
+    )
+    return project, steps
+
+
+def test_intact_sealed_embed_records_through_cli_routes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Intact sealed embed: recordable, records, and re-verifies as adopted."""
+    project, steps = _sealed_recording_fixture(tmp_path, monkeypatch)
+    loaded = ProjectStateManager(project).load_state()
+    assert loaded is not None
+    assert pending_automatic_step_ids(loaded, project, project_steps=steps) == (
+        _SEALED_HOST_ID,
+        _SEALED_STEP_ID,
+    )
+
+    record_automatic_contract_adoption(loaded, project)
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    adopted = reloaded.project.adopted_contract_steps or []
+    assert _SEALED_HOST_KEY in adopted
+    assert _SEALED_STEP_KEY in adopted
+    assert recorded_step_content_failures(reloaded, project) == ()
+    enforce_contract_vintage(
+        reloaded,
+        {},
+        operation="'quickscale apply'",
+        acknowledged=False,
+        project_steps=steps,
+        direct_upgrade_floor="0.90.0",
+        project_path=project,
+    )
+
+
+def test_edited_sealed_embed_stays_pending_through_cli_routes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Edited sealed embed: never records, and re-verifies as failed."""
+    project, _steps = _sealed_recording_fixture(tmp_path, monkeypatch, edited=True)
+    loaded = ProjectStateManager(project).load_state()
+    assert loaded is not None
+
+    record_automatic_contract_adoption(loaded, project)
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    adopted = reloaded.project.adopted_contract_steps or []
+    assert _SEALED_HOST_KEY in adopted
+    assert _SEALED_STEP_ID not in adopted
+    assert _SEALED_STEP_KEY not in adopted
+
+    reloaded.project.adopted_contract_steps = [_SEALED_HOST_KEY, _SEALED_STEP_KEY]
+    StateManager(project).save(reloaded)
+    failures = recorded_step_content_failures(reloaded, project)
+    assert {failure.step_id for failure in failures} == {_SEALED_STEP_ID}
+
+
+def test_stale_sealed_embed_stays_pending_through_recording(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Stale remnant in the sealed tree: the sealed step stays pending."""
+    project, _steps = _sealed_recording_fixture(tmp_path, monkeypatch, legacy=True)
+    loaded = ProjectStateManager(project).load_state()
+    assert loaded is not None
+
+    record_automatic_contract_adoption(loaded, project)
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    adopted = reloaded.project.adopted_contract_steps or []
+    assert _SEALED_HOST_KEY in adopted
+    assert _SEALED_STEP_KEY not in adopted
+
+
+def test_older_sealed_embed_stays_pending_through_recording(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Intact but older seal: below the step minimum it stays pending."""
+    project, _steps = _sealed_recording_fixture(
+        tmp_path, monkeypatch, seal_version="0.90.0"
+    )
+    loaded = ProjectStateManager(project).load_state()
+    assert loaded is not None
+
+    record_automatic_contract_adoption(loaded, project)
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    adopted = reloaded.project.adopted_contract_steps or []
+    assert _SEALED_HOST_KEY in adopted
+    assert _SEALED_STEP_KEY not in adopted
+
+
+def test_unsealed_embed_stays_pending_through_recording(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No sealed tag on the remote: the embed stays pending, never proved."""
+    project, _steps = _sealed_recording_fixture(tmp_path, monkeypatch, push_tag=False)
+    loaded = ProjectStateManager(project).load_state()
+    assert loaded is not None
+
+    record_automatic_contract_adoption(loaded, project)
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    adopted = reloaded.project.adopted_contract_steps or []
+    assert _SEALED_HOST_KEY in adopted
+    assert _SEALED_STEP_KEY not in adopted
+
+
+def test_intact_sealed_embed_records_through_confirmed_recording(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Above-minimum intact seal: confirmed recording and post-write gate pass."""
+    project, _steps = _sealed_recording_fixture(
+        tmp_path, monkeypatch, seal_version="0.92.0"
+    )
+    # The synthetic fixture module has no shipped manifest for the
+    # confirmed mint path to load; a real module's manifest declares no
+    # vintage id beyond the steps under test here.
+    monkeypatch.setattr(
+        "quickscale_cli.commands._contract_vintage_support"
+        ".load_shipped_contract_manifests",
+        lambda module_names: {},
+    )
+    loaded = ProjectStateManager(project).load_state()
+    assert loaded is not None
+
+    record_contract_adoption(loaded, project)
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    adopted = reloaded.project.adopted_contract_steps or []
+    assert _SEALED_HOST_KEY in adopted
+    assert _SEALED_STEP_KEY in adopted
+    enforce_adoption_content(reloaded, project)
+
+
+def test_edited_sealed_embed_stays_pending_through_confirmed_recording(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Edited seal: confirmed recording skips it and the post-write gate refuses."""
+    project, _steps = _sealed_recording_fixture(tmp_path, monkeypatch, edited=True)
+    loaded = ProjectStateManager(project).load_state()
+    assert loaded is not None
+
+    record_contract_adoption(loaded, project)
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    adopted = reloaded.project.adopted_contract_steps or []
+    assert _SEALED_HOST_KEY in adopted
+    assert _SEALED_STEP_KEY not in adopted
+
+    reloaded.project.adopted_contract_steps = [_SEALED_HOST_KEY, _SEALED_STEP_KEY]
+    StateManager(project).save(reloaded)
+    with pytest.raises(click.ClickException):
+        enforce_adoption_content(reloaded, project)
