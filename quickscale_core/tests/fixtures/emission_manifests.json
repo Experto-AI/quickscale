@@ -178,7 +178,8 @@
     "posthog-frontend-sdk-refresh-2026-12": "Regenerated 2026-12-12 \u2014 the React starter resolves posthog-js 1.458.9 (through the raised frontend floor) instead of 1.438.5. 2 fixture hashes updated per variant: frontend/package.json, frontend/pnpm-lock.yaml. All unrelated paths, hashes, and modes remain authoritative.",
     "railway-python-iac": "Regenerated 2026-12-18 \u2014 the generated project emits .railway/railway.py declaring the project contract's Railway service settings as Python IaC (named partial, variables unmanaged), and README.md, Dockerfile and predeploy.sh describe the IaC-applied settings. 1 new path and 5 re-hashed paths per variant: .railway/railway.py, Dockerfile, README.md, OPERATIONS.md, predeploy.sh, start.sh. All unrelated paths, hashes, and modes remain authoritative.",
     "listings-filter-head-2026-12": "Regenerated 2026-12-20 \u2014 the generated public-pages spec compares the listings page title, canonical and robots metadata with a direct load through htmx filtering, clearing and history back/forward without reloading, keeps a titled denial from replacing the page title, and announces a failed empty-results Clear even after an overlapping Apply detaches its link. 1 fixture hash updated per variant: frontend/e2e/public-pages.spec.ts. All unrelated paths, hashes, and modes remain authoritative.",
-    "frontend-whole-output-region": "Regenerated 2026-12-24 \u2014 the generated Dockerfile carries the frontend install and frontend build output as core-owned managed regions with the current command text verbatim, so CLI sync and fresh generation render both regions byte-identically. 1 fixture hash updated per variant: Dockerfile. All unrelated paths, hashes, and modes remain authoritative."
+    "frontend-whole-output-region": "Regenerated 2026-12-24 \u2014 the generated Dockerfile carries the frontend install and frontend build output as core-owned managed regions with the current command text verbatim, so CLI sync and fresh generation render both regions byte-identically. 1 fixture hash updated per variant: Dockerfile. All unrelated paths, hashes, and modes remain authoritative.",
+    "compose-frontend-install-region": "Regenerated 2026-12-24 \u2014 the generated docker-compose.yml carries the frontend install as a core-owned managed region with the current command text verbatim, so CLI sync and fresh generation render the region byte-identically. 1 fixture hash updated per variant: docker-compose.yml. All unrelated paths, hashes, and modes remain authoritative."
   },
   "react_default": {
     ".dockerignore": {
@@ -239,7 +240,7 @@
     },
     "docker-compose.yml": {
       "mode": "644",
-      "sha256": "326bb25128604a8fe5da1d467e09a3c58836de4e16f049f164395e4930cfcefa"
+      "sha256": "6f292ca02d0a7809f7eb07596331cdab22df7c775f6d8dcf4ddfec3bfe60d2d7"
     },
     "frontend/.prettierignore": {
       "mode": "644",
@@ -605,7 +606,7 @@
     },
     "docker-compose.yml": {
       "mode": "644",
-      "sha256": "3f5a5117e6b381e32fda419ba9b6727364646180f5254f7238a46ca0eb6a8a56"
+      "sha256": "1a93c2e7f090ceee7f151766d62a30fd54edfd05feed0e60746242f613ea7e67"
     },
     "frontend/.prettierignore": {
       "mode": "644",
@@ -971,7 +972,7 @@
     },
     "docker-compose.yml": {
       "mode": "644",
-      "sha256": "3f5a5117e6b381e32fda419ba9b6727364646180f5254f7238a46ca0eb6a8a56"
+      "sha256": "1a93c2e7f090ceee7f151766d62a30fd54edfd05feed0e60746242f613ea7e67"
     },
     "frontend/.prettierignore": {
       "mode": "644",

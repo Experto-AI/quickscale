@@ -1005,6 +1005,16 @@ def test_shipped_dockerfile_region_steps_are_managed() -> None:
     assert "dockerfile-frontend-install-region" not in policy_steps
 
 
+def test_shipped_compose_frontend_region_step_is_managed() -> None:
+    """The Compose successor classifies as a region, never project-owned policy."""
+    report = zones.classify_steps(_shipped_declaration())
+
+    by_id = _by_id(report)
+    assert by_id["compose-frontend-install-region"].zone == zones.ZONE_MANAGED
+    policy_steps = {entry.step_id for entry in report.policy_targets}
+    assert "compose-frontend-install-region" not in policy_steps
+
+
 def test_sealed_module_target_is_a_contract_seam() -> None:
     """A modaless sealed-module target checks the delivery seam, not policy text."""
     report = zones.classify_steps(

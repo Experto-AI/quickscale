@@ -218,7 +218,8 @@ and the entry file. `project_blocks` declares the module's generated-project
 Make targets and test environment, CI environment/steps/jobs, and Compose credential
 pass-through; `apply` renders each into the marker-paired managed region of the
 user-owned `Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml`, and
-renders the core-owned Dockerfile regions from their constant bodies
+renders the core-owned Dockerfile and Compose frontend regions from their
+constant bodies
 ([generated_file_ownership.md](generated_file_ownership.md#managed-module-regions-in-user-owned-root-files)).
 `serving_strip_env` is the one generation-only declaration: it names the privileged
 maintenance credentials the generated `start.sh` removes before any Django import, and

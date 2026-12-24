@@ -292,7 +292,8 @@ file.
 ``Dockerfile`` stay
 user-owned, but each carries marker-paired managed regions rendered from the
 installed modules' manifest ``project_blocks`` declarations, except the
-Dockerfile regions, which render core-owned constant bodies:
+Dockerfile regions and the Compose frontend install region, which render
+core-owned constant bodies:
 
 - ``Makefile``: ``# QuickScale module make targets (managed)`` —
   ``make_targets`` render their names, help text, and recipes, and
@@ -303,7 +304,11 @@ Dockerfile regions, which render core-owned constant bodies:
   inside the test job's ``env``, ``# QuickScale module CI steps (managed)``
   inside its ``steps``, and ``# QuickScale module CI jobs (managed)`` inside
   ``jobs`` — a module declares its own test environment, steps, and jobs.
-- ``docker-compose.yml``: ``# QuickScale module environment (managed)``
+- ``docker-compose.yml``: ``# QuickScale frontend install (managed)`` around
+  the frontend service rationale comments and install ``command:`` line —
+  the body is a core constant carrying the current command text verbatim,
+  and the surrounding service lines stay outside the region. The same file
+  also carries ``# QuickScale module environment (managed)``
   inside the backend service's ``environment`` — each ``compose_env`` option
   resolves to the environment-variable name the service passes through from
   the host.
@@ -315,8 +320,8 @@ Dockerfile regions, which render core-owned constant bodies:
   frontend build lines stay outside the regions.
 
 ``quickscale apply``, ``quickscale update``, and ``quickscale remove`` refresh
-every region from the same manifests or, for the Dockerfile regions, the same
-core constants, preserving the user-authored lines
+every region from the same manifests or, for the Dockerfile and Compose
+frontend regions, the same core constants, preserving the user-authored lines
 around them.  Each region's body is hash-tracked in ``state.yml`` under
 ``managed_regions``, so ``quickscale status`` reports a local edit inside a
 region as region drift while an edit to the surrounding user-owned lines stays

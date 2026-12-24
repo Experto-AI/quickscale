@@ -73,8 +73,9 @@ Notes:
 - The root `Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml` carry marker-paired
   managed regions rendered from each installed module's `project_blocks` declaration. The `Dockerfile`
   carries two core-owned marker-paired managed regions (the frontend install and the frontend build
-  output) rendered from constant bodies in `quickscale_core.generator.project_blocks` with the current
-  command text verbatim. The user
+  output) and `docker-compose.yml` carries one core-owned marker-paired managed region (the frontend
+  install), each rendered from constant bodies in `quickscale_core.generator.project_blocks` with the
+  current command text verbatim. The user
   owns the lines outside the markers; `quickscale apply`, `quickscale update`, and
   `quickscale remove` refresh the regions, so a module's make targets, CI environment/steps/jobs, and Compose
   credential pass-through change with no core edit.

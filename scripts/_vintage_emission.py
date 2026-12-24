@@ -267,25 +267,31 @@ def _template_contract_paths(
     )
 
 
-#: The generator module whose constants carry the core-rendered Dockerfile
-#: region bodies, and the template that renders them.
+#: The generator module whose constants carry the core-rendered frontend
+#: region bodies, and the templates that render them, per surface.
 PROJECT_BLOCKS_PATH = f"{GENERATOR_PACKAGE_ROOT}project_blocks.py"
 DOCKERFILE_TEMPLATE_PATH = f"{TEMPLATE_ROOT}Dockerfile.j2"
+COMPOSE_TEMPLATE_PATH = f"{TEMPLATE_ROOT}docker-compose.yml.j2"
 _DOCKERFILE_BODY_NAMES = (
     "_DOCKERFILE_FRONTEND_INSTALL_BODY",
     "_DOCKERFILE_FRONTEND_BUILD_OUTPUT_BODY",
 )
+_COMPOSE_BODY_NAMES = ("_COMPOSE_FRONTEND_INSTALL_BODY",)
+_CORE_REGION_BODIES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (DOCKERFILE_TEMPLATE_PATH, _DOCKERFILE_BODY_NAMES),
+    (COMPOSE_TEMPLATE_PATH, _COMPOSE_BODY_NAMES),
+)
 
 
-def _dockerfile_region_bodies(text: str | None) -> tuple[str | None, ...]:
-    """Return the Dockerfile region body constants declared in *text*."""
+def _region_bodies(text: str | None, names: tuple[str, ...]) -> tuple[str | None, ...]:
+    """Return the named region body constants declared in *text*."""
     if text is None:
-        return (None,) * len(_DOCKERFILE_BODY_NAMES)
+        return (None,) * len(names)
     try:
         tree = ast.parse(text)
     except SyntaxError:
         digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-        return (f"<unparseable:{digest}>",) * len(_DOCKERFILE_BODY_NAMES)
+        return (f"<unparseable:{digest}>",) * len(names)
     values: dict[str, str] = {}
     for node in tree.body:
         targets: list[ast.expr] = []
@@ -299,9 +305,44 @@ def _dockerfile_region_bodies(text: str | None) -> tuple[str | None, ...]:
         if not isinstance(value, ast.Constant) or not isinstance(value.value, str):
             continue
         for target in targets:
-            if isinstance(target, ast.Name) and target.id in _DOCKERFILE_BODY_NAMES:
+            if isinstance(target, ast.Name) and target.id in names:
                 values[target.id] = value.value
-    return tuple(values.get(name) for name in _DOCKERFILE_BODY_NAMES)
+    return tuple(values.get(name) for name in names)
+
+
+def _dockerfile_region_bodies(text: str | None) -> tuple[str | None, ...]:
+    """Return the Dockerfile region body constants declared in *text*."""
+    return _region_bodies(text, _DOCKERFILE_BODY_NAMES)
+
+
+def _core_region_body_contract_paths(
+    paths: tuple[str, ...],
+    *,
+    before_texts: Iterable[str | None],
+    after_text: str | None,
+    emitted_paths: Iterable[str],
+) -> tuple[str, ...]:
+    """
+    Return each core-rendered surface's template path whose body changed.
+
+    The frontend-region bodies live in ``project_blocks.py`` constants,
+    not in their templates, so a body-only edit changes the emitted file
+    and its region sync without touching any watched template.  Yielding
+    the rendering template path makes both derivations classify it as
+    that surface's contract surface.
+    """
+    if PROJECT_BLOCKS_PATH not in paths:
+        return ()
+    emitted = frozenset(emitted_paths)
+    befores = tuple(before_texts)
+    changed: list[str] = []
+    for template_path, names in _CORE_REGION_BODIES:
+        if template_path not in emitted:
+            continue
+        after = _region_bodies(after_text, names)
+        if any(_region_bodies(text, names) != after for text in befores):
+            changed.append(template_path)
+    return tuple(changed)
 
 
 def _dockerfile_body_contract_paths(
@@ -311,21 +352,13 @@ def _dockerfile_body_contract_paths(
     after_text: str | None,
     emitted: bool,
 ) -> tuple[str, ...]:
-    """
-    Return the Dockerfile template path when a core region body changed.
-
-    The Dockerfile frontend-region bodies live in ``project_blocks.py``
-    constants, not in ``Dockerfile.j2``, so a body-only edit changes the
-    emitted Dockerfile and its region sync without touching any watched
-    template.  Yielding the template path makes both derivations classify
-    it as the Dockerfile contract surface.
-    """
-    if PROJECT_BLOCKS_PATH not in paths or not emitted:
-        return ()
-    after = _dockerfile_region_bodies(after_text)
-    if any(_dockerfile_region_bodies(text) != after for text in before_texts):
-        return (DOCKERFILE_TEMPLATE_PATH,)
-    return ()
+    """Return the Dockerfile template path when a Dockerfile region body changed."""
+    return _core_region_body_contract_paths(
+        paths,
+        before_texts=before_texts,
+        after_text=after_text,
+        emitted_paths=(DOCKERFILE_TEMPLATE_PATH,) if emitted else (),
+    )
 
 
 def _generator_paths(paths: tuple[str, ...]) -> tuple[str, ...]:
