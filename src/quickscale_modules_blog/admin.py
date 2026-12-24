@@ -6,6 +6,9 @@ from django.contrib.auth import get_user_model
 from markdownx.admin import MarkdownxModelAdmin
 
 from quickscale_modules_orgs.admin import OrgAwareAdminMixin, TenantModelAdmin
+from quickscale_modules_orgs.models import OrgRole, Organization
+from quickscale_modules_orgs.permissions import user_has_org_role
+from quickscale_modules_orgs.public_context import is_saas_mode
 
 from .models import (
     _ROUTABLE_SLUG_PATTERN,
@@ -102,11 +105,17 @@ class MissingSlugFilter(admin.SimpleListFilter):
 
 
 @admin.register(Post)
-class PostAdmin(OrgAwareAdminMixin, TenantModelAdmin, MarkdownxModelAdmin):
+class PostAdmin(TenantModelAdmin, OrgAwareAdminMixin, MarkdownxModelAdmin):
     """Admin for blog posts with Markdown support"""
 
     form = PostAdminForm
     _org_related_fields = ["category", "tags"]
+
+    # The tenant wrapper must run last during form construction. Keep the
+    # org-aware overrides explicit so their narrower return types also win.
+    get_exclude = OrgAwareAdminMixin.get_exclude
+    get_fieldsets = OrgAwareAdminMixin.get_fieldsets
+    get_readonly_fields = OrgAwareAdminMixin.get_readonly_fields
 
     list_display = [
         "title",
@@ -202,11 +211,29 @@ class PostAdmin(OrgAwareAdminMixin, TenantModelAdmin, MarkdownxModelAdmin):
         super().save_model(request, obj, form, change)
 
     def get_form(self, request, obj=None, change=False, **kwargs):  # type: ignore[no-untyped-def]
-        form_class = super().get_form(request, obj, change, **kwargs)
+        """Default authorized Solo additions to System without overriding VIEW-AS."""
+        form_class = super().get_form(request, obj, change=change, **kwargs)
+        organization = form_class.base_fields.get("organization")
+        if (
+            obj is None
+            and not is_saas_mode()
+            and organization is not None
+            and not organization.disabled
+        ):
+            system_org = Organization.objects.get_system_org()
+            # Admin selection requires membership, not a particular org role.
+            if user_has_org_role(request.user, system_org, OrgRole.VIEWER):
+                organization.initial = system_org.pk
 
         class RequestAwareForm(form_class):  # type: ignore[valid-type,misc]
             def __init__(self, *args, **inner_kwargs):  # type: ignore[no-untyped-def]
                 inner_kwargs["request"] = request
                 super().__init__(*args, **inner_kwargs)
+                if organization is not None and organization.disabled and obj is None:
+                    # The locked field's initial wins over add-page query defaults.
+                    self.initial.pop("organization", None)
 
+        # TenantModelAdmin applies the VIEW-AS lock after the same-org
+        # wrapper builds its fields. Preserve them in the request-aware form.
+        RequestAwareForm.base_fields = form_class.base_fields
         return RequestAwareForm

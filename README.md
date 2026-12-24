@@ -79,8 +79,9 @@ The two-step automation flow is:
 2. Rewrite Markdown image links to the returned URLs.
 3. Publish the post with `POST blog/api/publish/`.
 
-Both endpoints accept a member session with CSRF and authorize by the active organization's
-role (minimum role: `member`; a `viewer` is refused); the DRF throttle (`quickscale_blog_api`, its
+Both endpoints accept a session with CSRF and authorize against the destination organization
+(System in Solo, the active organization in SaaS). A platform operator or a member with role
+`member` or above can write; a `viewer` is refused. The DRF throttle (`quickscale_blog_api`, its
 rate from `QS_BLOG_API_RATE_LIMIT`) applies after authentication and permissions. Media upload
 accepts `multipart/form-data` with `file` (required), `alt`, and `kind`
 (`inline`, `featured`, or `general`), and enforces `QS_BLOG_API_UPLOAD_MAX_BYTES`, the allowed
@@ -89,7 +90,7 @@ image formats, `QS_BLOG_API_UPLOAD_MAX_WIDTH`, and `QS_BLOG_API_UPLOAD_MAX_HEIGH
 `category_slug`, `tags`, `featured_image_id`, and `featured_image_alt`. The publish response
 returns the post `id`, `slug`, `url`, and `status`.
 
-Automation clients sign in as an organization member (role `member` or above) and send the
+Automation clients sign in with access to the destination organization and send the
 session cookie with the CSRF token; the
 former bearer-token scheme (`BLOG_API_TOKENS`) is removed.
 
@@ -131,9 +132,11 @@ module's routes are:
 | `quickscale_blog:api_upload_media` | `blog/api/media/` | Member-role image upload for the automation API |
 | `quickscale_blog:api_publish_post` | `blog/api/publish/` | Member-role publish endpoint for Markdown posts |
 
-There are no `/orgs/<slug>/blog/...` paths: the active organization is resolved from
-`request.org` at runtime (the System organization for anonymous readers, the session or personal
-organization for authenticated readers).
+There are no `/orgs/<slug>/blog/...` paths. The index, detail, taxonomy pages and sitemap
+read the System organization for anonymous and signed-in Solo readers. Signed-in SaaS readers
+use their active `request.org`, including a retained personal workspace. The RSS feed always
+reads the System organization. Solo does not move existing posts from personal organizations,
+and those posts are not served on Solo public Blog pages.
 
 The list, category and tag pages are ordinary full pages. Tag links and pagination links are
 plain anchors, so with or without JavaScript — and on history back or forward — the reader loads
@@ -231,7 +234,9 @@ urlpatterns = [
 Creating posts:
 
 - Through the Django admin: create categories and tags, then a post with Markdown content and
-  an optional featured image, and set its status to published.
+  an optional featured image, and set its status to published. In Solo the post add form
+  preselects System for staff allowed to select it; an explicit permitted choice wins unless
+  VIEW-AS has locked the field. Categories and tags must belong to the post's organization.
 - Programmatically: import `Post`, `Category`, and `Tag`; public content uses the System
   organization (`Organization.objects.get_system_org()`), while tenant-scoped content uses
   `request.org` set by `TenantMiddleware`.
