@@ -602,6 +602,10 @@ single-membership user beyond `/orgs/new/`; opening a workspace is a full docume
 No organization management pages are exposed in solo mode; the module's routes live under
 `/orgs/` and answer 404 there, apart from the superuser VIEW-AS debug routes.
 
+Like public form pages, public Blog pages and the sitemap select the System organization in
+Solo even when middleware resolved a personal organization for a signed-in reader. See the
+[tenant ownership rules](decisions-tenancy.md#multitenant-saas-architecture).
+
 ### Subdomain Routing (Future-Ready)
 
 Subdomain routing (`acme.myapp.com`) is not in scope, but the architecture is designed to support it with no changes to views or models.
@@ -701,7 +705,7 @@ All open questions from the original design were resolved before implementation 
 | Solo vs SaaS resolution? | **Runtime** — `QS_ORGS_MODE` setting | Start solo, scale to SaaS without code regeneration; one schema, one codebase |
 | Billing migration path? | **Current installs require organization ownership** | The retired recovery command `migrate_billing_to_orgs` is deleted; no supported install holds the nullable shape it repaired |
 | Admin panel isolation? | **Operator access is explicit, authorized and separate from tenant runtime** | The enrolled tenant-table surface now runs under the per-org runtime-role admin contract (authorized explicit per-org selection → session → operator default + notice → fail-closed for denied or stale selections); SaaS scope is owner-only, outside SaaS a non-operator needs membership, and no operator bypass or `BYPASSRLS` is deployed |
-| Active org routing? | **Session-based in SaaS; personal-org resolution in Solo** | Org-management pages stay under `/orgs/...`; blog, listings, CRM and billing are flat and resolve the session's active organization, while public form pages resolve the System organization. Solo mode resolves the personal org transparently. |
+| Active org routing? | **Session-based in SaaS; personal-org resolution in Solo** | Org-management pages stay under `/orgs/...`; module routes are flat, with the System-scoped public exceptions listed in the [tenant ownership rules](decisions-tenancy.md#multitenant-saas-architecture). |
 | Post-signup flow? | **SaaS: force `/orgs/new/`. Solo: auto-create personal org** | SaaS users must name their workspace; solo users should not see org concepts |
 | Module access per plan? | **Feature gates + credits** | Credits for consumption metering; feature gates for upsell leverage; no per-org custom flags |
 | Seat pricing? | **Optional, designed in** | Operator-configurable; enforced at UI/API layer; hard DB enforcement deferred |
