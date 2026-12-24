@@ -422,6 +422,12 @@ def test_sealed_update_delivers_candidate_to_each_migrated_shape(
         assert state.modules[name].version == CORE_VERSION, name
         assert state.modules[name].commit_sha == targets[name], name
         assert state.modules[name].branch == f"splits/{name}-module", name
+    if "blog" in modules:
+        # The delivered sealed candidate proves the shipped Blog
+        # ordinary-settings step through the selected local remote.
+        assert "0.91.0/blog-ordinary-settings-reads" in (
+            state.project.adopted_contract_steps or []
+        )
     if legacy_analytics:
         assert state.modules["analytics"].options == {
             "posthog_host": "https://eu.i.posthog.com"

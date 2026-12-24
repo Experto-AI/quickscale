@@ -807,9 +807,12 @@ def test_shipped_pending_at_next_release_is_exactly_its_steps() -> None:
         if step.minimum == "0.91.0" and step.id not in retired_ids
     ]
 
+    # Sealed-module steps are pending only once their module is installed;
+    # installing blog and billing surfaces the two ordinary-settings steps.
     pending = pending_contract_steps(
         declaration.steps,
         recorded_steps=recorded,
+        installed_modules=("blog", "billing"),
         direct_upgrade_floor=floor,
         installed_version="0.91.0",
     )

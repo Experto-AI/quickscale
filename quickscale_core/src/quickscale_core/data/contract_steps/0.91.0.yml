@@ -1109,3 +1109,31 @@ steps:
     title: "Format the generated performance budget test"
     adoption_steps:
       - "Fresh projects receive Ruff-formatted `tests/test_performance_budgets.py`. Existing projects may format their own copy with Ruff; the middleware condition and query budgets are unchanged. Test-only: no runtime behavior, managed file, database or project adoption action changes."
+
+  - id: blog-ordinary-settings-reads
+    order: 264
+    class: manual
+    structured_evidence: true
+    content_check:
+      requires_modules: [blog]
+      targets:
+        - path: "modules/blog/src/quickscale_modules_blog/services.py"
+        - path: "modules/blog/src/quickscale_modules_blog/checks.py"
+    minimum: "0.91.0"
+    title: "Adopt direct Blog settings reads"
+    adoption_steps:
+      - "Update the embedded blog module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the Blog enabled reader, its media-URL startup check and the API upload limits read each manifest-validated setting directly without scalar coercion, so the startup validation remains the one refusal for a wrong-typed value and a missing setting still fails at startup. The check proves the installed Blog tree against its sealed delivery, so a stale embedded copy leaves the step outstanding. No data migration runs."
+
+  - id: billing-ordinary-settings-reads
+    order: 265
+    class: manual
+    structured_evidence: true
+    content_check:
+      requires_modules: [billing]
+      targets:
+        - path: "modules/billing/src/quickscale_modules_billing/_settings.py"
+        - path: "modules/billing/src/quickscale_modules_billing/apps.py"
+    minimum: "0.91.0"
+    title: "Adopt direct Billing settings reads"
+    adoption_steps:
+      - "Update the embedded billing module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the billing enabled readers read the declared setting directly without scalar coercion, so the startup validation remains the one refusal for a wrong-typed value and a missing setting still fails at startup. The check proves the installed Billing tree against its sealed delivery, so a stale embedded copy leaves the step outstanding. No data migration runs."

@@ -45,6 +45,34 @@ from test_contract_vintage_dual_read import (
 )
 from test_contract_vintage_enforcement import _write_declared_content_checks
 
+import quickscale_cli.commands._sealed_proof_provider as _sealed_proof_provider_module
+from quickscale_cli.commands._module_update_target import _SealedDeliveryProof
+
+
+@pytest.fixture(autouse=True)
+def _stub_sealed_installation_proof(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep recorder fixtures independent of seal receipts.
+
+    Their fixture states carry no real seal receipts; a proved verdict
+    keeps the sealed steps recordable and re-verifiable like the text
+    witnesses the fixtures write, while the proof itself has dedicated
+    coverage in the sealed-module controls.
+    """
+    monkeypatch.setattr(
+        _sealed_proof_provider_module,
+        "_prove_sealed_installation",
+        lambda project_path, module_state, *, remote, minimum_version=None: (
+            _SealedDeliveryProof(
+                str(
+                    module_state.get("name")
+                    if isinstance(module_state, dict)
+                    else getattr(module_state, "name", "unknown")
+                ),
+                True,
+            )
+        ),
+    )
+
 
 def test_recorder_treats_release_keyed_state_as_already_recorded(
     tmp_path: Path,

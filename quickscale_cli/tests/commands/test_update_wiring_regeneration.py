@@ -70,6 +70,25 @@ def _stub_seal_proof(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(_module_update_finalize, "_prove_sealed_delivery", _proven)
 
+    import quickscale_cli.commands._sealed_proof_provider as _sealed_proof_provider_module
+
+    def _proven_installation(
+        project_path, module_state, *, remote, minimum_version=None
+    ):
+        del project_path, remote, minimum_version
+        name = (
+            module_state.get("name")
+            if isinstance(module_state, dict)
+            else getattr(module_state, "name", "unknown")
+        )
+        return _SealedDeliveryProof(str(name), True)
+
+    monkeypatch.setattr(
+        _sealed_proof_provider_module,
+        "_prove_sealed_installation",
+        _proven_installation,
+    )
+
 
 @pytest.fixture(autouse=True)
 def _stub_module_content_drift(monkeypatch: pytest.MonkeyPatch) -> None:
