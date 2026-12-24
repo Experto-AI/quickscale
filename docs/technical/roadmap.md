@@ -262,7 +262,7 @@ Next ready work: none ready
 | 1 | QST65 | no: QST64, QST75, QST81 | yes | roadmap controls | clean review in queue | QST64, QST75, QST81 |
 | 2 | QST47 | no: QST64, QST81 | yes | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | QST64, QST81 |
 | 3 | QST81 | no: QST64 | yes | task + vintage + sealed-embed fixtures | clean review in queue | QST64 |
-| 4 | QST64 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task + vintage + focused reader/gate fixtures | clean review in queue | — |
+| 4 | QST64 | in progress in `quickscale-wt-track4` (1 commits ahead) | yes | task + vintage + focused reader/gate fixtures | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track until its commits are preserved on an archive branch and the track
@@ -689,6 +689,9 @@ policy. The default threat model in Rules applies throughout.
   **Dependencies** Independent.
   **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
   **Gate** Task + vintage + focused reader/gate fixtures + zone and negative declaration fixtures.
+  **Progress** Checkpoint `3003757dbb923f29a177b3a95475b537b727cee3` on `wt-track4`, not merged, green: focused parity/core/gate checks pass on the checkpoint tree (286 passed in the parity+core run); review rounds 1-3 ran and their findings are fixed in the checkpoint, confirmation review and full gate pending.
+  **Closure criteria** One clean confirmation review of `bce8902dca6b53a2bffa938f72d7b6a7b2985328..HEAD` (checkpoint included); `make check-task` + vintage green except the pre-existing base failures recorded in the checkpoint note (CLI blog-routable-slugs witness owned by QST97; core collection-config test and coverage floor on the untouched base); then close per the done form (body/row/edges retired, sync, CHANGELOG line, audit reconciliation).
+  **Resume** Read `git log -1 3003757dbb923f29a177b3a95475b537b727cee3` first. The next delivery reviews `bce8902dca6b53a2bffa938f72d7b6a7b2985328..HEAD` as one delta, checkpoint included.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks`, coherence `adoption-project-policy-checks` · guard 90, 94
 
 - [ ] **QST98 — Compact step-class vintage gate core. Tier 2-full, Track 4.**
