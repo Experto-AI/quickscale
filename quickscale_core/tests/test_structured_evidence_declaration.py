@@ -80,6 +80,7 @@ def test_shipped_declaration_loads_under_its_grandfathered_boundary() -> None:
         "billing-ordinary-settings-reads",
         "storage-inventory-support-transaction-scope",
         "blog-routable-slugs-sealed",
+        "orgs-solo-saas-mode-accessor",
     }
 
 

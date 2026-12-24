@@ -633,11 +633,12 @@ def check_saas_staff_implies_superuser(
         A list of ``Error`` instances, one naming every non-superuser staff
         account, and a ``Warning`` when the state cannot be inspected.
     """
-    from django.conf import settings
     from django.contrib.auth import get_user_model
     from django.core.exceptions import ImproperlyConfigured
 
-    if settings.QS_ORGS_MODE != "saas":
+    from quickscale_modules_orgs.public_context import is_saas_mode
+
+    if not is_saas_mode():
         return []
 
     try:

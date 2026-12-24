@@ -12,7 +12,6 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from django.conf import settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -21,6 +20,7 @@ from ._constants import (
     PENDING_ORG_INVITATION_TOKEN_SESSION_KEY,
 )
 from .models import Organization, OrganizationInvitation, OrganizationMembership
+from .public_context import is_saas_mode
 
 
 def _pending_invitation_redirect_url(request: Any) -> str | None:
@@ -65,9 +65,7 @@ def post_login_redirect(request: Any) -> str | None:
     if user is None or not getattr(user, "is_authenticated", False):
         return None
 
-    # QS_ORGS_MODE is guaranteed by the boot guard —
-    # direct access, no fallback.
-    saas_mode = settings.QS_ORGS_MODE == "saas"
+    saas_mode = is_saas_mode()
     has_membership = OrganizationMembership.objects.filter(user=user).exists()
     if not saas_mode and not has_membership:
         Organization.objects.create_personal_for(user)
@@ -94,9 +92,7 @@ def post_signup_redirect(request: Any) -> str | None:
     if user is None or not getattr(user, "is_authenticated", False):
         return None
 
-    # QS_ORGS_MODE is guaranteed by the boot guard —
-    # direct access, no fallback.
-    saas_mode = settings.QS_ORGS_MODE == "saas"
+    saas_mode = is_saas_mode()
     if not saas_mode:
         Organization.objects.create_personal_for(user)
         return "/"

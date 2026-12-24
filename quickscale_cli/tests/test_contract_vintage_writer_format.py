@@ -50,6 +50,7 @@ from quickscale_core.contracts._adoption_applicability import (
 
 from test_contract_vintage_enforcement import (
     _set_installed_versions,
+    _stub_sealed_installation_proof as _stub_sealed_installation_proof,
     _write_declared_content_checks,
     _write_lockstep_pins,
 )
@@ -70,7 +71,7 @@ def _write_union_fixture(
     project = tmp_path / "example"
     project.mkdir()
     _write_declared_content_checks(project, package="example", modules=("orgs",))
-    active = _active(_FLOOR)
+    active = _active(_FLOOR, installed_modules=("orgs",))
     missing = next(step for step in active if step.step_class == "informational")
     legacy_token = next(
         step.id
@@ -164,7 +165,7 @@ def _write_blocked_fixture(
     project = tmp_path / "example"
     project.mkdir()
     _write_declared_content_checks(project, package="example", modules=modules)
-    active = _active(_FLOOR)
+    active = _active(_FLOOR, installed_modules=modules)
     blocked = next(
         step
         for step in active
@@ -407,7 +408,7 @@ def test_legacy_alias_credited_state_backfills_scalar_without_rewriting_tokens(
     project = tmp_path / "example"
     project.mkdir()
     _write_declared_content_checks(project, package="example", modules=("orgs",))
-    active = _active(_FLOOR)
+    active = _active(_FLOOR, installed_modules=("orgs",))
     orgs_vintage = _module_vintages(("orgs",))["orgs"]
     assert orgs_vintage.id is not None
     legacy_tokens = [step.id for step in active] + [orgs_vintage.id]

@@ -100,14 +100,14 @@ def _state(
     )
 
 
-def _active(project_contract: str) -> tuple[ProjectContractStep, ...]:
-    # These fixtures install no module whose sealed step they census: a
-    # well-formed sealed-module step for an absent module is inapplicable
-    # to every reader, so the census excludes it exactly as they do.
+def _active(
+    project_contract: str, *, installed_modules: tuple[str, ...] = ()
+) -> tuple[ProjectContractStep, ...]:
+    """Return the active steps applicable to the fixture's installed modules."""
     return tuple(
         step
         for step in active_contract_steps(_DECLARATION.steps, project_contract, _FLOOR)
-        if step_applies_to_installed_modules(step, ())
+        if step_applies_to_installed_modules(step, installed_modules)
     )
 
 
@@ -207,9 +207,8 @@ def test_check_contract_vintage_matches_for_legacy_and_release_keyed_tokens(
 
 def test_pending_order_with_an_earlier_gap_matches_both_token_forms() -> None:
     """A missing earlier step stays ordered in the pending list on both token forms."""
-    active = _active(_FLOOR)
-    # Sealed steps are inapplicable while their module is absent from this
-    # orgs-only fixture, so the gap indexes range over unsealed steps.
+    active = _active(_FLOOR, installed_modules=("orgs",))
+    # Keep the deliberately missing witnesses within the unsealed steps.
     candidates = [step for step in active if not _is_well_formed_sealed_step(step)]
     missing = {candidates[index].id for index in (1, 40, 100, len(candidates) - 1)}
     recorded = [step for step in active if step.id not in missing]
@@ -503,7 +502,7 @@ def test_enforce_contract_vintage_output_matches_both_token_forms(
     keyed_output = capsys.readouterr().err
     assert legacy_output == keyed_output
 
-    active = _active(_FLOOR)
+    active = _active(_FLOOR, installed_modules=("orgs",))
     full_legacy, full_keys = _token_pair(active, (("orgs", vintages["orgs"]),))
     enforce_contract_vintage(
         _state(_FLOOR, adopted_steps=full_legacy),

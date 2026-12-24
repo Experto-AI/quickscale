@@ -9,6 +9,10 @@ tenant-scoped row at all.
 The priming mixin wraps ``dispatch()`` in :func:`~.current_org.org_scope`
 which opens a ``transaction.atomic()`` block and primes both the Python
 ContextVar and the PostgreSQL GUC for the duration of the view.
+
+This module also publishes :func:`is_saas_mode`, the one accessor for the
+configured solo/saas mode, so a consuming module never reads
+``QS_ORGS_MODE`` itself.
 """
 
 from __future__ import annotations
@@ -17,6 +21,17 @@ import contextlib
 import uuid
 from collections.abc import Iterator
 from typing import Any
+
+from django.conf import settings
+
+
+def is_saas_mode() -> bool:
+    """Return whether the orgs runtime is in SaaS mode.
+
+    ``QS_ORGS_MODE`` is guaranteed by the boot guard in
+    ``QuickscaleOrgsConfig.ready()`` — direct access, no fallback.
+    """
+    return settings.QS_ORGS_MODE == "saas"
 
 
 class PublicReadPresentationMixin:

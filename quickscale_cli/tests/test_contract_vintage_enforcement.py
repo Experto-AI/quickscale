@@ -176,6 +176,10 @@ def test_active_steps_exact_version_key_wins_over_same_spelled_id() -> None:
 
 @pytest.fixture(autouse=True)
 def _stub_sealed_installation_proof(monkeypatch: pytest.MonkeyPatch) -> None:
+    _prove_fixture_seals(monkeypatch)
+
+
+def _prove_fixture_seals(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep vintage-mechanics fixtures independent of seal receipts.
 
     Their fixture states carry no real seal receipts, so the installation
@@ -226,6 +230,7 @@ _RECORDED_STEP_IDS = tuple(
     step_id
     for step_id in declared_adoption_step_ids(("orgs",))
     if step_id not in _SEALED_STEP_IDS
+    or step_applies_to_installed_modules(_STEP_BY_ID[step_id], ("orgs",))
 )
 
 
@@ -249,6 +254,11 @@ _ACTIVE_STEP_KEYS = tuple(
     _version_key(step_id)
     for step_id in _ACTIVE_STEP_IDS
     if step_id not in _SEALED_STEP_IDS
+)
+_ACTIVE_ORGS_STEP_KEYS = tuple(
+    project_step_version_key(step)
+    for step in active_contract_steps(_DECLARATION.steps, "0.90.0", "0.90.0")
+    if step_applies_to_installed_modules(step, ("orgs",))
 )
 _RECORDED_STEP_KEYS = tuple(_version_key(step_id) for step_id in _RECORDED_STEP_IDS)
 _ORGS_VINTAGE_KEY = _version_key("sa221-orgs-check-id")
@@ -1208,7 +1218,7 @@ def test_update_records_adoption_after_module_mutations(
     assert reloaded is not None
     assert reloaded.project.project_contract == "0.91.0"
     assert reloaded.project.adopted_contract_steps == [
-        *_ACTIVE_STEP_KEYS,
+        *_ACTIVE_ORGS_STEP_KEYS,
         _ORGS_VINTAGE_KEY,
     ]
     status_after = subprocess.run(
@@ -1440,7 +1450,7 @@ def test_update_confirm_contract_adoption_records_and_proceeds(
     assert reloaded is not None
     assert reloaded.project.project_contract == "0.91.0"
     assert reloaded.project.adopted_contract_steps == [
-        *_ACTIVE_STEP_KEYS,
+        *_ACTIVE_ORGS_STEP_KEYS,
         _ORGS_VINTAGE_KEY,
     ]
 
@@ -1495,7 +1505,7 @@ def test_record_contract_adoption_never_moves_the_vintage_backwards(
     assert recorded == "0.91.0"
     assert state.project.project_contract == "0.91.0"
     assert state.project.adopted_contract_steps == [
-        *_ACTIVE_STEP_KEYS,
+        *_ACTIVE_ORGS_STEP_KEYS,
         _ORGS_VINTAGE_KEY,
     ]
 
@@ -1536,7 +1546,7 @@ def test_record_contract_adoption_preserves_unknown_newer_ids(
     assert state.project.project_contract == "0.91.0"
     assert set(state.project.adopted_contract_steps or ()) >= {
         "fixture-new-verified-step",
-        *_ACTIVE_STEP_KEYS,
+        *_ACTIVE_ORGS_STEP_KEYS,
         _ORGS_VINTAGE_KEY,
     }
 
@@ -2493,7 +2503,7 @@ def test_apply_confirm_contract_adoption_regenerates_then_records_without_config
     assert reloaded is not None
     assert reloaded.project.project_contract == "0.91.0"
     assert reloaded.project.adopted_contract_steps == [
-        *_ACTIVE_STEP_KEYS,
+        *_ACTIVE_ORGS_STEP_KEYS,
         _ORGS_VINTAGE_KEY,
     ]
 

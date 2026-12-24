@@ -463,7 +463,7 @@ and uses the first one that answers, so `orgs` never subclasses or imports the a
 def post_login_redirect(request) -> str | None:
     if not request.user.is_authenticated:
         return None
-    saas = settings.QS_ORGS_MODE == "saas"
+    saas = is_saas_mode()
     has_membership = OrganizationMembership.objects.filter(user=request.user).exists()
     if not saas and not has_membership:
         Organization.objects.create_personal_for(request.user)
