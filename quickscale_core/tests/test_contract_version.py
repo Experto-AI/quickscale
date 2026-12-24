@@ -22,6 +22,7 @@ from quickscale_core.contracts.adoption_verification import (
     pending_contract_steps,
     qualifying_legacy_aliases,
     recorded_token_credits,
+    step_applies_to_installed_modules,
 )
 from quickscale_core.manifest import (
     ContractVintage,
@@ -800,11 +801,15 @@ def test_shipped_pending_at_next_release_is_exactly_its_steps() -> None:
     # A 0.91.0 step superseded by a later 0.91.0 declaration is retired
     # from the active window, exactly as today's readers retire it.
     # Order is asserted, not only membership: pending project steps
-    # keep the declaration's loaded order.
+    # keep the declaration's loaded order. A well-formed sealed-module
+    # step whose module this project does not install is inapplicable,
+    # so the no-modules pending call below excludes it.
     expected_next = [
         step.id
         for step in declaration.steps
-        if step.minimum == "0.91.0" and step.id not in retired_ids
+        if step.minimum == "0.91.0"
+        and step.id not in retired_ids
+        and step_applies_to_installed_modules(step, ())
     ]
 
     pending = pending_contract_steps(

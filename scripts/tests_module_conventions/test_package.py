@@ -2042,3 +2042,176 @@ def test_command_trigger_helper_and_private_support_controls() -> None:
         },
     )
     assert _violations(checker.rule_17_management_commands, private_support) == []
+
+
+def test_command_atomic_ownership_controls() -> None:
+    """Rule 17: a public command file opens no transaction, helpers included."""
+    module = _golden_module()
+    finding = (
+        "rule 17: demo: quickscale_demo_run opens transaction.atomic() "
+        "in the command module; move it to a service or command-support module"
+    )
+
+    def _command(source: str) -> Module:
+        return _with_files(module, **{"management/commands/quickscale_demo_run.py": source})
+
+    helper = _command(
+        "from contextlib import contextmanager\n"
+        "\n"
+        "from django.core.management.base import BaseCommand\n"
+        "\n"
+        "\n"
+        "@contextmanager\n"
+        "def _scope():\n"
+        "    from django.db import transaction\n"
+        "\n"
+        "    with transaction.atomic():\n"
+        "        yield\n"
+        "\n"
+        "\n"
+        "class Command(BaseCommand):\n"
+        "    def handle(self, *args, **options):\n"
+        "        with _scope():\n"
+        "            pass\n"
+    )
+    assert _violations(checker.rule_17_management_commands, helper) == [finding]
+    direct = _command(
+        "from django.core.management.base import BaseCommand\n"
+        "from django.db import atomic\n"
+        "\n"
+        "\n"
+        "class Command(BaseCommand):\n"
+        "    def handle(self, *args, **options):\n"
+        "        with atomic():\n"
+        "            pass\n"
+    )
+    assert _violations(checker.rule_17_management_commands, direct) == [finding]
+    aliased = _command(
+        "from django.core.management.base import BaseCommand\n"
+        "from django.db import transaction as tx\n"
+        "\n"
+        "\n"
+        "class Command(BaseCommand):\n"
+        "    def handle(self, *args, **options):\n"
+        "        with tx.atomic():\n"
+        "            pass\n"
+    )
+    assert _violations(checker.rule_17_management_commands, aliased) == [finding]
+    unresolved = _command(
+        "from django.core.management.base import BaseCommand\n"
+        "\n"
+        "\n"
+        "class Command(BaseCommand):\n"
+        "    def handle(self, *args, **options):\n"
+        "        with transaction.atomic():\n"
+        "            pass\n"
+    )
+    assert _violations(checker.rule_17_management_commands, unresolved) == [finding]
+    dry_run = _command(
+        "from django.core.management.base import BaseCommand\n"
+        "from django.db import transaction\n"
+        "\n"
+        "\n"
+        "class Command(BaseCommand):\n"
+        "    def add_arguments(self, parser):\n"
+        "        parser.add_argument('--dry-run', action='store_true')\n"
+        "\n"
+        "    def handle(self, *args, **options):\n"
+        "        with transaction.atomic():\n"
+        "            pass\n"
+    )
+    assert _violations(checker.rule_17_management_commands, dry_run) == [finding]
+    bare_decorator = _command(
+        "from django.core.management.base import BaseCommand\n"
+        "from django.db import transaction\n"
+        "\n"
+        "\n"
+        "class Command(BaseCommand):\n"
+        "    @transaction.atomic\n"
+        "    def handle(self, *args, **options):\n"
+        "        pass\n"
+    )
+    assert _violations(checker.rule_17_management_commands, bare_decorator) == [finding]
+    atomic_class = _command(
+        "from django.core.management.base import BaseCommand\n"
+        "from django.db.transaction import Atomic\n"
+        "\n"
+        "\n"
+        "class Command(BaseCommand):\n"
+        "    def handle(self, *args, **options):\n"
+        "        with Atomic():\n"
+        "            pass\n"
+    )
+    assert _violations(checker.rule_17_management_commands, atomic_class) == [finding]
+    attribute_alias = _command(
+        "from django.core.management.base import BaseCommand\n"
+        "from django.db import transaction\n"
+        "\n"
+        "\n"
+        "class Command(BaseCommand):\n"
+        "    def handle(self, *args, **options):\n"
+        "        span = transaction.atomic\n"
+        "        with span():\n"
+        "            pass\n"
+    )
+    assert _violations(checker.rule_17_management_commands, attribute_alias) == [finding]
+    named_alias = _command(
+        "from django.core.management.base import BaseCommand\n"
+        "from django.db import transaction\n"
+        "\n"
+        "\n"
+        "class Command(BaseCommand):\n"
+        "    def handle(self, *args, **options):\n"
+        "        atomic = transaction.atomic\n"
+        "        with atomic():\n"
+        "            pass\n"
+    )
+    assert _violations(checker.rule_17_management_commands, named_alias) == [finding]
+    with_target = _command(
+        "from django.core.management.base import BaseCommand\n"
+        "from django.db import transaction\n"
+        "\n"
+        "\n"
+        "class Command(BaseCommand):\n"
+        "    def handle(self, *args, **options):\n"
+        "        with transaction.atomic() as atomic:\n"
+        "            pass\n"
+    )
+    assert _violations(checker.rule_17_management_commands, with_target) == [finding]
+    delegated = _command(
+        "from django.core.management.base import BaseCommand\n"
+        "\n"
+        "from quickscale_modules_demo.management.commands._scope import read_scope\n"
+        "\n"
+        "\n"
+        "class Command(BaseCommand):\n"
+        "    def handle(self, *args, **options):\n"
+        "        with read_scope():\n"
+        "            pass\n"
+    )
+    assert _violations(checker.rule_17_management_commands, delegated) == []
+    other_module = _command(
+        "from django.core.management.base import BaseCommand\n"
+        "\n"
+        "from demo.helpers import atomic\n"
+        "\n"
+        "\n"
+        "class Command(BaseCommand):\n"
+        "    def handle(self, *args, **options):\n"
+        "        atomic()\n"
+    )
+    assert _violations(checker.rule_17_management_commands, other_module) == []
+    private_support = _with_files(
+        module,
+        **{
+            "management/commands/_scope.py": (
+                "from django.db import transaction\n"
+                "\n"
+                "\n"
+                "def read_scope():\n"
+                "    with transaction.atomic():\n"
+                "        pass\n"
+            )
+        },
+    )
+    assert _violations(checker.rule_17_management_commands, private_support) == []

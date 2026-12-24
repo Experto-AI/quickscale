@@ -106,6 +106,29 @@ COMMAND_BASE_NAME = "BaseCommand"
 #: module is refused, the statically checkable reading of the clause.
 COMMAND_ERROR_NAME = "CommandError"
 
+#: Rule 17: a transaction opened in a public command module.  Database work
+#: runs in ``transaction.atomic()`` in a service or command-support module,
+#: never in the command module itself — read-only scopes included — so the
+#: whole public file is scanned and any use of Django's ``atomic``/``Atomic``
+#: (by import origin, aliases included) is refused wherever it hides,
+#: helper functions, bare decorator references and attribute aliases
+#: included.  A delegated scope imported from a sibling support module
+#: opens its transaction outside the scanned file and stays accepted.  An
+#: ``atomic`` use whose origin cannot be resolved is refused too, the
+#: fail-closed direction ``_raise_findings`` takes; a same-named use
+#: resolved to another module is a different object and stays accepted.
+#: A computed receiver the resolver cannot name (``getattr``-, subscript-
+#: or call-result-shaped) escapes the scan, the recorded boundary.
+ATOMIC_NAMES = frozenset({"atomic", "Atomic"})
+DJANGO_ATOMIC_ORIGINS = frozenset(
+    {
+        ("django.db.transaction", "atomic"),
+        ("django.db.transaction", "Atomic"),
+        ("django.db", "atomic"),
+        ("django.db", "Atomic"),
+    }
+)
+
 #: Rule 17: the one organization-selector spelling.  A command that selects a
 #: single organization declares ``--organization-id`` and validates the value
 #: as a UUID; any other ``--org``/``--organization`` spelling of that selector
@@ -250,6 +273,71 @@ def _raise_findings(
             f"{name or 'an unresolved exception'}; commands report failures "
             f"through {DJANGO_COMMAND_MODULE}.{COMMAND_ERROR_NAME}"
         )
+    return violations
+
+
+def _atomic_findings(
+    module_name: str,
+    command: str,
+    tree: ast.Module,
+    bindings: Mapping[str, tuple[str, str | None, bool]],
+) -> list[str]:
+    """
+    Return rule 17's transaction-ownership findings for one command module.
+
+    The whole public file is scanned, helpers included: any use of
+    Django's ``atomic``/``Atomic`` by resolved import origin — a call, a
+    bare decorator reference or an attribute alias — or a use whose
+    origin cannot be resolved is refused.  A use resolved to another
+    module's same-named object stays accepted, and a delegated scope
+    carries no ``atomic`` use in this file at all.
+    """
+    violations: list[str] = []
+    call_funcs = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
+
+    def _opens(node: ast.expr) -> bool:
+        module_path, name = _base_origin(node, bindings)
+        if name not in ATOMIC_NAMES:
+            return False
+        return (module_path, name) in DJANGO_ATOMIC_ORIGINS or module_path is None
+
+    # A local alias bound to the atomic object is reported once, at the
+    # assignment; later uses of that alias are not separate findings.
+    aliases = {
+        target.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign) and _opens(node.value)
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+    aliases.update(
+        node.target.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.AnnAssign)
+        and node.value is not None
+        and _opens(node.value)
+        and isinstance(node.target, ast.Name)
+    )
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            candidate: ast.expr | None = node.func
+            if isinstance(candidate, ast.Name) and candidate.id in aliases:
+                continue
+        elif (
+            isinstance(node, (ast.Attribute, ast.Name))
+            and isinstance(node.ctx, ast.Load)
+            and id(node) not in call_funcs
+            and not (isinstance(node, ast.Name) and node.id in aliases)
+        ):
+            candidate = node
+        else:
+            continue
+        if _opens(candidate):
+            violations.append(
+                f"rule 17: {module_name}: {command} opens transaction.atomic() "
+                "in the command module; move it to a service or command-support module"
+            )
     return violations
 
 
@@ -573,6 +661,7 @@ def _command_findings(module_name: str, command: str, tree: ast.Module) -> list[
         )
     violations.extend(_call_findings(module_name, command, tree))
     violations.extend(_raise_findings(module_name, command, tree, bindings))
+    violations.extend(_atomic_findings(module_name, command, tree, bindings))
     if "--dry-run" in flags:
         return violations
     registry = _registry_bindings(tree)

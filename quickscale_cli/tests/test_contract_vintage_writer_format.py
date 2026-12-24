@@ -29,6 +29,9 @@ from quickscale_cli.commands.contract_vintage import (
     record_automatic_contract_adoption,
     record_contract_adoption,
 )
+from quickscale_core.contracts.adoption_verification import (
+    step_applies_to_installed_modules,
+)
 from quickscale_core.manifest import (
     ProjectContractStep,
     load_project_contract_vintage,
@@ -464,9 +467,12 @@ def test_fresh_snapshot_stamps_contract_version_and_version_keys(
     declared = load_project_contract_vintage().steps
     assert snapshot.project.project_contract == _CURRENT_VERSION
     assert snapshot.project.contract_version == _CURRENT_VERSION
+    # The fresh writer withholds well-formed sealed-module steps, whose
+    # modules this snapshot does not install.
     assert set(snapshot.project.adopted_contract_steps or ()) == {
         project_step_version_key(step)
         for step in active_contract_steps(declared, _FLOOR, _FLOOR)
+        if step_applies_to_installed_modules(step, ())
     }
 
 

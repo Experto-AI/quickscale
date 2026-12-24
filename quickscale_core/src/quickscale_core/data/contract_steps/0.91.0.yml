@@ -1109,3 +1109,16 @@ steps:
     title: "Format the generated performance budget test"
     adoption_steps:
       - "Fresh projects receive Ruff-formatted `tests/test_performance_budgets.py`. Existing projects may format their own copy with Ruff; the middleware condition and query budgets are unchanged. Test-only: no runtime behavior, managed file, database or project adoption action changes."
+
+  - id: storage-inventory-support-transaction-scope
+    order: 264
+    class: manual
+    structured_evidence: true
+    content_check:
+      requires_modules: [storage]
+      targets:
+        - path: "modules/storage/src/quickscale_modules_storage/management/commands/_media_inventory.py"
+    minimum: "0.91.0"
+    title: "Adopt the Storage inventory support transaction scope"
+    adoption_steps:
+      - "Update the embedded storage module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the media inventory command delegates its provider read scope to the sibling support module beside it, which opens the transaction only when a read-scope provider is present, so the public command opens no transaction itself; with no provider the database rows are read directly, exactly one provider must declare the scope, and a provider that is switched off or exposes no usable hook still fails the command before any report is written, with the inventory output unchanged. The check proves the installed storage tree equals the sealed 0.91.0 delivery, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."

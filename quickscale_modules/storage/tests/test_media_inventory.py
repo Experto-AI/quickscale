@@ -20,7 +20,7 @@ from quickscale_modules_storage._helpers import (
     list_local_media_inventory,
 )
 from quickscale_modules_storage.management.commands import (
-    quickscale_storage_media_inventory as command_module,
+    _media_inventory as media_inventory_module,
 )
 from tests.media_app.models import InventoryMedia
 
@@ -263,7 +263,7 @@ class TestOperatorReadScope:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         monkeypatch.setattr(
-            command_module,
+            media_inventory_module,
             "collect_capabilities",
             lambda capability: (),
         )
@@ -287,14 +287,16 @@ class TestOperatorReadScope:
             requested.append(capability)
             return (provider,)
 
-        monkeypatch.setattr(command_module, "collect_capabilities", fake_collect)
+        monkeypatch.setattr(
+            media_inventory_module, "collect_capabilities", fake_collect
+        )
 
-        with command_module._operator_read_scope():
+        with media_inventory_module._operator_read_scope():
             pass
 
-        assert requested == [command_module._OPERATOR_READ_SCOPE_CAPABILITY]
+        assert requested == [media_inventory_module._OPERATOR_READ_SCOPE_CAPABILITY]
         assert provider.calls == [
-            (command_module._COMMAND_NAME, command_module._SCOPE_REASON)
+            (media_inventory_module._COMMAND_NAME, media_inventory_module._SCOPE_REASON)
         ]
 
     def test_fails_closed_when_the_provider_is_switched_off(
@@ -302,7 +304,7 @@ class TestOperatorReadScope:
     ) -> None:
         provider = _FakeReadScopeProvider(off=True)
         monkeypatch.setattr(
-            command_module,
+            media_inventory_module,
             "collect_capabilities",
             lambda capability: (provider,),
         )
@@ -318,24 +320,24 @@ class TestOperatorReadScope:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr(
-            command_module,
+            media_inventory_module,
             "collect_capabilities",
             lambda capability: (_FakeReadScopeProvider(), _FakeReadScopeProvider()),
         )
 
         with pytest.raises(CommandError, match="Exactly one"):
-            with command_module._operator_read_scope():
+            with media_inventory_module._operator_read_scope():
                 pass
 
     def test_fails_closed_when_a_provider_exposes_no_scope_hook(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr(
-            command_module,
+            media_inventory_module,
             "collect_capabilities",
             lambda capability: (object(),),
         )
 
         with pytest.raises(CommandError, match="command_operator_read_scope"):
-            with command_module._operator_read_scope():
+            with media_inventory_module._operator_read_scope():
                 pass

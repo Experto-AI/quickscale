@@ -20,6 +20,9 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
+from quickscale_core.contracts.adoption_verification import (
+    step_applies_to_installed_modules,
+)
 from quickscale_core.manifest import (
     PROJECT_CONTRACT_DECLARATION_PATH,
     ProjectContractStep,
@@ -333,9 +336,12 @@ def test_fresh_snapshot_stamps_active_ids_only_through_production_path(
     )
     declared = load_declared_project_steps()
     adopted = set(snapshot.project.adopted_contract_steps or ())
+    # The fresh writer withholds well-formed sealed-module steps, whose
+    # modules this snapshot does not install.
     assert adopted == {
         project_step_version_key(step)
         for step in active_contract_steps(declared, _FLOOR, _FLOOR)
+        if step_applies_to_installed_modules(step, ())
     }
     assert snapshot.project.contract_version == "0.91.0"
     assert snapshot.project.project_contract == "0.91.0"
