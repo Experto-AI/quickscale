@@ -14,6 +14,8 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
+from test_contract_vintage_enforcement import _prove_fixture_seals
+
 import quickscale_cli.commands._apply_evidence as _apply_evidence
 from quickscale_cli.commands._apply_intent import (
     enforce_pending_recovery_before_regeneration,
@@ -752,6 +754,7 @@ class TestScheduledEmbedClassification:
         with state and ledger byte-identical, before capture or repair
         can stamp the old embed under the new selection.
         """
+        _prove_fixture_seals(monkeypatch)
         project, orgs_sha = _read_through_cli_project(
             tmp_path, orgs_token="op-token-discard", ledger_token="op-token-discard"
         )
@@ -982,6 +985,7 @@ class TestScheduledEmbedClassification:
         """Real binder/writer: interruption before the marker, plain retry stamps."""
         import quickscale_cli.commands._state_snapshot as _state_snapshot_module
 
+        _prove_fixture_seals(monkeypatch)
         project, orgs_source, orgs_sha = _first_apply_project(tmp_path)
         calls: list[str] = []
         monkeypatch.chdir(tmp_path)
@@ -1025,6 +1029,7 @@ class TestScheduledEmbedClassification:
         """Real binder/writer: interruption after the marker, plain retry stamps."""
         import quickscale_cli.commands._state as _state_module
 
+        _prove_fixture_seals(monkeypatch)
         project, orgs_source, orgs_sha = _first_apply_project(tmp_path)
         calls: list[str] = []
         monkeypatch.chdir(tmp_path)

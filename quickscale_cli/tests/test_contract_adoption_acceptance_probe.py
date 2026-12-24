@@ -103,6 +103,7 @@ from quickscale_core.utils import git_tags as _git_tags
 from quickscale_core.utils.git_subtree import run_git_subtree_add
 
 from test_contract_vintage_enforcement import (
+    _prove_fixture_seals,
     _write_declared_content_checks,
     _write_effective_pin_state,
 )
@@ -973,6 +974,7 @@ def _record_with_both_writers(project: Path) -> tuple[Any, Any, tuple[str, ...]]
 
 def test_apply_predicates_agree_with_full_and_partial_records_around_a_patch(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Apply predicates and both recorders agree before/after a resolved patch.
 
@@ -986,6 +988,7 @@ def test_apply_predicates_agree_with_full_and_partial_records_around_a_patch(
     credited except one informational): predicate, writers, marker and
     scalar all land on the same completion.
     """
+    _prove_fixture_seals(monkeypatch)
     project = tmp_path / "partial"
     project.mkdir()
     missing, blocked, state = _partial_absent_floor_setup(project)

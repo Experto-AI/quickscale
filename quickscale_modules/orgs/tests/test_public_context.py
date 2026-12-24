@@ -20,7 +20,10 @@ from quickscale_modules_orgs.current_org import (
     set_current_org_id,
 )
 from quickscale_modules_orgs.models import Organization
-from quickscale_modules_orgs.public_context import PublicSystemOrgReadMixin
+from quickscale_modules_orgs.public_context import (
+    PublicSystemOrgReadMixin,
+    is_saas_mode,
+)
 
 
 # =========================================================================
@@ -281,6 +284,27 @@ class TestPublicSystemOrgReadMixinInterface:
                 assert yielded_id is None
                 # ContextVar should be None (fail-closed) inside the block.
                 assert get_current_org_id() is None
+
+
+# =========================================================================
+# is_saas_mode accessor
+# =========================================================================
+
+
+class TestIsSaasMode:
+    """Tests for the published solo/saas mode accessor."""
+
+    @pytest.mark.parametrize(
+        "mode,expected",
+        [("solo", False), ("saas", True), ("hybrid", False)],
+    )
+    def test_is_saas_mode_reads_the_configured_mode(
+        self, settings, mode: str, expected: bool
+    ) -> None:
+        """Both modes read correctly through the public name; any other
+        value is not SaaS mode, matching the former private copies."""
+        settings.QS_ORGS_MODE = mode
+        assert is_saas_mode() is expected
 
 
 # =========================================================================

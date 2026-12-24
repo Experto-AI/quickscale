@@ -84,7 +84,7 @@ def test_recorder_treats_release_keyed_state_as_already_recorded(
     project = tmp_path / "example"
     project.mkdir()
     _write_declared_content_checks(project, package="example", modules=("orgs",))
-    active = _active(_FLOOR)
+    active = _active(_FLOOR, installed_modules=("orgs",))
     vintages = _module_vintages(("orgs",))
     tokens = [project_step_version_key(step) for step in active] + [
         module_vintage_version_key("orgs", vintages["orgs"])
@@ -158,7 +158,7 @@ def test_recorder_retries_completed_keyed_state_with_lagging_floor_scalar(
     project = tmp_path / "example"
     project.mkdir()
     _write_declared_content_checks(project, package="example", modules=("orgs",))
-    active = _active(_FLOOR)
+    active = _active(_FLOOR, installed_modules=("orgs",))
     vintages = _module_vintages(("orgs",))
     orgs_vintage_id = cast(str, vintages["orgs"].id)
     tokens = [project_step_version_key(step) for step in active] + [
@@ -201,7 +201,7 @@ def test_recorder_retries_absent_floor_completed_keyed_state(
     project = tmp_path / "example"
     project.mkdir()
     _write_declared_content_checks(project, package="example", modules=("orgs",))
-    active = _active(_FLOOR)
+    active = _active(_FLOOR, installed_modules=("orgs",))
     vintages = _module_vintages(("orgs",))
     tokens = [project_step_version_key(step) for step in active] + [
         module_vintage_version_key("orgs", vintages["orgs"])
@@ -241,7 +241,7 @@ def test_recorder_retries_absent_floor_completed_keyed_state(
 
 def _partial_absent_floor_setup(project: Path):
     _write_declared_content_checks(project, package="example", modules=("orgs",))
-    active = _active(_FLOOR)
+    active = _active(_FLOOR, installed_modules=("orgs",))
     missing = next(step for step in active if step.step_class == "informational")
     blocked = next(
         step
@@ -1189,7 +1189,7 @@ def test_recorder_writes_version_key_for_a_new_module_vintage(
     project = tmp_path / "example"
     project.mkdir()
     _write_declared_content_checks(project, package="example", modules=("orgs",))
-    active = _active(_FLOOR)
+    active = _active(_FLOOR, installed_modules=("orgs",))
     project_keys = [project_step_version_key(step) for step in active]
     orgs_vintage_key = module_vintage_version_key(
         "orgs", _module_vintages(("orgs",))["orgs"]

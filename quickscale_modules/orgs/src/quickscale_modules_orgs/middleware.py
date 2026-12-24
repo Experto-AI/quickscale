@@ -34,7 +34,6 @@ import uuid
 from collections.abc import Callable
 from typing import cast
 
-from django.conf import settings
 from django.db import DatabaseError, InterfaceError
 from django.http import (
     HttpRequest,
@@ -60,6 +59,7 @@ from .models import (
     OrganizationPurgeHistory,
 )
 from .permissions import is_platform_operator
+from .public_context import is_saas_mode
 
 logger = logging.getLogger(__name__)
 
@@ -472,6 +472,4 @@ class TenantMiddleware:
 
     @staticmethod
     def _is_saas_mode() -> bool:
-        # QS_ORGS_MODE is guaranteed by the boot guard in
-        # QuickscaleOrgsConfig.ready() — direct access, no fallback.
-        return settings.QS_ORGS_MODE == "saas"
+        return is_saas_mode()

@@ -19,6 +19,7 @@ from click.testing import CliRunner
 from test_contract_vintage_enforcement import (
     _run_no_delta_apply,
     _state,
+    _stub_sealed_installation_proof as _stub_sealed_installation_proof,
     _write_declared_content_checks,
 )
 import quickscale_cli.commands._context as _context

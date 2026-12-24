@@ -8,19 +8,13 @@ from __future__ import annotations
 
 from typing import Any, cast
 
-from django.conf import settings
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404
 
 from quickscale_modules_orgs.models import Organization, OrganizationMembership
 from quickscale_modules_orgs.permissions import is_platform_operator
+from quickscale_modules_orgs.public_context import is_saas_mode as _is_saas_mode
 from quickscale_modules_orgs.services import acting_membership, is_owner_like
-
-
-def _is_saas_mode() -> bool:
-    # QS_ORGS_MODE is guaranteed by the boot guard in
-    # QuickscaleOrgsConfig.ready() — direct access, no fallback.
-    return settings.QS_ORGS_MODE == "saas"
 
 
 class SaasModeRequiredMixin:
