@@ -35,6 +35,9 @@ from quickscale_cli.commands.contract_vintage import (
     recorded_step_content_failures,
     recorded_step_package_proof_failures,
 )
+from quickscale_core.contracts.adoption_verification import (
+    step_applies_to_installed_modules,
+)
 from quickscale_core.manifest import (
     ContentCheckTarget,
     ContractContentCheck,
@@ -98,7 +101,14 @@ def _state(
 
 
 def _active(project_contract: str) -> tuple[ProjectContractStep, ...]:
-    return active_contract_steps(_DECLARATION.steps, project_contract, _FLOOR)
+    # These fixtures install no module whose sealed step they census: a
+    # well-formed sealed-module step for an absent module is inapplicable
+    # to every reader, so the census excludes it exactly as they do.
+    return tuple(
+        step
+        for step in active_contract_steps(_DECLARATION.steps, project_contract, _FLOOR)
+        if step_applies_to_installed_modules(step, ())
+    )
 
 
 def _baseline_steps(
@@ -142,15 +152,16 @@ def test_check_contract_vintage_matches_for_legacy_and_release_keyed_tokens(
     baseline: str,
 ) -> None:
     """Both token forms leave the same ordered behind lists and counts."""
-    active = _active(baseline)
     recorded = _baseline_steps(baseline)
     recorded_ids = {step.id for step in recorded}
     installed = ("orgs", "billing")
     # A sealed step whose module is not installed is inapplicable, so it
-    # is not behind; the installed billing sealed step stays behind.
+    # is not behind; the installed billing sealed step stays behind. The
+    # census starts from every active step, not the _active() subset.
+    active_all = active_contract_steps(_DECLARATION.steps, baseline, _FLOOR)
     expected_behind = [
         step
-        for step in active
+        for step in active_all
         if step.id not in recorded_ids
         and not (
             _is_well_formed_sealed_step(step)
@@ -184,7 +195,11 @@ def test_check_contract_vintage_matches_for_legacy_and_release_keyed_tokens(
     assert [(entry["id"], entry["class"], entry["minimum"]) for entry in behind] == [
         (step.id, step.step_class, step.minimum) for step in expected_behind
     ]
-    assert legacy["project_step_count"] == len(active)
+    # The declared count includes the inapplicable sealed step; the
+    # behind census above does not.
+    assert legacy["project_step_count"] == len(
+        active_contract_steps(_DECLARATION.steps, baseline, _FLOOR)
+    )
     assert legacy["project_steps_behind_count"] == len(expected_behind)
     assert legacy["modules_behind"] == []
     assert legacy["below_direct_upgrade_floor"] is (baseline == "0.89.0")

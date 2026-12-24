@@ -68,6 +68,9 @@ from quickscale_core.contracts.adoption_checks import (
     CHECK_PASSED,
     check_contract_content,
 )
+from quickscale_core.contracts.adoption_verification import (
+    step_applies_to_installed_modules,
+)
 from quickscale_core.manifest import (
     MECHANICAL_CONTRACT_STEP_CLASSES,
     ContentCheckTarget,
@@ -119,6 +122,7 @@ _ACTIVE_STEP_IDS = tuple(
     for step in active_contract_steps(
         load_project_contract_vintage().steps, "0.90.0", "0.90.0"
     )
+    if step_applies_to_installed_modules(step, ())
 )
 
 
@@ -2375,7 +2379,11 @@ def test_status_reports_adopted_steps_as_satisfied(
 
     assert result.exit_code == 0
     diagnostics = json.loads(result.output)["drift"]["contract_vintage"]
-    assert diagnostics["project_step_count"] == len(_DECLARED_STEP_IDS)
+    # The declared count includes every active step; the census above
+    # excludes only the inapplicable sealed step from the behind list.
+    assert diagnostics["project_step_count"] == len(
+        active_contract_steps(load_project_contract_vintage().steps, "0.89.0", "0.90.0")
+    )
     assert diagnostics["project_steps_behind_count"] == 0
 
 
@@ -4596,6 +4604,8 @@ def test_update_records_mechanical_adoption_without_a_confirmation_flag(
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
     all_steps = load_project_contract_vintage().steps
+    # The seeded adopted set above (every declared id outside the managed
+    # classes) is retained by the adopted-before union, sealed ids included.
     expected = {step.id for step in all_steps if step.id not in managed_ids} | {
         project_step_version_key(step)
         for step in all_steps
@@ -4835,10 +4845,17 @@ def test_every_declared_manual_check_passes_on_a_generated_project(
     assert success, message
 
     declaration = load_project_contract_vintage()
-    steps = active_contract_steps(
-        declaration.steps,
-        declaration.direct_upgrade_floor,
-        declaration.direct_upgrade_floor,
+    # Sealed-module steps carry no content check to pass here; they are
+    # proved by seal comparison (covered by the acceptance probe), and
+    # no 0.91.0 seal exists before publication.
+    steps = tuple(
+        step
+        for step in active_contract_steps(
+            declaration.steps,
+            declaration.direct_upgrade_floor,
+            declaration.direct_upgrade_floor,
+        )
+        if step_applies_to_installed_modules(step, ())
     )
     # Populate the actual shipped targets before checking all applicable
     # obligations. Checking only the first target for each path can hide a
