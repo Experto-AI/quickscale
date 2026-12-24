@@ -30,7 +30,9 @@
     {% if post.featured_image %}
         {% qs_card %}
             {% qs_card_content %}
-                <img class="w-full rounded-md object-cover" src="{{ post.get_featured_image_url }}" alt="{{ post.featured_image_alt }}">
+                <div class="blog-prose-featured">
+                    <img class="w-full rounded-md object-cover" src="{{ post.get_featured_image_url }}" alt="{{ post.featured_image_alt }}">
+                </div>
             {% endqs_card_content %}
         {% endqs_card %}
     {% endif %}

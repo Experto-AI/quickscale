@@ -1248,3 +1248,19 @@ steps:
     title: "Adopt the published orgs solo/saas mode accessor"
     adoption_steps:
       - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: code that needs the configured solo/saas mode reads it through the published `is_saas_mode` accessor in `quickscale_modules_orgs.public_context` instead of reading `QS_ORGS_MODE` itself, and orgs' own admin scope, view context, tenant middleware, post-authentication redirects and SaaS staff check read it there too, so both modes keep their existing behavior with one shared read. The sealed-installation proof verifies the shipped orgs tree, so a stale embedded copy leaves the step outstanding and a core pin alone does not record it. No project-side file edit is needed and no data migration runs."
+
+  - id: blog-solo-public-content
+    order: 272
+    class: manual
+    structured_evidence: true
+    content_check:
+      requires_modules: [blog]
+      targets:
+        - path: "modules/blog/src/quickscale_modules_blog/views.py"
+        - path: "modules/blog/src/quickscale_modules_blog/admin.py"
+        - path: "modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/post_detail.html"
+        - path: "modules/blog/src/quickscale_modules_blog/static/quickscale_blog/css/prose.css"
+    minimum: "0.91.0"
+    title: "Adopt Solo Blog visibility, creation defaults and post spacing"
+    adoption_steps:
+      - "Update the embedded orgs and Blog modules with `quickscale update` from a clean tree (or embed them with `quickscale apply` when absent), then redeploy: signed-in Solo readers see the same System-org posts as anonymous readers, Blog API writes require member access to System or platform operator access, and the admin add form defaults to System for authorized staff without overriding a permitted explicit selection. SaaS visibility is unchanged and no existing post moves between organizations. Markdown tables scroll when too wide, and the post body and featured-image cards have top spacing. Projects overriding the post detail template can carry over the shipped `blog-prose` and `blog-prose-featured` wrappers, and projects overriding the prose stylesheet must adopt its spacing and table rules. The check proves the installed Blog tree against its sealed delivery; stale embedded code leaves the step outstanding."

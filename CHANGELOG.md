@@ -24,6 +24,7 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
 ## Releases
 
 - v0.91.0 — planned, not published — [Next maintenance release](docs/releases/release-v0.91.0.md). Consolidates post-0.90 maintenance.
+  - **Solo Blog shows the same public posts before and after sign-in.** Both audiences see System-org posts, authorized new posts and media default to System, and post pages have padded cards and scrollable Markdown tables.
   - **Orgs mode is read through one published accessor.** Code that needs the configured solo/saas mode reads it through `is_saas_mode` in `quickscale_modules_orgs.public_context` instead of reading `QS_ORGS_MODE` itself, and orgs' own admin, view, middleware, redirect and staff-check code uses the same accessor, so both modes keep their existing behavior. Existing projects record the new orgs adoption step after updating the embedded orgs module.
   - **Adaptive context is smaller and task-specific.** The root and cross-domain hydration checks retain ownership, validation and review controls while detailed generated-project layout and upgrade references are read on demand.
   - **Maintainer validation fixtures follow current contracts.** The installed smoke plan supplies an explicit PostHog host, Social witness controls keep current declared content, the tenant registry includes the global UI report budget, and generated performance-budget tests pass Ruff formatting.

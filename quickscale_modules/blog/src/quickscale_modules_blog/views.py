@@ -23,9 +23,12 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from quickscale_core.runtime import QuickscaleSessionAuthentication, Seo, build_seo
-from quickscale_modules_orgs.models import OrgRole
-from quickscale_modules_orgs.permissions import HasOrgRole
-from quickscale_modules_orgs.public_context import PublicSystemOrgReadMixin
+from quickscale_modules_orgs.models import OrgRole, Organization, OrganizationMembership
+from quickscale_modules_orgs.permissions import HasOrgRole, user_has_org_role
+from quickscale_modules_orgs.public_context import (
+    PublicSystemOrgReadMixin,
+    is_saas_mode,
+)
 from quickscale_modules_orgs.sanitization import sanitize_rendered_html
 from quickscale_ui.cache import PublicCacheMixin  # type: ignore[import-untyped]
 from quickscale_ui.htmx import HX_REQUEST  # type: ignore[import-untyped]
@@ -50,44 +53,25 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
-def _resolve_api_org(request: Request | HttpRequest, author: Any) -> Any:
+def _resolve_api_org(request: Request | HttpRequest, author: Any) -> Organization:
     """Return the organization for authenticated API write operations.
 
-    Requests authenticated by the session use ``request.org`` from
-    middleware.  A request without a middleware org context resolves the
-    user's personal org, falling back to the System org.
-
-    .. caution::
-       As a side effect this function calls
-       ``set_current_org_id(org.pk)`` so that tenant-scoped managers
-       and the GUC priming wrapper see the correct org for subsequent
-       ORM operations.  Callers **must** enter
-       ``quickscale_modules_orgs.current_org.org_scope_restored()``
-       beforehand: its exit restores the prior ContextVar and, on
-       PostgreSQL inside an active ``transaction.atomic()`` block, the
-       prior DB GUC and the per-transaction priming memo.
+    Solo writes target the System org. In SaaS, use the middleware org,
+    falling back to the user's personal org or the System org.
     """
-    from quickscale_modules_orgs.current_org import set_current_org_id
-
-    org = getattr(request, "org", None)
-    if org is None:
-        # No middleware org context — resolve the user's personal org.
-        from quickscale_modules_orgs.models import (
-            Organization,
-            OrganizationMembership,
-        )
-
-        membership = OrganizationMembership.objects.filter(
-            user=author, organization__is_personal=True
-        ).first()
-        org = (
-            membership.organization
-            if membership is not None
-            else Organization.objects.get_system_org()
-        )
-
-    set_current_org_id(org.pk)
-    return org
+    if not is_saas_mode():
+        return Organization.objects.get_system_org()
+    org: Organization | None = getattr(request, "org", None)
+    if org is not None:
+        return org
+    membership = OrganizationMembership.objects.filter(
+        user=author, organization__is_personal=True
+    ).first()
+    return (
+        membership.organization
+        if membership is not None
+        else Organization.objects.get_system_org()
+    )
 
 
 def _build_media_response_url(
@@ -137,11 +121,29 @@ def _blog_org_scope(request: Request | HttpRequest, author: Any) -> Iterator[Any
     ``transaction.atomic()`` block, the ``app.current_org_id`` GUC and the
     per-transaction priming memo on exit.
     """
-    from quickscale_modules_orgs.current_org import org_scope_restored
+    from quickscale_modules_orgs.current_org import (
+        org_scope_restored,
+        set_current_org_id,
+    )
 
     with org_scope_restored():
         organization = _resolve_api_org(request, author)
+        set_current_org_id(organization.pk)
         yield organization
+
+
+class _HasBlogWriteRole(HasOrgRole):
+    """Keep the SaaS guard and check the actual write destination in Solo."""
+
+    def has_permission(self, request: Request, view: APIView) -> bool:
+        """Authorize a member of the destination org or a platform operator."""
+        if is_saas_mode():
+            return super().has_permission(request, view)
+        if not request.user.is_authenticated:
+            return False
+        return user_has_org_role(
+            request.user, _resolve_api_org(request, request.user), self.min_role
+        )
 
 
 class BlogApiBaseView(APIView):
@@ -149,9 +151,8 @@ class BlogApiBaseView(APIView):
 
     Session authentication only, through core's one session authentication
     class (Module Conventions rule 9): DRF enforces CSRF on unsafe methods.
-    Both endpoints write the active organization's data, so they authorize by
-    org role through orgs' ``HasOrgRole`` (rule 19): any member may write
-    today's automation flow, while a viewer is refused.  The throttle is
+    Both endpoints require member role in the destination (System in Solo,
+    active org in SaaS) or platform operator access. The throttle is
     attached by ``throttle_scope`` only, through the default scoped throttle
     core's class provides (rule 32): its rate is the module's
     ``api_rate_limit`` option, and the bucket follows the authenticated user.
@@ -161,7 +162,7 @@ class BlogApiBaseView(APIView):
     """
 
     authentication_classes = [QuickscaleSessionAuthentication]
-    permission_classes = [IsAuthenticated, HasOrgRole(OrgRole.MEMBER)]
+    permission_classes = [IsAuthenticated, _HasBlogWriteRole(OrgRole.MEMBER)]
     throttle_scope = "quickscale_blog_api"
     http_method_names = ["post"]
 
@@ -169,8 +170,8 @@ class BlogApiBaseView(APIView):
 class MediaUploadAPIView(BlogApiBaseView):
     """Upload a blog image for later use in Markdown or as a featured image.
 
-    The media asset is stamped with the active organization from
-    ``request.org``, resolved through :func:`_blog_org_scope`, which also
+    The media asset is stamped with the write organization (System in Solo),
+    resolved through :func:`_blog_org_scope`, which also
     restores the prior org context on exit.
     """
 
@@ -206,7 +207,7 @@ class MediaUploadAPIView(BlogApiBaseView):
 class PostPublishAPIView(BlogApiBaseView):
     """Create and publish a blog post from a JSON payload.
 
-    The post is stamped with the active organization from ``request.org``.
+    The post is stamped with the write organization (System in Solo).
     Referenced resources (category, tags, media asset) are validated to
     belong to the same organization.  The prior org context is restored on
     exit through :func:`_blog_org_scope`.
@@ -244,8 +245,8 @@ class PostPublishAPIView(BlogApiBaseView):
 class BlogPublicReadMixin(PublicSystemOrgReadMixin):
     """Mixin for blog public read views that resolves org context.
 
-    Anonymous/public readers see System-org content (D2).
-    Authenticated readers see their active org via ``request.org``.
+    Anonymous readers and signed-in Solo readers see System-org content.
+    Signed-in SaaS readers see their active org via ``request.org``.
 
     Wraps ``dispatch()`` in ``org_scope()`` to prime both the Python
     ContextVar and the PostgreSQL GUC ``app.current_org_id``, so that
@@ -256,14 +257,9 @@ class BlogPublicReadMixin(PublicSystemOrgReadMixin):
     request: HttpRequest
 
     def get_public_org(self) -> Any | None:  # type: ignore[override]
-        """Return the organization for this request.
-
-        Authenticated readers are scoped to their active org via
-        ``request.org``.  Anonymous/public readers default to the
-        System org singleton.
-        """
+        """Use System for Solo and anonymous readers, active org for SaaS sessions."""
         user = getattr(self.request, "user", None)
-        if user is not None and user.is_authenticated:
+        if user is not None and user.is_authenticated and is_saas_mode():
             return getattr(self.request, "org", None)
         return super().get_public_org()
 
