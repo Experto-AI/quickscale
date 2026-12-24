@@ -252,7 +252,7 @@ Next ready work: QST124 (Track 4)
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST65 | no: QST75 | yes | roadmap controls | clean review in queue | QST75 |
-| 2 | QST58 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task + `make check-module-conventions` and affected module settings integration tests | clean review in queue | — |
+| 2 | QST58 | in progress in `quickscale-wt-track2` (1 commits ahead) | no: resolve adoption declaration merge conflict; resume note `de2b515a8fa2dc8d5f3104ea851e089d1a12dde7` | task + `make check-module-conventions` and affected module settings integration tests | after clean review of `f776b69b1078b3d0b861d23eb63df7cde62f2ce4..HEAD`, serialized queue | — |
 | 3 | QST114 | in progress in `quickscale-wt-track3` (dirty tree) | yes | task + vintage + generated-project lane + managed-file and declaration controls | clean review in queue | — |
 | 4 | QST124 | yes: no open dependency | yes | task + vintage + Blog integration | clean review in queue | — |
 
@@ -468,6 +468,9 @@ policy. The default threat model in Rules applies throughout.
   **Dependencies** Independent.
   **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
   **Gate** Task + `make check-module-conventions` and affected module settings integration tests.
+  **Progress** Checkpoint `de2b515a8fa2dc8d5f3104ea851e089d1a12dde7` on `wt-track2`, not merged; red: change gate timed out at 60 minutes.
+  **Closure criteria** Resolve the base merge conflict in `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml` without dropping either side's adoption steps; keep IDs stable and use unused orders. Diagnose the stalled unit lane, then pass the task gate and the affected module checks before landing.
+  **Resume** Read `git log -1 de2b515a8fa2dc8d5f3104ea851e089d1a12dde7` first. The next delivery reviews `f776b69b1078b3d0b861d23eb63df7cde62f2ce4..HEAD` as one delta, checkpoint included.
   why → coherence `settings-reader-coercion-defaults` · guard 52
 
 - [ ] **QST75 — Normalize CRM and Forms flags. Tier 2-full, Track 2.**
