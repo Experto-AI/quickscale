@@ -4,7 +4,9 @@ QST80 reviewed design. The roadmap assigns its implementation to QST114 and QST1
 QST66 as the final activation slice (QST66 also stays serialized after the Track 3 build
 slice QST113 on the shared generator). QST66 is the mandatory final slice; no successor
 declaration in it issues before the delivered QST64 parity revalidation passes, and no sealed
-successor issues before QST81. The slice tickets govern delivery order and ownership.
+successor issues before the proved-embed lifecycle proof. The slice tickets govern delivery order and ownership.
+Current status: QST81 has delivered that lifecycle proof, so references below to QST81 as a pending
+prerequisite read as satisfied; fresh-writer withholding is QST121's delivery.
 
 ## Outcome and non-goals
 
@@ -162,7 +164,7 @@ refreshed in this slice.
 declaration loader refuses a predecessor superseded by two steps, so each obligation
 retires through a single successor (or, for order 246, a two-step chain), each holding
 several targets with per-target verdicts. Order 244 is superseded in QST115 — scheduled
-after the delivered QST64 activation and by dependency on QST81 — by one successor bearing the activated kinds for order
+after the delivered QST64 activation and by dependency on the delivered lifecycle proof — by one successor bearing the activated kinds for order
 244's exact three obligations: sealed embedded helper, verified composer call, verified
 shell tag. The script-tag link stays with the preserved grandfathered `sa390-spa-retirement`
 witness, which no slice here moves. Order 246 is superseded in QST114 by a manual
@@ -410,9 +412,8 @@ the shim before retry, and asserts the resume-time currency check re-runs captur
 recording so hash and token again persist together. This slice records an authorized
 sizing exception in its ticket (user decision 2026-12-21): writer, capture and resume
 plumbing are one refusal invariant that cannot merge independently without baselining
-refused bytes, and its work serializes by QST81/QST98
-dependencies (shared apply-test and manual surfaces for QST81, `_vintage_classes.py`
-for QST98) plus a QST113 dependency ordering its in-place declaration prose amendments
+refused bytes, and its work serializes by the QST98
+dependency (`_vintage_classes.py` for QST98) plus a QST113 dependency ordering its in-place declaration prose amendments
 after the build declaration slices (append-only additions alone would not serialize them),
 while its classifier addition is a literal destination-set entry. In-place declaration
 amendments by QST114/QST115 against other declaration tickets serialize at merge
@@ -427,7 +428,7 @@ Scope: new `quickscale_core/src/quickscale_core/runtime/_csp.py` and facade expo
 `base.py.j2` with the single call while retaining the media and kit call lines; issue the
 activated-kind successors for order 244 and for
 `sa377c-strict-csp-enforcing` and `sa496-media-csp-origin` in `0.91.0.yml` (this slice is
-scheduled after the delivered QST64 activation and QST81, so sealed and verified kinds are available and no fresh
+scheduled after the delivered QST64 activation and the delivered lifecycle proof, so sealed and verified kinds are available and no fresh
 embedded-source text check is used); retire both `_enforcing_policy` helpers in favour of
 booted-settings evidence; refresh the exact-emission fixture for the changed settings
 bytes; update `docs/technical/design_system.md`; and own the guidance transition from
@@ -504,8 +505,8 @@ plus the generated-project and browser lanes.
   sealed-module kind QST84 activates.
 - A2: the delivered QST64 parity — the same declaration fixtures give identical gate and reader verdicts,
   and the browser successor shapes are classified by the QST88 zones.
-- A3: QST81 withholds fresh sealed credit, so the sealed helper successor is never stamped
-  by the fresh writer before proof.
+- A3: QST121 withholding withholds fresh sealed credit, so the sealed helper successor is never stamped
+  by the fresh writer before proof, and the delivered lifecycle proof records it on re-proof.
 - A4: the QST100 successor-issuing pattern (new id plus explicit `supersedes`, predecessor
   readable) is the merged convention for orders 244/246.
 - A5: activated kinds cover the managed-pair obligation and the verified
@@ -524,7 +525,7 @@ plus the generated-project and browser lanes.
 ## Stop and queue instead if
 
 Any A1–A7 revalidation fails — queue the missing interface with its owning ticket
-(QST63/QST82, QST88 and the delivered QST64 activation, QST81) and hold QST66 rather than issuing a successor against an
+(QST63/QST82, QST88, the delivered QST64 activation and the delivered lifecycle proof) and hold QST66 rather than issuing a successor against an
 assumed API; managed regeneration would discard a customised reader or declaration without
 the refusal-safe cutover above; the composer needs a core-to-UI import or raises on blank
 origins at import time; a successor set would give any predecessor two superseders or drop
