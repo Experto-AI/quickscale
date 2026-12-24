@@ -2488,6 +2488,143 @@ class TestDockerIntegration:
                 reset()
 
     @pytest.mark.e2e
+    def test_frontend_builder_install_retry_recovers_in_docker_build(
+        self, tmp_path, docker_available
+    ):
+        """A stubbed first frontend install attempt fails and the build recovers.
+
+        The shim sits outside the managed frontend-install region, so the
+        delivered loop text runs unchanged: attempt 1 fails fast, attempt 2
+        delegates to real pnpm, and the non-interactive build continues
+        through the frontend build and static collection. Serving the
+        collected asset over HTTP through production settings is proved by
+        the React Docker integration node in the CLI suite; this node proves
+        the image build itself recovers and collects the nested asset.
+        """
+        from quickscale_core.generator import ProjectGenerator
+        from test_generated_project_runtime import _pin_project_core_dependency
+
+        project_name = "frontend_retry_build"
+        project_path = tmp_path / project_name
+        ProjectGenerator(theme="showcase_react").generate(project_name, project_path)
+        # The checkout's core version is unpublished, so the lockstep pin must
+        # resolve from the local wheel before the image build can install it,
+        # and the emitted Dockerfile requires a poetry.lock in the context.
+        _pin_project_core_dependency(project_path)
+        lock_result = run_poetry_lock(
+            project_path,
+            env=build_isolated_poetry_env(),
+        )
+        assert lock_result.returncode == 0, (
+            "poetry lock failed after pinning the local lockstep wheels: "
+            f"{lock_result.stdout}\n{lock_result.stderr}"
+        )
+
+        public_asset = (
+            project_path / "frontend" / "public" / "images" / "nested-public-probe.txt"
+        )
+        public_asset.parent.mkdir(parents=True)
+        public_asset.write_text("nested public probe\n", encoding="utf-8")
+
+        shim_path = project_path / "frontend-install-retry-stub"
+        shim_path.write_text(
+            "#!/bin/sh\n"
+            "# Fail only the first pnpm invocation; delegate the rest to pnpm.\n"
+            "marker=/tmp/frontend-install-retry-stub-done\n"
+            'if [ ! -f "$marker" ]; then\n'
+            '    touch "$marker"\n'
+            '    echo "frontend install retry stub: failing first attempt" >&2\n'
+            "    exit 1\n"
+            "fi\n"
+            'exec corepack pnpm "$@"\n',
+            encoding="utf-8",
+        )
+        dockerfile_path = project_path / "Dockerfile"
+        dockerfile = dockerfile_path.read_text(encoding="utf-8")
+        corepack_line = "RUN corepack enable\n"
+        assert dockerfile.count(corepack_line) == 1
+        dockerfile_path.write_text(
+            dockerfile.replace(
+                corepack_line,
+                corepack_line
+                + "COPY frontend-install-retry-stub /opt/frontend-retry-bin/pnpm\n"
+                + "RUN chmod +x /opt/frontend-retry-bin/pnpm\n"
+                + 'ENV PATH="/opt/frontend-retry-bin:${PATH}"\n',
+            ),
+            encoding="utf-8",
+        )
+
+        scope = (
+            os.environ.get("_QS_E2E_RESOURCE_SCOPE") or f"frontend-retry-{os.getpid()}"
+        )
+        assert re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", scope), scope
+        image_ref = f"quickscale-frontend-retry-e2e:{scope}"
+        try:
+            # The frontend-builder stage must execute fresh on every run:
+            # a warm layer cache would replay the install RUN without
+            # emitting the retry lines this proof asserts.
+            build = subprocess.run(
+                [
+                    "docker",
+                    "build",
+                    "--progress=plain",
+                    "--no-cache-filter",
+                    "frontend-builder",
+                    "-t",
+                    image_ref,
+                    "--label",
+                    "com.quickscale.owner=quickscale",
+                    "--label",
+                    "com.quickscale.lifecycle=e2e",
+                    "--label",
+                    f"com.quickscale.scope={scope}",
+                    ".",
+                ],
+                cwd=project_path,
+                capture_output=True,
+                text=True,
+                timeout=1800,
+            )
+            build_output = f"{build.stdout}\n{build.stderr}"
+            assert build.returncode == 0, (
+                f"Docker build failed:\n{build_output[-8000:]}"
+            )
+            assert "frontend install retry stub: failing first attempt" in build_output
+            assert "Attempt 1 of 3" in build_output
+            assert "Attempt 2 of 3" in build_output
+            assert "retrying in 5 seconds" in build_output
+
+            collected = subprocess.run(
+                [
+                    "docker",
+                    "run",
+                    "--rm",
+                    image_ref,
+                    "python",
+                    "-c",
+                    "import pathlib; print(pathlib.Path("
+                    "'/app/staticfiles/frontend/images/nested-public-probe.txt'"
+                    ").read_text(), end='')",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            assert collected.returncode == 0, (
+                "nested public asset missing from the image's staticfiles: "
+                f"{collected.stdout}{collected.stderr}"
+            )
+            assert collected.stdout == "nested public probe\n"
+        finally:
+            if os.environ.get("_QS_E2E_NO_CLEANUP") != "1":
+                subprocess.run(
+                    ["docker", "rmi", "-f", image_ref],
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                )
+
+    @pytest.mark.e2e
     def test_no_cleanup_diagnostic_probe(self, tmp_path, docker_available):
         """Retain labelled resources and readable logs only in no-cleanup mode."""
         from quickscale_core.generator import ProjectGenerator

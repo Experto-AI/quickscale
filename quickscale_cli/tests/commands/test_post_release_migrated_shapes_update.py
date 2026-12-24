@@ -38,6 +38,13 @@ from quickscale_core.manifest import (
 )
 from quickscale_core.project_state_manager import ProjectStateManager
 from quickscale_core.schema.state_schema import StateManager
+from quickscale_core.generator.project_blocks import (
+    REGIONS,
+    region_body_from_text,
+    render_project_block_content,
+    strip_managed_region_content,
+    sync_project_block_regions,
+)
 from quickscale_core.utils.git_subtree import run_git_subtree_add
 from quickscale_core.utils import git_tags as _git_tags
 from quickscale_cli.commands import _module_update
@@ -833,3 +840,122 @@ def test_candidate_manifest_regenerates_guard_wiring_on_each_migrated_shape(
 
     for relative, before in sentinels_before.items():
         assert (project / relative).read_bytes() == before, relative
+
+
+def _region(relative_path: str, content_attribute: str):
+    """Return the one managed region for a file and rendered-content field."""
+    matches = [
+        region
+        for region in REGIONS
+        if region.relative_path == relative_path
+        and region.content_attribute == content_attribute
+    ]
+    assert len(matches) == 1, (relative_path, content_attribute)
+    return matches[0]
+
+
+@pytest.mark.parametrize(
+    "shape,package,modules",
+    [
+        ("listings", "bapapp", _LISTINGS_SHAPE),
+        ("blog", "expertoapp", _BLOG_SHAPE),
+    ],
+    ids=["listings-shape", "blog-shape"],
+)
+def test_real_region_sync_fills_build_regions_on_each_migrated_shape(
+    tmp_path: Path,
+    shape: str,
+    package: str,
+    modules: tuple[str, ...],
+) -> None:
+    """Real region sync fills the build regions and preserves outside bytes.
+
+    Both shapes seed the Dockerfile and Compose marker pairs with stale
+    bodies and run the real region-sync function directly — the same sync
+    wiring regeneration calls — while the update path's preflight refusal
+    of a nonconforming body is covered by the adoption suites.  The sync
+    replaces each body with the rendered body while every byte outside
+    the markers survives: the listings sentinel outside the
+    frontend-build-output region stays byte-identical, and the blog shape
+    asserts the filled bodies with no sentinel assumption.
+    """
+    import textwrap
+
+    remote, initials, _targets = _write_split_remote(tmp_path, modules)
+    project, sentinels_before = _write_migrated_fixture(
+        tmp_path,
+        shape=shape,
+        package=package,
+        modules=modules,
+        remote=remote,
+        initials=initials,
+    )
+
+    install_region = _region("Dockerfile", "dockerfile_frontend_install")
+    output_region = _region("Dockerfile", "dockerfile_frontend_build_output")
+    compose_install_region = _region("docker-compose.yml", "compose_frontend_install")
+    compose_env_region = _region("docker-compose.yml", "compose_environment")
+    listings_sentinel = "COPY frontend/public/images/ ./static/frontend/images/\n"
+    dockerfile_lines = [
+        "FROM python:3.14\n",
+        "# site-owned Dockerfile head\n",
+        f"{install_region.start_marker}\n",
+        "# stale frontend install body\n",
+        f"{install_region.end_marker}\n",
+        f"{output_region.start_marker}\n",
+        "# stale frontend build output body\n",
+        f"{output_region.end_marker}\n",
+    ]
+    if shape == "listings":
+        dockerfile_lines.append(listings_sentinel)
+    dockerfile_lines.append("# site-owned Dockerfile tail\n")
+    (project / "Dockerfile").write_text("".join(dockerfile_lines))
+    (project / "docker-compose.yml").write_text(
+        "services:\n"
+        "  frontend:\n"
+        f"    {compose_install_region.start_marker}\n"
+        "    # stale compose frontend install body\n"
+        f"    {compose_install_region.end_marker}\n"
+        f"    {compose_env_region.start_marker}\n"
+        "    # stale module environment body\n"
+        f"    {compose_env_region.end_marker}\n"
+        "# site-owned compose tail\n"
+    )
+    _git(project, "add", "-A", "--", "Dockerfile", "docker-compose.yml")
+    _git(project, "commit", "-qm", "seed build region markers")
+    dockerfile_before = (project / "Dockerfile").read_bytes()
+    compose_before = (project / "docker-compose.yml").read_bytes()
+
+    rendered = render_project_block_content(modules, package_name=package)
+    result = sync_project_block_regions(project, rendered)
+
+    assert result.missing_markers == ()
+    assert set(result.changed) == {"Dockerfile", "docker-compose.yml"}
+    dockerfile_after = (project / "Dockerfile").read_text()
+    compose_after = (project / "docker-compose.yml").read_text()
+    assert region_body_from_text(dockerfile_after, install_region) == (
+        rendered.dockerfile_frontend_install.removesuffix("\n")
+    )
+    assert region_body_from_text(dockerfile_after, output_region) == (
+        rendered.dockerfile_frontend_build_output.removesuffix("\n")
+    )
+    assert textwrap.dedent(
+        region_body_from_text(compose_after, compose_install_region) or ""
+    ) == rendered.compose_frontend_install.removesuffix("\n")
+    if shape == "listings":
+        assert listings_sentinel in dockerfile_after
+    assert strip_managed_region_content(dockerfile_before.decode()) == (
+        strip_managed_region_content(dockerfile_after)
+    )
+    assert strip_managed_region_content(compose_before.decode()) == (
+        strip_managed_region_content(compose_after)
+    )
+    for relative, before in sentinels_before.items():
+        if relative == "Dockerfile":
+            continue
+        assert (project / relative).read_bytes() == before, relative
+
+    again = sync_project_block_regions(project, rendered)
+    assert again.changed == ()
+    assert (project / "Dockerfile").read_bytes() == dockerfile_after.encode()
+    assert (project / "docker-compose.yml").read_bytes() == compose_after.encode()
