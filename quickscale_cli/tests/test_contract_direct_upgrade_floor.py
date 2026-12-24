@@ -51,6 +51,9 @@ from quickscale_cli.commands.contract_vintage import (
     load_declared_project_steps,
     record_contract_adoption,
 )
+from quickscale_core.contracts._adoption_applicability import (
+    _is_well_formed_sealed_step,
+)
 from quickscale_cli.commands._state import _build_project_state_snapshot
 from quickscale_cli.commands.deployment_commands import (
     _admit_project_snapshot,
@@ -336,6 +339,9 @@ def test_fresh_snapshot_stamps_active_ids_only_through_production_path(
     assert adopted == {
         project_step_version_key(step)
         for step in active_contract_steps(declared, _FLOOR, _FLOOR)
+        # A fresh snapshot withholds sealed-module tokens until a proved
+        # installation evaluates them.
+        if not _is_well_formed_sealed_step(step)
     }
     assert snapshot.project.contract_version == "0.91.0"
     assert snapshot.project.project_contract == "0.91.0"

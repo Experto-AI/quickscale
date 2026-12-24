@@ -35,6 +35,9 @@ from quickscale_cli.commands.contract_vintage import (
     enforce_contract_vintage,
     load_shipped_contract_manifests,
 )
+from quickscale_core.contracts._adoption_applicability import (
+    _is_well_formed_sealed_step,
+)
 from quickscale_core.manifest import load_project_contract_vintage
 from quickscale_core.schema.state_schema import StateManager
 
@@ -87,14 +90,27 @@ def _assert_status_behind(
     diagnostics: dict[str, object],
     baseline: str,
     legacy_tokens: list[str],
+    installed_modules: Iterable[str] = (),
 ) -> None:
     active = active_contract_steps(_DECLARATION.steps, baseline, _FLOOR)
+    installed = set(installed_modules)
+    # A sealed step whose module the shape does not install is
+    # inapplicable: it is neither behind nor counted for the shape.
+    applicable = [
+        step
+        for step in active
+        if not (
+            _is_well_formed_sealed_step(step)
+            and step.content_check is not None
+            and step.content_check.requires_modules[0] not in installed
+        )
+    ]
     step_ids = {step.id for step in _DECLARATION.steps}
     behind = cast(list[dict[str, object]], diagnostics["project_steps_behind"])
     recorded_ids = {token for token in legacy_tokens if token in step_ids}
     expected = [
         (step.id, step.step_class, step.minimum)
-        for step in active
+        for step in applicable
         if step.id not in recorded_ids
     ]
     assert [
@@ -147,7 +163,9 @@ def _assert_fixture_reader_parity(
             json.loads(output)["drift"]["contract_vintage"],
         )
         diagnostics_seen.append(diagnostics)
-        _assert_status_behind(diagnostics, baseline, legacy_tokens)
+        _assert_status_behind(
+            diagnostics, baseline, legacy_tokens, tuple(legacy_state.modules)
+        )
     assert outputs[0] == outputs[1]
     assert diagnostics_seen[0] == diagnostics_seen[1]
 
