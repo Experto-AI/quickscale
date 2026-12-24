@@ -291,7 +291,7 @@ def test_contains_any_ignores_a_null_contains_placeholder() -> None:
         (
             "Dockerfile",
             "FROM python:3.14-slim",
-            "managed file, managed region, or package API seam",
+            "marker-paired managed region",
         ),
         (
             "Makefile",
@@ -989,6 +989,20 @@ def test_managed_region_targets_are_managed() -> None:
     assert _by_id(report)["region-path-step"].zone == zones.ZONE_MANAGED
     assert _by_id(report)["plain-path-step"].zone == zones.ZONE_MANAGED
     assert report.policy_targets == ()
+
+
+def test_shipped_dockerfile_region_steps_are_managed() -> None:
+    """The Dockerfile successors classify as regions, never project-owned policy."""
+    report = zones.classify_steps(_shipped_declaration())
+
+    by_id = _by_id(report)
+    assert by_id["frontend-whole-output-region"].zone == zones.ZONE_MANAGED
+    assert by_id["dockerfile-frontend-install-region"].zone == zones.ZONE_MANAGED
+    # The superseded whole-file alternatives check is no longer active.
+    assert "frontend-whole-output-copy" not in by_id
+    policy_steps = {entry.step_id for entry in report.policy_targets}
+    assert "frontend-whole-output-region" not in policy_steps
+    assert "dockerfile-frontend-install-region" not in policy_steps
 
 
 def test_sealed_module_target_is_a_contract_seam() -> None:

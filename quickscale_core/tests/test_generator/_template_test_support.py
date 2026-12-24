@@ -20,6 +20,8 @@ def _module_block_context(selected_modules: object) -> dict[str, object]:
         "module_ci_steps": blocks.ci_steps,
         "module_ci_jobs": blocks.ci_jobs,
         "module_compose_environment": blocks.compose_environment,
+        "dockerfile_frontend_install": blocks.dockerfile_frontend_install,
+        "dockerfile_frontend_build_output": blocks.dockerfile_frontend_build_output,
     }
 
 

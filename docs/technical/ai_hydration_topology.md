@@ -45,11 +45,13 @@ budget applies to each request, with a working target below 30,000 for the cross
 
 | Agent | Prior root chars / lines | Current root chars / lines | Cross-domain chars / lines |
 |---|---:|---:|---:|
-| `adaptive` | 42,771 / 656 | 20,273 / 349 | 25,356 / 429 |
-| `scout` | 34,253 / 562 | 11,755 / 255 | 14,471 / 308 |
-| `review` | 14,950 / 240 | 16,851 / 256 | 21,164 / 325 |
+| `adaptive` | 42,771 / 656 | 20,283 / 349 | 25,366 / 429 |
+| `scout` | 34,253 / 562 | 11,765 / 255 | 14,481 / 308 |
+| `review` | 14,950 / 240 | 16,861 / 256 | 21,174 / 325 |
 
-The prior cross-domain Adaptive request was 47,854 characters. The generated-project structure
+The prior cross-domain Adaptive request was 47,854 characters. Adding the Dockerfile to the
+baseline's managed-region inventory added 12 chars and no lines to every role (adaptive
+20,271→20,283, scout 11,753→11,765, review 16,849→16,861; cross-domain adaptive 25,354→25,366). The generated-project structure
 is now consulted on demand while the maintainer layout stays inline. All roles receive the
 conditional authority pointers through the baseline; reviewers receive the ticket-specific
 review and evidence guidance.

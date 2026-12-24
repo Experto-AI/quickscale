@@ -69,10 +69,13 @@ def test_shipped_declaration_loads_under_its_grandfathered_boundary() -> None:
 
     assert declaration.structured_evidence_since == "0.91.0"
     assert declaration.structured_evidence_grandfathered_ids == tuple(
-        step.id for step in declaration.steps
+        step.id for step in declaration.steps if not step.structured_evidence
     )
     assert declaration.structured_evidence_grandfathered_ids
-    assert all(not step.structured_evidence for step in declaration.steps)
+    assert {step.id for step in declaration.steps if step.structured_evidence} == {
+        "dockerfile-frontend-install-region",
+        "frontend-whole-output-region",
+    }
 
 
 def test_split_boundary_accepts_marked_and_grandfathered(tmp_path: Path) -> None:

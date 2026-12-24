@@ -4060,6 +4060,307 @@ def test_frontend_whole_output_copy_accepts_both_carried_forms(
         ] == [expected]
 
 
+_WHOLE_OUTPUT_COPY_LINE = (
+    "COPY --from=frontend-builder --chown=django:django "
+    "/app/static/frontend /app/static/frontend"
+)
+_LEGACY_IMAGES_COPY_LINE = (
+    "COPY --from=frontend-builder --chown=django:django "
+    "/app/static/frontend/images /app/static/frontend/images"
+)
+
+
+def _shipped_step(step_id: str) -> ProjectContractStep:
+    """Return one shipped declaration step by id."""
+    return next(
+        step for step in load_project_contract_vintage().steps if step.id == step_id
+    )
+
+
+def _dockerfile_region_bodies() -> tuple[str, str]:
+    """Return the rendered (install, build-output) Dockerfile region bodies."""
+    from quickscale_core.generator.project_blocks import (
+        render_project_block_content,
+    )
+
+    blocks = render_project_block_content([], package_name="example")
+    return blocks.dockerfile_frontend_install, blocks.dockerfile_frontend_build_output
+
+
+def _live_lines(body: str) -> list[str]:
+    """Return a region body's stripped live (non-comment, non-blank) lines."""
+    return [
+        line.strip()
+        for line in body.splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+
+
+def _dockerfile_with_regions(
+    install_body: str,
+    output_body: str,
+    *,
+    before: str = "",
+    between: str = "",
+    after: str = "",
+) -> str:
+    """Return a Dockerfile carrying both region pairs around the given bodies."""
+    return (
+        f"{before}"
+        "# QuickScale frontend install (managed)\n"
+        f"{install_body}"
+        "# End QuickScale frontend install\n"
+        f"{between}"
+        "# QuickScale frontend build output (managed)\n"
+        f"{output_body}"
+        "# End QuickScale frontend build output\n"
+        f"{after}"
+    )
+
+
+def test_shipped_dockerfile_region_steps_pass_on_the_rendered_bodies(
+    tmp_path: Path,
+) -> None:
+    """Both successors pass on the exact rendered bodies amid custom lines."""
+    install_body, output_body = _dockerfile_region_bodies()
+    output_step = _shipped_step("frontend-whole-output-region")
+    install_step = _shipped_step("dockerfile-frontend-install-region")
+
+    assert output_step.supersedes == ("frontend-whole-output-copy",)
+    assert install_step.supersedes == ()
+    for step, body in ((output_step, output_body), (install_step, install_body)):
+        check = step.content_check
+        assert check is not None
+        declared = _live_lines(check.targets[0].managed_region_contains or "")
+        assert declared == _live_lines(body)
+
+    (tmp_path / "Dockerfile").write_text(
+        _dockerfile_with_regions(
+            install_body,
+            output_body,
+            before="FROM node:24.22.1-slim as frontend-builder\n# custom before\n",
+            between="# custom between the regions\n",
+            after="# custom after\nUSER django\n",
+        ),
+        encoding="utf-8",
+    )
+
+    for step in (output_step, install_step):
+        assert [
+            result.outcome
+            for result in check_contract_content(step, tmp_path, package="example")
+        ] == [CHECK_PASSED]
+
+
+@pytest.mark.parametrize(
+    "output_body",
+    [
+        # The whole-output COPY is commented inside the region.
+        (
+            'RUN echo "📦 Copying frontend assets..."\n'
+            f"# {_WHOLE_OUTPUT_COPY_LINE}\n"
+            'RUN echo "✅ Frontend assets copied"\n'
+        ),
+        # The whole-output COPY is active only outside the markers.
+        (
+            'RUN echo "📦 Copying frontend assets..."\n'
+            'RUN echo "✅ Frontend assets copied"\n'
+        ),
+        # Only the legacy per-folder images COPY sits inside the region.
+        (
+            'RUN echo "📦 Copying frontend assets..."\n'
+            f"{_LEGACY_IMAGES_COPY_LINE}\n"
+            'RUN echo "✅ Frontend assets copied"\n'
+        ),
+    ],
+)
+def test_frontend_whole_output_region_rejects_nonconforming_bodies(
+    tmp_path: Path, output_body: str
+) -> None:
+    """Commented, outside-marker, and legacy-images copies fail the successor."""
+    install_body, _ = _dockerfile_region_bodies()
+    source = _dockerfile_with_regions(install_body, output_body)
+    if _WHOLE_OUTPUT_COPY_LINE not in output_body:
+        source += f"{_WHOLE_OUTPUT_COPY_LINE}\n"
+    (tmp_path / "Dockerfile").write_text(source, encoding="utf-8")
+
+    result = _result(
+        _shipped_step("frontend-whole-output-region"),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert result.contains is None
+    assert result.contains_any == ()
+
+
+def test_frontend_whole_output_region_legacy_form_keeps_order_240_reading(
+    tmp_path: Path,
+) -> None:
+    """A legacy images-only copy fails the successor but credits order 240."""
+    install_body, _ = _dockerfile_region_bodies()
+    (tmp_path / "Dockerfile").write_text(
+        _dockerfile_with_regions(
+            install_body,
+            f"{_LEGACY_IMAGES_COPY_LINE}\n",
+        ),
+        encoding="utf-8",
+    )
+
+    assert (
+        _result(
+            _shipped_step("frontend-whole-output-region"),
+            tmp_path,
+            package="example",
+        ).outcome
+        == CHECK_FAILED
+    )
+    assert (
+        _result(
+            _shipped_step("frontend-whole-output-copy"),
+            tmp_path,
+            package="example",
+        ).outcome
+        == CHECK_PASSED
+    )
+
+
+@pytest.mark.parametrize(
+    "install_body",
+    [
+        # The install RUN's first live line is commented inside the region.
+        (
+            "COPY frontend/package.json frontend/pnpm-lock.yaml "
+            "frontend/pnpm-workspace.yaml ./frontend/\n"
+            "WORKDIR /app/frontend\n"
+            '# RUN echo "📦 Installing frontend dependencies..." && \\\n'
+        ),
+        # A required install line was removed from the region body.
+        ("COPY frontend/package.json frontend/pnpm-lock.yaml ./frontend/\n"),
+    ],
+)
+def test_dockerfile_frontend_install_region_rejects_nonconforming_bodies(
+    tmp_path: Path, install_body: str
+) -> None:
+    """A commented or trimmed install fails the install successor."""
+    _, output_body = _dockerfile_region_bodies()
+    (tmp_path / "Dockerfile").write_text(
+        _dockerfile_with_regions(install_body, output_body),
+        encoding="utf-8",
+    )
+
+    result = _result(
+        _shipped_step("dockerfile-frontend-install-region"),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+
+
+def test_dockerfile_frontend_install_region_rejects_outside_and_trimmed_install(
+    tmp_path: Path,
+) -> None:
+    """An install outside R1, or one missing the fetch-retries line, fails."""
+    install_body, output_body = _dockerfile_region_bodies()
+
+    (tmp_path / "Dockerfile").write_text(
+        _dockerfile_with_regions(
+            "COPY frontend/package.json frontend/pnpm-lock.yaml "
+            "frontend/pnpm-workspace.yaml ./frontend/\n",
+            output_body,
+            between=install_body,
+        ),
+        encoding="utf-8",
+    )
+    outside = _result(
+        _shipped_step("dockerfile-frontend-install-region"),
+        tmp_path,
+        package="example",
+    )
+    assert outside.outcome == CHECK_FAILED
+
+    trimmed = install_body.replace(
+        "            --config.fetch-retries=5 && break; \\\n", ""
+    )
+    assert trimmed != install_body
+    (tmp_path / "Dockerfile").write_text(
+        _dockerfile_with_regions(trimmed, output_body),
+        encoding="utf-8",
+    )
+    removed = _result(
+        _shipped_step("dockerfile-frontend-install-region"),
+        tmp_path,
+        package="example",
+    )
+    assert removed.outcome == CHECK_FAILED
+    assert "--config.fetch-retries=5" in removed.reason
+
+
+def test_dockerfile_region_steps_refuse_at_preflight_and_record_when_conforming(
+    tmp_path: Path,
+) -> None:
+    """A nonconforming body is refused even on a writing run; conforming records."""
+    from quickscale_core.contracts.adoption_verification import (
+        manual_content_failures,
+        recordable_manual_step_ids,
+    )
+    from quickscale_core.schema.state_schema import ProjectState, QuickScaleState
+
+    steps = (
+        _shipped_step("frontend-whole-output-region"),
+        _shipped_step("dockerfile-frontend-install-region"),
+    )
+    state = QuickScaleState(
+        version="1",
+        project=ProjectState(
+            slug="example",
+            package="example",
+            theme="showcase_react",
+            project_contract="0.90.0",
+        ),
+    )
+    install_body, output_body = _dockerfile_region_bodies()
+
+    (tmp_path / "Dockerfile").write_text(
+        _dockerfile_with_regions(install_body, f"{_LEGACY_IMAGES_COPY_LINE}\n"),
+        encoding="utf-8",
+    )
+    failures = manual_content_failures(
+        state,
+        steps,
+        tmp_path,
+        writes_managed_files=True,
+        include_unadopted=True,
+    )
+    assert [failure.step_id for failure in failures] == ["frontend-whole-output-region"]
+    assert recordable_manual_step_ids(
+        state, steps, tmp_path, writes_managed_files=True
+    ) == ("dockerfile-frontend-install-region",)
+
+    (tmp_path / "Dockerfile").write_text(
+        _dockerfile_with_regions(install_body, output_body),
+        encoding="utf-8",
+    )
+    assert (
+        manual_content_failures(
+            state,
+            steps,
+            tmp_path,
+            writes_managed_files=True,
+            include_unadopted=True,
+        )
+        == ()
+    )
+    assert recordable_manual_step_ids(
+        state, steps, tmp_path, writes_managed_files=True
+    ) == (
+        "frontend-whole-output-region",
+        "dockerfile-frontend-install-region",
+    )
+
+
 def test_adoption_requires_the_threaded_gunicorn_launcher(tmp_path: Path) -> None:
     """A launcher without the thread setting or its flag cannot record the step."""
     declaration = load_project_contract_vintage()

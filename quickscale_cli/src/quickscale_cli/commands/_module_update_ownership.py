@@ -628,7 +628,7 @@ def _region_restore_safe(project_path: Path, relative: str) -> bool:
     """
     current_path = project_path / relative
     worktree = (
-        current_path.read_text(encoding="utf-8") if current_path.is_file() else None
+        current_path.read_bytes().decode("utf-8") if current_path.is_file() else None
     )
     staged = _read_index_text(project_path, relative)
     if staged is None:
@@ -644,9 +644,11 @@ def _region_restore_safe(project_path: Path, relative: str) -> bool:
         and staged_mode != worktree_mode
     ):
         return False
-    return strip_managed_region_content(worktree) == strip_managed_region_content(
-        staged
-    )
+    # A CRLF worktree over a Git-normalized LF index holds the same outside
+    # content; compare endings-normalized projections so clean files stay safe.
+    return strip_managed_region_content(
+        worktree.replace("\r\n", "\n")
+    ) == strip_managed_region_content(staged.replace("\r\n", "\n"))
 
 
 def _tracking_modes_owned(

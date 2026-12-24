@@ -400,6 +400,61 @@ def _write_declared_content_checks(
                 _ensure_toml_dependency(target, content_target.toml_lockstep_dependency)
                 continue
             prefix = target.read_text(encoding="utf-8") if target.exists() else ""
+            if content_target.managed_region is not None:
+                expected = (content_target.managed_region_contains or "").replace(
+                    "{package}", package
+                )
+                from quickscale_core.generator.project_blocks import (
+                    REGIONS as _PROJECT_REGIONS,
+                    render_project_block_content as _render_blocks,
+                )
+
+                rendered_region = next(
+                    (
+                        region
+                        for region in _PROJECT_REGIONS
+                        if region.relative_path
+                        == content_target.path.replace("{package}", package)
+                        and region.title == content_target.managed_region
+                    ),
+                    None,
+                )
+                if rendered_region is not None:
+                    rendered = _render_blocks(list(modules), package_name=package)
+                    rendered_body = getattr(rendered, rendered_region.content_attribute)
+                    if rendered_body:
+                        expected = rendered_body
+                if not expected.endswith("\n"):
+                    expected += "\n"
+                title = content_target.managed_region
+                start_marker = f"# QuickScale {title} (managed)"
+                end_marker = f"# End QuickScale {title}"
+                existing_lines = prefix.splitlines(keepends=True)
+                starts = [
+                    index
+                    for index, line in enumerate(existing_lines)
+                    if line.strip() == start_marker
+                ]
+                ends = [
+                    index
+                    for index, line in enumerate(existing_lines)
+                    if line.strip() == end_marker
+                ]
+                if len(starts) == 1 and len(ends) == 1 and ends[0] > starts[0]:
+                    updated = "".join(
+                        [
+                            *existing_lines[: starts[0] + 1],
+                            expected,
+                            *existing_lines[ends[0] :],
+                        ]
+                    )
+                else:
+                    separator = "\n" if prefix and not prefix.endswith("\n") else ""
+                    updated = (
+                        f"{prefix}{separator}{start_marker}\n{expected}{end_marker}\n"
+                    )
+                target.write_text(updated, encoding="utf-8")
+                continue
             if content_target.python_ast_contains is not None:
                 snippet = content_target.python_ast_contains.rstrip()
                 separator = "\n" if prefix and not prefix.endswith("\n") else ""
@@ -476,6 +531,13 @@ def _write_declared_content_checks(
                 line = declared
             target.write_text(f"{prefix}{line}\n", encoding="utf-8")
     _write_effective_pin_state(project)
+
+
+def _record_fixture_region_hashes(state: QuickScaleState, project: Path) -> None:
+    """Record present region hashes like a generated project's applied state."""
+    from quickscale_core.project_state_hashes import record_managed_region_hashes
+
+    record_managed_region_hashes(state.managed_regions, project)
 
 
 def _state(
@@ -3582,6 +3644,7 @@ def test_no_delta_apply_keeps_completed_keyed_state_with_real_hashes(
     tokens = [project_step_version_key(step) for step in active] + [_ORGS_VINTAGE_KEY]
     state = _state("0.90.0", modules=("orgs",), adopted_steps=tuple(tokens))
     state.project.contract_version = "0.91.0"
+    _record_fixture_region_hashes(state, project)
     StateManager(project).save(state)
     state_file = project / ".quickscale" / "state.yml"
     before = state_file.read_bytes()
@@ -3612,6 +3675,7 @@ def test_no_delta_apply_skips_unsatisfiable_completion_refresh_until_proof_repai
     )
     tokens = [project_step_version_key(step) for step in active] + [_ORGS_VINTAGE_KEY]
     state = _state("0.91.0", modules=("orgs",), adopted_steps=tuple(tokens))
+    _record_fixture_region_hashes(state, project)
     StateManager(project).save(state)
     state_file = project / ".quickscale" / "state.yml"
     before = state_file.read_bytes()
@@ -3732,6 +3796,7 @@ def _safety_witness_project(tmp_path: Path):
     ] + [_ORGS_VINTAGE_KEY]
     state = _state("0.90.0", modules=("orgs",), adopted_steps=tuple(base_tokens))
     state.project.contract_version = "0.90.0"
+    _record_fixture_region_hashes(state, project)
     StateManager(project).save(state)
     return project, witness_step, pending, base_tokens, state
 
