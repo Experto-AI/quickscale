@@ -81,6 +81,7 @@ REGION_DESTINATIONS = frozenset(
         "Makefile",
         ".github/workflows/ci.yml",
         "docker-compose.yml",
+        "Dockerfile",
     }
 )
 

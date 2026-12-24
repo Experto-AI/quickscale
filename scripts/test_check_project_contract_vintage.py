@@ -2182,6 +2182,16 @@ _COMPOSE_OUTSIDE_BEFORE = "--config.fetch-retries=5"
 _COMPOSE_OUTSIDE_AFTER = "--config.fetch-retries=6"
 _COMPOSE_INSIDE_BEFORE = '{{ module_compose_environment | default("") | indent(6, true) }}'
 _COMPOSE_INSIDE_AFTER = '{{ module_compose_environment | default("cache") | indent(6, true) }}'
+_DOCKERFILE_TEMPLATE_TEXT = (REPO_ROOT / DOCKERFILE_TEMPLATE).read_text(encoding="utf-8")
+_PROJECT_BLOCKS_PATH = "quickscale_core/src/quickscale_core/generator/project_blocks.py"
+_PROJECT_BLOCKS_V1 = (
+    '_DOCKERFILE_FRONTEND_INSTALL_BODY = "install v1\\n"\n'
+    '_DOCKERFILE_FRONTEND_BUILD_OUTPUT_BODY = "output v1\\n"\n'
+)
+_PROJECT_BLOCKS_V2 = (
+    '_DOCKERFILE_FRONTEND_INSTALL_BODY = "install v2\\n"\n'
+    '_DOCKERFILE_FRONTEND_BUILD_OUTPUT_BODY = "output v1\\n"\n'
+)
 
 _CLASSIFIED_DECLARATION = (
     "runtime_watch_since: '0.90.0'\n"
@@ -2272,6 +2282,8 @@ def classed_repository(tmp_path: Path) -> tuple[Path, str]:
             SETTINGS_TEMPLATE: "settings v1\n",
             LOCK_TEMPLATE: "lock v1\n",
             COMPOSE_TEMPLATE: _COMPOSE_TEMPLATE_TEXT,
+            DOCKERFILE_TEMPLATE: _DOCKERFILE_TEMPLATE_TEXT,
+            _PROJECT_BLOCKS_PATH: _PROJECT_BLOCKS_V1,
             DECLARATION: _CLASSIFIED_DECLARATION,
         },
     )
@@ -4313,6 +4325,68 @@ def test_destination_step_class(destination: str, expected: str) -> None:
     import _vintage_classes as vintage_classes
 
     assert vintage_classes.destination_step_class(destination) == expected
+
+
+def test_dockerfile_region_body_change_without_a_step_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A body-only Dockerfile region edit is a contract change needing a step."""
+    repo, base = classed_repository
+    commit = _commit(
+        repo,
+        "change the dockerfile region body only",
+        {_PROJECT_BLOCKS_PATH: _PROJECT_BLOCKS_V2},
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert commit[:12] in result.stderr
+    assert DOCKERFILE_TEMPLATE in result.stderr
+
+
+def test_dockerfile_region_body_change_with_manual_region_step_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A marked manual region step covers a body-only Dockerfile region edit."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "change the dockerfile region body with its step",
+        {
+            _PROJECT_BLOCKS_PATH: _PROJECT_BLOCKS_V2,
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="example-dockerfile-region",
+                step_class="manual",
+                content_check=(
+                    "    content_check:\n"
+                    '      path: "Dockerfile"\n'
+                    '      managed_region: "frontend install"\n'
+                    "      managed_region_contains: |\n"
+                    "        install v2\n"
+                ),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_dockerfile_region_body_change_staged_without_a_step_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The staged derivation watches Dockerfile region body edits too."""
+    repo, _base = classed_repository
+    _stage(repo, {_PROJECT_BLOCKS_PATH: _PROJECT_BLOCKS_V2})
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert DOCKERFILE_TEMPLATE in result.stderr
 
 
 def test_region_class_requires_a_marker_confined_change(

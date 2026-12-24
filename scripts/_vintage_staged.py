@@ -28,7 +28,10 @@ from _vintage_declaration import (
     _is_declaration_path,
 )
 from _vintage_emission import (
+    DOCKERFILE_TEMPLATE_PATH,
+    PROJECT_BLOCKS_PATH,
     TEMPLATE_ROOT,
+    _dockerfile_body_contract_paths,
     _emitted_in_revisions,
     _revision_mappings_available,
     _runtime_contract_paths_staged,
@@ -311,6 +314,14 @@ def _staged_contract_paths(
         if runtime_adoption_checked
         else ()
     )
+    if PROJECT_BLOCKS_PATH in paths:
+        body_paths = _dockerfile_body_contract_paths(
+            paths,
+            before_texts=before_text(PROJECT_BLOCKS_PATH),
+            after_text=after_text(PROJECT_BLOCKS_PATH),
+            emitted=DOCKERFILE_TEMPLATE_PATH in _watched_template_paths(),
+        )
+        template_paths = tuple(dict.fromkeys([*template_paths, *body_paths]))
     return template_paths, runtime_paths, module_runtime_paths
 
 

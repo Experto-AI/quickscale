@@ -1787,6 +1787,123 @@ def test_region_restore_stop_after_publication_keeps_operator_lines(
     )
 
 
+def test_region_restorations_preserve_crlf_outside_lines(tmp_path: Path) -> None:
+    """Restoring a baseline region body keeps CRLF on unchanged outside lines."""
+    project = tmp_path / "project"
+    project.mkdir()
+    dockerfile = project / "Dockerfile"
+    baseline = (
+        "# custom before\r\n"
+        "# QuickScale frontend build output (managed)\r\n"
+        "COPY --from=frontend-builder --chown=django:django "
+        "/app/static/frontend /app/static/frontend\r\n"
+        "# End QuickScale frontend build output\r\n"
+        "# custom after\r\n"
+    )
+    dockerfile.write_bytes(baseline.encode("utf-8"))
+    for command in (
+        ["git", "init", "-q"],
+        ["git", "config", "user.name", "Test User"],
+        ["git", "config", "user.email", "test@example.invalid"],
+        ["git", "config", "core.autocrlf", "false"],
+        ["git", "config", "core.eol", "lf"],
+        ["git", "add", "-A"],
+        ["git", "commit", "-qm", "baseline"],
+    ):
+        subprocess.run(command, cwd=project, check=True, capture_output=True)
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    current = (
+        "# operator before\r\n"
+        "# QuickScale frontend build output (managed)\r\n"
+        "COPY --from=frontend-builder --chown=django:django "
+        "/app/static/frontend/images /app/static/frontend/images\r\n"
+        "# End QuickScale frontend build output\r\n"
+        "# custom after\r\n"
+    )
+    dockerfile.write_bytes(current.encode("utf-8"))
+
+    updates = _module_update_io._prepare_region_restorations(project, head)
+
+    expected = current.replace(
+        "COPY --from=frontend-builder --chown=django:django "
+        "/app/static/frontend/images /app/static/frontend/images\r\n",
+        "COPY --from=frontend-builder --chown=django:django "
+        "/app/static/frontend /app/static/frontend\r\n",
+    )
+    assert updates == [("Dockerfile", expected)]
+    encoded = expected.encode("utf-8")
+    assert encoded.count(b"\n") == encoded.count(b"\r\n")
+
+
+def test_region_restore_safe_with_crlf_worktree_over_lf_index(
+    tmp_path: Path,
+) -> None:
+    """A clean CRLF worktree over a normalized LF index restores safely."""
+    project = tmp_path / "project"
+    project.mkdir()
+    makefile = project / "Makefile"
+    baseline = (
+        "USER_LINE := original\n"
+        "# QuickScale module make targets (managed)\n"
+        "QS_MODULE_PHONY := old\n"
+        "# End QuickScale module make targets\n"
+    )
+    makefile.write_text(baseline)
+    for command in (
+        ["git", "init", "-q"],
+        ["git", "config", "user.name", "Test User"],
+        ["git", "config", "user.email", "test@example.invalid"],
+        ["git", "config", "core.autocrlf", "true"],
+        ["git", "add", "-A"],
+        ["git", "commit", "-qm", "baseline"],
+    ):
+        subprocess.run(command, cwd=project, check=True, capture_output=True)
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    makefile.write_bytes(baseline.replace("\n", "\r\n").encode("utf-8"))
+    subprocess.run(
+        ["git", "add", "--", "Makefile"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+    )
+
+    assert _module_update_ownership._region_restore_safe(project, "Makefile")
+
+    makefile.write_bytes(
+        baseline.replace("USER_LINE := original", "USER_LINE := edited")
+        .replace("\n", "\r\n")
+        .encode("utf-8")
+    )
+    assert not _module_update_ownership._region_restore_safe(project, "Makefile")
+
+    changed_body = baseline.replace(
+        "QS_MODULE_PHONY := old", "QS_MODULE_PHONY := new"
+    ).replace("\n", "\r\n")
+    makefile.write_bytes(changed_body.encode("utf-8"))
+    updates = _module_update_io._prepare_region_restorations(project, head)
+    assert updates == [
+        (
+            "Makefile",
+            "USER_LINE := original\r\n"
+            "# QuickScale module make targets (managed)\r\n"
+            "QS_MODULE_PHONY := old\r\n"
+            "# End QuickScale module make targets\r\n",
+        )
+    ]
+
+
 def test_managed_directory_restore_survives_an_interrupted_swap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

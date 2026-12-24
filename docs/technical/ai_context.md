@@ -62,7 +62,7 @@ files, `Makefile` and `scripts/`. `<package>/settings/` and `<package>/urls.py`
 are the Django host seams; `<package>/quickscale_managed/` is regenerated and
 hash-tracked. `modules/<name>/` contains embedded dependencies. `frontend/` and
 `templates/` contain user-owned starter output. Marker-paired regions of the
-Makefile, Compose and CI workflow are managed; surrounding lines belong to the user.
+Makefile, Compose, CI workflow and Dockerfile are managed; surrounding lines belong to the user.
 
 ## Task-specific authority (read on demand)
 

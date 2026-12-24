@@ -1110,8 +1110,56 @@ steps:
     adoption_steps:
       - "Fresh projects receive Ruff-formatted `tests/test_performance_budgets.py`. Existing projects may format their own copy with Ruff; the middleware condition and query budgets are unchanged. Test-only: no runtime behavior, managed file, database or project adoption action changes."
 
-  - id: blog-ordinary-settings-reads
+  - id: frontend-whole-output-region
     order: 264
+    class: manual
+    structured_evidence: true
+    minimum: "0.91.0"
+    supersedes: [frontend-whole-output-copy]
+    content_check:
+      path: "Dockerfile"
+      managed_region: "frontend build output"
+      managed_region_contains: |
+        RUN echo "📦 Copying frontend assets..."
+        COPY --from=frontend-builder --chown=django:django /app/static/frontend /app/static/frontend
+        RUN echo "✅ Frontend assets copied"
+    title: "Adopt the whole frontend build output as a managed Dockerfile region"
+    adoption_steps:
+      - "Compare and manually adopt the current Dockerfile frontend copy block: this is a manual step because the Dockerfile is user-owned, so the operator edits it. Insert the `# QuickScale frontend build output (managed)` and `# End QuickScale frontend build output` marker pair around the frontend copy block, replace any per-folder COPY lines inside the markers (assets, favicon.svg, .vite, and any hand-added folder such as images) with the single whole-output copy `COPY --from=frontend-builder --chown=django:django /app/static/frontend /app/static/frontend`, and install the conforming region body (the exact rendered text for that surface: the copy rationale comments, the copying and copied echoes, and the whole-output COPY) before running `quickscale update` (or `quickscale apply` when no module is embedded) from a clean tree, keeping custom lines outside the markers. A nonconforming body inside the markers is refused at preflight, because a `managed_region` failure carries no region-repair deferral; a commented or outside-marker COPY fails, and a legacy `images`-only COPY satisfies the historical order 240 step but not this successor. Rebuild the image after adopting and confirm a file under `frontend/public/images/` is served."
+      - "Run `quickscale update` (or `quickscale apply` when no module is embedded) from a clean tree to record the step once the region body verifies, then rebuild the production image and confirm a file under `frontend/public/images/` is served."
+
+  - id: dockerfile-frontend-install-region
+    order: 265
+    class: manual
+    structured_evidence: true
+    minimum: "0.91.0"
+    content_check:
+      path: "Dockerfile"
+      managed_region: "frontend install"
+      managed_region_contains: |
+        COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./frontend/
+        WORKDIR /app/frontend
+        RUN echo "📦 Installing frontend dependencies..." && \
+            for attempt in 1 2 3; do \
+                echo "  Attempt $attempt of 3 (started $(date -u +%H:%M:%SZ))..." && \
+                timeout 600 pnpm install --config.strict-dep-builds=false --frozen-lockfile \
+                    --reporter=append-only \
+                    --config.fetch-retries=5 && break; \
+                rc=$?; \
+                if [ $rc -eq 124 ]; then echo "  ⏱️ Attempt $attempt stalled and was killed after 600s"; fi; \
+                if [ $attempt -lt 3 ]; then \
+                    echo "  ⚠️ Attempt $attempt failed (rc=$rc), retrying in 5 seconds..." && sleep 5; \
+                else \
+                    echo "  ❌ All attempts failed (rc=$rc)" && exit 1; \
+                fi; \
+            done && \
+            echo "✅ Frontend dependencies installed"
+    title: "Adopt the Dockerfile frontend install as a managed region"
+    adoption_steps:
+      - "Compare and manually adopt the current Dockerfile frontend-builder install block: this is a manual step because the Dockerfile is user-owned, so the operator edits it. Insert the `# QuickScale frontend install (managed)` and `# End QuickScale frontend install` marker pair around the dependency COPY, its rationale comments, and the install RUN in the frontend-builder stage, and install the conforming region body (the exact rendered text for that surface, carrying the current install command text verbatim) before running `quickscale update` (or `quickscale apply` when no module is embedded) from a clean tree, keeping custom lines outside the markers. A nonconforming body inside the markers is refused at preflight, because a `managed_region` failure carries no region-repair deferral; a commented or outside-marker install fails. Rebuild the image after adopting and confirm the frontend dependencies install."
+      - "Run `quickscale update` (or `quickscale apply` when no module is embedded) from a clean tree to record the step once the region body verifies, then rebuild the production image."
+  - id: blog-ordinary-settings-reads
+    order: 266
     class: manual
     structured_evidence: true
     content_check:
@@ -1125,7 +1173,7 @@ steps:
       - "Update the embedded blog module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the Blog enabled reader, its media-URL startup check and the API upload limits read each manifest-validated setting directly without scalar coercion, so the startup validation remains the one refusal for a wrong-typed value and a missing setting still fails at startup. The check proves the installed Blog tree against its sealed delivery, so a stale embedded copy leaves the step outstanding. No data migration runs."
 
   - id: billing-ordinary-settings-reads
-    order: 265
+    order: 267
     class: manual
     structured_evidence: true
     content_check:

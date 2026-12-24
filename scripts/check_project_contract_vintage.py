@@ -9,7 +9,8 @@ the generator's authoritative emission mapping, evaluated with each
 revision's own generator package), a public ``quickscale_core.runtime``
 module, or a shipped module's runtime tree that differs between the trees
 is a contract change; a generator change that alters the emitted file set
-is one too.  Such a change requires the head declaration to declare a step
+is one too, as is a change to a core-rendered Dockerfile region body in
+``project_blocks.py``.  Such a change requires the head declaration to declare a step
 id the base declaration's sweep never declared, classified for the changed
 surfaces (managed destinations regenerate, region destinations sync inside
 their marker pair, user-owned destinations are ``manual`` with a
@@ -72,10 +73,13 @@ from _vintage_declaration import _any_declaration_path as _any_declaration_path
 from _vintage_declaration import _declaration_paths_at as _declaration_paths_at
 from _vintage_declaration import _is_declaration_path as _is_declaration_path
 from _vintage_declaration import _report as _report
+from _vintage_emission import DOCKERFILE_TEMPLATE_PATH as DOCKERFILE_TEMPLATE_PATH
 from _vintage_emission import GENERATOR_PACKAGE_ROOT as GENERATOR_PACKAGE_ROOT
 from _vintage_emission import PACKAGE_ROOT as PACKAGE_ROOT
+from _vintage_emission import PROJECT_BLOCKS_PATH as PROJECT_BLOCKS_PATH
 from _vintage_emission import RUNTIME_PACKAGE_ROOT as RUNTIME_PACKAGE_ROOT
 from _vintage_emission import TEMPLATE_ROOT as TEMPLATE_ROOT
+from _vintage_emission import _dockerfile_body_contract_paths as _dockerfile_body_contract_paths
 from _vintage_emission import _generator_paths as _generator_paths
 from _vintage_emission import (
     _revision_emission_mapping_changed as _revision_emission_mapping_changed,
@@ -174,6 +178,25 @@ def _diff_contract_paths(
         emitted_after=lambda path: path in _revision_emitted_sources(head),
         checked_out_fallback=template_candidates and not _revision_mappings_available((base, head)),
     )
+    if PROJECT_BLOCKS_PATH in paths:
+        body_paths = _dockerfile_body_contract_paths(
+            paths,
+            before_texts=(
+                _file_at_commit(base, PROJECT_BLOCKS_PATH)
+                if _path_exists_at(base, PROJECT_BLOCKS_PATH)
+                else None,
+            ),
+            after_text=(
+                _file_at_commit(head, PROJECT_BLOCKS_PATH)
+                if _path_exists_at(head, PROJECT_BLOCKS_PATH)
+                else None
+            ),
+            emitted=(
+                DOCKERFILE_TEMPLATE_PATH in _revision_emitted_sources(base)
+                or DOCKERFILE_TEMPLATE_PATH in _revision_emitted_sources(head)
+            ),
+        )
+        template_paths = tuple(dict.fromkeys([*template_paths, *body_paths]))
     runtime_paths = (
         _runtime_contract_paths_between(paths, before=(base,), after=head)
         if _field_on(base, head, RUNTIME_WATCH_FIELD)

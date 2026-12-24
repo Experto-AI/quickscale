@@ -43,7 +43,10 @@ from test_contract_vintage_dual_read import (
     _module_vintages,
     _state,
 )
-from test_contract_vintage_enforcement import _write_declared_content_checks
+from test_contract_vintage_enforcement import (
+    _record_fixture_region_hashes,
+    _write_declared_content_checks,
+)
 
 import quickscale_cli.commands._sealed_proof_provider as _sealed_proof_provider_module
 from quickscale_cli.commands._module_update_target import _SealedDeliveryProof
@@ -262,6 +265,7 @@ def _partial_absent_floor_setup(project: Path):
         adopted_steps=base_tokens,
         contract_version="0.90.0",
     )
+    _record_fixture_region_hashes(state, project)
     return missing, blocked, state
 
 
@@ -1063,6 +1067,7 @@ def _full_absent_floor_setup(project: Path):
         adopted_steps=base_tokens,
         contract_version="0.90.0",
     )
+    _record_fixture_region_hashes(state, project)
     return missing, base_tokens, state
 
 

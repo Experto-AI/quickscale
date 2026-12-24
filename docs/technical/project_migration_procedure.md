@@ -257,7 +257,7 @@ templates. A customized `main.tsx` must be compared and reviewed by hand.
 1. In the recipient Phase 2 generated, carry the donor's project-owned code (per the table) until
    an unflagged `quickscale apply` reports "Configuration matches applied state".
 2. Port that code to the candidate's shapes: design layer, module client routes, launchers and
-   readiness, test settings, CI and Compose managed regions, deploy configuration.
+   readiness, test settings, CI, Compose and Dockerfile managed regions, deploy configuration.
 3. Re-express real module edits in project-owned code.
 4. Remove `railway.json`/`railway.toml`.
 
@@ -841,11 +841,16 @@ project-owned code; **operator** = gated human action.
 - New module admin section missing after deploy → migrations did not run; check pre-deploy logs.
 - Dockerfile PostgreSQL client step fails → use the explicit `-bookworm` base image.
 - Images or other `frontend/public/` files 404 in production while styles load → the
-  Dockerfile still carries the old per-folder COPY list from the frontend stage; replace it
-  with the single whole-output `COPY --from=frontend-builder` line for `/app/static/frontend`
-  and rebuild (the frontend whole-output contract step names that form and the hand-added
-  per-folder form). A hand-added per-folder line for the missing folder serves that folder
-  until then.
+  Dockerfile still carries the old per-folder COPY list from the frontend stage; adopt the
+  `frontend-whole-output-region` step: insert the `# QuickScale frontend build output (managed)`
+  marker pair around the copy block, replace the per-folder lines inside the markers with the
+  single whole-output `COPY --from=frontend-builder` line for `/app/static/frontend` (the
+  conforming rendered region body), keep custom lines outside the markers, commit, then run
+  `quickscale update` (or `quickscale apply`) from a clean tree and rebuild. The superseded
+  `frontend-whole-output-copy` step reads the line without markers for historical projects, but
+  the active successor requires the live line inside the region, so a markerless or
+  outside-marker COPY refuses at preflight. A hand-added per-folder line for the missing folder
+  serves that folder until adoption.
 - `django-markdownx` import fails at startup → the blog module needs it; confirm the scaffold
   includes it, then `poetry lock && poetry install`.
 - Formatter rewrote `settings/modules.py` or `urls_modules.py` → exclude both from Ruff/format,

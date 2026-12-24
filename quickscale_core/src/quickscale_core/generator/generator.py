@@ -423,6 +423,12 @@ class ProjectGenerator:
             "module_ci_steps": project_blocks.ci_steps,
             "module_ci_jobs": project_blocks.ci_jobs,
             "module_compose_environment": project_blocks.compose_environment,
+            # Core-owned Dockerfile regions: the constant frontend install
+            # and build-output bodies the CLI sync renders.
+            "dockerfile_frontend_install": project_blocks.dockerfile_frontend_install,
+            "dockerfile_frontend_build_output": (
+                project_blocks.dockerfile_frontend_build_output
+            ),
             # The generated serving launcher and guides strip the platform
             # URLs plus every shipped module's declared maintenance
             # credentials; no core template names a module's variable.
