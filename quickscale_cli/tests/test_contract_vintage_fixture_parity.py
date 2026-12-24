@@ -35,6 +35,9 @@ from quickscale_cli.commands.contract_vintage import (
     enforce_contract_vintage,
     load_shipped_contract_manifests,
 )
+from quickscale_core.contracts.adoption_verification import (
+    step_applies_to_installed_modules,
+)
 from quickscale_core.manifest import load_project_contract_vintage
 from quickscale_core.schema.state_schema import StateManager
 
@@ -87,20 +90,29 @@ def _assert_status_behind(
     diagnostics: dict[str, object],
     baseline: str,
     legacy_tokens: list[str],
+    installed_modules: Iterable[str],
 ) -> None:
-    active = active_contract_steps(_DECLARATION.steps, baseline, _FLOOR)
+    # A well-formed sealed-module step is inapplicable while its module
+    # is absent from the fixture, so the behind census filters by the
+    # fixture's installed modules; the declared count counts every step.
+    active_all = active_contract_steps(_DECLARATION.steps, baseline, _FLOOR)
+    applicable = tuple(
+        step
+        for step in active_all
+        if step_applies_to_installed_modules(step, installed_modules)
+    )
     step_ids = {step.id for step in _DECLARATION.steps}
     behind = cast(list[dict[str, object]], diagnostics["project_steps_behind"])
     recorded_ids = {token for token in legacy_tokens if token in step_ids}
     expected = [
         (step.id, step.step_class, step.minimum)
-        for step in active
+        for step in applicable
         if step.id not in recorded_ids
     ]
     assert [
         (entry["id"], entry["class"], entry["minimum"]) for entry in behind
     ] == expected
-    assert diagnostics["project_step_count"] == len(active)
+    assert diagnostics["project_step_count"] == len(active_all)
     assert diagnostics["project_steps_behind_count"] == len(expected)
     assert diagnostics["module_count"] == 1
     assert diagnostics["modules_behind"] == []
@@ -147,7 +159,9 @@ def _assert_fixture_reader_parity(
             json.loads(output)["drift"]["contract_vintage"],
         )
         diagnostics_seen.append(diagnostics)
-        _assert_status_behind(diagnostics, baseline, legacy_tokens)
+        _assert_status_behind(
+            diagnostics, baseline, legacy_tokens, tuple(legacy_state.modules)
+        )
     assert outputs[0] == outputs[1]
     assert diagnostics_seen[0] == diagnostics_seen[1]
 

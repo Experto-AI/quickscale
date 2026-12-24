@@ -1159,8 +1159,49 @@ steps:
       - "Compare and manually adopt the current Dockerfile frontend-builder install block: this is a manual step because the Dockerfile is user-owned, so the operator edits it. Insert the `# QuickScale frontend install (managed)` and `# End QuickScale frontend install` marker pair around the dependency COPY, its rationale comments, and the install RUN in the frontend-builder stage, and install the conforming region body (the exact rendered text for that surface, carrying the current install command text verbatim) before running `quickscale update` (or `quickscale apply` when no module is embedded) from a clean tree, keeping custom lines outside the markers. A nonconforming body inside the markers is refused at preflight, because a `managed_region` failure carries no region-repair deferral; a commented or outside-marker install fails. Rebuild the image after adopting and confirm the frontend dependencies install."
       - "Run `quickscale update` (or `quickscale apply` when no module is embedded) from a clean tree to record the step once the region body verifies, then rebuild the production image."
 
-  - id: compose-frontend-install-region
+  - id: blog-ordinary-settings-reads
     order: 266
+    class: manual
+    structured_evidence: true
+    content_check:
+      requires_modules: [blog]
+      targets:
+        - path: "modules/blog/src/quickscale_modules_blog/services.py"
+        - path: "modules/blog/src/quickscale_modules_blog/checks.py"
+    minimum: "0.91.0"
+    title: "Adopt direct Blog settings reads"
+    adoption_steps:
+      - "Update the embedded blog module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the Blog enabled reader, its media-URL startup check and the API upload limits read each manifest-validated setting directly without scalar coercion, so the startup validation remains the one refusal for a wrong-typed value and a missing setting still fails at startup. The check proves the installed Blog tree against its sealed delivery, so a stale embedded copy leaves the step outstanding. No data migration runs."
+
+  - id: billing-ordinary-settings-reads
+    order: 267
+    class: manual
+    structured_evidence: true
+    content_check:
+      requires_modules: [billing]
+      targets:
+        - path: "modules/billing/src/quickscale_modules_billing/_settings.py"
+        - path: "modules/billing/src/quickscale_modules_billing/apps.py"
+    minimum: "0.91.0"
+    title: "Adopt direct Billing settings reads"
+    adoption_steps:
+      - "Update the embedded billing module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the billing enabled readers read the declared setting directly without scalar coercion, so the startup validation remains the one refusal for a wrong-typed value and a missing setting still fails at startup. The check proves the installed Billing tree against its sealed delivery, so a stale embedded copy leaves the step outstanding. No data migration runs."
+
+  - id: storage-inventory-support-transaction-scope
+    order: 268
+    class: manual
+    structured_evidence: true
+    content_check:
+      requires_modules: [storage]
+      targets:
+        - path: "modules/storage/src/quickscale_modules_storage/management/commands/_media_inventory.py"
+    minimum: "0.91.0"
+    title: "Adopt the Storage inventory support transaction scope"
+    adoption_steps:
+      - "Update the embedded storage module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the media inventory command delegates its provider read scope to the sibling support module beside it, which opens the transaction only when a read-scope provider is present, so the public command opens no transaction itself; with no provider the database rows are read directly, exactly one provider must declare the scope, and a provider that is switched off or exposes no usable hook still fails the command before any report is written, with the inventory output unchanged. The check proves the installed storage tree equals the sealed 0.91.0 delivery, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: compose-frontend-install-region
+    order: 269
     class: manual
     structured_evidence: true
     minimum: "0.91.0"

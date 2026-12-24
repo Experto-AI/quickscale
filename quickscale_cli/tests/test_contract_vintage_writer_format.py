@@ -44,6 +44,10 @@ from test_contract_vintage_dual_read import (
     _module_vintages,
     _state,
 )
+from quickscale_core.contracts._adoption_applicability import (
+    _is_well_formed_sealed_step,
+)
+
 from test_contract_vintage_enforcement import (
     _set_installed_versions,
     _write_declared_content_checks,
@@ -467,6 +471,9 @@ def test_fresh_snapshot_stamps_contract_version_and_version_keys(
     assert set(snapshot.project.adopted_contract_steps or ()) == {
         project_step_version_key(step)
         for step in active_contract_steps(declared, _FLOOR, _FLOOR)
+        # A fresh snapshot withholds sealed-module tokens until a proved
+        # installation evaluates them.
+        if not _is_well_formed_sealed_step(step)
     }
 
 

@@ -27,7 +27,7 @@ def _sealed_proof_provider(
     project_path: Path,
     modules: Mapping[str, Any],
     *,
-    remote: str = _MODULE_UPDATE_REMOTE,
+    remote: str | None = None,
 ) -> SealedModuleProofProvider:
     """Return the sealed-proof provider for one project's installed modules.
 
@@ -35,8 +35,15 @@ def _sealed_proof_provider(
     proof reads (``name``/``version``/``commit_sha``/``branch``) live on
     its values.  A module the project does not install reads as
     unproven rather than raising, so the core reader fails closed for
-    it exactly as it does for unreadable seal evidence.
+    it exactly as it does for unreadable seal evidence.  The remote
+    resolves through the update facade — the same selected source the
+    seal preflight and subtree pulls used — never through a second
+    constant binding that could drift from it.
     """
+    if remote is None:
+        from quickscale_cli.commands import _module_update
+
+        remote = getattr(_module_update, "_MODULE_UPDATE_REMOTE", _MODULE_UPDATE_REMOTE)
 
     def _prove(module: str, minimum_version: str) -> _SealedDeliveryProof:
         module_state = modules.get(module)

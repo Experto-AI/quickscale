@@ -22,6 +22,11 @@ import quickscale_cli.commands._steps as _steps
 import quickscale_cli.commands._generation as _generation
 import quickscale_cli.commands.contract_vintage as _contract_vintage
 import quickscale_cli.commands.apply_support as _apply_support
+import quickscale_cli.commands._sealed_proof_provider as _sealed_proof_provider_module
+from quickscale_cli.commands._module_update_target import _SealedDeliveryProof
+from quickscale_core.contracts._adoption_applicability import (
+    _is_well_formed_sealed_step,
+)
 
 import json
 import os
@@ -63,6 +68,9 @@ from quickscale_core.contracts.adoption_checks import (
     CHECK_PASSED,
     check_contract_content,
 )
+from quickscale_core.contracts.adoption_verification import (
+    step_applies_to_installed_modules,
+)
 from quickscale_core.manifest import (
     MECHANICAL_CONTRACT_STEP_CLASSES,
     ContentCheckTarget,
@@ -98,6 +106,14 @@ import quickscale_cli.commands.check_command as _check_command
 
 
 _DECLARED_STEP_IDS = tuple(step.id for step in load_project_contract_vintage().steps)
+# Well-formed sealed-module steps record only through a proved sealed
+# installation; fixture baselines that stamp every step must leave them
+# out (absent modules are inapplicable and fresh snapshots withhold them).
+_SEALED_STEP_IDS = frozenset(
+    step.id
+    for step in load_project_contract_vintage().steps
+    if _is_well_formed_sealed_step(step)
+)
 # Steps active at the 0.90.0 direct-upgrade floor: pre-floor and superseded
 # steps retire as predicates and completion never mints their ids
 # (previously recorded ids are retained through the adopted-before union).
@@ -106,6 +122,7 @@ _ACTIVE_STEP_IDS = tuple(
     for step in active_contract_steps(
         load_project_contract_vintage().steps, "0.90.0", "0.90.0"
     )
+    if step_applies_to_installed_modules(step, ())
 )
 
 
@@ -158,6 +175,31 @@ def test_active_steps_exact_version_key_wins_over_same_spelled_id() -> None:
 
 
 @pytest.fixture(autouse=True)
+def _stub_sealed_installation_proof(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep vintage-mechanics fixtures independent of seal receipts.
+
+    Their fixture states carry no real seal receipts, so the installation
+    proof cannot run against them; the proof itself has dedicated
+    coverage in the sealed-module controls.  A proved verdict keeps the
+    sealed steps recordable wherever their module is installed.
+    """
+    monkeypatch.setattr(
+        _sealed_proof_provider_module,
+        "_prove_sealed_installation",
+        lambda project_path, module_state, *, remote, minimum_version=None: (
+            _SealedDeliveryProof(
+                str(
+                    module_state.get("name")
+                    if isinstance(module_state, dict)
+                    else getattr(module_state, "name", "unknown")
+                ),
+                True,
+            )
+        ),
+    )
+
+
+@pytest.fixture(autouse=True)
 def _stub_module_content_drift(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep contract-vintage tests independent of adoption provenance.
 
@@ -180,7 +222,11 @@ _STEP_BY_ID = {step.id: step for step in _DECLARATION.steps}
 _MODULE_VINTAGES = tuple(
     (entry.module or "", entry) for entry in _DECLARATION.module_vintages
 )
-_RECORDED_STEP_IDS = tuple(declared_adoption_step_ids(("orgs",)))
+_RECORDED_STEP_IDS = tuple(
+    step_id
+    for step_id in declared_adoption_step_ids(("orgs",))
+    if step_id not in _SEALED_STEP_IDS
+)
 
 
 def _version_key(step_id: str) -> str:
@@ -199,7 +245,11 @@ def _records_declared_id(tokens: Iterable[str] | None, step_id: str) -> bool:
     return not {step_id, _version_key(step_id)}.isdisjoint(tokens or ())
 
 
-_ACTIVE_STEP_KEYS = tuple(_version_key(step_id) for step_id in _ACTIVE_STEP_IDS)
+_ACTIVE_STEP_KEYS = tuple(
+    _version_key(step_id)
+    for step_id in _ACTIVE_STEP_IDS
+    if step_id not in _SEALED_STEP_IDS
+)
 _RECORDED_STEP_KEYS = tuple(_version_key(step_id) for step_id in _RECORDED_STEP_IDS)
 _ORGS_VINTAGE_KEY = _version_key("sa221-orgs-check-id")
 
@@ -1921,7 +1971,9 @@ def test_deploy_confirm_contract_adoption_records(
     assert reloaded.project.adopted_contract_steps == [
         project_step_version_key(step)
         for step in load_project_contract_vintage().steps
-        if step.id in _ACTIVE_STEP_IDS and step.id not in mechanical_ids
+        if step.id in _ACTIVE_STEP_IDS
+        and step.id not in mechanical_ids
+        and step.id not in _SEALED_STEP_IDS
     ]
     # Deploy rewrites no managed file or region, so those steps stay behind
     # and the vintage does not advance until an apply/update writes them.
@@ -2295,7 +2347,17 @@ def test_status_uses_shipped_vintage_for_old_embedded_manifest(
     assert result.exit_code == 0
     diagnostics = json.loads(result.output)["drift"]["contract_vintage"]
     assert diagnostics["project_contract"] == "0.87.0"
-    assert diagnostics["project_steps_behind_count"] == len(_DECLARED_STEP_IDS)
+    # The installed billing sealed step is behind; the blog sealed step is
+    # inapplicable while blog is not installed, so it is not counted.
+    absent_sealed = [
+        step_id
+        for step_id in _SEALED_STEP_IDS
+        if _STEP_BY_ID[step_id].content_check is not None
+        and _STEP_BY_ID[step_id].content_check.requires_modules[0] != "billing"
+    ]
+    assert diagnostics["project_steps_behind_count"] == len(_DECLARED_STEP_IDS) - len(
+        absent_sealed
+    )
     assert diagnostics["modules_behind_count"] == 1
     assert diagnostics["modules_behind"][0]["module"] == "billing"
     assert diagnostics["modules_behind"][0]["minimum"] == "0.89.0"
@@ -2317,7 +2379,11 @@ def test_status_reports_adopted_steps_as_satisfied(
 
     assert result.exit_code == 0
     diagnostics = json.loads(result.output)["drift"]["contract_vintage"]
-    assert diagnostics["project_step_count"] == len(_DECLARED_STEP_IDS)
+    # The declared count includes every active step; the census above
+    # excludes only the inapplicable sealed step from the behind list.
+    assert diagnostics["project_step_count"] == len(
+        active_contract_steps(load_project_contract_vintage().steps, "0.89.0", "0.90.0")
+    )
     assert diagnostics["project_steps_behind_count"] == 0
 
 
@@ -4538,6 +4604,8 @@ def test_update_records_mechanical_adoption_without_a_confirmation_flag(
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
     all_steps = load_project_contract_vintage().steps
+    # The seeded adopted set above (every declared id outside the managed
+    # classes) is retained by the adopted-before union, sealed ids included.
     expected = {step.id for step in all_steps if step.id not in managed_ids} | {
         project_step_version_key(step)
         for step in all_steps
@@ -4728,10 +4796,17 @@ def test_every_declared_manual_check_passes_on_a_generated_project(
     assert success, message
 
     declaration = load_project_contract_vintage()
-    steps = active_contract_steps(
-        declaration.steps,
-        declaration.direct_upgrade_floor,
-        declaration.direct_upgrade_floor,
+    # Sealed-module steps carry no content check to pass here; they are
+    # proved by seal comparison (covered by the acceptance probe), and
+    # no 0.91.0 seal exists before publication.
+    steps = tuple(
+        step
+        for step in active_contract_steps(
+            declaration.steps,
+            declaration.direct_upgrade_floor,
+            declaration.direct_upgrade_floor,
+        )
+        if step_applies_to_installed_modules(step, ())
     )
     # Populate the actual shipped targets before checking all applicable
     # obligations. Checking only the first target for each path can hide a
@@ -4751,7 +4826,16 @@ def test_every_declared_manual_check_passes_on_a_generated_project(
                 destination.write_bytes(source.read_bytes())
 
     failures = failed_content_checks(
-        steps, project, package="example", installed_modules=modules
+        steps,
+        project,
+        package="example",
+        installed_modules=modules,
+        # The generated tree carries the shipped module files this test
+        # copies in; a proved verdict keeps sealed steps adjudicated on
+        # that tree instead of failing closed for want of a seal.
+        sealed_proof_provider=lambda module, minimum_version: SimpleNamespace(
+            module=module, proven=True, reason="", divergent_paths=()
+        ),
     )
     assert failures == ()
 
