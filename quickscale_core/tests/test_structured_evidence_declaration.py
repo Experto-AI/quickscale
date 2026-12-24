@@ -77,6 +77,7 @@ def test_shipped_declaration_loads_under_its_grandfathered_boundary() -> None:
         "frontend-whole-output-region",
         "blog-ordinary-settings-reads",
         "billing-ordinary-settings-reads",
+        "blog-routable-slugs-sealed",
     }
 
 

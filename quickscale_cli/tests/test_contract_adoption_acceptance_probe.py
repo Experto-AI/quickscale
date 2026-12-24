@@ -1756,3 +1756,239 @@ def test_edited_sealed_embed_stays_pending_through_confirmed_recording(
     StateManager(project).save(reloaded)
     with pytest.raises(click.ClickException):
         enforce_adoption_content(reloaded, project)
+
+
+_BLOG_ROUTABLE_MODELS = '_ROUTABLE_SLUG_PATTERN = r"^[-a-zA-Z0-9_]+$"\n'
+_BLOG_ROUTABLE_VIEWS = (
+    "def get_queryset(self):\n"
+    "    return (\n"
+    '        Post.objects.filter(status="published", slug__regex=_ROUTABLE_SLUG_PATTERN)\n'
+    '        .select_related("author", "category")\n'
+    '        .prefetch_related("tags")\n'
+    "    )\n"
+)
+_BLOG_ROUTABLE_TEMPLATE = "{% url 'blog:category' slug as category_url %}\n"
+_BLOG_SUCCESSOR_ID = "blog-routable-slugs-sealed"
+_BLOG_SUCCESSOR_KEY = f"0.91.0/{_BLOG_SUCCESSOR_ID}"
+_BLOG_PREDECESSOR_KEY = "0.91.0/blog-routable-slugs"
+
+
+def _write_blog_sealed_tree(root: Path, *, core_pin: str, version: str) -> None:
+    """Write one sealed Blog module tree at *root* with the shipped targets."""
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "module.yml").write_text(f'name: blog\nversion: "{version}"\n')
+    source = root / "src" / "quickscale_modules_blog"
+    source.mkdir(parents=True, exist_ok=True)
+    (source / "models.py").write_text(_BLOG_ROUTABLE_MODELS)
+    (source / "views.py").write_text(_BLOG_ROUTABLE_VIEWS)
+    template = source / "templates" / "quickscale_blog"
+    template.mkdir(parents=True, exist_ok=True)
+    (template / "post_detail.html").write_text(_BLOG_ROUTABLE_TEMPLATE)
+    (root / "pyproject.toml").write_text(
+        "[project]\n"
+        'name = "quickscale-module-blog"\n'
+        f'version = "{version}"\n'
+        'requires-python = ">=3.14,<3.15"\n\n'
+        "[tool.poetry.dependencies]\n"
+        'python = ">=3.14,<3.15"\n'
+        f"quickscale-core = {core_pin}\n"
+    )
+
+
+def _blog_sealed_remote(
+    tmp_path: Path, *, seal_version: str = "0.91.0"
+) -> tuple[Path, str]:
+    """Build a bare Blog split remote; return (remote, candidate sha)."""
+    split = tmp_path / "split-blog"
+    _init_git_repo(split)
+    _git(split, "checkout", "-b", "splits/blog-module")
+    _write_blog_sealed_tree(split, core_pin=_SEALED_PATH_PIN, version=seal_version)
+    _git(split, "add", "-A")
+    _git(split, "commit", "-qm", "sealed candidate")
+    candidate = _git(split, "rev-parse", "HEAD")
+    bare = tmp_path / "blog-remote.git"
+    _git(tmp_path, "init", "--bare", "-q", str(bare))
+    _git(
+        split,
+        "tag",
+        "-a",
+        f"splits/blog-module/{seal_version}",
+        "-m",
+        "seal blog",
+        candidate,
+    )
+    _git(
+        split,
+        "push",
+        "-q",
+        str(bare),
+        f"{candidate}:refs/heads/splits/blog-module",
+        f"refs/tags/splits/blog-module/{seal_version}",
+    )
+    return bare, candidate
+
+
+def _blog_sealed_embed_project(
+    tmp_path: Path,
+    bare: Path,
+    candidate: str,
+    *,
+    receipt_version: str = "0.91.0",
+    edited: bool = False,
+) -> Path:
+    """Build a committed project carrying the Blog seal receipt.
+
+    The predecessor step is already recorded, as a project that adopted the
+    historical AST witness holds it; recording must retain that token while
+    minting only the successor the seal proves.
+    """
+    project = tmp_path / "blog-sealed-embed"
+    _init_git_repo(project)
+    major, minor = receipt_version.split(".")[:2]
+    _write_blog_sealed_tree(
+        project / "modules" / "blog",
+        core_pin=f'">={receipt_version},<{major}.{int(minor) + 1}.0"',
+        version=receipt_version,
+    )
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "installed sealed blog")
+    state = QuickScaleState(
+        version="1",
+        project=ProjectState(
+            slug="example",
+            package="example",
+            theme="showcase_react",
+            project_contract="0.90.0",
+            adopted_contract_steps=[_BLOG_PREDECESSOR_KEY],
+        ),
+        modules={
+            "blog": ModuleState(
+                name="blog",
+                version=receipt_version,
+                commit_sha=candidate,
+                prefix="modules/blog",
+                branch="splits/blog-module",
+                installed_at="2026-01-01T00:00:00",
+            )
+        },
+    )
+    StateManager(project).save(state)
+    _git(project, "add", "-A", "--", ".quickscale")
+    _git(project, "commit", "-qm", "record seal receipt")
+    _git(project, "fetch", "-q", str(bare), candidate)
+    _git(
+        project,
+        "config",
+        f"url.{bare}.insteadOf",
+        _module_update._MODULE_UPDATE_REMOTE,
+    )
+    if edited:
+        views = (
+            project
+            / "modules"
+            / "blog"
+            / "src"
+            / "quickscale_modules_blog"
+            / "views.py"
+        )
+        views.write_text(_BLOG_ROUTABLE_VIEWS + "# post-install edit\n")
+    return project
+
+
+def _blog_routable_recording_fixture(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    seal_version: str = "0.91.0",
+    edited: bool = False,
+) -> tuple[Path, tuple[ProjectContractStep, ...]]:
+    """Build the Blog sealed project and point recording at the shipped pair."""
+    _restore_real_sealed_tag_resolution(monkeypatch)
+    bare, candidate = _blog_sealed_remote(tmp_path, seal_version=seal_version)
+    project = _blog_sealed_embed_project(
+        tmp_path,
+        bare,
+        candidate,
+        receipt_version=seal_version,
+        edited=edited,
+    )
+    steps = _declared_steps("blog-routable-slugs", _BLOG_SUCCESSOR_ID)
+    monkeypatch.setattr(
+        "quickscale_cli.commands.contract_vintage.load_declared_project_steps",
+        lambda: steps,
+    )
+    return project, steps
+
+
+def test_intact_blog_seal_records_successor_and_retains_predecessor(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Intact Blog seal: the successor records; the predecessor token stays."""
+    project, steps = _blog_routable_recording_fixture(tmp_path, monkeypatch)
+    loaded = ProjectStateManager(project).load_state()
+    assert loaded is not None
+
+    record_automatic_contract_adoption(loaded, project)
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    adopted = reloaded.project.adopted_contract_steps or []
+    assert _BLOG_SUCCESSOR_KEY in adopted
+    assert _BLOG_PREDECESSOR_KEY in adopted
+    failures = recorded_step_content_failures(reloaded, project)
+    assert _BLOG_SUCCESSOR_ID not in {failure.step_id for failure in failures}
+    enforce_contract_vintage(
+        reloaded,
+        {},
+        operation="'quickscale apply'",
+        acknowledged=False,
+        project_steps=steps,
+        direct_upgrade_floor="0.90.0",
+        project_path=project,
+    )
+
+
+def test_edited_blog_seal_stays_pending_and_fails_when_credited(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Edited Blog tree: the successor never records and re-verifies as failed."""
+    project, _steps = _blog_routable_recording_fixture(
+        tmp_path, monkeypatch, edited=True
+    )
+    loaded = ProjectStateManager(project).load_state()
+    assert loaded is not None
+
+    record_automatic_contract_adoption(loaded, project)
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    adopted = reloaded.project.adopted_contract_steps or []
+    assert _BLOG_SUCCESSOR_KEY not in adopted
+    assert _BLOG_PREDECESSOR_KEY in adopted
+
+    reloaded.project.adopted_contract_steps = [
+        _BLOG_PREDECESSOR_KEY,
+        _BLOG_SUCCESSOR_KEY,
+    ]
+    StateManager(project).save(reloaded)
+    failures = recorded_step_content_failures(reloaded, project)
+    assert {failure.step_id for failure in failures} == {_BLOG_SUCCESSOR_ID}
+
+
+def test_older_blog_seal_stays_pending_through_recording(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Intact but older Blog seal: below the successor minimum it stays pending."""
+    project, _steps = _blog_routable_recording_fixture(
+        tmp_path, monkeypatch, seal_version="0.90.0"
+    )
+    loaded = ProjectStateManager(project).load_state()
+    assert loaded is not None
+
+    record_automatic_contract_adoption(loaded, project)
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    adopted = reloaded.project.adopted_contract_steps or []
+    assert _BLOG_SUCCESSOR_KEY not in adopted
+    assert _BLOG_PREDECESSOR_KEY in adopted
