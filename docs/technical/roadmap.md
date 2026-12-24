@@ -195,7 +195,8 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| QST19 | Restore hosted and publish vintage verification | 3 | — | Required |
+| QST127 | Record operator holds on the roadmap board | 3 | — | Required |
+| QST19 | Restore hosted and publish vintage verification | 3 | QST127 | Required |
 | QST67 | Check build integrations at owned boundaries | 1 | — | Required |
 | QST58 | Normalize Analytics and Auth flags | 2 | — | Required |
 | QST89 | Normalize Backups flags | 2 | QST58 | Required |
@@ -220,7 +221,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST116 | Show public Blog content to signed-in solo readers and fix post styling | 4 | QST119 | Required |
 | QST124 | Import Blog posts through an API: original date, draft, upsert by source | 4 | QST116 | Required |
 | QST125 | Render Blog code blocks and quotes correctly without allowing raw HTML | 4 | QST124 | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST19, QST58, QST89, QST67, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119, QST124, QST125 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST127, QST19, QST58, QST89, QST67, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119, QST124, QST125 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -237,14 +238,14 @@ Run shared validation on the merged baseline.
 |---|---|---|---|
 | 1 | — | QST67 → QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST115 → QST66 → QST71 | QST72 |
 | 2 | — | QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 | QST74 |
-| 3 | — | QST114 → QST19 | QST73 |
+| 3 | — | QST114 → QST127 → QST19 | QST73 |
 | 4 | — | QST119 → QST116 → QST124 → QST125 | QST29 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST67 → QST65 … QST71 ► QST72
 Track 2: — ► QST58 → QST89 … QST111 ► QST74
-Track 3: — ► QST114 → QST19 ► QST73
+Track 3: — ► QST114 → QST127 … QST19 ► QST73
 Track 4: — ► QST119 → QST116 … QST125 ► QST29
 Next ready work: QST58 (Track 2), QST114 (Track 3)
 ```
@@ -265,7 +266,8 @@ prerequisite changes before resuming it.
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 3 | — | D |
+| QST127 | dispatch review 2026-12-24, QST19 repeats | 2-fast | 3 | — | AA |
+| QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 3 | QST127 | AB |
 | QST67 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 1 | — | O |
 | QST58 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | — | N |
 | QST89 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST58 | O |
@@ -290,7 +292,7 @@ prerequisite changes before resuming it.
 | QST116 | site report: experto-ai-web blog, 2026-12-22 | 2-full | 4 | QST119 | M |
 | QST124 | site report: experto-ai-web Medium migration, 2026-12-23 | 2-full | 4 | QST116 | N |
 | QST125 | site report: experto-ai-web Medium migration, 2026-12-23 | 2-full | 4 | QST124 | O |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19, QST58, QST89, QST67, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119, QST124, QST125 | AE |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST127, QST19, QST58, QST89, QST67, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119, QST124, QST125 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
@@ -583,13 +585,22 @@ policy. The default threat model in Rules applies throughout.
   **Gate** Task + vintage + generated-project lane + managed-file/drift, emission-fixture and legacy-declaration positive/refusal controls.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · guard 94, 90
 
+- [ ] **QST127 — Record operator holds on the roadmap board. Tier 2-fast, Track 3.**
+  Before publication. **Scope** Let a task body carry one `**Operator hold** <action>` line for work that only the operator can do next. While it is there, sync writes `no: waiting on operator (<action>)` as that ticket's can-start answer when it heads its track, leaves it out of “Next ready work”, and the `ready` report shows it as blocked. Removing the line clears the hold. Then add the hold to QST19 for its `develop` push.
+  **Files** `scripts/_roadmap_state.py`, `scripts/roadmap_tool.py`, `scripts/test_roadmap_tool.py`, `docs/technical/roadmap.md`
+  **Acceptance** A held ticket stays held through repeated syncs, open dependencies are still listed first, and an empty hold fails the check. A held ticket behind the head does not hold the head. Boards without holds produce the same output as before. QST19 carries the hold and reads as waiting on the operator when it reaches the head of Track 3.
+  **Dependencies** Independent. Runs before QST19 so that ticket is not dispatched again before its push.
+  **Sizing** One board rule in the existing roadmap tool.
+  **Gate** Task + `poetry run pytest scripts/test_roadmap_tool.py -q -o addopts= --no-cov` and the four roadmap controls under References.
+  why → QST19 was dispatched 17 times between 2026-12-22 and 2026-12-24 while it only needed the operator's push.
+
 - [ ] **QST19 — Restore hosted and publish vintage verification. Tier 2-full, Track 3.**
   Before publication. **Scope** Remaining: the operator-gated `develop` push and recording its hosted run.
   **Files** `scripts/gate_registry.json`, `.github/workflows/verify.yml`, `scripts/gates.mk`, `scripts/test_gate_parity.py`, `docs/technical/validation_policy.md`, `docs/technical/release_gates_policy.md`.
   **Acceptance** The job gates test and publish. Verify current guide claims and parity, record hosted run ID and duration and check generated files for drift.
   **Progress** Local restoration delivered: `check-project-contract-vintage` declares local-serial, local-parallel, hosted and publish, with hosted order 8 (`full_history` set for the floor-tag ancestry sweep, `timeout_minutes` 5 rendered by the generator) and publish order 6; `project-contract-vintage-gate` sits in `verify.yml` before `check-gate-suites` and in `test` needs after `commit-testimony-gate`; projections are regenerated (`sync_ci_gate_jobs.py --check` clean, gate parity green, `gates.mk` unchanged). The hosted run is pending the operator-gated merge of `v91` into `develop` and its push.
   **Closure criteria** After the `develop` push, record the hosted run ID and duration for the merged tree, confirm the vintage job ran and passed in that run and generated files show no drift, then close per the done form (body, schedule row and edges retired, board synced). No further code change is expected.
-  **Dependencies** Independent. Finishing needs the operator-gated `develop` push for the hosted run.
+  **Dependencies** QST127, which records the operator hold on this ticket. Finishing needs the operator-gated `develop` push for the hosted run.
   **Sizing** Trace registry generation, tags and hosted job ordering.
   **Gate** Release + `make check-project-contract-vintage` and `poetry run python scripts/sync_ci_gate_jobs.py --check`.
   why → arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · guard 100
