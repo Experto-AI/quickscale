@@ -19,7 +19,7 @@ from quickscale_core.contracts._adoption_modes import (
     sealed_module_problem,
     sealed_module_shape_problem,
 )
-from quickscale_core.manifest.schema import ContentCheckTarget
+from quickscale_core.manifest.schema import ContentCheckTarget, ProjectContractStep
 
 #: Outcomes of one content check.
 CHECK_PASSED = "passed"
@@ -169,7 +169,9 @@ def expand_check_path(check_path: str, package: str | None) -> str | None:
 def module_target_name(path: str) -> str | None:
     """Return the installed module a ``modules/<name>/...`` target names."""
     parts = path.split("/")
-    return parts[1] if len(parts) >= 3 and parts[:1] == ["modules"] else None
+    if len(parts) >= 3 and parts[:1] == ["modules"] and parts[1]:
+        return parts[1]
+    return None
 
 
 def declares_other_mode(target: ContentCheckTarget) -> bool:
@@ -240,12 +242,16 @@ def malformed_sealed_results(
     failures: list[ContentCheckResult] = []
     for target in targets:
         relative_path = expand_check_path(target.path, package)
-        if relative_path is None or module_target_name(relative_path) is None:
+        # An unresolvable path still classifies from its raw spelling, so
+        # a malformed sealed shape refuses before applicability exactly
+        # as the gate and loader refuse it.
+        classify_path = relative_path if relative_path is not None else target.path
+        if module_target_name(classify_path) is None:
             continue
         failure = sealed_module_shape_failure(
             step_id,
             target,
-            relative_path,
+            classify_path,
             required_modules=required_modules,
         )
         if failure is not None:
@@ -340,3 +346,115 @@ def managed_region_result(
         outcome=CHECK_FAILED,
         reason=problem,
     )
+
+
+def declared_mode_count(target: ContentCheckTarget) -> int:
+    """Return how many check modes *target* declares (pairs count once)."""
+    single_modes = (
+        target.contains,
+        target.contains_any,
+        target.sha256,
+        target.logging_handlers_require_filter,
+        target.manifest_enabled_setting,
+        target.manifest_dependency,
+        target.python_ast_contains,
+        target.toml_dependency,
+        target.toml_lockstep_dependency,
+        target.package_call,
+    )
+    yaml_mode = target.yaml_path is not None or target.yaml_equals is not None
+    region_mode = (
+        target.managed_region is not None or target.managed_region_contains is not None
+    )
+    return (
+        sum(mode is not None for mode in single_modes)
+        + int(yaml_mode)
+        + int(region_mode)
+    )
+
+
+def structured_policy_problem(
+    step: ProjectContractStep,
+    target: ContentCheckTarget,
+    relative_path: str | None,
+) -> str | None:
+    """Return why *target* refuses under the universal declaration policy.
+
+    Exactly one declared mode is required at every revision, never
+    first-match dispatch: a target declaring zero modes (outside the
+    modaless sealed-module shape) or several modes fails closed.  A step
+    declared under the structured-evidence contract additionally proves
+    every embedded ``modules/<module>/`` target with sealed-module
+    proof, never with declared text evidence over the embedded source;
+    unmarked steps keep their historical readings.  The mode count is
+    path-independent and refuses even when *relative_path* cannot
+    resolve; embedded classification then falls back to the raw path.
+    """
+    if any(segment in {"", ".", ".."} for segment in target.path.split("/")):
+        return "target path must not contain empty, '.' or '..' segments"
+    mode_count = declared_mode_count(target)
+    if mode_count > 1:
+        return "target declares multiple check modes; exactly one mode is required"
+    module_name = (
+        module_target_name(relative_path)
+        if relative_path is not None
+        else module_target_name(target.path)
+    )
+    if mode_count == 0:
+        if module_name is None:
+            return "target declares no check mode; exactly one mode is required"
+        return None
+    if step.structured_evidence and module_name is not None:
+        return (
+            "marked structured_evidence steps prove embedded module "
+            "targets with sealed-module proof, not declared text "
+            "evidence on an embedded module target"
+        )
+    return None
+
+
+def inapplicable_declaration_failures(
+    step: ProjectContractStep, *, package: str | None
+) -> tuple[ContentCheckResult, ...]:
+    """Return declaration failures that fire before applicability.
+
+    Malformed sealed shapes and universal declaration-policy failures
+    (multiple or zero modes, marked text evidence over an embedded
+    target) refuse even when the step's modules are absent, mirroring
+    the loader and gate verdicts on the same declaration.
+    """
+    check = step.content_check
+    if check is None:
+        return ()
+    malformed = malformed_sealed_results(
+        step.id,
+        check.targets,
+        package=package,
+        required_modules=check.requires_modules,
+    )
+    if malformed:
+        return malformed
+    return structured_policy_failures(step, check.targets, package=package)
+
+
+def structured_policy_failures(
+    step: ProjectContractStep,
+    targets: Iterable[ContentCheckTarget],
+    *,
+    package: str | None,
+) -> tuple[ContentCheckResult, ...]:
+    """Return declaration-policy failures for *targets*, in order."""
+    failures: list[ContentCheckResult] = []
+    for target in targets:
+        relative_path = expand_check_path(target.path, package)
+        problem = structured_policy_problem(step, target, relative_path)
+        if problem is not None:
+            failures.append(
+                ContentCheckResult(
+                    step_id=step.id,
+                    path=target.path,
+                    outcome=CHECK_FAILED,
+                    reason=problem,
+                )
+            )
+    return tuple(failures)

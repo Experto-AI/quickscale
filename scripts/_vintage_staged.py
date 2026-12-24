@@ -49,6 +49,7 @@ from _vintage_identity import (
     STEP_IDENTITY_FIELD,
     _staged_identity_checked,
     _staged_identity_violations,
+    _supersession_violations,
 )
 from _vintage_manifest import (
     DIRECT_UPGRADE_FLOOR_FIELD,
@@ -348,6 +349,17 @@ def _staged_common_violations(
         _staged_identity_violations(revisions, effective_paths, step_identity_checked)
     )
     violations.extend(_staged_check_shape_violations())
+    if _declaration_exists_in_index():
+        # Supersession rides the same universal pass as the shape rule,
+        # so a merge inheriting its declaration still refuses a
+        # malformed graph even when no resolution path names the file.
+        violations.extend(
+            _supersession_violations(
+                commit="index",
+                subject="staged changes",
+                steps=_index_declared_step_bodies(),
+            )
+        )
     template_paths, runtime_paths, module_runtime_paths = _staged_contract_paths(
         effective_paths,
         revisions,

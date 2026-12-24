@@ -154,9 +154,15 @@
 # set against the assembled ids and refuses any other unmarked step at
 # assembly, so a new obligation cannot silently keep a historical
 # reading. A marked step refuses at assembly when the index declares no
-# introduction. The marker is inert beyond that boundary in this release:
-# no new evidence kind is active yet, and historical ids, aliases and
-# readings are unchanged.
+# introduction. The marker is active beyond that boundary: the retained
+# vintage gate and the runtime reader refuse a marked manual step that
+# declares text evidence over an embedded module target (its embedded
+# evidence is
+# the seal proof), refuse a target declaring zero modes (a
+# well-formed modaless sealed-module target excepted) or multiple
+# modes at every revision, and refuse malformed supersession in the
+# compared declaration, inherited declarations included. Historical ids, aliases
+# and readings are unchanged.
 #
 # Runtime adoption evidence is explicit.  A new step for a changed
 # public `quickscale_core.runtime` module cannot be `informational`: the

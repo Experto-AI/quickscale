@@ -3,7 +3,7 @@
 QST80 reviewed design. The roadmap assigns its implementation to QST114 and QST115 and to
 QST66 as the final activation slice (QST66 also stays serialized after the Track 3 build
 slice QST113 on the shared generator). QST66 is the mandatory final slice; no successor
-declaration in it issues before the QST64 parity revalidation below passes, and no sealed
+declaration in it issues before the delivered QST64 parity revalidation passes, and no sealed
 successor issues before QST81. The slice tickets govern delivery order and ownership.
 
 ## Outcome and non-goals
@@ -142,7 +142,7 @@ require the `*kit_csp_script_sources()` spread form, and the first two `sa496-me
 targets. Two witnesses cannot survive any composer form and are superseded inside this same
 slice: `sa377c-strict-csp-enforcing` (its `SECURE_CSP = {` literal target) and
 `sa496-media-csp-origin` (its `"img-src": [CSP.SELF, "data:", *MEDIA_CSP_ORIGINS]` literal
-target). QST115 lands after QST64 by dependency, so its three successors — for order 244,
+target). QST115 lands after the delivered QST64 activation, so its three successors — for order 244,
 `sa377c…` and `sa496…`, exactly one superseder per predecessor — are issued with the
 activated kinds directly: sealed-module evidence for the embedded helper, verified package
 calls for the composer and media facade calls, and the verified shell tag. No fresh
@@ -162,7 +162,7 @@ refreshed in this slice.
 declaration loader refuses a predecessor superseded by two steps, so each obligation
 retires through a single successor (or, for order 246, a two-step chain), each holding
 several targets with per-target verdicts. Order 244 is superseded in QST115 — scheduled
-after QST64/QST81 by dependency — by one successor bearing the activated kinds for order
+after the delivered QST64 activation and by dependency on QST81 — by one successor bearing the activated kinds for order
 244's exact three obligations: sealed embedded helper, verified composer call, verified
 shell tag. The script-tag link stays with the preserved grandfathered `sa390-spa-retirement`
 witness, which no slice here moves. Order 246 is superseded in QST114 by a manual
@@ -427,7 +427,7 @@ Scope: new `quickscale_core/src/quickscale_core/runtime/_csp.py` and facade expo
 `base.py.j2` with the single call while retaining the media and kit call lines; issue the
 activated-kind successors for order 244 and for
 `sa377c-strict-csp-enforcing` and `sa496-media-csp-origin` in `0.91.0.yml` (this slice is
-scheduled after QST64/QST81, so sealed and verified kinds are available and no fresh
+scheduled after the delivered QST64 activation and QST81, so sealed and verified kinds are available and no fresh
 embedded-source text check is used); retire both `_enforcing_policy` helpers in favour of
 booted-settings evidence; refresh the exact-emission fixture for the changed settings
 bytes; update `docs/technical/design_system.md`; and own the guidance transition from
@@ -502,7 +502,7 @@ plus the generated-project and browser lanes.
 - A1: the QST63/QST82 installed-proof interface (closed managed exceptions, read-only proof
   mode, persisted receipt, LF/CRLF tree comparison, acknowledgement class) matches the
   sealed-module kind QST84 activates.
-- A2: QST64 parity — the same declaration fixtures give identical gate and reader verdicts,
+- A2: the delivered QST64 parity — the same declaration fixtures give identical gate and reader verdicts,
   and the browser successor shapes are classified by the QST88 zones.
 - A3: QST81 withholds fresh sealed credit, so the sealed helper successor is never stamped
   by the fresh writer before proof.
@@ -524,7 +524,7 @@ plus the generated-project and browser lanes.
 ## Stop and queue instead if
 
 Any A1–A7 revalidation fails — queue the missing interface with its owning ticket
-(QST63/QST82, QST88/QST64, QST81) and hold QST66 rather than issuing a successor against an
+(QST63/QST82, QST88 and the delivered QST64 activation, QST81) and hold QST66 rather than issuing a successor against an
 assumed API; managed regeneration would discard a customised reader or declaration without
 the refusal-safe cutover above; the composer needs a core-to-UI import or raises on blank
 origins at import time; a successor set would give any predecessor two superseders or drop

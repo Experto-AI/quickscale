@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import os
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import jinja2
 import pytest
@@ -4291,3 +4293,419 @@ def test_runtime_database_selection_accepts_any_database_binding(
         result.outcome == CHECK_PASSED
         for result in check_contract_content(step, tmp_path, package="example")
     )
+
+
+def _marked(step: ProjectContractStep) -> ProjectContractStep:
+    """Return *step* declared under the structured-evidence contract."""
+    return replace(step, structured_evidence=True)
+
+
+def _write_embedded_billing(project_path: Path) -> Path:
+    target = project_path / "modules" / "billing" / "_settings.py"
+    target.parent.mkdir(parents=True)
+    target.write_text("BILLING_ENABLED = True\n", encoding="utf-8")
+    return target
+
+
+def test_marked_step_text_evidence_on_an_embedded_target_fails(tmp_path: Path) -> None:
+    """A marked step gets no credit for matching embedded text evidence."""
+    _write_embedded_billing(tmp_path)
+    step = _marked(
+        _step(
+            step_id="fixture-marked-billing",
+            check=_check(
+                "modules/billing/_settings.py",
+                contains="BILLING_ENABLED",
+                requires_modules=("billing",),
+            ),
+        )
+    )
+
+    result = _result(step, tmp_path, package="example", installed_modules=("billing",))
+
+    assert result.outcome == CHECK_FAILED
+    assert "embedded" in result.reason
+
+
+def test_unmarked_step_keeps_its_historical_embedded_text_reading(
+    tmp_path: Path,
+) -> None:
+    """The same embedded text check passes on an unmarked step."""
+    _write_embedded_billing(tmp_path)
+    step = _step(
+        step_id="fixture-existing-billing",
+        check=_check(
+            "modules/billing/_settings.py",
+            contains="BILLING_ENABLED",
+            requires_modules=("billing",),
+        ),
+    )
+
+    result = _result(step, tmp_path, package="example", installed_modules=("billing",))
+
+    assert result.outcome == CHECK_PASSED
+
+
+def test_multiple_mode_target_fails_instead_of_first_match(tmp_path: Path) -> None:
+    """A target declaring two modes fails even when both contents match."""
+    _write_embedded_billing(tmp_path)
+    step = _step(
+        check=ContractContentCheck(
+            targets=(
+                ContentCheckTarget(
+                    path="modules/billing/_settings.py",
+                    contains="BILLING_ENABLED",
+                    sha256=hashlib.sha256(b"BILLING_ENABLED = True\n").hexdigest(),
+                ),
+            ),
+            requires_modules=("billing",),
+        )
+    )
+
+    result = _result(step, tmp_path, package="example", installed_modules=("billing",))
+
+    assert result.outcome == CHECK_FAILED
+    assert "mode" in result.reason
+
+
+def test_zero_mode_host_target_fails(tmp_path: Path) -> None:
+    """A modaless non-module target proves nothing and must not pass."""
+    (tmp_path / "settings.py").write_text("REST_FRAMEWORK = {}\n", encoding="utf-8")
+    step = _step(check=_check("settings.py"))
+
+    result = _result(step, tmp_path, package="example")
+
+    assert result.outcome == CHECK_FAILED
+    assert "mode" in result.reason
+
+
+def test_marked_multiple_mode_target_fails_before_applicability(tmp_path: Path) -> None:
+    """Declaration-policy failures fire even when the module is absent."""
+    step = _marked(
+        _step(
+            check=ContractContentCheck(
+                targets=(
+                    ContentCheckTarget(
+                        path="modules/billing/_settings.py",
+                        contains="BILLING_ENABLED",
+                        sha256=hashlib.sha256(b"BILLING_ENABLED = True\n").hexdigest(),
+                    ),
+                ),
+                requires_modules=("billing",),
+            )
+        )
+    )
+
+    result = _result(step, tmp_path, package="example", installed_modules=())
+
+    assert result.outcome == CHECK_FAILED
+    assert "mode" in result.reason
+
+
+def test_unresolvable_target_stays_not_applicable_when_module_absent(
+    tmp_path: Path,
+) -> None:
+    """An unresolvable path carries no policy failure of its own."""
+    step = _marked(
+        _step(
+            check=_check(
+                "{bogus}/_settings.py",
+                contains="BILLING_ENABLED",
+                requires_modules=("billing",),
+            )
+        )
+    )
+
+    result = _result(step, tmp_path, package="example", installed_modules=())
+
+    assert result.outcome == CHECK_NOT_APPLICABLE
+
+
+def test_loader_parses_a_modaless_sealed_module_target() -> None:
+    """The modaless modules/<module>/ shape parses as the sealed declaration."""
+    from quickscale_core.manifest._loader_contract_checks import (
+        _parse_contract_content_check,
+    )
+
+    check = _parse_contract_content_check(
+        {
+            "path": "modules/billing/_settings.py",
+            "requires_modules": ["billing"],
+        },
+        "content_check",
+    )
+
+    assert check is not None
+    assert check.targets[0].contains is None
+    assert check.requires_modules == ("billing",)
+
+
+def test_loader_refuses_a_zero_mode_non_module_target() -> None:
+    """A modaless host target stays malformed in the loader."""
+    from quickscale_core.manifest import ManifestError
+    from quickscale_core.manifest._loader_contract_checks import (
+        _parse_contract_content_check,
+    )
+
+    with pytest.raises(ManifestError, match="exactly one"):
+        _parse_contract_content_check({"path": "settings.py"}, "content_check")
+
+
+def _sealed_proof(*, proven: bool, reason: str = "") -> SimpleNamespace:
+    return SimpleNamespace(
+        module="billing", proven=proven, reason=reason, divergent_paths=()
+    )
+
+
+def test_marked_sealed_target_follows_the_proof_verdict(tmp_path: Path) -> None:
+    """A proven seal passes a marked sealed step; an older seal fails it."""
+    step = _marked(
+        _step(
+            step_id="fixture-sealed-billing",
+            check=_check("modules/billing/_settings.py", requires_modules=("billing",)),
+        )
+    )
+    proven = check_contract_content(
+        step,
+        tmp_path,
+        package="example",
+        installed_modules=("billing",),
+        sealed_proof_provider=lambda module, minimum: _sealed_proof(proven=True),
+    )
+    older = check_contract_content(
+        step,
+        tmp_path,
+        package="example",
+        installed_modules=("billing",),
+        sealed_proof_provider=lambda module, minimum: _sealed_proof(
+            proven=False, reason="sealed embed predates the minimum"
+        ),
+    )
+
+    assert proven[0].outcome == CHECK_PASSED
+    assert older[0].outcome == CHECK_FAILED
+
+
+def test_absent_module_sealed_target_is_not_applicable(tmp_path: Path) -> None:
+    """A well-formed sealed step for an absent module stays inapplicable."""
+    step = _marked(
+        _step(
+            step_id="fixture-sealed-billing",
+            check=_check("modules/billing/_settings.py", requires_modules=("billing",)),
+        )
+    )
+
+    result = _result(step, tmp_path, package="example", installed_modules=())
+
+    assert result.outcome == CHECK_NOT_APPLICABLE
+
+
+def test_inapplicable_declaration_failures_tolerate_a_checkless_step() -> None:
+    """The pre-applicability adjudication reports nothing without a check."""
+    from quickscale_core.contracts._adoption_contains import (
+        inapplicable_declaration_failures,
+    )
+
+    assert inapplicable_declaration_failures(_step(), package="example") == ()
+
+
+def test_loader_refuses_malformed_sealed_targets() -> None:
+    """Wrong-module and optional modaless sealed shapes refuse at parse."""
+    from quickscale_core.manifest import ManifestError
+    from quickscale_core.manifest._loader_contract_checks import (
+        _parse_contract_content_check,
+    )
+
+    wrong_module = {
+        "path": "modules/billing/_settings.py",
+        "requires_modules": ["blog"],
+    }
+    optional = {
+        "path": "modules/billing/_settings.py",
+        "requires_modules": ["billing"],
+        "optional": True,
+    }
+    for raw_check in (wrong_module, optional):
+        with pytest.raises(ManifestError, match="sealed-module"):
+            _parse_contract_content_check(raw_check, "content_check")
+
+
+def test_unresolvable_multiple_mode_target_fails_before_applicability(
+    tmp_path: Path,
+) -> None:
+    """Mode-count refusal is path-independent when the module is absent."""
+    step = _marked(
+        _step(
+            check=ContractContentCheck(
+                targets=(
+                    ContentCheckTarget(
+                        path="{bogus}/settings.py",
+                        contains="X",
+                        sha256=hashlib.sha256(b"X\n").hexdigest(),
+                    ),
+                ),
+                requires_modules=("billing",),
+            )
+        )
+    )
+
+    result = _result(step, tmp_path, package="example", installed_modules=())
+
+    assert result.outcome == CHECK_FAILED
+    assert "mode" in result.reason
+
+
+def test_adopted_recheck_refuses_marked_embedded_text_when_module_absent(
+    tmp_path: Path,
+) -> None:
+    """The adopted recheck path applies the embedded policy too."""
+    _write_embedded_billing(tmp_path)
+    step = _marked(
+        _step(
+            step_id="fixture-adopted-marked",
+            check=_check("modules/billing/_settings.py", contains="BILLING_ENABLED"),
+        )
+    )
+
+    results = check_manual_step_contents(
+        [step],
+        tmp_path,
+        package="example",
+        installed_modules=(),
+        adopted_steps=[step.id],
+        include_adopted_module_checks=True,
+    )
+
+    assert results
+    assert all(result.outcome == CHECK_FAILED for result in results)
+    assert "embedded" in results[0].reason
+
+
+def test_adopted_recheck_refuses_multiple_modes_when_module_absent(
+    tmp_path: Path,
+) -> None:
+    """The adopted recheck path refuses multiple modes too."""
+    step = _marked(
+        _step(
+            step_id="fixture-adopted-multi",
+            check=ContractContentCheck(
+                targets=(
+                    ContentCheckTarget(
+                        path="modules/billing/_settings.py",
+                        contains="BILLING_ENABLED",
+                        sha256=hashlib.sha256(b"BILLING_ENABLED = True\n").hexdigest(),
+                    ),
+                )
+            ),
+        )
+    )
+
+    results = check_manual_step_contents(
+        [step],
+        tmp_path,
+        package="example",
+        installed_modules=(),
+        adopted_steps=[step.id],
+        include_adopted_module_checks=True,
+    )
+
+    assert results
+    assert all(result.outcome == CHECK_FAILED for result in results)
+    assert "mode" in results[0].reason
+
+
+def test_unresolvable_malformed_sealed_shape_fails_before_applicability(
+    tmp_path: Path,
+) -> None:
+    """An optional sealed shape refuses even when its path cannot expand."""
+    step = _marked(
+        _step(
+            step_id="fixture-sealed-bogus",
+            check=ContractContentCheck(
+                targets=(
+                    ContentCheckTarget(
+                        path="modules/billing/{bogus}/_settings.py", optional=True
+                    ),
+                ),
+                requires_modules=("billing",),
+            ),
+        )
+    )
+
+    result = _result(step, tmp_path, package="example", installed_modules=())
+
+    assert result.outcome == CHECK_FAILED
+    assert "optional" in result.reason
+
+
+def test_adopted_zero_mode_host_target_yields_one_failure(tmp_path: Path) -> None:
+    """One adopted target yields one policy failure, never a sealed duplicate."""
+    step = _step(
+        step_id="fixture-adopted-host",
+        check=_check("example/settings.py"),
+    )
+
+    results = check_manual_step_contents(
+        [step],
+        tmp_path,
+        package="example",
+        installed_modules=(),
+        adopted_steps=[step.id],
+        include_adopted_module_checks=True,
+    )
+
+    assert len(results) == 1
+    assert results[0].outcome == CHECK_FAILED
+    assert "mode" in results[0].reason
+
+
+def test_adopted_unresolvable_malformed_sealed_shape_fails(tmp_path: Path) -> None:
+    """The adopted recheck refuses an unresolvable optional sealed shape."""
+    step = _marked(
+        _step(
+            step_id="fixture-adopted-sealed-bogus",
+            check=ContractContentCheck(
+                targets=(
+                    ContentCheckTarget(
+                        path="modules/billing/{bogus}/_settings.py", optional=True
+                    ),
+                )
+            ),
+        )
+    )
+
+    results = check_manual_step_contents(
+        [step],
+        tmp_path,
+        package="example",
+        installed_modules=(),
+        adopted_steps=[step.id],
+        include_adopted_module_checks=True,
+    )
+
+    assert len(results) == 1
+    assert results[0].outcome == CHECK_FAILED
+    assert "optional" in results[0].reason
+
+
+def test_non_normalized_path_fails_when_module_absent(tmp_path: Path) -> None:
+    """A duplicate-separator path refuses before applicability."""
+    step = _marked(
+        _step(
+            step_id="fixture-slash-path",
+            check=ContractContentCheck(
+                targets=(
+                    ContentCheckTarget(
+                        path="modules//billing/_settings.py",
+                        contains="BILLING_ENABLED",
+                    ),
+                ),
+                requires_modules=("billing",),
+            ),
+        )
+    )
+
+    result = _result(step, tmp_path, package="example", installed_modules=())
+
+    assert result.outcome == CHECK_FAILED
+    assert "segments" in result.reason

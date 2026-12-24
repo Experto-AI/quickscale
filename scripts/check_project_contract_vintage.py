@@ -99,6 +99,7 @@ from _vintage_git import _tag_commit as _tag_commit
 from _vintage_identity import STEP_IDENTITY_FIELD as STEP_IDENTITY_FIELD
 from _vintage_identity import _published_tag_violations as _published_tag_violations
 from _vintage_identity import _step_identity_violations as _step_identity_violations
+from _vintage_identity import _supersession_violations as _supersession_violations
 from _vintage_manifest import DIRECT_UPGRADE_FLOOR_FIELD as DIRECT_UPGRADE_FLOOR_FIELD
 from _vintage_manifest import MODULE_MANIFEST_FILENAME as MODULE_MANIFEST_FILENAME
 from _vintage_manifest import MODULE_MANIFEST_ROOTS as MODULE_MANIFEST_ROOTS
@@ -231,11 +232,19 @@ def _declared_surface_violations(
     """Return check-shape, identity, module-vintage, and step-class violations for the diff."""
     violations: list[Violation] = []
     if _declaration_exists_at(head):
+        head_bodies = _declared_step_bodies_at(head)
         violations.extend(
             _step_check_shape_violations(
                 commit=head,
                 subject=subject,
-                steps=_declared_step_bodies_at(head),
+                steps=head_bodies,
+            )
+        )
+        violations.extend(
+            _supersession_violations(
+                commit=head,
+                subject=subject,
+                steps=head_bodies,
             )
         )
     if declaration_changed:

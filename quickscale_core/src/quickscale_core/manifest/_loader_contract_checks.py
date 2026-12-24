@@ -19,8 +19,14 @@ from quickscale_core.manifest.schema import ContentCheckTarget, ContractContentC
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
-def _declared_mode_problem(raw_target: dict[str, Any], label: str) -> str | None:
-    """Return why the target does not declare exactly one check mode."""
+def _sealed_module_path(path: object) -> bool:
+    """Return whether *path* names a file under ``modules/<module>/``."""
+    parts = path.split("/") if isinstance(path, str) else []
+    return len(parts) >= 3 and parts[:1] == ["modules"] and bool(parts[1])
+
+
+def _declared_mode_count(raw_target: dict[str, Any]) -> int:
+    """Return how many check modes *raw_target* declares (pairs count once)."""
     yaml_mode = (
         raw_target.get("yaml_path") is not None
         or raw_target.get("yaml_equals") is not None
@@ -29,7 +35,7 @@ def _declared_mode_problem(raw_target: dict[str, Any], label: str) -> str | None
         raw_target.get("managed_region") is not None
         or raw_target.get("managed_region_contains") is not None
     )
-    declared_modes = (
+    return (
         sum(
             raw_target.get(field) is not None
             for field in (
@@ -48,17 +54,29 @@ def _declared_mode_problem(raw_target: dict[str, Any], label: str) -> str | None
         + int(yaml_mode)
         + int(region_mode)
     )
-    if declared_modes != 1:
-        return (
-            f"'{label}' must declare exactly one of 'contains', 'contains_any', "
-            "'sha256', 'logging_handlers_require_filter', "
-            "'manifest_enabled_setting', "
-            "'manifest_dependency', 'python_ast_contains', 'toml_dependency', "
-            "'toml_lockstep_dependency', 'package_call', the "
-            "'managed_region'/'managed_region_contains' pair, or the "
-            "'yaml_path'/'yaml_equals' pair"
-        )
-    return None
+
+
+def _declared_mode_problem(raw_target: dict[str, Any], label: str) -> str | None:
+    """Return why the target does not declare exactly one check mode."""
+    declared_modes = _declared_mode_count(raw_target)
+    if declared_modes == 1:
+        return None
+    if declared_modes == 0 and _sealed_module_path(raw_target.get("path")):
+        # A modaless target under modules/<module>/ is the sealed-module
+        # declaration; its complete shape (exactly its module required,
+        # never optional) is validated in _parse_contract_content_target.
+        # Every other zero-mode target stays malformed.
+        return None
+    return (
+        f"'{label}' must declare exactly one of 'contains', 'contains_any', "
+        "'sha256', 'logging_handlers_require_filter', "
+        "'manifest_enabled_setting', "
+        "'manifest_dependency', 'python_ast_contains', 'toml_dependency', "
+        "'toml_lockstep_dependency', 'package_call', the "
+        "'managed_region'/'managed_region_contains' pair, the "
+        "'yaml_path'/'yaml_equals' pair, or a modaless sealed-module "
+        "target under 'modules/<module>/'"
+    )
 
 
 def _managed_region_mode_problem(raw_target: dict[str, Any], label: str) -> str | None:
@@ -207,7 +225,11 @@ def _mode_value_problem(raw_target: dict[str, Any], label: str) -> str | None:
     return _yaml_mode_problem(raw_target, label)
 
 
-def _parse_contract_content_target(raw_target: Any, label: str) -> ContentCheckTarget:
+def _parse_contract_content_target(
+    raw_target: Any,
+    label: str,
+    requires_modules: tuple[str, ...] = (),
+) -> ContentCheckTarget:
     """Parse one content/hash check target, refusing an ambiguous shape."""
     if not isinstance(raw_target, dict):
         raise ManifestError(f"'{label}' must be a mapping")
@@ -215,6 +237,10 @@ def _parse_contract_content_target(raw_target: Any, label: str) -> ContentCheckT
     path = raw_target.get("path")
     if not isinstance(path, str) or not path:
         raise ManifestError(f"'{label}.path' must be a non-empty string")
+    if any(segment in {"", ".", ".."} for segment in path.split("/")):
+        raise ManifestError(
+            f"'{label}.path' must not contain empty, '.' or '..' segments"
+        )
 
     mode_problem = _declared_mode_problem(raw_target, label)
     if mode_problem is not None:
@@ -226,6 +252,19 @@ def _parse_contract_content_target(raw_target: Any, label: str) -> ContentCheckT
     optional = raw_target.get("optional", False)
     if not isinstance(optional, bool):
         raise ManifestError(f"'{label}.optional' must be a boolean")
+    if _declared_mode_count(raw_target) == 0:
+        # The modaless sealed-module shape: exactly its path module
+        # required, never optional, mirroring the gate and the reader.
+        module = path.split("/")[1]
+        if optional:
+            raise ManifestError(
+                f"'{label}' is a sealed-module target and must not be optional"
+            )
+        if requires_modules != (module,):
+            raise ManifestError(
+                f"'{label}' is a sealed-module target and must require "
+                f"exactly module {module!r}"
+            )
     contains_any = raw_target.get("contains_any")
     return ContentCheckTarget(
         path=path,
@@ -260,7 +299,10 @@ def _parse_contract_content_check(
     ``manifest_dependency``, ``python_ast_contains``, ``toml_dependency``,
     ``toml_lockstep_dependency``, ``package_call``, the
     ``managed_region``/``managed_region_contains`` pair and the
-    ``yaml_path``/``yaml_equals`` pair,
+    ``yaml_path``/``yaml_equals`` pair, or a modaless sealed-module target
+    under ``modules/<module>/`` (its path plus the check's
+    ``requires_modules`` naming exactly that module are the whole advised
+    shape; the loader refuses a malformed sealed shape here, as the gate and reader do),
     or a non-empty ``targets`` list of
     such targets.  The forms are mutually exclusive, so a check never mixes a
     single path with a target list.  A malformed check fails closed instead of
@@ -314,7 +356,9 @@ def _parse_contract_content_check(
         return ContractContentCheck(
             targets=tuple(
                 _parse_contract_content_target(
-                    raw_target, f"{label}.content_check.targets[{index}]"
+                    raw_target,
+                    f"{label}.content_check.targets[{index}]",
+                    tuple(requires_modules),
                 )
                 for index, raw_target in enumerate(raw_targets)
             ),
@@ -349,6 +393,7 @@ def _parse_contract_content_check(
                     "optional": raw_check.get("optional", False),
                 },
                 f"{label}.content_check",
+                tuple(requires_modules),
             ),
         ),
         requires_modules=tuple(requires_modules),

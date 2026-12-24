@@ -46,6 +46,7 @@ from _vintage_manifest import (
     _index_declared_step_bodies,
     _published_tag_steps,
     _release_of_step,
+    _step_minimum,
     _superseded_bare_ids,
 )
 from _vintage_module_runtime import _content_check_target_entries
@@ -167,6 +168,132 @@ def _step_identity_violations(
                 ),
             )
         )
+    return violations
+
+
+def _minimum_version_tuple(step: DeclaredStep) -> tuple[int, ...] | None:
+    """Return one step's minimum as a dotted tuple, ignoring any suffix."""
+    raw = _step_minimum(step)
+    if not isinstance(raw, str) or not raw:
+        return None
+    return _dotted_version(raw.split("-")[0])
+
+
+def _supersession_violations(
+    *,
+    commit: str,
+    subject: str,
+    steps: Mapping[str, DeclaredStep],
+) -> list[Violation]:
+    """
+    Reject malformed supersession lists in the compared declaration.
+
+    Mirrors the loader's supersession graph (unknown, self, duplicate,
+    double-superseded, too-early, and cyclic entries refuse) so the
+    gate and the runtime reader refuse the same declarations in range
+    and staged modes alike, inherited declarations included.  Entries
+    resolve first by exact ``<minimum>/<id>`` version key, then by bare
+    legacy id, and double supersession is tracked in declaration order,
+    so the second superseder refuses whichever side authors it.  A
+    successor issued with no ``supersedes`` entry at all is not
+    malformed; it simply leaves its predecessor active alongside it,
+    which the reader's pending derivation shows.
+    """
+    minimums = {step_id: _minimum_version_tuple(step) for step_id, step in steps.items()}
+    version_keys: dict[str, str] = {}
+    for step_id, step in steps.items():
+        minimum = _step_minimum(step)
+        if isinstance(minimum, str) and minimum:
+            version_keys[f"{minimum}/{step_id}"] = step_id
+
+    def resolve(entry: str) -> str | None:
+        if entry in version_keys:
+            return version_keys[entry]
+        return entry if entry in steps else None
+
+    def violation(reason: str) -> Violation:
+        return Violation(commit, subject, (DECLARATION_PATH,), reason=reason)
+
+    violations: list[Violation] = []
+    claimed: dict[str, str] = {}
+    graph: dict[str, tuple[str, ...]] = {}
+    for step_id, step in steps.items():
+        present = isinstance(step.body, dict) and "supersedes" in step.body
+        if not present:
+            graph[step_id] = ()
+            continue
+        raw = step.supersedes
+        if (
+            raw is None
+            or not isinstance(raw, list)
+            or not raw
+            or any(not isinstance(entry, str) or not entry for entry in raw)
+        ):
+            violations.append(violation(f"new step {step_id} declares malformed supersedes"))
+            graph[step_id] = ()
+            continue
+        authored_seen: set[str] = set()
+        resolved: list[str] = []
+        for entry in raw:
+            if entry in authored_seen:
+                violations.append(violation(f"new step {step_id} supersedes repeats {entry!r}"))
+                continue
+            authored_seen.add(entry)
+            target = resolve(entry)
+            if target is None:
+                violations.append(
+                    violation(f"new step {step_id} supersedes unknown step {entry!r}")
+                )
+                continue
+            if target == step_id:
+                violations.append(violation(f"new step {step_id} cannot supersede itself"))
+                continue
+            if target in resolved:
+                violations.append(violation(f"new step {step_id} supersedes repeats {entry!r}"))
+                continue
+            if target in claimed and claimed[target] != step_id:
+                violations.append(
+                    violation(
+                        f"step {target!r} is superseded by both {claimed[target]!r} and {step_id!r}"
+                    )
+                )
+                continue
+            own = minimums.get(step_id)
+            theirs = minimums.get(target)
+            if own is not None and theirs is not None and own < theirs:
+                violations.append(violation(f"new step {step_id} supersedes {entry!r} too early"))
+                continue
+            claimed[target] = step_id
+            resolved.append(target)
+        graph[step_id] = tuple(resolved)
+
+    reported_cycles: set[frozenset[str]] = set()
+    finished: set[str] = set()
+    for start in sorted(step_id for step_id, edges in graph.items() if edges):
+        stack: list[tuple[str, int]] = [(start, 0)]
+        path: list[str] = []
+        while stack:
+            node, child_index = stack[-1]
+            if child_index == 0:
+                if node in path:
+                    cycle = frozenset(path[path.index(node) :])
+                    if cycle not in reported_cycles:
+                        reported_cycles.add(cycle)
+                        violations.append(violation(f"supersession cycle includes {node!r}"))
+                    stack.pop()
+                    continue
+                if node in finished:
+                    stack.pop()
+                    continue
+                path.append(node)
+            edges = graph.get(node, ())
+            if child_index < len(edges):
+                stack[-1] = (node, child_index + 1)
+                stack.append((edges[child_index], 0))
+                continue
+            finished.add(node)
+            path.pop()
+            stack.pop()
     return violations
 
 

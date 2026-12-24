@@ -37,11 +37,13 @@ from ._adoption_contains import (
     expand_check_path,
     expand_contains,
     expand_contains_any,
-    malformed_sealed_results,
+    inapplicable_declaration_failures,
     managed_region_result,
     module_target_name,
     sealed_module_result,
     sealed_module_shape_failure,
+    structured_policy_failures,
+    structured_policy_problem,
 )
 from ._adoption_modes import SealedModuleProofProvider
 from ._adoption_modes import python_ast_contains_problem
@@ -236,7 +238,10 @@ def _safe_project_target(project_path: Path, relative_path: str) -> Path | None:
     candidate = PurePosixPath(relative_path)
     if candidate.is_absolute():
         return None
-    if any(part in {"", ".", ".."} for part in candidate.parts):
+    # Judge the raw segments: PurePosixPath drops "." components and
+    # collapses duplicate separators, which would let a "./modules/..."
+    # target alias the embedded tree the gate and loader refuse to name.
+    if any(part in {"", ".", ".."} for part in relative_path.split("/")):
         return None
     if "\\" in relative_path:
         return None
@@ -501,6 +506,16 @@ def _check_target(
             contains=contains,
         )
 
+    policy_problem = structured_policy_problem(step, target, relative_path)
+    if policy_problem is not None:
+        return ContentCheckResult(
+            step_id=step.id,
+            path=declared_path,
+            outcome=CHECK_FAILED,
+            reason=policy_problem,
+            contains=contains,
+        )
+
     if (
         not declares_other_mode(target)
         and module_target_name(relative_path) is not None
@@ -583,14 +598,9 @@ def check_contract_content(
         )
 
     if not check_applies(check, installed_modules):
-        malformed_sealed = malformed_sealed_results(
-            step.id,
-            check.targets,
-            package=package,
-            required_modules=check.requires_modules,
-        )
-        if malformed_sealed:
-            return malformed_sealed
+        failures = inapplicable_declaration_failures(step, package=package)
+        if failures:
+            return failures
         return (
             ContentCheckResult(
                 step_id=step.id,
@@ -647,13 +657,19 @@ def _adopted_module_target_results(
                 )
             )
             continue
+        # Policy refuses path-independently; sealed shape takes module targets only.
+        policy_failures = structured_policy_failures(step, (target,), package=package)
+        results.extend(policy_failures)
+        if policy_failures:
+            continue
         relative_path = expand_check_path(target.path, package)
-        if relative_path is None:
+        classify_path = relative_path if relative_path is not None else target.path
+        if module_target_name(classify_path) is None:
             continue
         failure = sealed_module_shape_failure(
             step.id,
             target,
-            relative_path,
+            classify_path,
             required_modules=check.requires_modules,
         )
         if failure is not None:

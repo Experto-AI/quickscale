@@ -252,7 +252,10 @@ def _sealed_target_module(raw_target: dict) -> str | None:
 
 def _sealed_shape_problem(raw_target: dict, requires_modules: object, module: str) -> str | None:
     """Return why a modaless sealed-module target is malformed, or ``None``."""
-    if raw_target.get("optional") not in (None, False):
+    optional = raw_target.get("optional", False)
+    if not isinstance(optional, bool):
+        return "declares a sealed-module target whose optional must be a boolean"
+    if optional:
         return "declares a sealed-module target that must not be optional"
     if not isinstance(requires_modules, (list, tuple)) or list(requires_modules) != [module]:
         return f"declares a sealed-module target that must require exactly module {module!r}"
@@ -276,6 +279,8 @@ def _content_check_target_problem(
     path = raw_target.get("path")
     if not isinstance(path, str) or not path:
         return "declares a content/hash target with no path"
+    if any(segment in {"", ".", ".."} for segment in path.split("/")):
+        return "declares a content/hash target with a malformed path"
     if requires_modules is None:
         requires_modules = raw_target.get("requires_modules", [])
     mode_problem = _declared_check_modes_problem(raw_target)
@@ -286,6 +291,8 @@ def _content_check_target_problem(
         shape_problem = _sealed_shape_problem(raw_target, requires_modules, module)
         if shape_problem is not None:
             return shape_problem
+    if not isinstance(raw_target.get("optional", False), bool):
+        return "declares a content/hash target whose optional must be a boolean"
     return _check_mode_value_problem(raw_target)
 
 
@@ -342,6 +349,67 @@ def _supplied_content_check_problem(raw_check: object) -> str | None:
     return None
 
 
+def _raw_check_targets(raw_check: object) -> list[dict]:
+    """Return the raw target mappings one supplied check declares."""
+    if not isinstance(raw_check, dict):
+        return []
+    if "targets" in raw_check:
+        raw_targets = raw_check.get("targets")
+        if not isinstance(raw_targets, list):
+            return []
+        return [target for target in raw_targets if isinstance(target, dict)]
+    return [raw_check]
+
+
+def _declares_any_mode(raw_target: dict) -> bool:
+    """Return whether *raw_target* declares any check mode."""
+    return (
+        any(raw_target.get(field) is not None for field in _SINGLE_MODE_FIELDS)
+        or raw_target.get("yaml_path") is not None
+        or raw_target.get("yaml_equals") is not None
+        or raw_target.get("managed_region") is not None
+        or raw_target.get("managed_region_contains") is not None
+    )
+
+
+def _marked_embedded_evidence_problems(step: DeclaredStep) -> list[str]:
+    """
+    Return fresh-only refusals for one marked step's embedded targets.
+
+    A step declared under the structured-evidence contract proves an
+    embedded ``modules/<module>/`` target with sealed-module proof,
+    never with declared text evidence over the embedded source.  The
+    modaless sealed shape declares no mode and stays admissible;
+    unmarked steps keep their historical readings however they read the
+    embedded tree.
+    """
+    # Only manual steps take adoption evidence from a content check, so
+    # the fresh-only embedded-evidence rule scopes to them exactly as
+    # the runtime reader scopes its evaluation; a marked non-manual
+    # step's supplied check is shape-checked above and otherwise
+    # carries no adoption verdict on either side.
+    if step.structured_evidence is not True or step.step_class != "manual":
+        return []
+    problems: list[str] = []
+    for raw_target in _raw_check_targets(step.content_check):
+        path = raw_target.get("path")
+        if not isinstance(path, str):
+            continue
+        parts = path.split("/")
+        if (
+            len(parts) >= 3
+            and parts[:1] == ["modules"]
+            and parts[1]
+            and _declares_any_mode(raw_target)
+        ):
+            problems.append(
+                f"step {step.id} is marked 'structured_evidence' but declares "
+                f"text evidence on an embedded module target {path!r}; marked "
+                "steps prove embedded targets with sealed-module proof"
+            )
+    return problems
+
+
 def _step_check_shape_violations(
     *,
     commit: str,
@@ -355,21 +423,26 @@ def _step_check_shape_violations(
     independent of new-id eligibility and marker eligibility, so an
     existing id carrying a zero- or multiple-mode target refuses exactly
     as a newly declared one does.  A step supplying no check declares no
-    target and stays with the fresh-step class rules.
+    target and stays with the fresh-step class rules.  The marked-step
+    embedded-evidence refusal rides the same universal pass, so a marked
+    legacy form refuses in range and staged modes alike, inherited
+    declarations included.
     """
     violations: list[Violation] = []
     for step_id in sorted(steps):
-        raw_check = steps[step_id].content_check
-        if raw_check is None:
-            continue
-        problem = _supplied_content_check_problem(raw_check)
-        if problem is not None:
-            violations.append(
-                Violation(
-                    commit,
-                    subject,
-                    (DECLARATION_PATH,),
-                    reason=f"step {step_id} {problem}",
+        step = steps[step_id]
+        raw_check = step.content_check
+        if raw_check is not None:
+            problem = _supplied_content_check_problem(raw_check)
+            if problem is not None:
+                violations.append(
+                    Violation(
+                        commit,
+                        subject,
+                        (DECLARATION_PATH,),
+                        reason=f"step {step_id} {problem}",
+                    )
                 )
-            )
+        for reason in _marked_embedded_evidence_problems(step):
+            violations.append(Violation(commit, subject, (DECLARATION_PATH,), reason=reason))
     return violations
