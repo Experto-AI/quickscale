@@ -262,7 +262,7 @@ Next ready work: QST126 (Track 3)
 | 1 | QST65 | no: QST75, QST81 | yes | roadmap controls | clean review in queue | QST75, QST81 |
 | 2 | QST47 | no: QST81 | yes | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | QST81 |
 | 3 | QST126 | yes: no open dependency | yes | task + vintage + sealed-embed fixtures | clean review in queue | — |
-| 4 | QST98 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task + vintage | clean review in queue | — |
+| 4 | QST98 | in progress in `quickscale-wt-track4` (2 commits ahead) | yes | task + vintage | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track until its commits are preserved on an archive branch and the track
