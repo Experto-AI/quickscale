@@ -696,7 +696,7 @@ policy. The default threat model in Rules applies throughout.
   Before publication. **Scope** Compact class coverage, supersession and prose exception handling.
   **Files** `scripts/_vintage_classes.py`
   **Acceptance** Class and staged controls green, including new evidence coverage and immutable identities; record `_vintage_classes.py` and combined line counts; `_vintage_classes.py` at or below the line target recorded here before implementation.
-  **Measure (user decision 2026-12-22)** The target is per file, for `_vintage_classes.py`, not a gate-wide total. The dispatch measures the file after QST64 landed, records the target in this ticket, then compacts.
+  **Measure (user decision 2026-12-22)** The target is per file, for `_vintage_classes.py`, not a gate-wide total. The dispatch measures the file after QST64 landed, records the target in this ticket, then compacts. Measured on `v91` (2026-12-24): `_vintage_classes.py` 725 lines, combined gate 4,822 lines; target: at or below 620 lines.
   **Dependencies** Independent. QST64 landed without touching `scripts/_vintage_classes.py`, so no merge serialization with it remains.
   **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
   **Gate** Task + `make check-project-contract-vintage`.
