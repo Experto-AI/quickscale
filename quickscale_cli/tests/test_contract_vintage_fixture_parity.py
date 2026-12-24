@@ -35,8 +35,8 @@ from quickscale_cli.commands.contract_vintage import (
     enforce_contract_vintage,
     load_shipped_contract_manifests,
 )
-from quickscale_core.contracts._adoption_applicability import (
-    _is_well_formed_sealed_step,
+from quickscale_core.contracts.adoption_verification import (
+    step_applies_to_installed_modules,
 )
 from quickscale_core.manifest import load_project_contract_vintage
 from quickscale_core.schema.state_schema import StateManager
@@ -90,21 +90,17 @@ def _assert_status_behind(
     diagnostics: dict[str, object],
     baseline: str,
     legacy_tokens: list[str],
-    installed_modules: Iterable[str] = (),
+    installed_modules: Iterable[str],
 ) -> None:
-    active = active_contract_steps(_DECLARATION.steps, baseline, _FLOOR)
-    installed = set(installed_modules)
-    # A sealed step whose module the shape does not install is
-    # inapplicable: it is neither behind nor counted for the shape.
-    applicable = [
+    # A well-formed sealed-module step is inapplicable while its module
+    # is absent from the fixture, so the behind census filters by the
+    # fixture's installed modules; the declared count counts every step.
+    active_all = active_contract_steps(_DECLARATION.steps, baseline, _FLOOR)
+    applicable = tuple(
         step
-        for step in active
-        if not (
-            _is_well_formed_sealed_step(step)
-            and step.content_check is not None
-            and step.content_check.requires_modules[0] not in installed
-        )
-    ]
+        for step in active_all
+        if step_applies_to_installed_modules(step, installed_modules)
+    )
     step_ids = {step.id for step in _DECLARATION.steps}
     behind = cast(list[dict[str, object]], diagnostics["project_steps_behind"])
     recorded_ids = {token for token in legacy_tokens if token in step_ids}
@@ -116,7 +112,7 @@ def _assert_status_behind(
     assert [
         (entry["id"], entry["class"], entry["minimum"]) for entry in behind
     ] == expected
-    assert diagnostics["project_step_count"] == len(active)
+    assert diagnostics["project_step_count"] == len(active_all)
     assert diagnostics["project_steps_behind_count"] == len(expected)
     assert diagnostics["module_count"] == 1
     assert diagnostics["modules_behind"] == []
