@@ -8874,7 +8874,7 @@ class TestManagedSocialApplyRegression:
         generator = ProjectGenerator(theme="showcase_react")
         generator.generate(project_name, output_path)
 
-        frontend_page = output_path / "frontend" / "src" / "analytics.ts"
+        frontend_page = output_path / "frontend" / "src" / "analyticsOverrides.ts"
         public_template = output_path / "templates" / "social" / "embeds.html"
 
         frontend_page.write_text(
@@ -8943,7 +8943,7 @@ class TestManagedAnalyticsApplyRegression:
         generator.generate(project_name, output_path)
 
         package_json = output_path / "frontend" / "package.json"
-        main_file = output_path / "frontend" / "src" / "analytics.ts"
+        main_file = output_path / "frontend" / "src" / "analyticsOverrides.ts"
         app_file = output_path / "frontend" / "src" / "index.css"
         index_template = output_path / "templates" / "dashboard.html"
 
@@ -8954,7 +8954,10 @@ class TestManagedAnalyticsApplyRegression:
             )
         )
         main_file.write_text(
-            "// user-owned analytics bootstrap customization\n" + main_file.read_text()
+            main_file.read_text().replace(
+                "= {}",
+                "= {\n  // user-owned analytics bootstrap customization\n}",
+            )
         )
         app_file.write_text(
             "// user-owned app routing customization\n" + app_file.read_text()
@@ -9002,6 +9005,21 @@ class TestManagedAnalyticsApplyRegression:
         assert main_file.read_text() == expected_main_file
         assert app_file.read_text() == expected_app_file
         assert index_template.read_text() == expected_index_template
+
+        from quickscale_core.generator.analytics_assets import (
+            render_analytics_declaration,
+            render_analytics_implementation,
+            render_analytics_shim,
+        )
+
+        src_dir = output_path / "frontend" / "src"
+        assert (src_dir / "analytics.ts").read_text() == render_analytics_shim()
+        assert (
+            src_dir / "quickscaleAnalytics.ts"
+        ).read_text() == render_analytics_implementation()
+        assert (
+            src_dir / "posthog-js.d.ts"
+        ).read_text() == render_analytics_declaration()
 
         managed_settings = (
             output_path / project_name / "settings" / "modules.py"
@@ -12639,3 +12657,1807 @@ class TestModuleAdapterHookAccess:
             )
             is None
         )
+
+
+class TestAnalyticsManagedAssets:
+    """Managed analytics reader assets: refusal-safe sync and capture."""
+
+    def _state(self, managed_files=None):
+        return QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="myapp",
+                package="myapp",
+                theme="showcase_react",
+                created_at="2025-01-01T00:00:00",
+                last_applied="2025-01-01T00:00:00",
+            ),
+            modules={},
+            managed_files=managed_files or {},
+        )
+
+    def _project(self, tmp_path):
+        src = tmp_path / "frontend" / "src"
+        src.mkdir(parents=True)
+        return src
+
+    def test_sync_writes_candidate_pair_and_shim_and_creates_overrides_once(
+        self, tmp_path
+    ):
+        from quickscale_core.generator.analytics_assets import (
+            analytics_overrides_template,
+            candidate_analytics_bytes,
+            sync_analytics_assets,
+        )
+
+        self._project(tmp_path)
+        assert sync_analytics_assets(tmp_path) == ()
+
+        candidates = candidate_analytics_bytes()
+        for relative, payload in candidates.items():
+            assert (tmp_path / relative).read_bytes() == payload
+        overrides = tmp_path / "frontend" / "src" / "analyticsOverrides.ts"
+        assert overrides.read_text() == analytics_overrides_template()
+
+        overrides.write_text("// operator customization\n")
+        assert sync_analytics_assets(tmp_path) == ()
+        assert overrides.read_text() == "// operator customization\n"
+
+    def test_sync_refuses_unknown_shim_bytes_but_writes_pair(self, tmp_path):
+        from quickscale_core.generator.analytics_assets import (
+            candidate_analytics_bytes,
+            sync_analytics_assets,
+        )
+
+        src = self._project(tmp_path)
+        (src / "analytics.ts").write_text("// legacy full reader\n")
+        refused = sync_analytics_assets(tmp_path)
+        assert refused == ("frontend/src/analytics.ts",)
+        assert (src / "analytics.ts").read_text() == "// legacy full reader\n"
+        candidates = candidate_analytics_bytes()
+        assert (src / "quickscaleAnalytics.ts").read_bytes() == candidates[
+            "frontend/src/quickscaleAnalytics.ts"
+        ]
+
+    def test_sync_replaces_v090_declaration_but_refuses_unknown_declaration(
+        self, tmp_path
+    ):
+        from quickscale_core.generator.analytics_assets import (
+            candidate_analytics_bytes,
+            known_analytics_bytes,
+            sync_analytics_assets,
+        )
+
+        src = self._project(tmp_path)
+        declaration = src / "posthog-js.d.ts"
+        known = known_analytics_bytes("frontend/src/posthog-js.d.ts")
+        candidate = candidate_analytics_bytes()["frontend/src/posthog-js.d.ts"]
+        v090 = next(payload for payload in known if payload != candidate)
+
+        declaration.write_bytes(v090)
+        assert sync_analytics_assets(tmp_path) == ()
+        assert declaration.read_bytes() == candidate
+
+        declaration.write_text("// customised declaration\n")
+        assert sync_analytics_assets(tmp_path) == ("frontend/src/posthog-js.d.ts",)
+        assert declaration.read_text() == "// customised declaration\n"
+
+    def test_sync_refuses_unknown_implementation_bytes(self, tmp_path):
+        from quickscale_core.generator.analytics_assets import sync_analytics_assets
+
+        src = self._project(tmp_path)
+        (src / "quickscaleAnalytics.ts").write_text("// unknown implementation\n")
+        assert sync_analytics_assets(tmp_path) == (
+            "frontend/src/quickscaleAnalytics.ts",
+        )
+        assert (src / "quickscaleAnalytics.ts").read_text() == (
+            "// unknown implementation\n"
+        )
+
+    def test_capture_excludes_and_pops_refused_analytics_paths(self, tmp_path):
+        from quickscale_core.generator.analytics_assets import sync_analytics_assets
+        from quickscale_core.project_state_hashes import record_managed_file_hashes
+        from quickscale_core.schema.state_schema import ManagedFileRecord
+
+        src = self._project(tmp_path)
+        sync_analytics_assets(tmp_path)
+        (src / "analytics.ts").write_text("// refused bytes\n")
+        state = self._state(
+            managed_files={
+                "frontend/src/analytics.ts": ManagedFileRecord(
+                    path="frontend/src/analytics.ts",
+                    hash="0" * 64,
+                    applied_at="2025-01-01T00:00:00",
+                )
+            }
+        )
+        hashes = record_managed_file_hashes(state.managed_files, tmp_path, "myapp")
+        assert "frontend/src/analytics.ts" not in hashes
+        assert "frontend/src/analytics.ts" not in state.managed_files
+        assert "frontend/src/quickscaleAnalytics.ts" in state.managed_files
+        assert "frontend/src/posthog-js.d.ts" in state.managed_files
+
+    def test_unrecorded_analytics_trigger_fires_only_for_candidate_unrecorded(
+        self, tmp_path
+    ):
+        from quickscale_core.generator.analytics_assets import sync_analytics_assets
+        from quickscale_cli.commands._context import (
+            _context_has_unrecorded_analytics_assets,
+        )
+
+        self._project(tmp_path)
+        sync_analytics_assets(tmp_path)
+        ctx = Mock()
+        ctx.output_path = tmp_path
+        ctx.existing_state = self._state()
+        assert _context_has_unrecorded_analytics_assets(ctx) is True
+
+        ctx.existing_state = self._state(
+            managed_files={
+                path: Mock()
+                for path in (
+                    "frontend/src/quickscaleAnalytics.ts",
+                    "frontend/src/posthog-js.d.ts",
+                    "frontend/src/analytics.ts",
+                )
+            }
+        )
+        assert _context_has_unrecorded_analytics_assets(ctx) is False
+
+        (tmp_path / "frontend" / "src" / "analytics.ts").write_text("// refused\n")
+        ctx.existing_state = self._state(
+            managed_files={
+                "frontend/src/quickscaleAnalytics.ts": Mock(),
+                "frontend/src/posthog-js.d.ts": Mock(),
+            }
+        )
+        assert _context_has_unrecorded_analytics_assets(ctx) is False
+
+    def test_staged_currency_refresh_records_adopted_shim_before_gate(self, tmp_path):
+        from quickscale_core.generator.analytics_assets import sync_analytics_assets
+        from quickscale_cli.commands._steps import (
+            _refresh_analytics_currency_before_gate,
+        )
+
+        self._project(tmp_path)
+        sync_analytics_assets(tmp_path)
+        state = self._state()
+        StateManager(tmp_path).save(state)
+        ctx = Mock()
+        ctx.output_path = tmp_path
+        ctx.qs_config = Mock()
+        ctx.qs_config.project.package = "myapp"
+
+        _refresh_analytics_currency_before_gate(
+            ctx, post_embed_state=state, checkpoint_tree_id="a" * 40
+        )
+
+        assert "frontend/src/analytics.ts" in state.managed_files
+        persisted = StateManager(tmp_path).load()
+        assert persisted is not None
+        assert "frontend/src/analytics.ts" in persisted.managed_files
+        assert "frontend/src/quickscaleAnalytics.ts" in persisted.managed_files
+
+    def test_staged_shim_refusal_rolls_cursor_back_to_wiring(self, tmp_path):
+        from quickscale_core.apply import LedgerManager
+        from quickscale_core.generator.analytics_assets import sync_analytics_assets
+        from quickscale_cli.commands._steps import (
+            _refresh_analytics_currency_before_gate,
+        )
+
+        src = self._project(tmp_path)
+        sync_analytics_assets(tmp_path)
+        (src / "analytics.ts").write_text("// legacy full reader\n")
+        state = self._state()
+        ctx = Mock()
+        ctx.output_path = tmp_path
+        ctx.qs_config = Mock()
+        ctx.qs_config.project.package = "myapp"
+
+        _refresh_analytics_currency_before_gate(
+            ctx, post_embed_state=state, checkpoint_tree_id="a" * 40
+        )
+
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None
+        assert ledger.resume_checkpoint is not None
+        assert (
+            ledger.resume_checkpoint.resume_step_id
+            == "managed module wiring generation"
+        )
+        assert "frontend/src/analytics.ts" not in state.managed_files
+
+    def test_wiring_regeneration_refuses_unknown_shim_and_preserves_overrides(
+        self, tmp_path
+    ):
+        project_name = "analytics_refusal_project"
+        output_path = tmp_path / project_name
+        ProjectGenerator(theme="showcase_react").generate(project_name, output_path)
+        src = output_path / "frontend" / "src"
+        (src / "analytics.ts").write_text("// legacy full reader\n")
+        overrides = src / "analyticsOverrides.ts"
+        custom_overrides = overrides.read_text().replace(
+            "= {}", "= {\n  autocapture: false,\n}"
+        )
+        overrides.write_text(custom_overrides)
+
+        ctx = Mock()
+        ctx.output_path = output_path
+        ctx.existing_state = Mock()
+        ctx.delta = Mock()
+        ctx.delta.modules_unchanged = ["analytics"]
+        ctx.qs_config = Mock()
+        ctx.qs_config.project.package = project_name
+        ctx.qs_config.modules = {
+            "analytics": Mock(
+                options={
+                    "enabled": True,
+                    "posthog_api_key_env_var": "POSTHOG_API_KEY",
+                    "posthog_host": "https://eu.i.posthog.com",
+                }
+            )
+        }
+
+        assert (
+            _regenerate_managed_wiring_for_apply(
+                ctx, effective_modules=sorted(ctx.qs_config.modules)
+            )
+            is True
+        )
+        assert (src / "analytics.ts").read_text() == "// legacy full reader\n"
+        assert overrides.read_text() == custom_overrides
+        assert (src / "quickscaleAnalytics.ts").exists()
+
+
+class TestAnalyticsCommandRoutes:
+    """Command-level analytics controls: update, remove, and staged apply."""
+
+    _MANUAL_ID = "analytics-reader-shim-adoption"
+    _COMPANION_ID = "analytics-reader-managed-assets"
+
+    def _steps(self):
+        from quickscale_cli.commands._contract_vintage_support import (
+            load_project_contract_vintage,
+        )
+
+        wanted = {self._MANUAL_ID, self._COMPANION_ID}
+        return tuple(
+            step for step in load_project_contract_vintage().steps if step.id in wanted
+        )
+
+    def _adopted_keys(self, state):
+        return {
+            token.rsplit("/", 1)[-1] if "/" in token else token
+            for token in (state.project.adopted_contract_steps or ())
+        }
+
+    def test_update_wiring_publication_creates_overrides_in_live_project(
+        self, tmp_path
+    ):
+        from quickscale_cli.commands._module_update_io import (
+            _regenerate_and_record_managed_wiring,
+        )
+
+        project_name = "analytics_update_publication"
+        output_path = tmp_path / project_name
+        ProjectGenerator(theme="showcase_react").generate(project_name, output_path)
+        overrides = output_path / "frontend" / "src" / "analyticsOverrides.ts"
+        overrides.unlink()
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug=project_name,
+                package=project_name,
+                theme="showcase_react",
+                created_at="2025-01-01T00:00:00",
+                last_applied="2025-01-01T00:00:00",
+            ),
+            modules={},
+        )
+
+        success, _message = _regenerate_and_record_managed_wiring(
+            output_path, project_name, state
+        )
+
+        assert success is True
+        assert "export const analyticsInitOverrides" in overrides.read_text()
+
+    def test_remove_publishes_created_overrides_and_keeps_inert_pair(
+        self, tmp_path, monkeypatch
+    ):
+        import yaml as _yaml
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands.remove_command import remove as remove_cmd
+
+        project = tmp_path / "myproject"
+        project.mkdir()
+        (project / "modules" / "auth").mkdir(parents=True)
+        (project / "modules" / "auth" / "__init__.py").write_text("")
+        (project / "modules" / "auth" / "models.py").write_text("# Models\n")
+        (project / ".dockerignore").write_text(".quickscale/remove-recovery/\n")
+        package_dir = project / "myproject"
+        (package_dir / "settings").mkdir(parents=True)
+        (package_dir / "__init__.py").write_text("")
+        (package_dir / "settings" / "__init__.py").write_text("")
+        (package_dir / "settings" / "modules.py").write_text("# managed\n")
+        (package_dir / "urls_modules.py").write_text("# managed\n")
+        (package_dir / "quickscale_managed").mkdir()
+        (package_dir / "quickscale_managed" / "__init__.py").write_text("# managed\n")
+        (project / "frontend" / "src").mkdir(parents=True)
+        quickscale_dir = project / ".quickscale"
+        quickscale_dir.mkdir()
+        (quickscale_dir / "state.yml").write_text(
+            _yaml.safe_dump(
+                {
+                    "version": "1",
+                    "project": {
+                        "slug": "myproject",
+                        "package": "myproject",
+                        "theme": "showcase_react",
+                        "created_at": "2025-01-01T00:00:00",
+                        "last_applied": "2025-01-01T00:00:00",
+                    },
+                    "modules": {
+                        "auth": {
+                            "version": "0.71.0",
+                            "commit_sha": "abc123",
+                            "embedded_at": "2024-01-01T00:00:00",
+                            "options": {"registration_enabled": True},
+                        }
+                    },
+                },
+                sort_keys=False,
+            )
+        )
+        (quickscale_dir / "config.yml").write_text(
+            _yaml.safe_dump(
+                {
+                    "default_remote": "https://github.com/Experto-AI/quickscale.git",
+                    "modules": {
+                        "auth": {
+                            "prefix": "modules/auth",
+                            "branch": "splits/auth-module",
+                            "installed_version": "0.71.0",
+                            "installed_at": "2024-01-01",
+                        }
+                    },
+                },
+                sort_keys=False,
+            )
+        )
+        (project / "quickscale.yml").write_text(
+            _yaml.safe_dump(
+                {
+                    "version": "1",
+                    "project": {
+                        "slug": "myproject",
+                        "package": "myproject",
+                        "theme": "showcase_react",
+                    },
+                    "modules": {"auth": {"registration_enabled": True}},
+                    "docker": {
+                        "start": False,
+                        "build": False,
+                        "create_superuser": False,
+                    },
+                },
+                sort_keys=False,
+            )
+        )
+
+        monkeypatch.chdir(project)
+        result = CliRunner().invoke(remove_cmd, ["auth", "--force"])
+        assert result.exit_code == 0, result.output
+
+        src = project / "frontend" / "src"
+        assert (
+            "export const analyticsInitOverrides"
+            in (src / "analyticsOverrides.ts").read_text()
+        )
+        assert (src / "quickscaleAnalytics.ts").exists()
+        assert (src / "analytics.ts").exists()
+        final_state = StateManager(project).load()
+        assert final_state is not None
+        assert "frontend/src/quickscaleAnalytics.ts" in final_state.managed_files
+        assert "frontend/src/analytics.ts" in final_state.managed_files
+
+    def _seed_staged_project(
+        self,
+        tmp_path,
+        *,
+        shim: str = "candidate",
+        overrides: bool = True,
+        declaration: str = "candidate",
+    ):
+        from quickscale_core.generator.analytics_assets import (
+            analytics_overrides_template,
+            render_analytics_declaration,
+            render_analytics_shim,
+        )
+
+        src = tmp_path / "frontend" / "src"
+        src.mkdir(parents=True)
+        if shim == "candidate":
+            (src / "analytics.ts").write_text(render_analytics_shim())
+        else:
+            (src / "analytics.ts").write_text("// legacy full reader\n")
+        if overrides:
+            (src / "analyticsOverrides.ts").write_text(
+                analytics_overrides_template().replace(
+                    "= {}", "= {\n  autocapture: false,\n}"
+                )
+            )
+        if declaration == "candidate":
+            (src / "posthog-js.d.ts").write_text(render_analytics_declaration())
+        elif declaration == "custom":
+            (src / "posthog-js.d.ts").write_text("// customised declaration\n")
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="myapp",
+                package="myapp",
+                theme="showcase_react",
+                project_contract="0.91.0",
+                adopted_contract_steps=[],
+                created_at="2025-01-01T00:00:00",
+                last_applied="2025-01-01T00:00:00",
+            ),
+            modules={},
+        )
+        StateManager(tmp_path).save(state)
+        return state
+
+    def _staged_context(self, tmp_path, state):
+        from quickscale_cli.commands._state import _persist_state_snapshot  # noqa: F401
+
+        qs_config = Mock()
+        qs_config.project.slug = "myapp"
+        qs_config.project.package = "myapp"
+        qs_config.project.theme = "showcase_react"
+        qs_config.modules = {}
+        qs_config.docker.start = False
+        qs_config.docker.build = False
+        delta = Mock()
+        delta.modules_to_add = []
+        delta.has_mutable_config_changes = False
+        return ApplyContext(
+            config_path=tmp_path / "quickscale.yml",
+            qs_config=qs_config,
+            output_path=tmp_path,
+            state_manager=StateManager(tmp_path),
+            existing_state=state,
+            manifests={},
+            delta=delta,
+            has_pending_post_embed_recovery=False,
+            had_existing_state=True,
+        )
+
+    def _run_staged(
+        self,
+        tmp_path,
+        ctx,
+        state,
+        *,
+        pending: bool = False,
+        wiring_calls: list | None = None,
+        capture_side_effect=None,
+        gitignore_side_effect=None,
+    ):
+        from quickscale_core.generator.analytics_assets import sync_analytics_assets
+        from quickscale_cli.commands._steps import _execute_apply_steps_locked
+
+        def _wiring(wiring_ctx, effective_modules=None, **_kwargs):
+            if wiring_calls is not None:
+                wiring_calls.append(1)
+            sync_analytics_assets(wiring_ctx.output_path)
+            return True
+
+        steps = self._steps()
+        patches = [
+            patch(
+                "quickscale_cli.commands.contract_vintage.load_declared_project_steps",
+                return_value=steps,
+            ),
+            patch(
+                "quickscale_cli.commands._contract_vintage_support.load_declared_project_steps",
+                return_value=steps,
+            ),
+            patch(
+                "quickscale_cli.commands._embedding._embed_modules_step",
+                return_value=EmbedModulesResult(success=True, embedded_modules=[]),
+            ),
+            patch(
+                "quickscale_cli.commands._finalize._exec_step_post_embed_snapshot",
+                return_value=(state, "a" * 40),
+            ),
+            patch(
+                "quickscale_cli.commands._context._regenerate_managed_wiring_for_apply",
+                side_effect=_wiring,
+            ),
+            patch(
+                "quickscale_cli.commands._runtime._ensure_backups_gitignore_rules",
+                side_effect=gitignore_side_effect or (lambda _path, _cfg: True),
+            ),
+            patch(
+                "quickscale_cli.commands._runtime._sync_notifications_env_example",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._runtime._sync_analytics_env_example",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._runtime._sync_billing_env_example",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._runtime._sync_project_module_dependencies_for_apply",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._runtime._run_post_generation_steps",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._runtime._run_local_migrations",
+                return_value=True,
+            ),
+            patch("quickscale_cli.commands._finalize._display_next_steps"),
+        ]
+        if capture_side_effect is not None:
+            patches.append(
+                patch(
+                    "quickscale_cli.commands._state._capture_managed_file_hashes_after_apply",
+                    side_effect=capture_side_effect,
+                )
+            )
+        for _patcher in patches:
+            _patcher.start()
+        try:
+            return _execute_apply_steps_locked(
+                ctx,
+                force=False,
+                no_docker=False,
+                no_modules=False,
+                verbose_docker=False,
+                has_pending_post_embed_recovery=pending,
+            )
+        finally:
+            for _patcher in patches:
+                _patcher.stop()
+
+    def _record_automatic(self, tmp_path):
+        from quickscale_cli.commands.contract_vintage import (
+            record_automatic_contract_adoption,
+        )
+        from quickscale_core.project_state_manager import ProjectStateManager
+
+        steps = self._steps()
+        with patch(
+            "quickscale_cli.commands.contract_vintage.load_declared_project_steps",
+            return_value=steps,
+        ):
+            state = ProjectStateManager(tmp_path).load_state()
+            assert state is not None
+            record_automatic_contract_adoption(state, tmp_path)
+        persisted = StateManager(tmp_path).load()
+        assert persisted is not None
+        return persisted
+
+    def test_staged_positive_no_preseed_pair_records_hashes_and_tokens(self, tmp_path):
+        state = self._seed_staged_project(tmp_path, declaration="absent")
+        ctx = self._staged_context(tmp_path, state)
+
+        self._run_staged(tmp_path, ctx, state)
+
+        persisted = self._record_automatic(tmp_path)
+        assert "frontend/src/quickscaleAnalytics.ts" in persisted.managed_files
+        assert "frontend/src/posthog-js.d.ts" in persisted.managed_files
+        assert "frontend/src/analytics.ts" in persisted.managed_files
+        keys = self._adopted_keys(persisted)
+        assert self._MANUAL_ID in keys
+        assert self._COMPANION_ID in keys
+
+    def test_staged_shim_refusal_rolls_back_then_adoption_rerun_records(self, tmp_path):
+        from quickscale_core.apply import LedgerManager
+        from quickscale_core.generator.analytics_assets import render_analytics_shim
+
+        state = self._seed_staged_project(tmp_path, shim="legacy", declaration="absent")
+        ctx = self._staged_context(tmp_path, state)
+        wiring_calls: list = []
+        overrides_bytes = (
+            tmp_path / "frontend" / "src" / "analyticsOverrides.ts"
+        ).read_bytes()
+
+        with pytest.raises(click.ClickException):
+            self._run_staged(tmp_path, ctx, state, wiring_calls=wiring_calls)
+
+        assert (tmp_path / "frontend" / "src" / "analytics.ts").read_text() == (
+            "// legacy full reader\n"
+        )
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None and ledger.resume_checkpoint is not None
+        assert (
+            ledger.resume_checkpoint.resume_step_id
+            == "managed module wiring generation"
+        )
+        persisted = StateManager(tmp_path).load()
+        assert persisted is not None
+        assert "frontend/src/quickscaleAnalytics.ts" in persisted.managed_files
+        assert "frontend/src/analytics.ts" not in persisted.managed_files
+        assert self._MANUAL_ID not in self._adopted_keys(persisted)
+        assert (
+            tmp_path / "frontend" / "src" / "analyticsOverrides.ts"
+        ).read_bytes() == overrides_bytes
+
+        (tmp_path / "frontend" / "src" / "analytics.ts").write_text(
+            render_analytics_shim()
+        )
+        ctx.existing_state = persisted
+        self._run_staged(
+            tmp_path, ctx, persisted, pending=True, wiring_calls=wiring_calls
+        )
+
+        assert len(wiring_calls) == 2
+        persisted = self._record_automatic(tmp_path)
+        assert "frontend/src/analytics.ts" in persisted.managed_files
+        assert self._MANUAL_ID in self._adopted_keys(persisted)
+        assert (
+            tmp_path / "frontend" / "src" / "analyticsOverrides.ts"
+        ).read_bytes() == overrides_bytes
+
+    def test_staged_interrupt_after_wiring_retries_without_recording_refused_shim(
+        self, tmp_path
+    ):
+        from quickscale_core.apply import APPLY_STEPS, LedgerManager
+
+        state = self._seed_staged_project(tmp_path, shim="legacy", declaration="absent")
+        ctx = self._staged_context(tmp_path, state)
+        overrides_bytes = (
+            tmp_path / "frontend" / "src" / "analyticsOverrides.ts"
+        ).read_bytes()
+
+        def _kill_capture(_path, _cfg, _state):
+            raise RuntimeError("simulated kill after wiring")
+
+        with pytest.raises(RuntimeError, match="kill after wiring"):
+            self._run_staged(tmp_path, ctx, state, capture_side_effect=_kill_capture)
+
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None and ledger.resume_checkpoint is not None
+        assert ledger.resume_checkpoint.resume_step_id == APPLY_STEPS[3].step_id
+
+        persisted = StateManager(tmp_path).load()
+        assert persisted is not None
+        ctx.existing_state = persisted
+        with pytest.raises(click.ClickException):
+            self._run_staged(tmp_path, ctx, persisted, pending=True)
+
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None and ledger.resume_checkpoint is not None
+        assert (
+            ledger.resume_checkpoint.resume_step_id
+            == "managed module wiring generation"
+        )
+        persisted = StateManager(tmp_path).load()
+        assert persisted is not None
+        assert "frontend/src/analytics.ts" not in persisted.managed_files
+        assert (tmp_path / "frontend" / "src" / "analytics.ts").read_text() == (
+            "// legacy full reader\n"
+        )
+
+        from quickscale_core.generator.analytics_assets import render_analytics_shim
+
+        (tmp_path / "frontend" / "src" / "analytics.ts").write_text(
+            render_analytics_shim()
+        )
+        ctx.existing_state = persisted
+        wiring_calls: list = []
+        self._run_staged(
+            tmp_path, ctx, persisted, pending=True, wiring_calls=wiring_calls
+        )
+
+        assert wiring_calls
+        persisted = self._record_automatic(tmp_path)
+        assert "frontend/src/analytics.ts" in persisted.managed_files
+        assert self._MANUAL_ID in self._adopted_keys(persisted)
+        assert (
+            tmp_path / "frontend" / "src" / "analyticsOverrides.ts"
+        ).read_bytes() == overrides_bytes
+
+    def test_staged_interrupt_after_capture_adopted_shim_reaches_currency(
+        self, tmp_path
+    ):
+        from quickscale_core.generator.analytics_assets import render_analytics_shim
+
+        state = self._seed_staged_project(tmp_path, shim="legacy", declaration="absent")
+        ctx = self._staged_context(tmp_path, state)
+        overrides_bytes = (
+            tmp_path / "frontend" / "src" / "analyticsOverrides.ts"
+        ).read_bytes()
+
+        def _kill(_path, _cfg):
+            raise RuntimeError("simulated kill after capture")
+
+        with pytest.raises(RuntimeError, match="kill after capture"):
+            self._run_staged(tmp_path, ctx, state, gitignore_side_effect=_kill)
+
+        persisted = StateManager(tmp_path).load()
+        assert persisted is not None
+        assert "frontend/src/analytics.ts" not in persisted.managed_files
+        assert "frontend/src/quickscaleAnalytics.ts" in persisted.managed_files
+
+        (tmp_path / "frontend" / "src" / "analytics.ts").write_text(
+            render_analytics_shim()
+        )
+        ctx.existing_state = persisted
+        wiring_calls: list = []
+        self._run_staged(
+            tmp_path, ctx, persisted, pending=True, wiring_calls=wiring_calls
+        )
+
+        assert wiring_calls == []
+        persisted = self._record_automatic(tmp_path)
+        assert "frontend/src/analytics.ts" in persisted.managed_files
+        assert self._MANUAL_ID in self._adopted_keys(persisted)
+        assert (
+            tmp_path / "frontend" / "src" / "analyticsOverrides.ts"
+        ).read_bytes() == overrides_bytes
+
+    def test_staged_declaration_only_refusal_completes_then_adoption_records(
+        self, tmp_path
+    ):
+        from quickscale_core.generator.analytics_assets import (
+            render_analytics_declaration,
+        )
+
+        state = self._seed_staged_project(tmp_path, declaration="custom")
+        ctx = self._staged_context(tmp_path, state)
+
+        self._run_staged(tmp_path, ctx, state)
+
+        persisted = self._record_automatic(tmp_path)
+        keys = self._adopted_keys(persisted)
+        assert self._MANUAL_ID in keys
+        assert self._COMPANION_ID in keys
+        assert (tmp_path / "frontend" / "src" / "posthog-js.d.ts").read_text() == (
+            "// customised declaration\n"
+        )
+        assert "frontend/src/posthog-js.d.ts" not in persisted.managed_files
+
+        (tmp_path / "frontend" / "src" / "posthog-js.d.ts").write_text(
+            render_analytics_declaration()
+        )
+        ctx.existing_state = persisted
+        self._run_staged(tmp_path, ctx, persisted, pending=True)
+
+        final = StateManager(tmp_path).load()
+        assert final is not None
+        assert "frontend/src/posthog-js.d.ts" in final.managed_files
+        assert self._adopted_keys(final) == keys
+
+
+class TestAnalyticsApplyCommandRoutes:
+    """Plain `apply` CLI: module-free no-delta adoption and refusal routes."""
+
+    _MANUAL_ID = "analytics-reader-shim-adoption"
+    _COMPANION_ID = "analytics-reader-managed-assets"
+
+    def _narrowed_vintage(self, wanted_ids=None):
+        from dataclasses import replace as _replace
+
+        from quickscale_cli.commands._contract_vintage_support import (
+            load_project_contract_vintage,
+        )
+
+        real = load_project_contract_vintage()
+        wanted = wanted_ids or {
+            self._MANUAL_ID,
+            self._COMPANION_ID,
+            "posthog-personless-anonymous-captures",
+        }
+        steps = tuple(step for step in real.steps if step.id in wanted)
+        return steps, _replace(real, steps=steps)
+
+    def _legacy_project(
+        self, tmp_path, *, declaration="v090", contract="0.91.0", starter_files=False
+    ):
+        from quickscale_core.generator.analytics_assets import (
+            candidate_analytics_bytes,
+            known_analytics_bytes,
+        )
+
+        project = tmp_path / "myapp"
+        package = project / "myapp"
+        (package / "settings").mkdir(parents=True)
+        (package / "__init__.py").write_text("")
+        (package / "settings" / "__init__.py").write_text("")
+        (package / "settings" / "modules.py").write_text("# managed\n")
+        (package / "urls_modules.py").write_text("# managed\n")
+        src = project / "frontend" / "src"
+        src.mkdir(parents=True)
+        (src / "analytics.ts").write_text("// legacy full reader\n")
+        candidate = candidate_analytics_bytes()["frontend/src/posthog-js.d.ts"]
+        if declaration == "v090":
+            v090 = next(
+                payload
+                for payload in known_analytics_bytes("frontend/src/posthog-js.d.ts")
+                if payload != candidate
+            )
+            (src / "posthog-js.d.ts").write_bytes(v090)
+        elif declaration == "custom":
+            (src / "posthog-js.d.ts").write_text("// customised declaration\n")
+        (project / "quickscale.yml").write_text(
+            'version: "1"\n'
+            "project:\n"
+            "  slug: myapp\n"
+            "  package: myapp\n"
+            "  theme: showcase_react\n"
+            "modules: {}\n"
+            "docker:\n"
+            "  start: false\n"
+            "  build: false\n"
+        )
+        if starter_files:
+            import shutil as _shutil
+
+            starter = tmp_path / "starter-project"
+            ProjectGenerator(theme="showcase_react", selected_modules=[]).generate(
+                "starter", starter
+            )
+            for relative in (
+                "Dockerfile",
+                "docker-compose.yml",
+                "pyproject.toml",
+                ".railway/railway.py",
+            ):
+                target = project / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                _shutil.copy2(starter / relative, target)
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="myapp",
+                package="myapp",
+                theme="showcase_react",
+                project_contract=contract,
+                contract_version=contract,
+                adopted_contract_steps=[],
+                created_at="2025-01-01T00:00:00",
+                last_applied="2025-01-01T00:00:00",
+            ),
+            modules={},
+        )
+        StateManager(project).save(state)
+        for args in (
+            ["init", "-q"],
+            ["config", "user.name", "Test User"],
+            ["config", "user.email", "test@example.invalid"],
+            ["add", "-A"],
+            ["commit", "-qm", "legacy baseline"],
+        ):
+            subprocess.run(["git", *args], cwd=project, check=True, capture_output=True)
+        return project
+
+    def _commit(self, project: Path, message: str) -> None:
+        subprocess.run(
+            ["git", "add", "-A"], cwd=project, check=True, capture_output=True
+        )
+        subprocess.run(
+            ["git", "commit", "-qm", message],
+            cwd=project,
+            check=True,
+            capture_output=True,
+        )
+
+    def _adopt_shim_and_overrides(self, project: Path, *, adopt_shim: bool = True):
+        from quickscale_core.generator.analytics_assets import (
+            analytics_overrides_template,
+            render_analytics_shim,
+        )
+
+        src = project / "frontend" / "src"
+        overrides = analytics_overrides_template().replace(
+            "= {}", "= {\n  autocapture: false,\n}"
+        )
+        (src / "analyticsOverrides.ts").write_text(overrides)
+        if adopt_shim:
+            (src / "analytics.ts").write_text(render_analytics_shim())
+        self._commit(project, "pre-run commit")
+
+    def _invoke_apply(self, tmp_path, monkeypatch, step_ids=None):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands.apply_command import apply as apply_cmd
+
+        steps, vintage = self._narrowed_vintage(step_ids)
+        monkeypatch.chdir(tmp_path)
+        patches = [
+            patch(
+                "quickscale_cli.commands.contract_vintage.load_declared_project_steps",
+                return_value=steps,
+            ),
+            patch(
+                "quickscale_cli.commands._contract_vintage_support.load_declared_project_steps",
+                return_value=steps,
+            ),
+            patch(
+                "quickscale_cli.commands._contract_vintage_support.load_project_contract_vintage",
+                return_value=vintage,
+            ),
+            patch(
+                "quickscale_cli.commands._context_contract.load_declared_project_steps",
+                return_value=steps,
+            ),
+            patch(
+                "quickscale_cli.commands._generation._generate_new_project",
+                side_effect=AssertionError("generation must be skipped"),
+            ),
+            patch("quickscale_cli.commands._steps._run_env_example_sync_steps"),
+            patch("quickscale_cli.commands._steps._run_module_dependency_steps"),
+            patch("quickscale_cli.commands._steps._run_dependency_setup_step"),
+            patch("quickscale_cli.commands._steps._run_mutable_config_step"),
+            patch(
+                "quickscale_cli.commands._runtime._run_local_migrations",
+                return_value=True,
+            ),
+            patch("quickscale_cli.commands._finalize._display_next_steps"),
+        ]
+        for _patcher in patches:
+            _patcher.start()
+        try:
+            return CliRunner().invoke(
+                apply_cmd, ["myapp/quickscale.yml", "--no-docker", "--yes"]
+            )
+        finally:
+            for _patcher in patches:
+                _patcher.stop()
+
+    def _keys(self, state) -> set[str]:
+        return {
+            token.rsplit("/", 1)[-1] if "/" in token else token
+            for token in (state.project.adopted_contract_steps or ())
+        }
+
+    def test_module_free_no_delta_apply_records_pair_and_manual(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_core.generator.analytics_assets import (
+            render_analytics_declaration,
+            render_analytics_implementation,
+        )
+
+        project = self._legacy_project(tmp_path)
+        self._adopt_shim_and_overrides(project)
+
+        result = self._invoke_apply(tmp_path, monkeypatch)
+
+        assert result.exit_code == 0, result.output
+        src = project / "frontend" / "src"
+        assert (src / "quickscaleAnalytics.ts").read_text() == (
+            render_analytics_implementation()
+        )
+        assert (src / "posthog-js.d.ts").read_text() == render_analytics_declaration()
+        assert "autocapture: false" in (src / "analyticsOverrides.ts").read_text()
+        state = StateManager(project).load()
+        assert state is not None
+        assert "frontend/src/quickscaleAnalytics.ts" in state.managed_files
+        assert "frontend/src/posthog-js.d.ts" in state.managed_files
+        assert "frontend/src/analytics.ts" in state.managed_files
+        keys = self._keys(state)
+        assert self._MANUAL_ID in keys
+        assert self._COMPANION_ID in keys
+
+    def test_shim_only_refusal_apply_nonzero_companion_persisted_then_rerun(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_core.generator.analytics_assets import render_analytics_shim
+
+        project = self._legacy_project(tmp_path)
+        self._adopt_shim_and_overrides(project, adopt_shim=False)
+        overrides_bytes = (
+            project / "frontend" / "src" / "analyticsOverrides.ts"
+        ).read_bytes()
+
+        result = self._invoke_apply(tmp_path, monkeypatch)
+
+        assert result.exit_code != 0
+        src = project / "frontend" / "src"
+        assert (src / "analytics.ts").read_text() == "// legacy full reader\n"
+        assert (src / "quickscaleAnalytics.ts").exists()
+        state = StateManager(project).load()
+        assert state is not None
+        assert "frontend/src/quickscaleAnalytics.ts" in state.managed_files
+        assert "frontend/src/analytics.ts" not in state.managed_files
+        keys = self._keys(state)
+        assert self._COMPANION_ID in keys
+        assert self._MANUAL_ID not in keys
+        assert (
+            project / "frontend" / "src" / "analyticsOverrides.ts"
+        ).read_bytes() == overrides_bytes
+
+        (src / "analytics.ts").write_text(render_analytics_shim())
+        self._commit(project, "adopt shipped shim")
+        rerun = self._invoke_apply(tmp_path, monkeypatch)
+
+        assert rerun.exit_code == 0, rerun.output
+        state = StateManager(project).load()
+        assert state is not None
+        assert "frontend/src/analytics.ts" in state.managed_files
+        assert self._MANUAL_ID in self._keys(state)
+        assert (
+            project / "frontend" / "src" / "analyticsOverrides.ts"
+        ).read_bytes() == overrides_bytes
+
+    def test_declaration_only_apply_then_adoption_rerun_records_hash(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_core.generator.analytics_assets import (
+            render_analytics_declaration,
+        )
+
+        project = self._legacy_project(tmp_path, declaration="custom")
+        self._adopt_shim_and_overrides(project)
+        custom_overrides = (
+            project / "frontend" / "src" / "analyticsOverrides.ts"
+        ).read_text()
+
+        result = self._invoke_apply(tmp_path, monkeypatch)
+
+        assert result.exit_code == 0, result.output
+        src = project / "frontend" / "src"
+        assert (src / "posthog-js.d.ts").read_text() == "// customised declaration\n"
+        state = StateManager(project).load()
+        assert state is not None
+        keys_before = self._keys(state)
+        assert self._MANUAL_ID in keys_before
+        assert self._COMPANION_ID in keys_before
+        assert "frontend/src/posthog-js.d.ts" not in state.managed_files
+        assert (src / "analyticsOverrides.ts").read_text() == custom_overrides
+
+        (src / "posthog-js.d.ts").write_text(render_analytics_declaration())
+        self._commit(project, "adopt shipped declaration")
+        rerun = self._invoke_apply(tmp_path, monkeypatch)
+
+        assert rerun.exit_code == 0, rerun.output
+        state = StateManager(project).load()
+        assert state is not None
+        assert "frontend/src/posthog-js.d.ts" in state.managed_files
+        assert self._keys(state) == keys_before
+        assert (src / "analyticsOverrides.ts").read_text() == custom_overrides
+
+    def test_custom_shim_importing_only_overrides_cannot_record_manual(
+        self, tmp_path, monkeypatch
+    ):
+        project = self._legacy_project(tmp_path)
+        self._adopt_shim_and_overrides(project)
+        src = project / "frontend" / "src"
+        custom = (
+            "import { analyticsInitOverrides } from './analyticsOverrides'\n"
+            "// customised reader that never reaches the managed implementation\n"
+        )
+        (src / "analytics.ts").write_text(custom)
+        self._commit(project, "customised reader importing overrides only")
+
+        result = self._invoke_apply(tmp_path, monkeypatch)
+
+        assert result.exit_code != 0
+        assert (src / "analytics.ts").read_text() == custom
+        state = StateManager(project).load()
+        assert state is not None
+        assert "frontend/src/analytics.ts" not in state.managed_files
+        assert self._MANUAL_ID not in self._keys(state)
+
+    def test_missing_overrides_refuses_plain_apply_before_writing(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_core.generator.analytics_assets import render_analytics_shim
+
+        project = self._legacy_project(tmp_path)
+        src = project / "frontend" / "src"
+        (src / "analytics.ts").write_text(render_analytics_shim())
+        self._commit(project, "adopt shim without overrides")
+
+        result = self._invoke_apply(tmp_path, monkeypatch)
+
+        assert result.exit_code != 0
+        assert not (src / "analyticsOverrides.ts").exists()
+        assert not (src / "quickscaleAnalytics.ts").exists()
+        state = StateManager(project).load()
+        assert state is not None
+        assert self._MANUAL_ID not in self._keys(state)
+
+    def test_custom_shim_importing_implementation_with_inline_options_refused(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_core.generator.analytics_assets import render_analytics_shim
+
+        project = self._legacy_project(tmp_path)
+        self._adopt_shim_and_overrides(project)
+        src = project / "frontend" / "src"
+        custom = (
+            "import { initializeAnalytics } from './quickscaleAnalytics'\n"
+            "initializeAnalytics({ capture_pageview: false })\n"
+        )
+        (src / "analytics.ts").write_text(custom)
+        self._commit(project, "custom shim with inline options")
+
+        result = self._invoke_apply(tmp_path, monkeypatch)
+
+        assert result.exit_code != 0
+        assert (src / "analytics.ts").read_text() == custom
+        state = StateManager(project).load()
+        assert state is not None
+        assert "frontend/src/analytics.ts" not in state.managed_files
+        assert self._MANUAL_ID not in self._keys(state)
+
+        (src / "analytics.ts").write_text(render_analytics_shim())
+        self._commit(project, "adopt shipped shim")
+        rerun = self._invoke_apply(tmp_path, monkeypatch)
+
+        assert rerun.exit_code == 0, rerun.output
+        state = StateManager(project).load()
+        assert state is not None
+        assert "frontend/src/analytics.ts" in state.managed_files
+        assert self._MANUAL_ID in self._keys(state)
+
+    def test_implementation_only_refusal_then_adoption_rerun_records_hash(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_core.generator.analytics_assets import (
+            render_analytics_implementation,
+        )
+
+        project = self._legacy_project(tmp_path)
+        self._adopt_shim_and_overrides(project)
+        src = project / "frontend" / "src"
+        (src / "quickscaleAnalytics.ts").write_text("// customised implementation\n")
+        self._commit(project, "customised implementation")
+
+        result = self._invoke_apply(tmp_path, monkeypatch)
+
+        assert result.exit_code == 0, result.output
+        state = StateManager(project).load()
+        assert state is not None
+        keys_before = self._keys(state)
+        assert self._MANUAL_ID in keys_before
+        assert self._COMPANION_ID in keys_before
+        assert (src / "quickscaleAnalytics.ts").read_text() == (
+            "// customised implementation\n"
+        )
+        assert "frontend/src/quickscaleAnalytics.ts" not in state.managed_files
+
+        (src / "quickscaleAnalytics.ts").write_text(render_analytics_implementation())
+        self._commit(project, "adopt shipped implementation")
+        rerun = self._invoke_apply(tmp_path, monkeypatch)
+
+        assert rerun.exit_code == 0, rerun.output
+        state = StateManager(project).load()
+        assert state is not None
+        assert "frontend/src/quickscaleAnalytics.ts" in state.managed_files
+        assert self._keys(state) == keys_before
+
+    def test_module_free_v090_window_apply_records_prerequisites(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_core.generator.analytics_assets import (
+            render_analytics_declaration,
+        )
+
+        project = self._legacy_project(tmp_path, contract="0.90.0", starter_files=True)
+        (project / ".dockerignore").write_text(
+            "\nnode_modules/\n**/node_modules\n\n.quickscale/remove-recovery/\n"
+        )
+        frontend = project / "frontend"
+        (frontend / "package.json").write_text(
+            '{\n  "dependencies": {\n    "posthog-js": "^1.458.9"\n  }\n}\n'
+        )
+        (frontend / "pnpm-lock.yaml").write_text(
+            "dependencies:\n  posthog-js:\n    specifier: ^1.458.9\n"
+        )
+        self._commit(project, "window prerequisites at baseline")
+        self._adopt_shim_and_overrides(project)
+
+        result = self._invoke_apply(
+            tmp_path,
+            monkeypatch,
+            step_ids={
+                "merged-ignore-and-redaction-resolution",
+                "posthog-frontend-sdk-refresh-2026-12",
+                "railway-python-service-settings",
+                "frontend-whole-output-region",
+                "dockerfile-frontend-install-region",
+                "compose-frontend-install-region",
+                self._MANUAL_ID,
+                self._COMPANION_ID,
+            },
+        )
+
+        assert result.exit_code == 0, result.output
+        src = project / "frontend" / "src"
+        assert (src / "posthog-js.d.ts").read_text() == render_analytics_declaration()
+        assert (src / "quickscaleAnalytics.ts").exists()
+        state = StateManager(project).load()
+        assert state is not None
+        keys = self._keys(state)
+        assert "merged-ignore-and-redaction-resolution" in keys
+        assert "posthog-frontend-sdk-refresh-2026-12" in keys
+        assert "railway-python-service-settings" in keys
+        assert "frontend-whole-output-region" in keys
+        assert "dockerfile-frontend-install-region" in keys
+        assert "compose-frontend-install-region" in keys
+        assert self._MANUAL_ID in keys
+        assert self._COMPANION_ID in keys
+        assert "frontend/src/quickscaleAnalytics.ts" in state.managed_files
+        assert "frontend/src/posthog-js.d.ts" in state.managed_files
+
+
+class TestAnalyticsWindowFixture:
+    """Literal no-preseed window: analytics-enabled v0.90 project, real wiring."""
+
+    def _generated_analytics_project(self, tmp_path, *, declaration="v090"):
+        import shutil
+
+        from quickscale_core.generator.analytics_assets import (
+            candidate_analytics_bytes,
+            known_analytics_bytes,
+        )
+
+        project = tmp_path / "myapp"
+        ProjectGenerator(
+            theme="showcase_react", selected_modules=["analytics"]
+        ).generate("myapp", project)
+        repo_root = Path(__file__).resolve().parents[2]
+        shutil.copytree(
+            repo_root / "quickscale_modules" / "analytics",
+            project / "modules" / "analytics",
+        )
+        src = project / "frontend" / "src"
+        (src / "quickscaleAnalytics.ts").unlink()
+        (src / "analyticsOverrides.ts").unlink()
+        (src / "analytics.ts").write_text("// legacy full reader\n")
+        candidate = candidate_analytics_bytes()["frontend/src/posthog-js.d.ts"]
+        if declaration == "v090":
+            v090 = next(
+                payload
+                for payload in known_analytics_bytes("frontend/src/posthog-js.d.ts")
+                if payload != candidate
+            )
+            (src / "posthog-js.d.ts").write_bytes(v090)
+        elif declaration == "custom":
+            (src / "posthog-js.d.ts").write_text("// customised declaration\n")
+        elif declaration == "absent":
+            (src / "posthog-js.d.ts").unlink()
+        (project / "quickscale.yml").write_text(
+            'version: "1"\n'
+            "project:\n"
+            "  slug: myapp\n"
+            "  package: myapp\n"
+            "  theme: showcase_react\n"
+            "modules:\n"
+            "  analytics:\n"
+            "    enabled: true\n"
+            "    posthog_host: https://eu.i.posthog.com\n"
+            "docker:\n"
+            "  start: false\n"
+            "  build: false\n"
+        )
+        import yaml as _yaml
+
+        manifest = _yaml.safe_load(
+            (project / "modules" / "analytics" / "module.yml").read_text()
+        )
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="myapp",
+                package="myapp",
+                theme="showcase_react",
+                project_contract="0.90.0",
+                contract_version="0.90.0",
+                adopted_contract_steps=[],
+                created_at="2025-01-01T00:00:00",
+                last_applied="2025-01-01T00:00:00",
+            ),
+            modules={
+                "analytics": ModuleState(
+                    name="analytics",
+                    version=str(manifest["version"]),
+                    commit_sha="c" * 40,
+                    prefix="modules/analytics",
+                    branch="splits/analytics-module",
+                    installed_at="2025-01-01",
+                    options={
+                        "enabled": True,
+                        "posthog_host": "https://eu.i.posthog.com",
+                    },
+                )
+            },
+        )
+        (project / ".quickscale").mkdir(exist_ok=True)
+        StateManager(project).save(state)
+        for args in (
+            ["init", "-q"],
+            ["config", "user.name", "Test User"],
+            ["config", "user.email", "test@example.invalid"],
+            ["add", "-A"],
+            ["commit", "-qm", "v0.90 analytics baseline"],
+        ):
+            subprocess.run(["git", *args], cwd=project, check=True, capture_output=True)
+        # Record a real module-content commit so update drift verification
+        # can compare the embedded tree against its recorded commit.
+        readme = project / "modules" / "analytics" / "README.md"
+        readme.write_text(readme.read_text() + "\n")
+        self._commit_all(project, "module content")
+        module_sha = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=project,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        state.modules["analytics"].commit_sha = module_sha
+        StateManager(project).save(state)
+        self._commit_all(project, "record module commit")
+        return project
+
+    def _commit_all(self, project: Path, message: str) -> None:
+        subprocess.run(
+            ["git", "add", "-A"], cwd=project, check=True, capture_output=True
+        )
+        subprocess.run(
+            ["git", "commit", "-qm", message],
+            cwd=project,
+            check=True,
+            capture_output=True,
+        )
+
+    def _pre_run_commit(
+        self, project: Path, *, adopt_shim: bool = True, adopt_declaration: bool = False
+    ):
+        from quickscale_core.generator.analytics_assets import (
+            analytics_overrides_template,
+            render_analytics_declaration,
+            render_analytics_shim,
+        )
+
+        src = project / "frontend" / "src"
+        (src / "analyticsOverrides.ts").write_text(
+            analytics_overrides_template().replace(
+                "= {}", "= {\n  autocapture: false,\n}"
+            )
+        )
+        if adopt_shim:
+            (src / "analytics.ts").write_text(render_analytics_shim())
+        if adopt_declaration:
+            (src / "posthog-js.d.ts").write_text(render_analytics_declaration())
+        self._commit_all(project, "complete pre-run commit")
+        return src
+
+    def _run_window_update(self, project: Path, monkeypatch):
+        from dataclasses import replace as _replace
+
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands import _module_update
+        from quickscale_cli.commands._contract_vintage_support import (
+            load_project_contract_vintage,
+        )
+        from quickscale_cli.commands._module_update import update
+
+        real = load_project_contract_vintage()
+        wanted = {
+            "merged-ignore-and-redaction-resolution",
+            "posthog-frontend-sdk-refresh-2026-12",
+            "posthog-csp-from-configured-host",
+            "analytics-reader-shim-adoption",
+            "analytics-reader-managed-assets",
+        }
+        steps = tuple(step for step in real.steps if step.id in wanted)
+        vintage = _replace(real, steps=steps)
+
+        def _pull(prefix, remote, branch, squash):
+            del remote, branch, squash
+            target = project / prefix / "README.md"
+            target.write_text(target.read_text() + "\n<!-- subtree update -->\n")
+            subprocess.run(
+                ["git", "add", "-A"], cwd=project, check=True, capture_output=True
+            )
+            subprocess.run(
+                ["git", "commit", "-qm", f"subtree pull {prefix}"],
+                cwd=project,
+                check=True,
+                capture_output=True,
+            )
+            return "updated"
+
+        monkeypatch.chdir(project)
+        with (
+            patch(
+                "quickscale_cli.commands.contract_vintage.load_declared_project_steps",
+                return_value=steps,
+            ),
+            patch(
+                "quickscale_cli.commands._contract_vintage_support.load_declared_project_steps",
+                return_value=steps,
+            ),
+            patch(
+                "quickscale_cli.commands._contract_vintage_support.load_project_contract_vintage",
+                return_value=vintage,
+            ),
+            patch(
+                "quickscale_cli.commands._context_contract.load_declared_project_steps",
+                return_value=steps,
+            ),
+            patch(
+                "quickscale_core.utils.git_repo.resolve_remote_ref",
+                return_value="a" * 40,
+            ),
+            patch(
+                "quickscale_core.utils.git_subtree.run_git_subtree_pull",
+                side_effect=_pull,
+            ),
+            patch(
+                "quickscale_cli.commands._module_embed._sync_module_dependencies",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._module_update_io._refresh_update_lockfile",
+                return_value=True,
+            ),
+            patch.object(
+                _module_update, "_missing_required_module_error", return_value=None
+            ),
+            patch(
+                "quickscale_cli.commands._module_update_guard._collect_module_content_drift",
+                return_value=[],
+            ),
+        ):
+            return CliRunner().invoke(update, ["--no-preview", "--yes"])
+
+    def _keys(self, state) -> set[str]:
+        return {
+            token.rsplit("/", 1)[-1] if "/" in token else token
+            for token in (state.project.adopted_contract_steps or ())
+        }
+
+    def _load_state(self, project):
+        state = StateManager(project).load()
+        assert state is not None
+        return state
+
+    def test_window_positive_records_244_companion_and_manual(
+        self, tmp_path, monkeypatch
+    ):
+        project = self._generated_analytics_project(tmp_path)
+        src = self._pre_run_commit(project)
+        custom_overrides = (src / "analyticsOverrides.ts").read_text()
+
+        result = self._run_window_update(project, monkeypatch)
+
+        assert result.exit_code == 0, result.output
+        state = self._load_state(project)
+        keys = self._keys(state)
+        for step_id in (
+            "merged-ignore-and-redaction-resolution",
+            "posthog-frontend-sdk-refresh-2026-12",
+            "posthog-csp-from-configured-host",
+            "analytics-reader-shim-adoption",
+            "analytics-reader-managed-assets",
+        ):
+            assert step_id in keys, step_id
+        assert (src / "analyticsOverrides.ts").read_text() == custom_overrides
+        assert "frontend/src/quickscaleAnalytics.ts" in state.managed_files
+        assert "frontend/src/posthog-js.d.ts" in state.managed_files
+        assert "frontend/src/analytics.ts" in state.managed_files
+
+    def test_window_shim_only_refusal_then_adoption_rerun(self, tmp_path, monkeypatch):
+        from quickscale_core.generator.analytics_assets import render_analytics_shim
+
+        project = self._generated_analytics_project(tmp_path)
+        src = self._pre_run_commit(project, adopt_shim=False)
+        custom_overrides = (src / "analyticsOverrides.ts").read_text()
+
+        result = self._run_window_update(project, monkeypatch)
+
+        assert result.exit_code == 0, result.output
+        state = self._load_state(project)
+        keys = self._keys(state)
+        assert "posthog-csp-from-configured-host" in keys
+        assert "analytics-reader-managed-assets" in keys
+        assert "analytics-reader-shim-adoption" not in keys
+        assert (src / "analytics.ts").read_text() == "// legacy full reader\n"
+        assert "frontend/src/analytics.ts" not in state.managed_files
+        assert "frontend/src/posthog-js.d.ts" in state.managed_files
+        assert (src / "analyticsOverrides.ts").read_text() == custom_overrides
+
+        (src / "analytics.ts").write_text(render_analytics_shim())
+        self._commit_all(project, "adopt shipped shim")
+        rerun = self._run_window_update(project, monkeypatch)
+
+        assert rerun.exit_code == 0, rerun.output
+        state = self._load_state(project)
+        assert "analytics-reader-shim-adoption" in self._keys(state)
+        assert "frontend/src/analytics.ts" in state.managed_files
+        assert (src / "analyticsOverrides.ts").read_text() == custom_overrides
+
+    def test_window_declaration_only_refusal_then_adoption_rerun(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_core.generator.analytics_assets import (
+            render_analytics_declaration,
+        )
+
+        project = self._generated_analytics_project(tmp_path, declaration="custom")
+        src = self._pre_run_commit(project)
+        custom_overrides = (src / "analyticsOverrides.ts").read_text()
+
+        result = self._run_window_update(project, monkeypatch)
+
+        assert result.exit_code == 0, result.output
+        state = self._load_state(project)
+        keys = self._keys(state)
+        assert "analytics-reader-shim-adoption" in keys
+        assert "analytics-reader-managed-assets" in keys
+        assert (src / "posthog-js.d.ts").read_text() == "// customised declaration\n"
+        assert "frontend/src/posthog-js.d.ts" not in state.managed_files
+        assert (src / "analyticsOverrides.ts").read_text() == custom_overrides
+
+        (src / "posthog-js.d.ts").write_text(render_analytics_declaration())
+        self._commit_all(project, "adopt shipped declaration")
+        rerun = self._run_window_update(project, monkeypatch)
+
+        assert rerun.exit_code == 0, rerun.output
+        state = self._load_state(project)
+        assert "frontend/src/posthog-js.d.ts" in state.managed_files
+        assert self._keys(state) == keys
+        assert (src / "analyticsOverrides.ts").read_text() == custom_overrides
+
+    def test_window_both_refuse_then_adoption_rerun(self, tmp_path, monkeypatch):
+        from quickscale_core.generator.analytics_assets import (
+            render_analytics_declaration,
+            render_analytics_shim,
+        )
+
+        project = self._generated_analytics_project(tmp_path, declaration="custom")
+        src = self._pre_run_commit(project, adopt_shim=False)
+        custom_overrides = (src / "analyticsOverrides.ts").read_text()
+
+        result = self._run_window_update(project, monkeypatch)
+
+        assert result.exit_code == 0, result.output
+        state = self._load_state(project)
+        keys = self._keys(state)
+        assert "posthog-csp-from-configured-host" in keys
+        assert "analytics-reader-managed-assets" in keys
+        assert "analytics-reader-shim-adoption" not in keys
+        assert "frontend/src/analytics.ts" not in state.managed_files
+        assert "frontend/src/posthog-js.d.ts" not in state.managed_files
+        assert "frontend/src/quickscaleAnalytics.ts" in state.managed_files
+        assert (src / "analyticsOverrides.ts").read_text() == custom_overrides
+
+        (src / "analytics.ts").write_text(render_analytics_shim())
+        (src / "posthog-js.d.ts").write_text(render_analytics_declaration())
+        self._commit_all(project, "adopt shipped shim and declaration")
+        rerun = self._run_window_update(project, monkeypatch)
+
+        assert rerun.exit_code == 0, rerun.output
+        state = self._load_state(project)
+        assert "analytics-reader-shim-adoption" in self._keys(state)
+        assert "frontend/src/analytics.ts" in state.managed_files
+        assert "frontend/src/posthog-js.d.ts" in state.managed_files
+        assert (src / "analyticsOverrides.ts").read_text() == custom_overrides
+
+    @pytest.mark.e2e
+    def test_adopted_tree_builds_analytics_bundle(self, tmp_path):
+        project = self._generated_analytics_project(tmp_path)
+        src = self._pre_run_commit(project)
+
+        from quickscale_core.generator.analytics_assets import sync_analytics_assets
+
+        assert sync_analytics_assets(project) == ()
+        self._pnpm_build(project)
+        assert (src / "analyticsOverrides.ts").exists()
+
+    def test_analytics_removal_keeps_adopted_pair_tracked(self, tmp_path, monkeypatch):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands.remove_command import remove as remove_cmd
+
+        project = self._generated_analytics_project(tmp_path)
+        src = self._pre_run_commit(project)
+        custom_overrides = (src / "analyticsOverrides.ts").read_text()
+        result = self._run_window_update(project, monkeypatch)
+        assert result.exit_code == 0, result.output
+
+        monkeypatch.chdir(project)
+        removed = CliRunner().invoke(remove_cmd, ["analytics", "--force"])
+
+        assert removed.exit_code == 0, removed.output
+        assert not (project / "modules" / "analytics").exists()
+        assert (src / "analyticsOverrides.ts").read_text() == custom_overrides
+        state = self._load_state(project)
+        assert "frontend/src/quickscaleAnalytics.ts" in state.managed_files
+        assert "frontend/src/posthog-js.d.ts" in state.managed_files
+        assert "frontend/src/analytics.ts" in state.managed_files
+
+    def test_analytics_removal_refuses_unknown_bytes(self, tmp_path, monkeypatch):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands.remove_command import remove as remove_cmd
+
+        project = self._generated_analytics_project(tmp_path, declaration="custom")
+        src = project / "frontend" / "src"
+        (src / "quickscaleAnalytics.ts").write_text("// customised implementation\n")
+        (src / "analyticsOverrides.ts").write_text(
+            "// custom overrides\nexport const analyticsInitOverrides = {}\n"
+        )
+        self._commit_all(project, "custom analytics bytes")
+        before = {
+            name: (src / name).read_text()
+            for name in (
+                "analytics.ts",
+                "posthog-js.d.ts",
+                "quickscaleAnalytics.ts",
+                "analyticsOverrides.ts",
+            )
+        }
+
+        monkeypatch.chdir(project)
+        removed = CliRunner().invoke(remove_cmd, ["analytics", "--force"])
+
+        assert removed.exit_code == 0, removed.output
+        assert not (project / "modules" / "analytics").exists()
+        for name, payload in before.items():
+            assert (src / name).read_text() == payload, name
+        state = self._load_state(project)
+        assert "frontend/src/analytics.ts" not in state.managed_files
+        assert "frontend/src/posthog-js.d.ts" not in state.managed_files
+        assert "frontend/src/quickscaleAnalytics.ts" not in state.managed_files
+
+    def _pnpm_build(self, project: Path) -> None:
+        import shutil as _shutil
+
+        if _shutil.which("pnpm") is None:
+            pytest.skip("pnpm is required for the frontend build control")
+        frontend = project / "frontend"
+        install = subprocess.run(
+            ["pnpm", "install"],
+            cwd=frontend,
+            capture_output=True,
+            text=True,
+            timeout=900,
+        )
+        assert install.returncode == 0, install.stdout[-2000:] + install.stderr[-2000:]
+        build = subprocess.run(
+            ["pnpm", "build"], cwd=frontend, capture_output=True, text=True, timeout=900
+        )
+        assert build.returncode == 0, build.stdout[-2000:] + build.stderr[-2000:]
+        assert (project / "static" / "frontend" / "assets" / "analytics.js").exists()
+
+    @pytest.mark.e2e
+    def test_window_positive_tree_builds(self, tmp_path, monkeypatch):
+        project = self._generated_analytics_project(tmp_path)
+        src = self._pre_run_commit(project)
+        custom_overrides = (src / "analyticsOverrides.ts").read_text()
+
+        result = self._run_window_update(project, monkeypatch)
+
+        assert result.exit_code == 0, result.output
+        self._pnpm_build(project)
+        assert (src / "analyticsOverrides.ts").read_text() == custom_overrides
+
+    @pytest.mark.e2e
+    def test_analytics_removal_builds_inert_pair(self, tmp_path, monkeypatch):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands.remove_command import remove as remove_cmd
+
+        project = self._generated_analytics_project(tmp_path)
+        self._pre_run_commit(project)
+        result = self._run_window_update(project, monkeypatch)
+        assert result.exit_code == 0, result.output
+
+        monkeypatch.chdir(project)
+        removed = CliRunner().invoke(remove_cmd, ["analytics", "--force"])
+
+        assert removed.exit_code == 0, removed.output
+        self._pnpm_build(project)
+
+    def test_analytics_removal_preserves_symlinked_custom_inputs(
+        self, tmp_path, monkeypatch
+    ):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands.remove_command import remove as remove_cmd
+
+        project = self._generated_analytics_project(tmp_path, declaration="custom")
+        src = project / "frontend" / "src"
+        (src / "local-shim.ts").write_text("// legacy full reader\n")
+        (src / "analytics.ts").unlink()
+        (src / "analytics.ts").symlink_to("local-shim.ts")
+        (src / "custom-overrides.ts").write_text(
+            "export const analyticsInitOverrides = { autocapture: false }\n"
+        )
+        (src / "analyticsOverrides.ts").symlink_to("custom-overrides.ts")
+        (src / "quickscaleAnalytics.ts").write_text("// customised implementation\n")
+        self._commit_all(project, "symlinked custom analytics inputs")
+
+        monkeypatch.chdir(project)
+        removed = CliRunner().invoke(remove_cmd, ["analytics", "--force"])
+
+        assert removed.exit_code == 0, removed.output
+        assert not (project / "modules" / "analytics").exists()
+        assert (src / "analytics.ts").is_symlink()
+        assert (src / "analyticsOverrides.ts").is_symlink()
+        assert (src / "local-shim.ts").read_text() == "// legacy full reader\n"
+        assert "autocapture: false" in (src / "custom-overrides.ts").read_text()
+        assert (src / "quickscaleAnalytics.ts").read_text() == (
+            "// customised implementation\n"
+        )
+        assert (src / "posthog-js.d.ts").read_text() == "// customised declaration\n"
+        state = self._load_state(project)
+        assert "frontend/src/analytics.ts" not in state.managed_files
+        assert "frontend/src/posthog-js.d.ts" not in state.managed_files
+        assert "frontend/src/quickscaleAnalytics.ts" not in state.managed_files
+
+    def test_analytics_removal_publishes_dangling_implementation_referent(
+        self, tmp_path, monkeypatch
+    ):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands.remove_command import remove as remove_cmd
+        from quickscale_core.generator.analytics_assets import (
+            render_analytics_implementation,
+        )
+
+        project = self._generated_analytics_project(tmp_path)
+        self._pre_run_commit(project)
+        result = self._run_window_update(project, monkeypatch)
+        assert result.exit_code == 0, result.output
+
+        src = project / "frontend" / "src"
+        impl = src / "quickscaleAnalytics.ts"
+        impl.unlink()
+        impl.symlink_to("local-reader.ts")
+        self._commit_all(project, "dangling implementation link")
+
+        monkeypatch.chdir(project)
+        removed = CliRunner().invoke(remove_cmd, ["analytics", "--force"])
+
+        assert removed.exit_code == 0, removed.output
+        assert impl.is_symlink()
+        assert (src / "local-reader.ts").read_text() == (
+            render_analytics_implementation()
+        )
+        state = self._load_state(project)
+        assert "frontend/src/quickscaleAnalytics.ts" in state.managed_files
+
+    def test_analytics_removal_refuses_untraversable_dangling_link(
+        self, tmp_path, monkeypatch
+    ):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands.remove_command import remove as remove_cmd
+
+        project = self._generated_analytics_project(tmp_path)
+        self._pre_run_commit(project)
+        result = self._run_window_update(project, monkeypatch)
+        assert result.exit_code == 0, result.output
+
+        src = project / "frontend" / "src"
+        impl = src / "quickscaleAnalytics.ts"
+        impl.unlink()
+        impl.symlink_to("missing/../local-reader.ts")
+        self._commit_all(project, "untraversable implementation link")
+
+        monkeypatch.chdir(project)
+        removed = CliRunner().invoke(remove_cmd, ["analytics", "--force"])
+
+        assert removed.exit_code != 0
+        assert impl.is_symlink()
+        assert not (src / "local-reader.ts").exists()
+        assert (project / "modules" / "analytics").exists()
+        state = self._load_state(project)
+        assert "frontend/src/quickscaleAnalytics.ts" in state.managed_files

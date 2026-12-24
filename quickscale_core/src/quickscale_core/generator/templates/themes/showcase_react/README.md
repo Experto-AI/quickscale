@@ -115,7 +115,10 @@ frontend/
 │   │   └── kit/         # Kit React components (qs- component classes)
 │   ├── islands/         # Project islands + the island mount helper
 │   │   └── quickscale/  # Managed Vite shims for module islands
-│   ├── analytics.ts     # PostHog page-view module reading the config block in base.html
+│   ├── analytics.ts     # Managed PostHog shim (the Vite analytics entry)
+│   ├── analyticsOverrides.ts # User-owned PostHog init overrides
+│   ├── posthog-js.d.ts  # Managed PostHog declaration pair
+│   ├── quickscaleAnalytics.ts # Managed PostHog reader implementation
 │   ├── alpine.ts        # Alpine CSP runtime loaded by base.html
 │   ├── index.css        # Imports the design layer and generated stylesheets
 │   ├── quickscaleIslands.ts   # Managed island tag → Vite shim registry
@@ -131,6 +134,14 @@ scan `templates/`, every `modules/<name>/` folder, and `src/islands/`. `src/quic
 carries the managed QuickScale UI kit component classes, stamped with the QuickScale version
 that rendered it. `quickscale apply` and `quickscale update` regenerate both; do not edit them
 by hand.
+
+`src/quickscaleAnalytics.ts` is the managed PostHog reader implementation and
+`src/posthog-js.d.ts` its managed declaration pair; `src/analytics.ts` is the managed shim the
+Vite `analytics` entry loads, passing the user-owned `src/analyticsOverrides.ts` init options
+to the implementation. `quickscale apply` and `quickscale update` regenerate the pair and the
+shim under the managed-file hash guard and refuse unknown bytes untouched; put custom init
+options in `src/analyticsOverrides.ts`, which regeneration creates only when absent and never
+overwrites.
 
 The project's Django templates live in `templates/`, not in this directory. The generated
 project also includes `templates/social/link_tree.html` and `templates/social/embeds.html`,

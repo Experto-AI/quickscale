@@ -20,6 +20,7 @@ from pathlib import Path
 import click
 
 from quickscale_cli.cli_help import QuickScaleCommand
+from quickscale_core.generator.analytics_assets import READER_OVERRIDES_RELATIVE_PATH
 from quickscale_core.generator.island_entries import ISLAND_SHIM_DIRECTORY
 from quickscale_core.generator.project_blocks import managed_region_paths
 from quickscale_core.schema.config_schema import generate_yaml
@@ -125,6 +126,10 @@ def _removal_targets(
                 _project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS
             )
         ),
+        # The user-owned analytics overrides file is not hash-tracked, but
+        # wiring regeneration creates it when absent, so removal staging
+        # must carry a newly created copy back to the live project.
+        ("reader-overrides", READER_OVERRIDES_RELATIVE_PATH, "copy"),
         *(
             (f"module-region-{index}", relative, "copy")
             for index, relative in enumerate(managed_region_paths())

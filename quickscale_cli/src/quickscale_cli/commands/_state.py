@@ -138,7 +138,13 @@ def _capture_managed_file_hashes_after_apply(
         return _resolve_managed_wiring_paths(qs_config, project_path)
 
     def _compute_hashes(path: Path, paths: list[str]) -> dict[str, str]:
-        return _project_state_hashes.compute_file_hashes(path, paths)
+        hashes = _project_state_hashes.compute_file_hashes(path, paths)
+        # Mirror the funnel's refusal rule: analytics bytes the writer
+        # refused (or the operator never adopted) are not recorded.
+        _project_state_hashes.pop_refused_analytics_records(
+            state.managed_files, path, hashes
+        )
+        return hashes
 
     def _record_hash(path_str: str, digest: str) -> None:
         prior = state.managed_files.get(path_str)

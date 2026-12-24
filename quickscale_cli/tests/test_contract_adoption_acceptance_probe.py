@@ -89,6 +89,7 @@ from quickscale_core.contracts.adoption_verification import (
     step_applies_to_installed_modules,
 )
 from quickscale_core.project_state_manager import ProjectStateManager
+from quickscale_core.project_state_hashes import record_managed_file_hashes
 from quickscale_core import __version__ as CORE_VERSION
 from quickscale_core.manifest import (
     ContractContentCheck,
@@ -992,6 +993,9 @@ def test_apply_predicates_agree_with_full_and_partial_records_around_a_patch(
     project = tmp_path / "partial"
     project.mkdir()
     missing, blocked, state = _partial_absent_floor_setup(project)
+    # Isolate ledger refresh: the fixture materializes shipped witnesses,
+    # and a project with those managed bytes captured needs no wiring refresh.
+    record_managed_file_hashes(state.managed_files, project, "example")
     StateManager(project).save(state)
     loaded = ProjectStateManager(project).load_state()
     assert loaded is not None
@@ -1020,6 +1024,7 @@ def test_apply_predicates_agree_with_full_and_partial_records_around_a_patch(
     full_project = tmp_path / "full"
     full_project.mkdir()
     full_missing, base_tokens, full_state = _full_absent_floor_setup(full_project)
+    record_managed_file_hashes(full_state.managed_files, full_project, "example")
     StateManager(full_project).save(full_state)
     loaded = ProjectStateManager(full_project).load_state()
     assert loaded is not None
@@ -1995,3 +2000,227 @@ def test_older_blog_seal_stays_pending_through_recording(
     adopted = reloaded.project.adopted_contract_steps or []
     assert _BLOG_SUCCESSOR_KEY not in adopted
     assert _BLOG_PREDECESSOR_KEY in adopted
+
+
+def _run_analytics_update(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    extra_args: tuple[str, ...] = (),
+):
+    """Drive plain update with the analytics steps and a sync-backed regen.
+
+    The regeneration fake runs the real analytics sync and hash funnel; the
+    subtree pull and lockfile refresh keep the probe's patched seams.
+    """
+    from quickscale_core.generator.analytics_assets import sync_analytics_assets
+
+    def _regen(project_path, project_package, state):
+        sync_analytics_assets(project_path)
+        record_managed_file_hashes(
+            state.managed_files,
+            project_path,
+            project_package,
+            managed_regions=state.managed_regions,
+        )
+        return True, "regenerated"
+
+    steps = _declared_steps(
+        "analytics-reader-shim-adoption", "analytics-reader-managed-assets"
+    )
+    with (
+        patch(
+            "quickscale_core.utils.git_repo.resolve_remote_ref",
+            return_value="a" * 40,
+        ),
+        patch(
+            "quickscale_core.utils.git_subtree.run_git_subtree_pull",
+            side_effect=_pull_side_effect(project),
+        ),
+        patch(
+            "quickscale_cli.commands._module_embed._sync_module_dependencies",
+            return_value=True,
+        ),
+        patch(
+            "quickscale_cli.commands._module_update_io._regenerate_and_record_managed_wiring",
+            side_effect=_regen,
+        ),
+        patch(
+            "quickscale_cli.commands._module_update_io._refresh_update_lockfile",
+            return_value=True,
+        ),
+        patch.object(
+            _module_update, "_missing_required_module_error", return_value=None
+        ),
+        patch(
+            "quickscale_cli.commands.contract_vintage.load_declared_project_steps",
+            return_value=steps,
+        ),
+    ):
+        return _invoke_update(project, monkeypatch, extra_args)
+
+
+def _analytics_frontend(project: Path, *, shim: str, declaration: str = "candidate"):
+    from quickscale_core.generator.analytics_assets import (
+        analytics_overrides_template,
+        render_analytics_declaration,
+        render_analytics_shim,
+    )
+
+    src = project / "frontend" / "src"
+    src.mkdir(parents=True, exist_ok=True)
+    if shim == "candidate":
+        (src / "analytics.ts").write_text(render_analytics_shim())
+    else:
+        (src / "analytics.ts").write_text("// legacy full reader\n")
+    (src / "analyticsOverrides.ts").write_text(analytics_overrides_template())
+    if declaration == "candidate":
+        (src / "posthog-js.d.ts").write_text(render_analytics_declaration())
+    elif declaration == "custom":
+        (src / "posthog-js.d.ts").write_text("// customised declaration\n")
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "analytics adoption fixtures")
+    return src
+
+
+def _analytics_keys(state) -> set[str]:
+    return {
+        token.rsplit("/", 1)[-1] if "/" in token else token
+        for token in (state.project.adopted_contract_steps or ())
+    }
+
+
+def test_analytics_shim_only_refusal_update_exit0_manual_outstanding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _write_existing_project(tmp_path, project_contract="0.90.0")
+    src = _analytics_frontend(project, shim="legacy", declaration="absent")
+
+    result = _run_analytics_update(project, monkeypatch)
+
+    assert result.exit_code == 0, result.output
+    assert (src / "analytics.ts").read_text() == "// legacy full reader\n"
+    state = StateManager(project).load()
+    assert state is not None
+    keys = _analytics_keys(state)
+    assert "analytics-reader-shim-adoption" not in keys
+    assert "analytics-reader-managed-assets" in keys
+    assert "frontend/src/quickscaleAnalytics.ts" in state.managed_files
+    assert "frontend/src/posthog-js.d.ts" in state.managed_files
+    assert "frontend/src/analytics.ts" not in state.managed_files
+
+    from quickscale_core.generator.analytics_assets import render_analytics_shim
+
+    (src / "analytics.ts").write_text(render_analytics_shim())
+    # The first update recorded the frozen vintage; the stub modules need a
+    # source package so the migration-identity guard can establish the
+    # (empty) applied identity on the rerun.
+    for _name in ("backups", "notifications"):
+        _pkg = project / "modules" / _name / "src" / f"quickscale_modules_{_name}"
+        _pkg.mkdir(parents=True, exist_ok=True)
+        (_pkg / "__init__.py").write_text("")
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "adopt shipped shim")
+
+    rerun = _run_analytics_update(project, monkeypatch)
+
+    assert rerun.exit_code == 0, rerun.output
+    state = StateManager(project).load()
+    assert state is not None
+    assert "analytics-reader-shim-adoption" in _analytics_keys(state)
+    assert "frontend/src/analytics.ts" in state.managed_files
+
+
+def test_analytics_declaration_only_refusal_update_records_manual(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _write_existing_project(tmp_path, project_contract="0.90.0")
+    src = _analytics_frontend(project, shim="candidate", declaration="custom")
+
+    result = _run_analytics_update(project, monkeypatch)
+
+    assert result.exit_code == 0, result.output
+    assert (src / "posthog-js.d.ts").read_text() == "// customised declaration\n"
+    state = StateManager(project).load()
+    assert state is not None
+    keys = _analytics_keys(state)
+    assert "analytics-reader-shim-adoption" in keys
+    assert "analytics-reader-managed-assets" in keys
+    assert "frontend/src/posthog-js.d.ts" not in state.managed_files
+    assert "frontend/src/analytics.ts" in state.managed_files
+
+    from quickscale_core.generator.analytics_assets import (
+        render_analytics_declaration,
+    )
+
+    (src / "posthog-js.d.ts").write_text(render_analytics_declaration())
+    for _name in ("backups", "notifications"):
+        _pkg = project / "modules" / _name / "src" / f"quickscale_modules_{_name}"
+        _pkg.mkdir(parents=True, exist_ok=True)
+        (_pkg / "__init__.py").write_text("")
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "adopt shipped declaration")
+
+    rerun = _run_analytics_update(project, monkeypatch)
+
+    assert rerun.exit_code == 0, rerun.output
+    state = StateManager(project).load()
+    assert state is not None
+    assert "frontend/src/posthog-js.d.ts" in state.managed_files
+    assert _analytics_keys(state) == keys
+
+
+def test_analytics_update_acknowledged_creates_missing_overrides(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _write_existing_project(tmp_path, project_contract="0.90.0")
+    src = _analytics_frontend(project, shim="candidate")
+    (src / "analyticsOverrides.ts").unlink()
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "remove overrides fixture")
+
+    result = _run_analytics_update(
+        project, monkeypatch, extra_args=("--acknowledge-contract-vintage",)
+    )
+
+    assert result.exit_code == 0, result.output
+    assert (
+        "export const analyticsInitOverrides"
+        in (src / "analyticsOverrides.ts").read_text()
+    )
+
+
+def test_analytics_plain_update_refuses_missing_overrides(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _write_existing_project(tmp_path, project_contract="0.90.0")
+    src = _analytics_frontend(project, shim="candidate")
+    (src / "analyticsOverrides.ts").unlink()
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "remove overrides fixture")
+
+    result = _run_analytics_update(project, monkeypatch)
+
+    assert result.exit_code != 0
+    assert not (src / "analyticsOverrides.ts").exists()
+    assert not (src / "quickscaleAnalytics.ts").exists()
+    state = StateManager(project).load()
+    assert state is not None
+    assert "analytics-reader-shim-adoption" not in _analytics_keys(state)
+
+
+def test_analytics_plain_update_refuses_missing_overrides_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _write_existing_project(tmp_path, project_contract="0.90.0")
+    src = _analytics_frontend(project, shim="candidate")
+    (src / "analyticsOverrides.ts").write_text("// no shipped export here\n")
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "overrides without export fixture")
+
+    result = _run_analytics_update(project, monkeypatch)
+
+    assert result.exit_code != 0
+    assert (src / "analyticsOverrides.ts").read_text() == "// no shipped export here\n"
+    state = StateManager(project).load()
+    assert state is not None
+    assert "analytics-reader-shim-adoption" not in _analytics_keys(state)

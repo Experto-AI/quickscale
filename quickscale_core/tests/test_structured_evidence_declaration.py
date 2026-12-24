@@ -82,6 +82,8 @@ def test_shipped_declaration_loads_under_its_grandfathered_boundary() -> None:
         "blog-routable-slugs-sealed",
         "orgs-solo-saas-mode-accessor",
         "blog-solo-public-content",
+        "analytics-reader-shim-adoption",
+        "analytics-reader-managed-assets",
     }
 
 

@@ -1,5 +1,10 @@
 """Constants, path inventories, and static grammars for website migration."""
 
+from quickscale_core.generator.analytics_assets import (
+    READER_DECLARATION_RELATIVE_PATH,
+    READER_IMPLEMENTATION_RELATIVE_PATH,
+    READER_SHIM_RELATIVE_PATH,
+)
 from quickscale_core.generator.ci_environment import CI_ENVIRONMENT_RELATIVE_PATH
 from quickscale_core.generator.dev_proxy_routes import DEV_PROXY_ROUTES_RELATIVE_PATH
 from quickscale_core.generator.island_entries import ISLAND_ENTRIES_RELATIVE_PATH
@@ -81,7 +86,6 @@ FRESH_FIRST_IDENTITY_ROOT_FILES = (
     "frontend/e2e/home.spec.ts",
     "frontend/e2e/public-pages.ts",
     "frontend/e2e/public-pages.spec.ts",
-    "frontend/src/analytics.ts",
     "templates/404.html",
     "templates/500.html",
     "templates/base.html",
@@ -192,7 +196,8 @@ FRESH_FIRST_PROTECTED_PACKAGE_FILES = (
 # overwrite.  The theme's managed seam declaration, key manifest, and module
 # hooks, the managed Tailwind source list, the managed UI kit stylesheet, the
 # managed island registry, the managed dev-proxy route list, the managed CI
-# environment file, and the operations page are regenerated in the recipient
+# environment file, the operations page, and the managed analytics reader
+# pair and shim are regenerated in the recipient
 # by ``quickscale apply``/``quickscale update``, so donor content never belongs
 # over them.
 FRESH_FIRST_PROTECTED_ROOT_FILES = (
@@ -202,6 +207,9 @@ FRESH_FIRST_PROTECTED_ROOT_FILES = (
     DEV_PROXY_ROUTES_RELATIVE_PATH,
     CI_ENVIRONMENT_RELATIVE_PATH,
     OPERATIONS_PAGE_RELATIVE_PATH,
+    READER_IMPLEMENTATION_RELATIVE_PATH,
+    READER_DECLARATION_RELATIVE_PATH,
+    READER_SHIM_RELATIVE_PATH,
 )
 
 
@@ -363,12 +371,13 @@ INTENTIONALLY_UNMANAGED: tuple[str, ...] = (
     # ---- Frontend user-owned source files ----
     # Files under frontend/src/ are user-editable application code.  The
     # retired SPA sources are gone; the build-time stylesheet, Alpine entry
-    # and analytics module remain user-owned.
+    # and the user-owned analytics init overrides remain user-owned.  The
+    # managed analytics reader pair and shim are regenerated files (see
+    # FRESH_FIRST_PROTECTED_ROOT_FILES), not user-owned sources.
     "frontend/src/index.css",
     "frontend/src/vite-env.d.ts",
-    "frontend/src/posthog-js.d.ts",
     "frontend/src/alpine.ts",
-    "frontend/src/analytics.ts",
+    "frontend/src/analyticsOverrides.ts",
     "frontend/src/islands/_defineIsland.tsx",
     "frontend/src/components/kit/",
     "frontend/src/test/analytics.test.ts",

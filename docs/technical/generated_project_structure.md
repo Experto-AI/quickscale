@@ -160,8 +160,11 @@ myapp/
 │   ├── src/
 │   │   ├── islands/                # Project islands (empty until a project adds one)
 │   │   ├── alpine.ts               # Alpine CSP runtime entry
-│   │   ├── analytics.ts            # PostHog page-view module
+│   │   ├── analytics.ts            # Managed PostHog shim (Vite entry)
+│   │   ├── analyticsOverrides.ts   # User-owned PostHog init overrides
 │   │   ├── index.css               # Stylesheet entry
+│   │   ├── posthog-js.d.ts         # Managed PostHog declaration pair
+│   │   ├── quickscaleAnalytics.ts  # Managed PostHog reader implementation
 │   │   ├── quickscaleRoutes.ts     # Managed Vite dev-proxy route list
 │   │   ├── quickscaleSources.css   # Managed Tailwind 4 @source list
 │   │   └── quickscaleUi.css        # Managed UI kit component classes
@@ -193,7 +196,7 @@ myapp/
 
 Notes:
 - Fresh generated projects declare bounded `quickscale-core` and `quickscale-ui` lockstep pins in `pyproject.toml` and install `quickscale_ui` in `INSTALLED_APPS`; a module whose templates load the `qs_ui` tag library declares the kit dependency, so the kit resolves from the project's declared dependencies rather than an implicit maintainer install.
-- Fresh `showcase_react` generations include `frontend/src/analytics.ts` as a static PostHog page-view module that reads the server-rendered `quickscale-analytics` JSON config block rendered into `templates/base.html` by the kit shell's public-config tag while analytics is installed (the block carries the configured `posthog_host` and runtime key, with debug/staff exclusion applied per request), and `templates/base.html` loads its built `frontend/assets/analytics.js` file. No build-time PostHog variables are used, and the JSON block is data, not executable inline script.
+- Fresh `showcase_react` generations emit the managed PostHog reader assets: `frontend/src/quickscaleAnalytics.ts` (the shipped implementation, rendered from its theme template source) with `frontend/src/posthog-js.d.ts` as its managed declaration pair, behind the managed shim at `frontend/src/analytics.ts` that the Vite `analytics` entry resolves and that passes the user-owned `frontend/src/analyticsOverrides.ts` init options to the implementation. The implementation reads the server-rendered `quickscale-analytics` JSON config block rendered into `templates/base.html` by the kit shell's public-config tag while analytics is installed (the block carries the configured `posthog_host` and runtime key, with debug/staff exclusion applied per request), and `templates/base.html` loads its built `frontend/assets/analytics.js` file. No build-time PostHog variables are used, and the JSON block is data, not executable inline script. `quickscale apply`/`quickscale update`/`quickscale remove` regenerate the pair and shim under the managed-file hash guard — replacing the declaration only from a known shipped form and refusing unknown bytes untouched and unrecorded — and create the overrides file only when absent; removing analytics leaves the inert pair tracked and built.
 - Fresh `showcase_react` generations render the dashboard, profile and settings pages, and every module page, as Django templates on the `qs_ui` kit. The React shell, the client seam (`quickscaleSeam.*`), the SPA pages and their tests are retired; the server-rendered enabled-module list replaces the client flag object.
 - Fresh `showcase_react` generations ship the project-owned design layer at `frontend/design/`: `tokens.css` holds the Tailwind 4 entry, the `@theme inline` mapping, and the `oklch()` design tokens the stylesheet entry imports; `fonts/` and `brand/` hold project-owned webfonts and brand assets. The Django-rendered shell resolves the same tokens through the entry stylesheet, and no upgrade or `quickscale apply` run overwrites the layer.
 - Fresh `showcase_react` generations emit the managed `frontend/src/quickscaleSources.css`, the Tailwind 4 `@source` list for project `templates/`, every embedded `modules/<name>/` folder, and `src/islands/`; `quickscale apply` and `quickscale update` regenerate it from the embedded module set, and a local edit is reported as managed-file drift.

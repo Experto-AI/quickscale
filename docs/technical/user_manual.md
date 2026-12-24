@@ -40,7 +40,7 @@ quickscale plan myapp
 # → Generates quickscale.yml with theme: showcase_react
 ```
 
-**Important**: Theme selection is one-time during project generation. Generated code is yours to own and customize - no updates or tracking after initialization, except the QuickScale-managed files (`<package>/settings/modules.py`, `<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `frontend/src/quickscaleIslands.ts`, the generated `frontend/src/islands/quickscale/` Vite shims, `.github/quickscale-ci-env`, and `quickscale-operations.md`), which apply, update, and remove regenerate; a local edit to any of them is reported as managed-file drift by `quickscale status`. The backend-managed social transport remains theme-agnostic, but only fresh `showcase_react` auto-generates the public page files; existing projects must adopt those public pages manually if they want them.
+**Important**: Theme selection is one-time during project generation. Generated code is yours to own and customize - no updates or tracking after initialization, except the QuickScale-managed files (`<package>/settings/modules.py`, `<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `frontend/src/quickscaleIslands.ts`, the generated `frontend/src/islands/quickscale/` Vite shims, `frontend/src/quickscaleAnalytics.ts`, `frontend/src/posthog-js.d.ts`, `frontend/src/analytics.ts`, `.github/quickscale-ci-env`, and `quickscale-operations.md`), which apply, update, and remove regenerate; a local edit to any of them is reported as managed-file drift by `quickscale status` while its hash record stands. The managed analytics pair and shim replace only known shipped bytes: a refused regeneration leaves unknown bytes untouched and pops the record, after which they carry no drift baseline until the shipped bytes are adopted by hand and a rerun records them. Custom PostHog init options belong in the user-owned `frontend/src/analyticsOverrides.ts`, which regeneration creates only when absent and never overwrites. The backend-managed social transport remains theme-agnostic, but only fresh `showcase_react` auto-generates the public page files; existing projects must adopt those public pages manually if they want them.
 
 **Typical flow** to create and run a generated project:
 
@@ -224,9 +224,9 @@ it.
 | Project part | Changed by `quickscale update`? | Notes |
 | --- | --- | --- |
 | `modules/<name>/` — module code, including its Django templates and static files | Yes | Local edits are unsupported; `quickscale update` refuses and lists them unless `--allow-local-changes` is passed. |
-| Managed wiring and generated pages — `<package>/settings/modules.py`, `<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `frontend/src/quickscaleIslands.ts`, `frontend/src/islands/quickscale/`, `.github/quickscale-ci-env`, and `quickscale-operations.md` | Yes | QuickScale-owned; never edit them. `quickscale status` reports a local edit as managed-file drift. |
+| Managed wiring and generated pages — `<package>/settings/modules.py`, `<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `frontend/src/quickscaleIslands.ts`, `frontend/src/islands/quickscale/`, `frontend/src/quickscaleAnalytics.ts`, `frontend/src/posthog-js.d.ts`, `frontend/src/analytics.ts`, `.github/quickscale-ci-env`, and `quickscale-operations.md` | Yes | QuickScale-owned; never edit them. `quickscale status` reports a local edit as managed-file drift while its hash record stands. The analytics pair and shim replace only known shipped bytes; a refused regeneration pops their record, leaving refused bytes with no drift baseline. |
 | Marker-paired managed regions inside `Makefile`, `.github/workflows/ci.yml`, `docker-compose.yml`, and the two core-owned regions in `Dockerfile` | The region body only | The surrounding lines stay yours. `quickscale status` reports a missing marker pair or a modified region body as region drift. The frontend install in `docker-compose.yml` is also a core-owned managed region with the same body-only rule. |
-| `frontend/` — the build-time asset layer | Never, except the managed `frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `frontend/src/quickscaleIslands.ts` and `frontend/src/islands/quickscale/` above | Copied once at generation. New theme features reach existing projects only by manual adoption or migration. |
+| `frontend/` — the build-time asset layer | Never, except the managed `frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `frontend/src/quickscaleIslands.ts`, `frontend/src/islands/quickscale/`, `frontend/src/quickscaleAnalytics.ts`, `frontend/src/posthog-js.d.ts`, and `frontend/src/analytics.ts` above | Copied once at generation; the user-owned `frontend/src/analyticsOverrides.ts` holds custom PostHog init options and regeneration never overwrites it. New theme features reach existing projects only by manual adoption or migration. |
 | `templates/` — generated `base.html`, error pages, and any overrides of module templates | Never | Module pages extend your `base.html`, which loads the token source from Vite in DEBUG and the compiled React stylesheet otherwise; shell changes in new releases arrive as manual adoption steps. An override hides every later change to the module template it replaces. |
 | Other generated files (`settings/base.py`, `start.sh`, `predeploy.sh`, `gunicorn.conf.py`, CI) | Never | Changes arrive as documented adoption steps; `quickscale status` reports contract-vintage gaps. |
 | Project-owned apps (for example a `properties` app) | Never | Yours entirely. |
@@ -436,15 +436,17 @@ that restores the effective state satisfies the proof again. A step that changes
 project-owned file (CI,
 tests, docs, or a lockfile) can never be classified `package`: the pin proves a version, not those
 files, so it is `informational` when it changes no runtime behavior and `manual` with a check
-when it changes runtime behavior in those files — apart from the declared 0.91.0
-`posthog-personless-anonymous-captures` guidance step, whose behavior arrives with an
-embedded-module update and whose user-owned adoption edits no check verifies. Every new `manual` step also states its reason — which user-owned target must change
+when it changes runtime behavior in those files. The declared 0.91.0
+`posthog-personless-anonymous-captures` guidance step is superseded by
+`analytics-reader-shim-adoption`, whose checks verify the exact shipped
+`frontend/src/analytics.ts` shim bytes and the `frontend/src/analyticsOverrides.ts`
+export: hand-create the overrides file with its shipped export intact and hand-adopt
+the shipped shim bytes in the same pre-run commit, or a plain run refuses at
+admission (missing overrides) or leaves the successor outstanding. Every new `manual` step also states its reason — which user-owned target must change
 and why the installed pin alone cannot prove it — in its title and adoption steps; the loader
-refuses a `manual` step without a verifiable check and a non-empty adoption-step list. An
-named 0.91.0 step is an `informational` guidance exception, not a change to the normal
-authoring rule: it carries adoption guidance for behavior delivered by an embedded-module
-update together with user-owned edits; no check verifies those edits, and its recorded id
-proves acknowledgement only.
+refuses a `manual` step without a verifiable check and a non-empty adoption-step list. The
+superseded informational step's recorded id stays readable historically, but it no longer
+credits the browser adoption: the checked successor above is the current obligation.
 
 Neither flag rewrites the
 user-owned generated files an adoption step names, but for `quickscale update` and `quickscale
@@ -452,14 +454,18 @@ apply` the automatic and confirming paths regenerate the QuickScale-managed file
 `<package>/urls_modules.py`, `<package>/quickscale_managed/`,
 `frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`,
 `frontend/src/quickscaleIslands.ts`, the generated `frontend/src/islands/quickscale/` Vite shims,
-`.github/quickscale-ci-env`, and `quickscale-operations.md`)
+`frontend/src/quickscaleAnalytics.ts`, `frontend/src/posthog-js.d.ts`,
+`frontend/src/analytics.ts`, `.github/quickscale-ci-env`, and
+`quickscale-operations.md`)
 from the installed modules — which is how an adoption step whose
 deliverable is managed wiring, such as the generated settings schema, completes. Such a step therefore
 runs in this order: make and commit the manual edit (`quickscale update` refuses a dirty tree),
 then run the command; `quickscale update` updates the embedded modules,
 regenerates the wiring, and records the adoption; a no-delta `quickscale apply` also
 regenerates the wiring when a managed, region, informational, or verified manual step is pending,
-or a present managed region's body drifted, with no flag.
+or a present managed region's body drifted, or a registered analytics destination sits at candidate
+shipped bytes with no managed hash record yet (for example after hand-adopting the shipped
+declaration or implementation following a refusal), with no flag.
 
 For a project taking the intermediate adoption path from below the floor, the shared-design
 step is part of reaching the baseline, taken with the 0.90.0 release's CLI (see the
@@ -536,8 +542,12 @@ a canonical HTTP(S) origin with no path, query, fragment, or user information.
 
 **Keeping the frontend separate from updates.** It already is: `frontend/` is your code and no
 QuickScale command rewrites it, except the managed `frontend/src/quickscaleSources.css`,
-`frontend/src/quickscaleUi.css`, `frontend/src/quickscaleIslands.ts` and
-`frontend/src/islands/quickscale/` that apply, update, and remove regenerate. What can still
+`frontend/src/quickscaleUi.css`, `frontend/src/quickscaleIslands.ts`,
+`frontend/src/islands/quickscale/`, `frontend/src/quickscaleAnalytics.ts`,
+`frontend/src/posthog-js.d.ts`, and `frontend/src/analytics.ts` that apply, update, and remove
+regenerate. Custom PostHog init options live in the user-owned
+`frontend/src/analyticsOverrides.ts`; regeneration creates it only when absent and never
+overwrites it. What can still
 change under it is the backend it calls — module services and the optional JSON APIs. Keep the frontend in the same
 repository and deploy: the Dockerfile builds it into `static/frontend/` and Django serves it on the
 same domain, so session cookies and CSRF work without configuration. Moving it to a separate

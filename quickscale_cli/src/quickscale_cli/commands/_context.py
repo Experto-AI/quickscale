@@ -48,6 +48,7 @@ from quickscale_cli.commands._recorded_evidence import (
 import quickscale_core.advisory_lock as _advisory_lock
 import quickscale_core.manifest.loader_errors as _loader_errors
 import quickscale_core.project_state_hashes as _project_state_hashes
+import quickscale_core.generator.analytics_assets as _analytics_assets
 import quickscale_core.generator.kit_styles as _kit_styles
 from quickscale_cli.commands._context_contract import (
     _enforce_apply_contract_vintage_preflight as _enforce_apply_contract_vintage_preflight,
@@ -586,6 +587,29 @@ def _context_has_stale_kit_styles(ctx: Any) -> bool:
     return _kit_styles.kit_styles_are_stale(output_path)
 
 
+def _context_has_unrecorded_analytics_assets(ctx: Any) -> bool:
+    """Return whether a candidate analytics file lacks a hash record.
+
+    A module-free no-delta ``apply`` otherwise never reaches wiring or
+    capture, so a hand-adopted shipped analytics file (the declaration
+    after a declaration-only refusal, or the implementation after an
+    implementation refusal) could never record its hash. The trigger
+    fires only for a registered destination present at candidate
+    shipped bytes with no managed record; refused bytes stay
+    unrecorded and do not route. A recorded pair later lost or stale
+    is a separate stale-pair trigger, not this one.
+    """
+    existing_state = getattr(ctx, "existing_state", None)
+    if not isinstance(existing_state, _state_schema.QuickScaleState):
+        return False
+    output_path = getattr(ctx, "output_path", None)
+    if not isinstance(output_path, Path):
+        return False
+    return _analytics_assets.analytics_currency_pending(
+        output_path, existing_state.managed_files
+    )
+
+
 def _context_has_pending_vintage_completion(ctx: Any) -> bool:
     """Return whether every active step is credited but completion lags."""
     existing_state = getattr(ctx, "existing_state", None)
@@ -605,8 +629,9 @@ def _context_needs_adoption_refresh(ctx: Any) -> bool:
     The confirmation flag always takes the path so it can verify and record
     even when nothing is pending; a plain run takes it when a managed,
     region, package, verified-manual, or informational step is pending, a
-    present managed region needs refreshing, or the managed kit stylesheet is
-    stamped with another QuickScale version.
+    present managed region needs refreshing, the managed kit stylesheet is
+    stamped with another QuickScale version, or a candidate analytics
+    asset has no managed hash record yet.
     """
     return (
         _context_confirms_contract_adoption(ctx)
@@ -616,6 +641,7 @@ def _context_needs_adoption_refresh(ctx: Any) -> bool:
         or _context_has_pending_vintage_completion(ctx)
         or _context_has_region_refresh(ctx)
         or _context_has_stale_kit_styles(ctx)
+        or _context_has_unrecorded_analytics_assets(ctx)
     )
 
 

@@ -1215,6 +1215,14 @@ class TestMappingDrivenGeneration:
         generation and ``apply``/``update`` agree on one content and one
         location per file.
         """
+        from quickscale_core.generator.analytics_assets import (
+            READER_DECLARATION_RELATIVE_PATH,
+            READER_IMPLEMENTATION_RELATIVE_PATH,
+            READER_SHIM_RELATIVE_PATH,
+            render_analytics_declaration,
+            render_analytics_implementation,
+            render_analytics_shim,
+        )
         from quickscale_core.generator.ci_environment import (
             CI_ENVIRONMENT_RELATIVE_PATH,
         )
@@ -1253,6 +1261,9 @@ class TestMappingDrivenGeneration:
             KIT_STYLES_RELATIVE_PATH,
             ISLAND_ENTRIES_RELATIVE_PATH,
             DEV_PROXY_ROUTES_RELATIVE_PATH,
+            READER_IMPLEMENTATION_RELATIVE_PATH,
+            READER_DECLARATION_RELATIVE_PATH,
+            READER_SHIM_RELATIVE_PATH,
         )
 
         gen = ProjectGenerator(theme="showcase_react")
@@ -1265,6 +1276,14 @@ class TestMappingDrivenGeneration:
         assert emitted_routes.read_text() == render_dev_proxy_routes(None)
         emitted_kit_styles = output / KIT_STYLES_RELATIVE_PATH
         assert emitted_kit_styles.read_text() == render_kit_styles()
+        emitted_analytics = output / READER_IMPLEMENTATION_RELATIVE_PATH
+        assert emitted_analytics.read_text() == render_analytics_implementation()
+        emitted_declaration = output / READER_DECLARATION_RELATIVE_PATH
+        assert emitted_declaration.read_text() == render_analytics_declaration()
+        emitted_shim = output / READER_SHIM_RELATIVE_PATH
+        assert emitted_shim.read_text() == render_analytics_shim()
+        overrides = output / "frontend/src/analyticsOverrides.ts"
+        assert "export const analyticsInitOverrides" in overrides.read_text()
         entry = (output / "frontend" / "src" / "index.css").read_text()
         assert '@import "./quickscaleUi.css";' in entry
 

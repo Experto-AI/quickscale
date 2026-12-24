@@ -49,8 +49,10 @@ def _is_digest_input(path: Path) -> bool:
 
 
 def _path_digest(path: Path) -> str:
-    """Return a stable digest of a file's bytes or a directory's file tree."""
+    """Return a digest of a file, its link text, or a directory's file tree."""
     try:
+        if path.is_symlink():
+            return _module_update_journal._digest_bytes(os.fsencode(os.readlink(path)))
         if not path.exists():
             return "absent"
         if path.is_file():
@@ -86,17 +88,12 @@ def _commit_path_digest(project_path: Path, commit: str, relative: str) -> str:
         return "absent"
     entry_type = kind.stdout.strip()
     if entry_type == "blob":
-        blob = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-            ["git", "cat-file", "blob", f"{commit}:{relative}"],  # noqa: S607
-            cwd=project_path,
-            capture_output=True,
-            check=False,
-        )
-        if blob.returncode != 0:
+        payload = _commit_path_bytes(project_path, commit, relative)
+        if payload is None:
             raise _module_update_journal._UpdateJournalError(
                 f"Cannot read the recorded baseline of {relative!r}."
             )
-        return "blob256:" + hashlib.sha256(blob.stdout).hexdigest()
+        return _module_update_journal._digest_bytes(payload)
     if entry_type == "tree":
         listing = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
             [  # noqa: S607 - PATH-resolved executable by design

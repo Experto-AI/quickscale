@@ -179,7 +179,8 @@
     "railway-python-iac": "Regenerated 2026-12-18 \u2014 the generated project emits .railway/railway.py declaring the project contract's Railway service settings as Python IaC (named partial, variables unmanaged), and README.md, Dockerfile and predeploy.sh describe the IaC-applied settings. 1 new path and 5 re-hashed paths per variant: .railway/railway.py, Dockerfile, README.md, OPERATIONS.md, predeploy.sh, start.sh. All unrelated paths, hashes, and modes remain authoritative.",
     "listings-filter-head-2026-12": "Regenerated 2026-12-20 \u2014 the generated public-pages spec compares the listings page title, canonical and robots metadata with a direct load through htmx filtering, clearing and history back/forward without reloading, keeps a titled denial from replacing the page title, and announces a failed empty-results Clear even after an overlapping Apply detaches its link. 1 fixture hash updated per variant: frontend/e2e/public-pages.spec.ts. All unrelated paths, hashes, and modes remain authoritative.",
     "frontend-whole-output-region": "Regenerated 2026-12-24 \u2014 the generated Dockerfile carries the frontend install and frontend build output as core-owned managed regions with the current command text verbatim, so CLI sync and fresh generation render both regions byte-identically. 1 fixture hash updated per variant: Dockerfile. All unrelated paths, hashes, and modes remain authoritative.",
-    "compose-frontend-install-region": "Regenerated 2026-12-24 \u2014 the generated docker-compose.yml carries the frontend install as a core-owned managed region with the current command text verbatim, so CLI sync and fresh generation render the region byte-identically. 1 fixture hash updated per variant: docker-compose.yml. All unrelated paths, hashes, and modes remain authoritative."
+    "compose-frontend-install-region": "Regenerated 2026-12-24 \u2014 the generated docker-compose.yml carries the frontend install as a core-owned managed region with the current command text verbatim, so CLI sync and fresh generation render the region byte-identically. 1 fixture hash updated per variant: docker-compose.yml. All unrelated paths, hashes, and modes remain authoritative.",
+    "analytics-managed-reader": "Regenerated 2026-12-24 \u2014 the PostHog reader ships as managed assets: frontend/src/quickscaleAnalytics.ts (implementation rendered from its theme template source) and frontend/src/posthog-js.d.ts (its declaration pair) behind the managed frontend/src/analytics.ts shim, with user-owned frontend/src/analyticsOverrides.ts scaffolded alongside. Per variant: frontend/src/analytics.ts hash updated (shim bytes), frontend/src/quickscaleAnalytics.ts and frontend/src/analyticsOverrides.ts paths added. All unrelated paths, hashes, and modes remain authoritative."
   },
   "react_default": {
     ".dockerignore": {
@@ -328,7 +329,11 @@
     },
     "frontend/src/analytics.ts": {
       "mode": "644",
-      "sha256": "38d19f7664f2240f2269fded060e18d385d28efb7db25d4b72aa9138f42eaece"
+      "sha256": "6de4afc56c87473475420116057e37e77629a9de8a5748e352f5316339ae2241"
+    },
+    "frontend/src/analyticsOverrides.ts": {
+      "mode": "644",
+      "sha256": "ae733b2ba36ca0de4fcc87bc67f12034fc320a448e551ff3dde2aab6cec830e3"
     },
     "frontend/src/components/kit/alert.tsx": {
       "mode": "644",
@@ -361,6 +366,10 @@
     "frontend/src/posthog-js.d.ts": {
       "mode": "644",
       "sha256": "830c83813fc24689e1b1acd7dc8e638689ab3cbe9f2457c3bc912ff278cbd18b"
+    },
+    "frontend/src/quickscaleAnalytics.ts": {
+      "mode": "644",
+      "sha256": "1c57b6f10fbaf7f5ff1968cbdff36578f40fd7cffadbf2c8ce6d30b3c22b62ac"
     },
     "frontend/src/quickscaleIslands.ts": {
       "mode": "644",
@@ -694,7 +703,11 @@
     },
     "frontend/src/analytics.ts": {
       "mode": "644",
-      "sha256": "38d19f7664f2240f2269fded060e18d385d28efb7db25d4b72aa9138f42eaece"
+      "sha256": "6de4afc56c87473475420116057e37e77629a9de8a5748e352f5316339ae2241"
+    },
+    "frontend/src/analyticsOverrides.ts": {
+      "mode": "644",
+      "sha256": "ae733b2ba36ca0de4fcc87bc67f12034fc320a448e551ff3dde2aab6cec830e3"
     },
     "frontend/src/components/kit/alert.tsx": {
       "mode": "644",
@@ -727,6 +740,10 @@
     "frontend/src/posthog-js.d.ts": {
       "mode": "644",
       "sha256": "830c83813fc24689e1b1acd7dc8e638689ab3cbe9f2457c3bc912ff278cbd18b"
+    },
+    "frontend/src/quickscaleAnalytics.ts": {
+      "mode": "644",
+      "sha256": "1c57b6f10fbaf7f5ff1968cbdff36578f40fd7cffadbf2c8ce6d30b3c22b62ac"
     },
     "frontend/src/quickscaleIslands.ts": {
       "mode": "644",
@@ -1060,7 +1077,11 @@
     },
     "frontend/src/analytics.ts": {
       "mode": "644",
-      "sha256": "38d19f7664f2240f2269fded060e18d385d28efb7db25d4b72aa9138f42eaece"
+      "sha256": "6de4afc56c87473475420116057e37e77629a9de8a5748e352f5316339ae2241"
+    },
+    "frontend/src/analyticsOverrides.ts": {
+      "mode": "644",
+      "sha256": "ae733b2ba36ca0de4fcc87bc67f12034fc320a448e551ff3dde2aab6cec830e3"
     },
     "frontend/src/components/kit/alert.tsx": {
       "mode": "644",
@@ -1097,6 +1118,10 @@
     "frontend/src/posthog-js.d.ts": {
       "mode": "644",
       "sha256": "830c83813fc24689e1b1acd7dc8e638689ab3cbe9f2457c3bc912ff278cbd18b"
+    },
+    "frontend/src/quickscaleAnalytics.ts": {
+      "mode": "644",
+      "sha256": "1c57b6f10fbaf7f5ff1968cbdff36578f40fd7cffadbf2c8ce6d30b3c22b62ac"
     },
     "frontend/src/quickscaleIslands.ts": {
       "mode": "644",
