@@ -253,7 +253,7 @@ Next ready work: QST19 (Track 3)
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST67 | in progress in `quickscale-wt-track1` (dirty tree) | yes | roadmap controls | clean review in queue | — |
-| 2 | QST97 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes | task + vintage + focused reader/gate fixtures + Blog route regression | clean review in queue | — |
+| 2 | QST97 | in progress in `quickscale-wt-track2` (2 commits ahead) | yes | task + vintage + focused reader/gate fixtures + Blog route regression | clean review in queue | — |
 | 3 | QST19 | yes: no open dependency | yes | task + vintage + sealed-embed fixtures | clean review in queue | — |
 | 4 | QST119 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task + vintage | clean review in queue | — |
 
