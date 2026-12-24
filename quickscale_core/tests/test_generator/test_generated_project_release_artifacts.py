@@ -78,6 +78,19 @@ def _render(template_name: str, **overrides: object) -> str:
         "selected_modules": None,
     }
     context.update(overrides)
+    from quickscale_core.generator.project_blocks import (
+        render_project_block_content,
+    )
+
+    _blocks = render_project_block_content([], package_name="testproject")
+    context.update(
+        {
+            "dockerfile_frontend_install": _blocks.dockerfile_frontend_install,
+            "dockerfile_frontend_build_output": (
+                _blocks.dockerfile_frontend_build_output
+            ),
+        }
+    )
     return environment.get_template(template_name).render(context)
 
 

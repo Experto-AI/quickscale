@@ -84,6 +84,7 @@ REGION_DESTINATIONS = frozenset(
         "Makefile",
         ".github/workflows/ci.yml",
         "docker-compose.yml",
+        "Dockerfile",
     }
 )
 
@@ -190,8 +191,8 @@ def _outside_managed_regions(text: str) -> str:
     Return *text* with every complete managed-region body removed.
 
     Only the marker-delimited bodies are refreshed by the region sync; every
-    other line of ``Makefile``, ``docker-compose.yml``, and the CI workflow is
-    user-owned.  Comparing this projection isolates a change that the sync can
+    other line of ``Makefile``, ``docker-compose.yml``, ``Dockerfile``, and the
+    CI workflow is user-owned.  Comparing this projection isolates a change that the sync can
     actually apply from one the operator must edit and verify.
     """
     outside: list[str] = []

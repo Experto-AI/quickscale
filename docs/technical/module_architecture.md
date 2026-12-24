@@ -215,9 +215,10 @@ files.
 - ❌ Raw credential values MUST NOT be persisted in `quickscale.yml`,
   `.quickscale/state.yml`, or `BackupArtifact` rows
 
-`quickscale apply` MAY update managed backend/runtime wiring and the
+`quickscale apply` MAY update managed backend/runtime wiring, the
 marker-paired module regions a manifest's `project_blocks` declaration owns in
-`Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml`; it does NOT
+`Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml`, and the
+core-owned Dockerfile frontend regions; it does NOT
 rewrite the user-owned content around those regions in already-generated
 projects ([generated_file_ownership.md](generated_file_ownership.md#managed-module-regions-in-user-owned-root-files)).
 When the PostgreSQL 18 backups contract requires new image packages or runner

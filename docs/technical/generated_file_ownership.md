@@ -288,9 +288,11 @@ file.
 
 ### Managed module regions in user-owned root files
 
-``Makefile``, ``.github/workflows/ci.yml``, and ``docker-compose.yml`` stay
+``Makefile``, ``.github/workflows/ci.yml``, ``docker-compose.yml``, and
+``Dockerfile`` stay
 user-owned, but each carries marker-paired managed regions rendered from the
-installed modules' manifest ``project_blocks`` declarations:
+installed modules' manifest ``project_blocks`` declarations, except the
+Dockerfile regions, which render core-owned constant bodies:
 
 - ``Makefile``: ``# QuickScale module make targets (managed)`` —
   ``make_targets`` render their names, help text, and recipes, and
@@ -305,9 +307,16 @@ installed modules' manifest ``project_blocks`` declarations:
   inside the backend service's ``environment`` — each ``compose_env`` option
   resolves to the environment-variable name the service passes through from
   the host.
+- ``Dockerfile``: ``# QuickScale frontend install (managed)`` around the
+  frontend-builder dependency COPY and install RUN, and
+  ``# QuickScale frontend build output (managed)`` around the whole-output
+  COPY of the built frontend output — both bodies are core constants carrying
+  the current command text verbatim, and the generic whole-context COPY and
+  frontend build lines stay outside the regions.
 
 ``quickscale apply``, ``quickscale update``, and ``quickscale remove`` refresh
-every region from the same manifests, preserving the user-authored lines
+every region from the same manifests or, for the Dockerfile regions, the same
+core constants, preserving the user-authored lines
 around them.  Each region's body is hash-tracked in ``state.yml`` under
 ``managed_regions``, so ``quickscale status`` reports a local edit inside a
 region as region drift while an edit to the surrounding user-owned lines stays

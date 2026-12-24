@@ -177,7 +177,8 @@
     "react-lock-advisories-2026-12": "Regenerated 2026-12-09 \u2014 the React starter lockfile resolves DOMPurify 3.5.1 (through posthog-js) and cross-spawn 7.1.2 and minimatch 11.0.11 (through ESLint) to clear the open advisories. 1 fixture hash updated per variant: frontend/pnpm-lock.yaml. All unrelated paths, hashes, and modes remain authoritative.",
     "posthog-frontend-sdk-refresh-2026-12": "Regenerated 2026-12-12 \u2014 the React starter resolves posthog-js 1.458.9 (through the raised frontend floor) instead of 1.438.5. 2 fixture hashes updated per variant: frontend/package.json, frontend/pnpm-lock.yaml. All unrelated paths, hashes, and modes remain authoritative.",
     "railway-python-iac": "Regenerated 2026-12-18 \u2014 the generated project emits .railway/railway.py declaring the project contract's Railway service settings as Python IaC (named partial, variables unmanaged), and README.md, Dockerfile and predeploy.sh describe the IaC-applied settings. 1 new path and 5 re-hashed paths per variant: .railway/railway.py, Dockerfile, README.md, OPERATIONS.md, predeploy.sh, start.sh. All unrelated paths, hashes, and modes remain authoritative.",
-    "listings-filter-head-2026-12": "Regenerated 2026-12-20 \u2014 the generated public-pages spec compares the listings page title, canonical and robots metadata with a direct load through htmx filtering, clearing and history back/forward without reloading, keeps a titled denial from replacing the page title, and announces a failed empty-results Clear even after an overlapping Apply detaches its link. 1 fixture hash updated per variant: frontend/e2e/public-pages.spec.ts. All unrelated paths, hashes, and modes remain authoritative."
+    "listings-filter-head-2026-12": "Regenerated 2026-12-20 \u2014 the generated public-pages spec compares the listings page title, canonical and robots metadata with a direct load through htmx filtering, clearing and history back/forward without reloading, keeps a titled denial from replacing the page title, and announces a failed empty-results Clear even after an overlapping Apply detaches its link. 1 fixture hash updated per variant: frontend/e2e/public-pages.spec.ts. All unrelated paths, hashes, and modes remain authoritative.",
+    "frontend-whole-output-region": "Regenerated 2026-12-24 \u2014 the generated Dockerfile carries the frontend install and frontend build output as core-owned managed regions with the current command text verbatim, so CLI sync and fresh generation render both regions byte-identically. 1 fixture hash updated per variant: Dockerfile. All unrelated paths, hashes, and modes remain authoritative."
   },
   "react_default": {
     ".dockerignore": {
@@ -218,7 +219,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "44503aeaf67cef28978e31679a549f64bbef69ecadb1cd423d672ccd567902ad"
+      "sha256": "45d52ede8634405ff957b89b9265268100b5dd5863ebaf12fbfee69f0d672eaf"
     },
     "Makefile": {
       "mode": "644",
@@ -584,7 +585,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "44503aeaf67cef28978e31679a549f64bbef69ecadb1cd423d672ccd567902ad"
+      "sha256": "45d52ede8634405ff957b89b9265268100b5dd5863ebaf12fbfee69f0d672eaf"
     },
     "Makefile": {
       "mode": "644",
@@ -950,7 +951,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "44503aeaf67cef28978e31679a549f64bbef69ecadb1cd423d672ccd567902ad"
+      "sha256": "45d52ede8634405ff957b89b9265268100b5dd5863ebaf12fbfee69f0d672eaf"
     },
     "Makefile": {
       "mode": "644",

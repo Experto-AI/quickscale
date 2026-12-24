@@ -195,14 +195,13 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| QST112 | Dockerfile frontend regions and copy successor | 1 | — | Required |
-| QST113 | Compose frontend region and install successor | 1 | QST112 | Required |
+| QST113 | Compose frontend region and install successor | 1 | — | Required |
 | QST81 | Prove sealed credit after proof through the lifecycle | 3 | — | Required |
 | QST19 | Restore hosted and publish vintage verification | 3 | — | Required |
 | QST47 | Guard ordinary settings reads in Blog and Billing | 2 | QST81 | Required |
 | QST60 | Move Storage inventory transaction scope into support | 3 | QST81 | Required |
 | QST97 | Replace Blog routable-slug witness | 2 | QST81, QST47 | Required |
-| QST67 | Check build integrations at owned boundaries | 1 | QST112, QST113 | Required |
+| QST67 | Check build integrations at owned boundaries | 1 | QST113 | Required |
 | QST98 | Compact step-class vintage gate core | 4 | — | Required |
 | QST58 | Normalize Analytics and Auth flags | 2 | QST47 | Required |
 | QST89 | Normalize Backups flags | 2 | QST58 | Required |
@@ -227,7 +226,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST116 | Show public Blog content to signed-in solo readers and fix post styling | 4 | QST81, QST119 | Required |
 | QST124 | Import Blog posts through an API: original date, draft, upsert by source | 4 | QST81, QST116 | Required |
 | QST125 | Render Blog code blocks and quotes correctly without allowing raw HTML | 4 | QST81, QST124 | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST112, QST113, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST98, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119, QST124, QST125 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST113, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST98, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119, QST124, QST125 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -242,26 +241,26 @@ Run shared validation on the merged baseline.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | QST112 → QST113 → QST67 → QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST114 → QST115 → QST66 → QST71 | QST72 |
+| 1 | — | QST113 → QST67 → QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST114 → QST115 → QST66 → QST71 | QST72 |
 | 2 | — | QST47 → QST97 → QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 | QST74 |
 | 3 | — | QST81 → QST60 → QST19 | QST73 |
 | 4 | — | QST98 → QST119 → QST116 → QST124 → QST125 | QST29 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► QST112 → QST113 … QST71 ► QST72
+Track 1: — ► QST113 → QST67 … QST71 ► QST72
 Track 2: — ► QST47 → QST97 … QST111 ► QST74
 Track 3: — ► QST81 → QST60 … QST19 ► QST73
 Track 4: — ► QST98 → QST119 … QST125 ► QST29
-Next ready work: QST112 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST112 | yes: no open dependency | yes | roadmap controls | clean review in queue | — |
+| 1 | QST113 | in progress in `quickscale-wt-track1` (dirty tree) | yes | roadmap controls | clean review in queue | — |
 | 2 | QST47 | no: QST81 | yes | task + `make check-module-conventions` and Blog/Billing settings tests | clean review in queue | QST81 |
 | 3 | QST81 | in progress in `quickscale-wt-track3` (dirty tree) | yes | task + vintage + sealed-embed fixtures | clean review in queue | — |
-| 4 | QST98 | in progress in `quickscale-wt-track4` (3 commits ahead) | yes | task + vintage | clean review in queue | — |
+| 4 | QST98 | in progress in `quickscale-wt-track4` (5 commits ahead) | yes | task + vintage | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track until its commits are preserved on an archive branch and the track
@@ -272,14 +271,13 @@ prerequisite changes before resuming it.
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| QST112 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 1 | — | M |
-| QST113 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 1 | QST112 | N |
+| QST113 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 1 | — | N |
 | QST81 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 3 | — | K |
 | QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 3 | — | D |
 | QST47 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST81 | L |
 | QST60 | coherence `command-off-refusal-and-atomic` · gaps 99 | 2-full | 3 | QST81 | L |
 | QST97 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 2 | QST81, QST47 | M |
-| QST67 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 1 | QST112, QST113 | O |
+| QST67 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · gaps 94 | 2-full | 1 | QST113 | O |
 | QST98 | arch `upgrade-path-manual-ledger` | 2-full | 4 | — | K |
 | QST58 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST47 | N |
 | QST89 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST58 | O |
@@ -304,7 +302,7 @@ prerequisite changes before resuming it.
 | QST116 | site report: experto-ai-web blog, 2026-12-22 | 2-full | 4 | QST81, QST119 | M |
 | QST124 | site report: experto-ai-web Medium migration, 2026-12-23 | 2-full | 4 | QST81, QST116 | N |
 | QST125 | site report: experto-ai-web Medium migration, 2026-12-23 | 2-full | 4 | QST81, QST124 | O |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST112, QST113, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST98, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119, QST124, QST125 | AE |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST113, QST81, QST47, QST97, QST60, QST19, QST58, QST89, QST67, QST98, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST114, QST115, QST66, QST109, QST110, QST111, QST116, QST119, QST124, QST125 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
@@ -323,7 +321,7 @@ dependencies.
 - Track 1 owns project identity consumers, adoption writers and release closeout.
   Track 3 owns the `_state_snapshot.py` snapshot assembly and the apply tests. Track 4’s evidence slices use the journal-independent installed proof, a core-owned seam callable by the CLI without a core-to-CLI dependency. Track 1 then issues successors starting with QST65.
   QST114, QST115 and QST66 follow the reviewed browser-evidence plan from the structured-evidence design.
-  QST112 and QST113 own the build templates and their zone check after QST64, and QST67 proves the built image.
+  QST113 owns the remaining Compose build template and its zone check after QST64, and QST67 proves the built image.
 - Track 2 owns baseline repairs, public pages and module conventions.
   Track 3 owns `_context.py` and the hosted vintage-gate bindings.
   The consolidated readers in `_vintage_manifest.py` and `_vintage_module_vintages.py` keep
@@ -380,21 +378,12 @@ policy. The default threat model in Rules applies throughout.
 
 ### Track 1 — Identity, upgrade evidence and release verification
 
-- [ ] **QST112 — Dockerfile frontend regions and copy successor. Tier 2-full, Track 1.**
-  Before publication. **Scope** Move frontend install and whole-output copy policy into core-owned managed regions in the Dockerfile per the [reviewed build plan](../planning/build-evidence-plan.md); issue `frontend-whole-output-region` (supersedes order 240) and `dockerfile-frontend-install-region` as marked `managed_region` steps after Step 0 revalidation.
-  **Files** `quickscale_core/src/quickscale_core/generator/project_blocks.py`, `quickscale_core/src/quickscale_core/generator/generator.py`, `quickscale_core/src/quickscale_core/generator/templates/Dockerfile.j2`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`, `quickscale_core/tests/test_project_blocks.py`, `quickscale_core/tests/test_contract_adoption_checks.py`, `scripts/test_contract_step_zones.py`, `quickscale_core/tests/fixtures/emission_manifests.json`, `docs/technical/generated_project_structure.md`, `docs/technical/generated_file_ownership.md`.
-  **Acceptance** Fresh generation and CLI sync render the install and copy regions byte-identically; commented or outside-region copy/install and a legacy `images`-only copy fail the successors while historical order 240 keeps its reading; custom surrounding lines pass and survive sync; a markerless Dockerfile stays untouched and a half pair refuses; emission manifests regenerated; CRLF line endings survive a changed region body on unchanged lines; a nonconforming adopted body refuses at preflight and the conforming body records.
-  **Dependencies** Independent.
-  **Sizing** One independently reviewable slice; split before substantive edits if discovery exceeds the slice boundary (plan stop rule).
-  **Gate** Task with generated-project lane + vintage + focused region, adoption and zone suites + E2E warm-build node (Docker daemon prerequisite).
-  why → arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · guard 94
-
 - [ ] **QST113 — Compose frontend region and install successor. Tier 2-full, Track 1.**
   Before publication. **Scope** Move the Compose frontend install command into a core-owned managed region per the [reviewed build plan](../planning/build-evidence-plan.md); issue `compose-frontend-install-region` as a marked `managed_region` step after Step 0 revalidation, recording the absent Compose 250 successor basis in its adoption prose.
   **Files** `quickscale_core/src/quickscale_core/generator/project_blocks.py`, `quickscale_core/src/quickscale_core/generator/generator.py`, `quickscale_core/src/quickscale_core/generator/templates/docker-compose.yml.j2`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`, `quickscale_core/tests/test_project_blocks.py`, `quickscale_core/tests/test_contract_adoption_checks.py`, `scripts/test_contract_step_zones.py`, `quickscale_core/tests/fixtures/emission_manifests.json`, `docs/technical/generated_project_structure.md`, `docs/technical/generated_file_ownership.md`.
   **Acceptance** Fresh generation and CLI sync render the frontend install region byte-identically with the current command text preserved; a commented command, an outside-region command or a removed `--config.fetch-retries=5` fails the successor; custom surrounding Compose passes and survives sync; the backend module-environment region renders unchanged; the QST112 CRLF and adoption-route controls pass on this surface.
-  **Dependencies** QST112.
-  **Sizing** One independently reviewable slice; serialized after QST112 on `project_blocks.py`, `generator.py` and the declaration file.
+  **Dependencies** Independent.
+  **Sizing** One independently reviewable slice; serialized on `project_blocks.py`, `generator.py` and the declaration file after the delivered QST112 Dockerfile regions.
   **Gate** Task with generated-project lane + vintage + focused region, adoption and zone suites + E2E Compose-configuration node (Docker daemon prerequisite).
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · guard 94
 
@@ -402,8 +391,8 @@ policy. The default threat model in Rules applies throughout.
   Before publication. **Scope** Prove the QST112/QST113 build regions in a real Docker build per the [reviewed build plan](../planning/build-evidence-plan.md): build the generated image, serve a nested frontend/public asset, and exercise unattended install recovery where supported. A defect found here is repaired in the owning slice.
   **Files** `quickscale_core/tests/test_e2e_full_workflow.py`, `quickscale_cli/tests/commands/test_post_release_migrated_shapes_update.py`.
   **Acceptance** A nested `frontend/public/` asset is served from the built image; the frontend-builder install retry loop continues after a stubbed first-attempt failure; both migrated shapes run real region sync with explicit per-shape assertions (listings sentinel byte-identical outside the copy region; blog shape filled region, no sentinel assumption).
-  **Dependencies** QST112, QST113.
-  **Sizing** Final proof slice of the reviewed build plan; template and declaration changes belong to QST112/QST113 and return there under that slice's gate.
+  **Dependencies** QST113.
+  **Sizing** Final proof slice of the reviewed build plan; template and declaration changes belong to the delivered QST112 Dockerfile regions or to QST113 and return there under that slice's gate.
   **Gate** Task + vintage + generated-project Docker build and Compose tests.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks` · guard 94
 

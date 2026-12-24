@@ -43,7 +43,10 @@ from test_contract_vintage_dual_read import (
     _module_vintages,
     _state,
 )
-from test_contract_vintage_enforcement import _write_declared_content_checks
+from test_contract_vintage_enforcement import (
+    _record_fixture_region_hashes,
+    _write_declared_content_checks,
+)
 
 
 def test_recorder_treats_release_keyed_state_as_already_recorded(
@@ -234,6 +237,7 @@ def _partial_absent_floor_setup(project: Path):
         adopted_steps=base_tokens,
         contract_version="0.90.0",
     )
+    _record_fixture_region_hashes(state, project)
     return missing, blocked, state
 
 
@@ -1035,6 +1039,7 @@ def _full_absent_floor_setup(project: Path):
         adopted_steps=base_tokens,
         contract_version="0.90.0",
     )
+    _record_fixture_region_hashes(state, project)
     return missing, base_tokens, state
 
 

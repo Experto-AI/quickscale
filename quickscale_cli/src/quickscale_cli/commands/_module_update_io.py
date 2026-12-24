@@ -472,17 +472,20 @@ def _path_in_commit(project_path: Path, commit: str, path: str) -> bool:
 def _read_commit_path(
     project_path: Path, commit: str, relative_path: str
 ) -> str | None:
-    """Return one tracked file's content at *commit*, or None when absent."""
+    """Return one tracked file's content at *commit*, or None when absent.
+
+    Bytes are decoded without newline translation so a CRLF baseline keeps
+    its terminators through region restoration.
+    """
     result = subprocess.run(  # noqa: S603, S607 - fixed argv, PATH-resolved git
         ["git", "show", f"{commit}:{relative_path}"],  # noqa: S607
         cwd=project_path,
         capture_output=True,
-        text=True,
         check=False,
     )
     if result.returncode != 0:
         return None
-    return result.stdout
+    return result.stdout.decode("utf-8")
 
 
 def _commit_exists(project_path: Path, commit: str) -> bool:
@@ -652,13 +655,15 @@ def _prepare_region_restorations(
             continue
         current_path = project_path / relative
         if current_path.is_file():
-            current = current_path.read_text(encoding="utf-8")
+            current = current_path.read_bytes().decode("utf-8")
             restored = restore_managed_region_content(current, baseline)
             if restored != current:
                 updates.append((relative, restored))
                 continue
             staged = _module_update_ownership._read_index_text(project_path, relative)
-            if staged is not None and staged != restored:
+            if staged is not None and staged.replace("\r\n", "\n") != restored.replace(
+                "\r\n", "\n"
+            ):
                 # The worktree is already restored but the index still holds
                 # the interrupted run's body; stage the restored image too.
                 updates.append((relative, restored))

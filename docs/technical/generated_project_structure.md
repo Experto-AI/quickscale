@@ -71,7 +71,10 @@ Notes:
   access output to the shared JSON formatter and redaction policy that application logging uses.
 - Frontend-specific Makefile targets run only when `frontend/package.json` exists.
 - The root `Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml` carry marker-paired
-  managed regions rendered from each installed module's `project_blocks` declaration. The user
+  managed regions rendered from each installed module's `project_blocks` declaration. The `Dockerfile`
+  carries two core-owned marker-paired managed regions (the frontend install and the frontend build
+  output) rendered from constant bodies in `quickscale_core.generator.project_blocks` with the current
+  command text verbatim. The user
   owns the lines outside the markers; `quickscale apply`, `quickscale update`, and
   `quickscale remove` refresh the regions, so a module's make targets, CI environment/steps/jobs, and Compose
   credential pass-through change with no core edit.

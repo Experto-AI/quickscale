@@ -163,8 +163,8 @@ apply that dual read: a recorded token credits an obligation by its version key
 or a unique legacy alias, and displayed pending lists keep the legacy ids.
 
 ``managed_regions`` records the hash of each marker-paired managed region's
-body; the surrounding lines in ``Makefile``, ``.github/workflows/ci.yml``, and
-``docker-compose.yml`` stay user-owned.
+body; the surrounding lines in ``Makefile``, ``.github/workflows/ci.yml``,
+``docker-compose.yml``, and ``Dockerfile`` stay user-owned.
 
 Legacy `.quickscale/config.yml` and `.quickscale/file_hashes.yml` are compatibility inputs only: read-through imported when the consolidated sections above are absent, ignored when present.
 
@@ -217,7 +217,8 @@ manifest's source for one Vite entry, and `quickscale check` validates the tag
 and the entry file. `project_blocks` declares the module's generated-project
 Make targets and test environment, CI environment/steps/jobs, and Compose credential
 pass-through; `apply` renders each into the marker-paired managed region of the
-user-owned `Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml`
+user-owned `Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml`, and
+renders the core-owned Dockerfile regions from their constant bodies
 ([generated_file_ownership.md](generated_file_ownership.md#managed-module-regions-in-user-owned-root-files)).
 `serving_strip_env` is the one generation-only declaration: it names the privileged
 maintenance credentials the generated `start.sh` removes before any Django import, and
