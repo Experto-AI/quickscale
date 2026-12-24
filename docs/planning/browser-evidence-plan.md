@@ -5,8 +5,8 @@ QST66 as the final activation slice (QST66 also stays serialized after the Track
 slice QST113 on the shared generator). QST66 is the mandatory final slice; no successor
 declaration in it issues before the delivered QST64 parity revalidation passes, and no sealed
 successor issues before the proved-embed lifecycle proof. The slice tickets govern delivery order and ownership.
-Current status: QST81 has delivered that lifecycle proof, so references below to QST81 as a pending
-prerequisite read as satisfied; fresh-writer withholding is QST121's delivery.
+Current status: QST81 has delivered that lifecycle proof; fresh-writer withholding is QST121's
+delivery.
 
 ## Outcome and non-goals
 
