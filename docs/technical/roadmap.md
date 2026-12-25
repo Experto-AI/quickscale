@@ -253,7 +253,7 @@ Next ready work: none ready
 | 1 | QST65 | no: QST75 | yes | roadmap controls | clean review in queue | QST75 |
 | 2 | QST58 | in progress in `quickscale-wt-track2` (1 commits ahead) | no: resolve adoption declaration merge conflict; resume note `de2b515a8fa2dc8d5f3104ea851e089d1a12dde7` | task + `make check-module-conventions` and affected module settings integration tests | after clean review of `f776b69b1078b3d0b861d23eb63df7cde62f2ce4..HEAD`, serialized queue | QST130 |
 | 3 | QST130 | in progress in `quickscale-wt-track3` (dirty tree) | yes | task | clean review in queue | — |
-| 4 | QST29 | in progress in `quickscale-wt-track4` (dirty tree) | no: QST71 | roadmap controls | clean review in queue | QST71 |
+| 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71 |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track until its commits are preserved on an archive branch and the track
