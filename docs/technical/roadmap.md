@@ -196,9 +196,8 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | QST19 | Restore hosted and publish vintage verification | 3 | — | Required |
-| QST90 | Normalize Listings and Notifications flags | 2 | — | Required |
 | QST65 | Pilot Forms module successor | 1 | — | Required |
-| QST59 | Normalize Orgs and Social scalar reads | 2 | QST90 | Required |
+| QST59 | Normalize Orgs and Social scalar reads | 2 | — | Required |
 | QST91 | Normalize Storage scalar reads | 2 | QST59 | Required |
 | QST92 | Activate universal scalar reader enforcement | 2 | QST91 | Required |
 | QST93 | Issue Social and Notifications successors | 1 | QST65, QST92 | Required |
@@ -212,7 +211,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST110 | Compact Blog service owner | 2 | QST109 | Required |
 | QST111 | Bound Orgs publication marker complexity | 2 | QST110, QST94 | Required |
 | QST132 | Clear the sqlparse advisory and the unstable core collection test | 3 | — | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST19, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST132 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST19, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST132 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -230,23 +229,23 @@ Run shared validation on the merged baseline.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST115 → QST66 → QST71 | QST72 |
-| 2 | — | QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 | QST74 |
+| 2 | — | QST59 → QST91 → QST92 → QST109 → QST110 → QST111 | QST74 |
 | 3 | — | QST132 → QST19 | QST73 |
 | 4 | — | — | QST29 → QST128 → QST129 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST65 → QST93 … QST71 ► QST72
-Track 2: — ► QST90 → QST59 … QST111 ► QST74
+Track 2: — ► QST59 → QST91 … QST111 ► QST74
 Track 3: — ► QST132 → QST19 ► QST73
 Track 4: — ► — ► QST29 → QST128 … QST129
-Next ready work: QST90 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST65 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task + vintage + migrated update and rollback probes | clean review in queue | — |
-| 2 | QST90 | yes: no open dependency | yes | task + `make check-module-conventions` and affected module settings integration tests | clean review in queue | — |
+| 2 | QST59 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes | task + `make check-module-conventions` and affected module settings integration tests | clean review in queue | — |
 | 3 | QST132 | in progress in `quickscale-wt-track3` (dirty tree) | yes | task + `make check-dependency-vulnerabilities` | clean review in queue | — |
 | 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71 |
 
@@ -260,9 +259,8 @@ prerequisite changes before resuming it.
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
 | QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 3 | — | AB |
-| QST90 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | — | Q |
 | QST65 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | — | N |
-| QST59 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST90 | R |
+| QST59 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | — | R |
 | QST91 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST59 | S |
 | QST92 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST91 | T |
 | QST93 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST65, QST92 | U |
@@ -276,7 +274,7 @@ prerequisite changes before resuming it.
 | QST110 | confirmed baseline quality gate | 2-full | 2 | QST109 | Z |
 | QST111 | confirmed baseline quality gate | 2-full | 2 | QST110, QST94 | AA |
 | QST132 | gate review 2026-12-25, repeated red gate on unchanged code | 2-full | 3 | — | N |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST132 | AE |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST132 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
@@ -455,21 +453,14 @@ policy. The default threat model in Rules applies throughout.
   Before publication. **Scope** Normalize remaining Orgs and Social ordinary scalar and URL reads.
   **Files** `scripts/module_conventions/_settings_reads.py`, `scripts/module_conventions/rules_settings.py`, `quickscale_modules/orgs/src/quickscale_modules_orgs/services.py`, `quickscale_modules/social/src/quickscale_modules_social/services.py`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`, `quickscale_core/tests/test_structured_evidence_declaration.py`
   **Acceptance** Typed values, immutable sequences and Social snapshot controls stay intact; wrapped scalar fails scoped guard.
-  **Dependencies** QST90.
+  **Dependencies** Independent.
   **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
   **Gate** Task + `make check-module-conventions` and affected module settings integration tests.
   why → coherence `settings-reader-coercion-defaults` · guard 52
 
 - [x] **QST89 — Normalize Backups flags. Tier 2-full, Track 2.**
 
-- [ ] **QST90 — Normalize Listings and Notifications flags. Tier 2-full, Track 2.**
-  Before publication. **Scope** Extend ordinary scalar checks to Listings and Notifications.
-  **Files** `scripts/module_conventions/_settings_reads.py`, `scripts/module_conventions/rules_settings.py`, `quickscale_modules/listings/src/quickscale_modules_listings/services.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/_settings.py`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`, `quickscale_core/tests/test_structured_evidence_declaration.py`
-  **Acceptance** Enabled and disabled behavior preserved; provider settings survive Notifications disablement; wrapped boolean fails guard.
-  **Dependencies** Independent.
-  **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
-  **Gate** Task + `make check-module-conventions` and affected module settings integration tests.
-  why → coherence `settings-reader-coercion-defaults` · guard 52
+- [x] **QST90 — Normalize Listings and Notifications flags. Tier 2-full, Track 2.**
 
 - [ ] **QST91 — Normalize Storage scalar reads. Tier 2-full, Track 2.**
   Before publication. **Scope** Normalize Storage flags and URL reads after inventory changes.

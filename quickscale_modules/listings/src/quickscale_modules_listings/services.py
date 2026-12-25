@@ -39,7 +39,7 @@ def is_enabled() -> bool:
     Rule 4: the question a caller asks before using an optional module;
     rule 3: the declared setting is read directly, with no default.
     """
-    return bool(settings.QS_LISTINGS_ENABLED)
+    return settings.QS_LISTINGS_ENABLED
 
 
 __all__ = [

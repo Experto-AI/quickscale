@@ -1396,3 +1396,29 @@ steps:
     title: "Adopt direct Forms settings reads"
     adoption_steps:
       - "Update the embedded Forms module with `quickscale update` from a clean tree, then redeploy. The service reads the validated `QS_FORMS_ENABLED` boolean directly. The sealed-installation proof verifies the installed Forms tree; a stale copy leaves the step outstanding. No data migration runs."
+
+  - id: listings-ordinary-settings-reads
+    order: 283
+    class: manual
+    structured_evidence: true
+    content_check:
+      requires_modules: [listings]
+      targets:
+        - path: "modules/listings/src/quickscale_modules_listings/services.py"
+    minimum: "0.91.0"
+    title: "Adopt direct Listings settings reads"
+    adoption_steps:
+      - "Update the embedded Listings module with `quickscale update` from a clean tree, then redeploy. The service reads the validated `QS_LISTINGS_ENABLED` boolean directly. The sealed-installation proof verifies the installed Listings tree; a stale copy leaves the step outstanding. No data migration runs."
+
+  - id: notifications-ordinary-settings-reads
+    order: 284
+    class: manual
+    structured_evidence: true
+    content_check:
+      requires_modules: [notifications]
+      targets:
+        - path: "modules/notifications/src/quickscale_modules_notifications/_settings.py"
+    minimum: "0.91.0"
+    title: "Adopt direct Notifications settings reads"
+    adoption_steps:
+      - "Update the embedded Notifications module with `quickscale update` from a clean tree, then redeploy. The enabled reader uses the validated `QS_NOTIFICATIONS_ENABLED` boolean directly; disabling the module still retains its configured provider settings. The sealed-installation proof verifies the installed Notifications tree; a stale copy leaves the step outstanding. No data migration runs."
