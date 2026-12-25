@@ -247,7 +247,7 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 1 | QST65 | in progress in `quickscale-wt-track1` (5 commits ahead) | yes: resume note d6cb164e1d227679387404f6f84c34ada0d5ffb6 | task + vintage + migrated update and rollback probes | after clean review of the whole delta from the `v91` merge base, serialized queue | — |
 | 2 | QST92 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task + `make check-module-conventions` and affected settings integration | clean review in queue | — |
-| 3 | QST19 | no: QST66, QST111, QST134 | no: operator hold | hosted vintage verification and generated parity | clean review in queue after hosted evidence | QST66, QST111, QST134 |
+| 3 | QST19 | no: QST66, QST111, QST134 | no: QST66, QST111, QST134 | hosted vintage verification and generated parity | clean review in queue after hosted evidence | QST66, QST111, QST134 |
 | 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
