@@ -269,7 +269,7 @@ def test_migration_only_retry_refuses_pending_effect_before_verification(
             should_auto_start_docker=True,
             docker_started=None,
             should_run_local_migrations=False,
-            should_run=lambda step: step == 13,
+            should_run=lambda step_id: step_id == "database migrations",
             checkpoint_step=checkpoint,
             saved_evidence={"compose": {"project": "shared"}, "database": {}},
         )
@@ -622,6 +622,20 @@ def test_completed_migration_checkpoint_reproves_the_live_target(tmp_path):
         "  theme: showcase_react\nmodules: {}\ndocker:\n  build: false\n"
     )
     shutil.copyfile(project / ".env.example", project / ".env")
+    # The simulated history already completed the lock/install step:
+    # supply the resolved lock and installed distributions it implies.
+    (project / "poetry.lock").write_text(
+        '[[package]]\nname = "quickscale-core"\nversion = "0.91.0"\n'
+        '[[package]]\nname = "quickscale-ui"\nversion = "0.91.0"\n'
+    )
+    venv_bin = project / ".venv" / "bin"
+    venv_bin.mkdir(parents=True)
+    fake_python = venv_bin / "python"
+    fake_python.write_text(
+        '#!/bin/sh\nprintf "%s\\n" '
+        '\'{"quickscale-core": "0.91.0", "quickscale-ui": "0.91.0"}\'\n'
+    )
+    fake_python.chmod(0o755)
     shim = tmp_path / "docker"
     shim.write_text(
         f"#!{sys.executable}\n"
@@ -1033,11 +1047,18 @@ else:
 """
     )
     shim.chmod(0o700)
+    # The generated .env pins PORT=8000; another project on this host may
+    # already publish it, which would fail the production `up` preflight
+    # before the fake Compose `up` this control exists to observe.
+    with socket.socket() as port_probe:
+        port_probe.bind(("0.0.0.0", 0))
+        free_port = port_probe.getsockname()[1]
     env = {
         **os.environ,
         "HOME": str(tmp_path),
         "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
         "COMPOSE_PROJECT_NAME": "shared-recovery",
+        "PORT": str(free_port),
     }
     adapter = """
 from contextlib import ExitStack

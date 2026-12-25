@@ -24,6 +24,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from quickscale_core.dr_engine import _restore_boundary
 from quickscale_core.dr_engine._connection import ResolvedBackupConnection
 from quickscale_core.dr_engine.adapter import (
     ADAPTER_FUNCTIONS,
@@ -40,10 +41,36 @@ from quickscale_core.dr_engine.adapter import (
 )
 from quickscale_core.dr_engine.primitives import BackupConfigurationError, BackupError
 from quickscale_core.dr_engine.recovery import (
+    BackupRestoreBlocked,
     RestoreResult,
     RestoreSourceResolutionMode,
     RestoreWarning,
 )
+
+
+def _catalog_artifact(**overrides: object) -> SimpleNamespace:
+    """An admitted catalog artifact matching ``_SNAPSHOT_REPORT`` locators."""
+    values: dict[str, object] = {
+        "pk": 17,
+        "filename": "snap-001.dump",
+        "local_path": "/tmp/dumps/snap-001.dump",
+        "checksum_sha256": "checksum-001",
+        "status": "ready",
+    }
+    return SimpleNamespace(**(values | overrides))
+
+
+class _AdmittedCM:
+    """Reusable context manager yielding one admission pair."""
+
+    def __init__(self, pair: tuple[object, object]) -> None:
+        self._pair = pair
+
+    def __enter__(self) -> tuple[object, object]:
+        return self._pair
+
+    def __exit__(self, *_args: object) -> None:
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -61,18 +88,33 @@ def _mock_orch_and_backups() -> MagicMock:
     Orchestration no longer imports models at module level;
     adapter functions import ``get_backup_artifact`` from the Django-free
     ``quickscale_core.dr_engine.persistence``, so we mock persistence too.
+    The routed restore adapter calls the defining admission module directly.
     """
     mock_orch = MagicMock()
+    mock_orch.restore_admission.return_value = _AdmittedCM((None, _catalog_artifact()))
     mock_persistence = MagicMock()
     mock_backups = MagicMock()
-    with patch.dict(
-        "sys.modules",
-        {
-            "quickscale_core.dr_engine.orchestration": mock_orch,
-            "quickscale_core.dr_engine.persistence": mock_persistence,
-            "quickscale_modules_backups": MagicMock(),
-            "quickscale_modules_backups.models": mock_backups,
-        },
+    with (
+        patch.object(
+            _restore_boundary, "restore_admission", mock_orch.restore_admission
+        ),
+        patch.dict(
+            "sys.modules",
+            {
+                "quickscale_core.dr_engine.orchestration": mock_orch,
+                "quickscale_core.dr_engine.persistence": mock_persistence,
+                "quickscale_modules_backups": MagicMock(),
+                "quickscale_modules_backups.models": mock_backups,
+            },
+        ),
+        patch(
+            "quickscale_core.dr_engine._adapter_restore._target_snapshot_is_tombstoned",
+            return_value=False,
+        ),
+        patch(
+            "quickscale_core.dr_engine._adapter_restore._admitted_snapshot_status",
+            return_value="ready",
+        ),
     ):
         # Provide a real exception type for DoesNotExist so except
         # clauses that catch BackupArtifact.DoesNotExist work (legacy).
@@ -115,6 +157,40 @@ def test_report_capture_start_is_forwarded_apart_from_the_row_time() -> None:
         "source_purge_history": [],
         "created_at": "2026-11-18T10:00:00+00:00",
     }
+
+
+def test_report_malformed_source_fields_refuse() -> None:
+    """Present-but-malformed proof fields never degrade to legacy absent."""
+    with pytest.raises(
+        BackupRestoreBlocked, match="malformed source database identity"
+    ):
+        _recorded_source_metadata_from_report(
+            {"authoritative_dump": {"source_database_identity": "production_db"}}
+        )
+    with pytest.raises(BackupRestoreBlocked, match="malformed captured purge history"):
+        _recorded_source_metadata_from_report(
+            {"authoritative_dump": {"source_purge_history": {"table": "x"}}}
+        )
+    with pytest.raises(BackupRestoreBlocked, match="malformed capture start"):
+        _recorded_source_metadata_from_report(
+            {"authoritative_dump": {"capture_started_at": 123}}
+        )
+
+
+def test_report_legacy_null_source_fields_stay_absent() -> None:
+    """Explicit null proof fields are the legacy report shape, not malformed."""
+    assert (
+        _recorded_source_metadata_from_report(
+            {
+                "authoritative_dump": {
+                    "source_database_identity": None,
+                    "source_purge_history": None,
+                    "capture_started_at": None,
+                }
+            }
+        )
+        is None
+    )
 
 
 class TestAdapterRegistry:
@@ -474,8 +550,12 @@ class TestExecuteDatabaseRestore:
 
     _SNAPSHOT_REPORT = {
         "snapshot_id": "snap-001",
+        "status": "ready",
         "authoritative_dump": {
+            "artifact_id": 17,
+            "filename": "snap-001.dump",
             "local_path": "/tmp/dumps/snap-001.dump",
+            "checksum_sha256": "checksum-001",
         },
         "confirmation_value": "snap-001",
     }
@@ -514,6 +594,9 @@ class TestExecuteDatabaseRestore:
 
     def _execute(self) -> dict[str, object]:
         mock_orch = MagicMock()
+        mock_orch.restore_admission.return_value = _AdmittedCM(
+            (None, _catalog_artifact())
+        )
 
         def fake_restore(*_args: Any, **kwargs: Any) -> RestoreResult:
             kwargs["guarded_connection_observer"](self._TARGET)
@@ -536,6 +619,9 @@ class TestExecuteDatabaseRestore:
         """Migration precedes the restore's return; the check follows it."""
         order: list[str] = []
         mock_orch = MagicMock()
+        mock_orch.restore_admission.return_value = _AdmittedCM(
+            (None, _catalog_artifact())
+        )
 
         def fake_restore(*_args: Any, **kwargs: Any) -> RestoreResult:
             order.append("restore")
@@ -700,6 +786,337 @@ class TestExecuteDatabaseRestore:
             mock_orch.restore_backup_source.call_args.kwargs["source_lost_confirmation"]
             == "source_db"
         )
+        assert (
+            mock_orch.restore_admission.call_args.kwargs["source_lost_confirmation"]
+            == "source_db"
+        )
+
+    def test_catalog_snapshot_tombstone_refuses_before_restore_source(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        mock_orch, _, _ = _mock_orch_and_backups
+        mock_orch.restore_admission.side_effect = BackupRestoreBlocked(
+            "Restore blocked because snapshot 'snap-001' has been deleted or pruned."
+        )
+
+        with pytest.raises(BackupRestoreBlocked, match="has been deleted or pruned"):
+            execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
+        mock_orch.restore_backup_source.assert_not_called()
+
+    def test_catalog_snapshot_absent_uses_saved_report_restore(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        from quickscale_core.dr_engine.primitives import BackupLookupError
+
+        mock_orch, _, _ = _mock_orch_and_backups
+        from contextlib import nullcontext
+
+        mock_orch.restore_admission.side_effect = [
+            BackupLookupError("Backup snapshot not found: snap-001"),
+            nullcontext((None, None)),
+        ]
+        mock_orch.restore_backup_source.return_value = RestoreResult(
+            executed=True, dry_run=False, message="done"
+        )
+
+        with (
+            self._patch_target(),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(0, stdout="migrated"),
+            ),
+            patch("django.core.management.call_command"),
+        ):
+            result = execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
+        assert result["status"] == "completed"
+        mock_orch.restore_backup_source.assert_called_once()
+        saved_kwargs = mock_orch.restore_backup_source.call_args.kwargs
+        assert saved_kwargs["file_path"] == "/tmp/dumps/snap-001.dump"
+        assert "artifact" not in saved_kwargs
+        fallback_admission_kwargs = mock_orch.restore_admission.call_args_list[1].kwargs
+        assert fallback_admission_kwargs["owner_snapshot_id"] == "snap-001"
+
+    def test_pending_snapshot_without_dump_refuses_before_restore_source(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        from quickscale_core.dr_engine._restore import _SnapshotDumpNotLinkedError
+
+        mock_orch, _, _ = _mock_orch_and_backups
+        mock_orch.restore_admission.side_effect = _SnapshotDumpNotLinkedError(
+            "Restore blocked because the requested snapshot does not "
+            "have an authoritative database dump artifact."
+        )
+
+        with pytest.raises(
+            BackupRestoreBlocked, match="authoritative database dump artifact"
+        ):
+            execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
+        mock_orch.restore_backup_source.assert_not_called()
+        assert mock_orch.restore_admission.call_count == 1
+
+    def test_catalog_mode_invokes_engine_with_admitted_artifact(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        mock_orch, _, _ = _mock_orch_and_backups
+        artifact = _catalog_artifact()
+        mock_orch.restore_admission.return_value = _AdmittedCM((None, artifact))
+        mock_orch.restore_backup_source.return_value = RestoreResult(
+            executed=True, dry_run=False, message="done"
+        )
+
+        with (
+            self._patch_target(),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(0, stdout="migrated"),
+            ),
+            patch("django.core.management.call_command"),
+        ):
+            result = execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
+        assert result["status"] == "completed"
+        kwargs = mock_orch.restore_backup_source.call_args.kwargs
+        assert kwargs["artifact"] is artifact
+        assert "file_path" not in kwargs
+
+    @pytest.mark.parametrize(
+        ("overrides", "field"),
+        [
+            ({"pk": 99}, "artifact_id"),
+            ({"filename": "other.dump"}, "filename"),
+            ({"checksum_sha256": "other-checksum"}, "checksum_sha256"),
+            ({"local_path": "/tmp/dumps/other.dump"}, "local_path"),
+        ],
+    )
+    def test_mismatched_catalog_artifact_refuses_before_restore_source(
+        self,
+        _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock],
+        overrides: dict[str, object],
+        field: str,
+    ) -> None:
+        mock_orch, _, _ = _mock_orch_and_backups
+        mock_orch.restore_admission.return_value = _AdmittedCM(
+            (None, _catalog_artifact(**overrides))
+        )
+
+        with pytest.raises(BackupRestoreBlocked, match=f"dump {field} does not match"):
+            execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
+        mock_orch.restore_backup_source.assert_not_called()
+
+    def test_missing_catalog_artifact_refuses_before_restore_source(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        mock_orch, _, _ = _mock_orch_and_backups
+        mock_orch.restore_admission.return_value = _AdmittedCM((None, None))
+
+        with pytest.raises(BackupRestoreBlocked, match="has no catalog artifact"):
+            execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
+        mock_orch.restore_backup_source.assert_not_called()
+
+    def test_pending_snapshot_with_linked_ready_artifact_refuses_before_restore(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        """A ready report cannot override a snapshot the catalog rewound."""
+        mock_orch, _, _ = _mock_orch_and_backups
+
+        with (
+            patch(
+                "quickscale_core.dr_engine._adapter_restore._admitted_snapshot_status",
+                return_value="pending",
+            ),
+            pytest.raises(BackupRestoreBlocked, match="catalog snapshot is not ready"),
+        ):
+            execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
+        mock_orch.restore_backup_source.assert_not_called()
+
+    def test_fresh_unlinked_snapshot_report_surfaces_reconciliation_refusal(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        """The fresh no-dump report shape names the unlinked catalog state."""
+        from quickscale_core.dr_engine._restore import _SnapshotDumpNotLinkedError
+
+        mock_orch, _, _ = _mock_orch_and_backups
+        report = {
+            "snapshot_id": "snap-001",
+            "status": "pending",
+            "authoritative_dump": None,
+            "confirmation_value": "",
+        }
+
+        with (
+            patch(
+                "quickscale_core.dr_engine._restore._resolve_authoritative_snapshot_dump",
+                side_effect=_SnapshotDumpNotLinkedError(
+                    "Restore blocked because the requested snapshot does not "
+                    "have an authoritative database dump artifact. The "
+                    "snapshot row is present in this catalog, so the "
+                    "saved-report route does not apply: reconcile with "
+                    "`quickscale_orgs_reconcile_restore` before retrying."
+                ),
+            ),
+            pytest.raises(
+                BackupRestoreBlocked,
+                match="saved-report route does not apply.*reconcile",
+            ),
+        ):
+            execute_database_restore(report)
+
+        mock_orch.restore_backup_source.assert_not_called()
+        mock_orch.restore_admission.assert_not_called()
+
+    @pytest.mark.parametrize("status", ["pending", "failed", "restoring"])
+    def test_not_ready_catalog_artifact_refuses_before_restore_source(
+        self,
+        _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock],
+        status: str,
+    ) -> None:
+        mock_orch, _, _ = _mock_orch_and_backups
+        mock_orch.restore_admission.return_value = _AdmittedCM(
+            (None, _catalog_artifact(status=status))
+        )
+
+        with pytest.raises(BackupRestoreBlocked, match="not ready to restore"):
+            execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
+        mock_orch.restore_backup_source.assert_not_called()
+
+    def test_outer_admission_release_failure_keeps_completed_warning(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        from quickscale_core.dr_engine._lock import BackupLockReleaseError
+
+        mock_orch, _, _ = _mock_orch_and_backups
+
+        class _ReleaseFailCM:
+            def __enter__(self) -> tuple[None, SimpleNamespace]:
+                return None, _catalog_artifact()
+
+            def __exit__(self, *_args: object) -> None:
+                raise BackupLockReleaseError("release failed")
+
+        mock_orch.restore_admission.return_value = _ReleaseFailCM()
+
+        def fake_restore(*_args: Any, **kwargs: Any) -> RestoreResult:
+            kwargs["guarded_connection_observer"](self._TARGET)
+            kwargs["post_restore"]()
+            return RestoreResult(executed=True, dry_run=False, message="done")
+
+        mock_orch.restore_backup_source.side_effect = fake_restore
+        with (
+            self._patch_target(),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(0, stdout="migrated"),
+            ),
+            patch("django.core.management.call_command"),
+        ):
+            result = execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
+        assert result["status"] == "completed"
+        assert [w["code"] for w in result["warnings"]] == [
+            "lifecycle_lock_release_failed"
+        ]
+        assert "Do not re-run the restore." in result["warnings"][0]["message"]
+
+    def test_saved_report_admission_release_failure_keeps_completed_warning(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        from quickscale_core.dr_engine._lock import BackupLockReleaseError
+        from quickscale_core.dr_engine.primitives import BackupLookupError
+
+        mock_orch, _, _ = _mock_orch_and_backups
+
+        class _ReleaseFailCM:
+            def __enter__(self) -> tuple[None, None]:
+                return None, None
+
+            def __exit__(self, *_args: object) -> None:
+                raise BackupLockReleaseError("release failed")
+
+        mock_orch.restore_admission.side_effect = [
+            BackupLookupError("Backup snapshot not found: snap-001"),
+            _ReleaseFailCM(),
+        ]
+
+        def fake_restore(*_args: Any, **kwargs: Any) -> RestoreResult:
+            kwargs["guarded_connection_observer"](self._TARGET)
+            kwargs["post_restore"]()
+            return RestoreResult(executed=True, dry_run=False, message="done")
+
+        mock_orch.restore_backup_source.side_effect = fake_restore
+        with (
+            self._patch_target(),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(0, stdout="migrated"),
+            ),
+            patch("django.core.management.call_command") as call_command,
+        ):
+            result = execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
+        assert result["status"] == "completed"
+        assert [w["code"] for w in result["warnings"]] == [
+            "lifecycle_lock_release_failed"
+        ]
+        assert "Do not re-run the restore." in result["warnings"][0]["message"]
+        assert call_command.call_args.args[0] == "check"
+
+    def test_saved_report_release_and_check_failures_keep_completed_result(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        from quickscale_core.dr_engine._lock import BackupLockReleaseError
+        from quickscale_core.dr_engine.primitives import BackupLookupError
+
+        mock_orch, _, _ = _mock_orch_and_backups
+
+        class _ReleaseFailCM:
+            def __enter__(self) -> tuple[None, None]:
+                return None, None
+
+            def __exit__(self, *_args: object) -> None:
+                raise BackupLockReleaseError("release failed")
+
+        mock_orch.restore_admission.side_effect = [
+            BackupLookupError("Backup snapshot not found: snap-001"),
+            _ReleaseFailCM(),
+        ]
+
+        def fake_restore(*_args: Any, **kwargs: Any) -> RestoreResult:
+            kwargs["guarded_connection_observer"](self._TARGET)
+            kwargs["post_restore"]()
+            return RestoreResult(executed=True, dry_run=False, message="done")
+
+        mock_orch.restore_backup_source.side_effect = fake_restore
+        with (
+            self._patch_target(),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(0, stdout="migrated"),
+            ),
+            patch(
+                "django.core.management.call_command",
+                side_effect=RuntimeError("system check exploded"),
+            ),
+        ):
+            result = execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
+        assert result["status"] == "completed"
+        assert [w["code"] for w in result["warnings"]] == [
+            "lifecycle_lock_release_failed",
+            "post_restore_check_failed",
+        ]
+        assert "Do not re-run the restore." in result["warnings"][0]["message"]
+        assert "Do not re-run the restore." in result["warnings"][1]["message"]
+        assert "system check failed" in result["warnings"][1]["message"]
+        assert result["check_message"] == (
+            "Post-restore system check failed; see warnings."
+        )
 
     def test_execute_migrates_in_a_privileged_child_bound_to_the_restore_target(
         self,
@@ -786,20 +1203,127 @@ class TestExecuteDatabaseRestore:
                 return_value=self._completed(0, stdout="migrated"),
             ),
             patch("django.core.management.call_command", side_effect=_failing_check),
-            pytest.raises(BackupError) as exc_info,
         ):
-            self._execute()
+            result = self._execute()
 
-        message = str(exc_info.value)
+        assert result["status"] == "completed"
+        assert [w["code"] for w in result["warnings"]] == ["post_restore_check_failed"]
+        message = result["warnings"][0]["message"]
         assert "Post-restore system check failed" in message
         assert "db.example:5432/appdb" in message
         assert "run the documented read-only checks" in message
-        assert "system check output detail" not in message
-        assert "system check exploded" not in message
-        assert "secret" not in message
+        assert "Do not re-run the restore." in message
+        assert "Keep deployment blocked" in message
+        assert "fix the failing" in message
+        assert "post-finalization" in message
+        serialized = json.dumps(result, default=str)
+        assert "system check output detail" not in serialized
+        assert "system check exploded" not in serialized
+        assert "secret" not in serialized
+
+    def test_relink_failure_keeps_completed_result_with_warning(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        """A failed checked relink after replacement is do-not-rerun evidence.
+
+        The typed relink error carries the executed result; the adapter
+        reports it completed with a ``restore_relink_failed`` warning so
+        routed resume skips the replacement instead of repeating it, and
+        the system check still runs.
+        """
+        from quickscale_core.dr_engine._restore import _RestoreRelinkFailedError
+
+        mock_orch, _, _ = _mock_orch_and_backups
+
+        def fake_restore(*_args: Any, **kwargs: Any) -> RestoreResult:
+            kwargs["guarded_connection_observer"](self._TARGET)
+            kwargs["post_restore"]()
+            raise _RestoreRelinkFailedError(
+                "The database restore completed and the database was "
+                "replaced, but the checked artifact relink after the "
+                "catalog rewind could not be proved. Keep deployment "
+                "blocked and reconcile by hand. Do not re-run the restore.",
+                result=RestoreResult(executed=True, dry_run=False, message="done"),
+            )
+
+        mock_orch.restore_backup_source.side_effect = fake_restore
+        with (
+            self._patch_target(),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(0, stdout="migrated"),
+            ),
+            patch("django.core.management.call_command") as call_command,
+        ):
+            result = execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
+        assert result["status"] == "completed"
+        assert result["restore_message"] == "done"
+        assert [w["code"] for w in result["warnings"]] == ["restore_relink_failed"]
+        message = result["warnings"][0]["message"]
+        assert "checked artifact relink" in message
+        assert "reconcile" in message
+        assert "Do not re-run the restore." in message
+        call_command.assert_called_once()
+        assert call_command.call_args.args[0] == "check"
+
+    def test_post_replacement_failure_keeps_completed_result_with_warning(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        """A typed post-replacement failure is do-not-rerun evidence.
+
+        The classification comes from the typed core error, not the
+        diagnostic text; the warning carries only the safe detail.
+        The restore did not finalize (the replay marker stays set), so
+        the finalized-only system check does not run and cannot emit
+        post-finalization guidance for an unfinished restore.
+        """
+        from quickscale_core.dr_engine._restore import _RestorePostReplacementError
+
+        mock_orch, _, _ = _mock_orch_and_backups
+
+        def fake_restore(*_args: Any, **kwargs: Any) -> RestoreResult:
+            kwargs["guarded_connection_observer"](self._TARGET)
+            kwargs["post_restore"]()
+            try:
+                raise RuntimeError("sentinel row detail secret@example.com")
+            except RuntimeError as cause:
+                raise _RestorePostReplacementError(
+                    "Post-restore forward migration failed for target "
+                    "db.example:5432/appdb (exit 1); "
+                    "raw diagnostics are withheld.",
+                    result=RestoreResult(executed=True, dry_run=False, message="done"),
+                ) from cause
+
+        mock_orch.restore_backup_source.side_effect = fake_restore
+        with (
+            self._patch_target(),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(0, stdout="migrated"),
+            ),
+            patch("django.core.management.call_command") as call_command,
+        ):
+            result = execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
+        assert result["status"] == "completed"
+        assert [w["code"] for w in result["warnings"]] == [
+            "restore_post_replacement_failed"
+        ]
+        message = result["warnings"][0]["message"]
+        assert "Post-restore forward migration failed" in message
+        assert "db.example:5432/appdb" in message
+        assert "Do not re-run the restore." in message
+        assert "sentinel" not in json.dumps(result, default=str)
+        assert "secret@example.com" not in json.dumps(result, default=str)
+        call_command.assert_not_called()
+        assert "did not finalize" in result["check_message"]
 
     def test_post_restore_target_reuses_the_restore_guarded_connection(self) -> None:
         mock_orch = MagicMock()
+        mock_orch.restore_admission.return_value = _AdmittedCM(
+            (None, _catalog_artifact())
+        )
 
         def fake_restore(*_args: Any, **kwargs: Any) -> RestoreResult:
             kwargs["guarded_connection_observer"](self._TARGET)
@@ -830,6 +1354,9 @@ class TestExecuteDatabaseRestore:
 
     def test_post_restore_target_refuses_without_the_restore_connection(self) -> None:
         mock_orch = MagicMock()
+        mock_orch.restore_admission.return_value = _AdmittedCM(
+            (None, _catalog_artifact())
+        )
         mock_orch.restore_backup_source.return_value = RestoreResult(
             executed=True,
             dry_run=False,
@@ -896,7 +1423,407 @@ class TestExecuteDatabaseRestore:
 
 
 class TestCaptureSnapshot:
-    """capture_snapshot — error paths."""
+    """capture_snapshot — outcomes and error paths."""
+
+    @staticmethod
+    def _database_completeness(
+        *, local_available: bool = True, remote_available: bool = False
+    ) -> dict[str, object]:
+        return {
+            "status": "ready",
+            "local_available": local_available,
+            "remote_available": remote_available,
+        }
+
+    def test_reports_full_capture_outcome_for_a_complete_snapshot(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        mock_orch, _, _ = _mock_orch_and_backups
+        snapshot = SimpleNamespace(status="ready")
+        mock_orch.create_backup.return_value = SimpleNamespace(
+            authoritative_snapshot=snapshot
+        )
+        mock_orch.build_backup_snapshot_report.return_value = {
+            "status": "ready",
+            "full_backup": {
+                "status": "complete",
+                "completeness": {"database": self._database_completeness()},
+            },
+            "authoritative_dump": {
+                "status": "ready",
+                "filename": "db.dump",
+                "local_path": "/tmp/db.dump",
+            },
+        }
+
+        result = capture_snapshot(trigger="scheduled")
+
+        assert result["capture_outcome"] == "full"
+        assert result["capture_failure"] == ""
+        mock_orch.build_backup_snapshot_report.assert_called_once_with(snapshot)
+        mock_orch.create_backup.assert_called_once_with(
+            trigger="scheduled", resume_snapshot_id=None
+        )
+
+    def test_reports_dump_only_capture_outcome_when_full_snapshot_fails(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        mock_orch, _, _ = _mock_orch_and_backups
+        snapshot = SimpleNamespace(status="failed")
+        mock_orch.create_backup.return_value = SimpleNamespace(
+            authoritative_snapshot=snapshot
+        )
+        mock_orch.build_backup_snapshot_report.return_value = {
+            "status": "failed",
+            "failure_note": "raw storage provider sentinel detail",
+            "full_backup": {
+                "status": "incomplete",
+                "completeness": {"database": self._database_completeness()},
+            },
+            "sidecar_summary": {
+                "media-sync-manifest.json": {"status": "failed"},
+                "release-metadata.json": {"status": "ready"},
+            },
+            "authoritative_dump": {
+                "status": "ready",
+                "filename": "db.dump",
+                "local_path": "/tmp/db.dump",
+            },
+        }
+
+        result = capture_snapshot(trigger="scheduled")
+
+        assert result["capture_outcome"] == "dump-only"
+        assert result["status"] == "failed"
+        assert "media-sync-manifest.json failed" in result["capture_failure"]
+        assert "raw storage provider sentinel detail" not in result["capture_failure"]
+        assert "raw diagnostics are withheld" in result["capture_failure"]
+
+    def test_reports_failed_capture_outcome_when_dump_bytes_are_gone(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        mock_orch, _, _ = _mock_orch_and_backups
+        snapshot = SimpleNamespace(status="failed")
+        mock_orch.create_backup.return_value = SimpleNamespace(
+            authoritative_snapshot=snapshot
+        )
+        mock_orch.build_backup_snapshot_report.return_value = {
+            "status": "failed",
+            "full_backup": {
+                "status": "incomplete",
+                "completeness": {
+                    "database": self._database_completeness(
+                        local_available=False, remote_available=False
+                    )
+                },
+            },
+            "authoritative_dump": {
+                "status": "ready",
+                "filename": "db.dump",
+                "local_path": "/tmp/db.dump",
+            },
+        }
+
+        result = capture_snapshot(trigger="scheduled")
+
+        assert result["capture_outcome"] == "failed"
+
+    def test_reports_failed_outcome_when_dump_validation_rejects_local_copy(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        from quickscale_core.dr_engine._capture_outcome import (
+            _attach_capture_snapshot,
+            _mark_capture_dump_unusable,
+        )
+
+        mock_orch, _, _ = _mock_orch_and_backups
+        snapshot = SimpleNamespace(status="ready")
+        error = _mark_capture_dump_unusable(
+            _attach_capture_snapshot(BackupError("checksum mismatch"), snapshot)
+        )
+        mock_orch.create_backup.side_effect = error
+        mock_orch.build_backup_snapshot_report.return_value = {
+            "status": "ready",
+            "full_backup": {
+                "status": "complete",
+                "completeness": {"database": self._database_completeness()},
+            },
+            "authoritative_dump": {
+                "status": "ready",
+                "filename": "db.dump",
+                "local_path": "/tmp/db.dump",
+            },
+        }
+
+        result = capture_snapshot(trigger="scheduled")
+
+        assert result["capture_outcome"] == "failed"
+        assert "captured database dump failed validation" in result["capture_failure"]
+
+    def test_exception_carried_ready_report_is_not_presented_as_committed(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        from quickscale_core.dr_engine._capture_outcome import _attach_capture_snapshot
+
+        mock_orch, _, _ = _mock_orch_and_backups
+        snapshot = SimpleNamespace(status="ready")
+        mock_orch.create_backup.side_effect = _attach_capture_snapshot(
+            BackupError("catalog write failed"), snapshot
+        )
+        mock_orch.build_backup_snapshot_report.return_value = {
+            "status": "ready",
+            "full_backup": {
+                "status": "complete",
+                "completeness": {
+                    "status": "complete",
+                    "database": self._database_completeness(),
+                    "issues": [],
+                },
+            },
+            "authoritative_dump": {
+                "status": "ready",
+                "filename": "db.dump",
+                "local_path": "/tmp/db.dump",
+            },
+        }
+
+        result = capture_snapshot(trigger="scheduled")
+
+        assert result["capture_outcome"] == "dump-only"
+        assert result["status"] == "failed"
+        assert result["full_backup"]["status"] == "incomplete"
+        assert result["full_backup"]["completeness"]["status"] == "incomplete"
+        assert result["authoritative_dump"]["filename"] == "db.dump"
+        assert "raw diagnostics are withheld" in result["capture_failure"]
+
+    def test_committed_ready_capture_keeps_ready_state_with_safe_failure_stage(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        from quickscale_core.dr_engine._capture_outcome import _attach_capture_snapshot
+
+        mock_orch, _, _ = _mock_orch_and_backups
+        snapshot = SimpleNamespace(status="ready", _capture_ready_committed=True)
+        error = BackupError("post-ready metadata write failed")
+        error._capture_state_failure = True  # type: ignore[attr-defined]
+        mock_orch.create_backup.side_effect = _attach_capture_snapshot(
+            error,
+            snapshot,
+        )
+        mock_orch.build_backup_snapshot_report.return_value = {
+            "status": "ready",
+            "full_backup": {
+                "status": "complete",
+                "completeness": {
+                    "status": "complete",
+                    "database": self._database_completeness(),
+                    "issues": [],
+                },
+            },
+            "authoritative_dump": {
+                "status": "ready",
+                "filename": "db.dump",
+                "local_path": "/tmp/db.dump",
+            },
+        }
+
+        result = capture_snapshot(trigger="scheduled")
+
+        assert result["capture_outcome"] == "full"
+        assert result["status"] == "ready"
+        assert result["full_backup"]["status"] == "complete"
+        assert "snapshot capture state persistence failed" in result["capture_failure"]
+        assert "raw diagnostics are withheld" in result["capture_failure"]
+        assert "post-ready metadata write failed" not in result["capture_failure"]
+
+    def test_keeps_classified_stage_diagnostic_in_capture_report(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        from quickscale_core.dr_engine._capture_outcome import _attach_capture_snapshot
+        from quickscale_core.dr_engine.primitives import BackupStageError
+
+        mock_orch, _, _ = _mock_orch_and_backups
+        snapshot = SimpleNamespace(status="failed")
+        stage_message = (
+            "Command failed: pg_dump (exit 1); raw diagnostics are withheld."
+        )
+        mock_orch.create_backup.side_effect = _attach_capture_snapshot(
+            BackupStageError(stage_message), snapshot
+        )
+        mock_orch.build_backup_snapshot_report.return_value = {
+            "status": "failed",
+            "full_backup": {
+                "status": "incomplete",
+                "completeness": {
+                    "database": self._database_completeness(
+                        local_available=False, remote_available=False
+                    )
+                },
+            },
+            "authoritative_dump": None,
+        }
+
+        result = capture_snapshot(trigger="scheduled")
+
+        assert result["capture_outcome"] == "failed"
+        assert result["capture_failure"] == stage_message
+
+    def test_sanitizes_raw_diagnostics_from_capture_payload(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        mock_orch, _, _ = _mock_orch_and_backups
+        snapshot = SimpleNamespace(status="failed")
+        mock_orch.create_backup.return_value = SimpleNamespace(
+            authoritative_snapshot=snapshot
+        )
+        mock_orch.build_backup_snapshot_report.return_value = {
+            "status": "failed",
+            "failure_note": "raw failure note sentinel",
+            "full_backup": {
+                "status": "incomplete",
+                "completeness": {
+                    "status": "incomplete",
+                    "database": self._database_completeness(),
+                    "issues": ["raw completeness filename.png sentinel"],
+                },
+                "provenance": {
+                    "status": "inconsistent",
+                    "issues": ["raw provenance exception sentinel"],
+                },
+            },
+            "children": {
+                "database": {"status": "ready", "error": "raw nested sentinel"},
+                "sidecars": {
+                    "media-sync-manifest.json": {
+                        "status": "failed",
+                        "error": "raw sidecar sentinel",
+                    }
+                },
+            },
+            "sidecar_summary": {"media-sync-manifest.json": {"status": "failed"}},
+            "authoritative_dump": {
+                "status": "ready",
+                "filename": "db.dump",
+                "local_path": "/tmp/db.dump",
+            },
+        }
+
+        result = capture_snapshot(trigger="scheduled")
+
+        assert result["failure_note"] == result["capture_failure"]
+        assert (
+            result["children"]["database"]["error"] == "raw diagnostics are withheld."
+        )
+        assert (
+            result["children"]["sidecars"]["media-sync-manifest.json"]["error"]
+            == "raw diagnostics are withheld."
+        )
+        assert result["full_backup"]["completeness"]["issues"] == [
+            "raw diagnostics are withheld (1 issue(s))"
+        ]
+        assert result["full_backup"]["provenance"]["issues"] == [
+            "raw diagnostics are withheld (1 issue(s))"
+        ]
+        assert result["full_backup"]["completeness"]["status"] == "incomplete"
+        assert result["full_backup"]["provenance"]["status"] == "inconsistent"
+        serialized = json.dumps(result)
+        assert "raw failure note sentinel" not in serialized
+        assert "raw nested sentinel" not in serialized
+        assert "raw sidecar sentinel" not in serialized
+        assert "raw completeness filename.png sentinel" not in serialized
+        assert "raw provenance exception sentinel" not in serialized
+
+    def test_reports_failed_capture_outcome_without_a_readable_dump(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        mock_orch, _, _ = _mock_orch_and_backups
+        snapshot = SimpleNamespace(status="failed")
+        mock_orch.create_backup.return_value = SimpleNamespace(
+            authoritative_snapshot=snapshot
+        )
+        mock_orch.build_backup_snapshot_report.return_value = {
+            "status": "failed",
+            "full_backup": {
+                "status": "incomplete",
+                "completeness": {
+                    "database": self._database_completeness(
+                        local_available=False, remote_available=False
+                    )
+                },
+            },
+            "authoritative_dump": None,
+        }
+
+        result = capture_snapshot(trigger="scheduled")
+
+        assert result["capture_outcome"] == "failed"
+        assert (
+            "before a readable database dump was retained" in result["capture_failure"]
+        )
+        assert "raw diagnostics are withheld" in result["capture_failure"]
+
+    def test_returns_report_when_create_backup_raises_with_attached_snapshot(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        from quickscale_core.dr_engine._capture_outcome import _attach_capture_snapshot
+
+        mock_orch, _, _ = _mock_orch_and_backups
+        snapshot = SimpleNamespace(status="failed")
+        mock_orch.create_backup.side_effect = _attach_capture_snapshot(
+            BackupError("pg_dump exploded"), snapshot
+        )
+        mock_orch.build_backup_snapshot_report.return_value = {
+            "status": "failed",
+            "full_backup": {
+                "status": "incomplete",
+                "completeness": {
+                    "database": self._database_completeness(
+                        local_available=False, remote_available=False
+                    )
+                },
+            },
+            "authoritative_dump": None,
+        }
+
+        result = capture_snapshot(trigger="scheduled")
+
+        assert result["capture_outcome"] == "failed"
+        mock_orch.build_backup_snapshot_report.assert_called_once_with(snapshot)
+
+    def test_returns_dump_only_report_when_remote_upload_failure_keeps_dump(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        from quickscale_core.dr_engine._capture_outcome import _attach_capture_snapshot
+
+        mock_orch, _, _ = _mock_orch_and_backups
+        snapshot = SimpleNamespace(status="failed")
+        mock_orch.create_backup.side_effect = _attach_capture_snapshot(
+            BackupError("Private remote upload failed"), snapshot
+        )
+        mock_orch.build_backup_snapshot_report.return_value = {
+            "status": "failed",
+            "failure_note": "raw upload provider detail",
+            "full_backup": {
+                "status": "incomplete",
+                "completeness": {
+                    "database": {
+                        "status": "failed",
+                        "local_available": True,
+                        "remote_available": False,
+                    }
+                },
+            },
+            "authoritative_dump": {
+                "status": "failed",
+                "filename": "db.dump",
+                "local_path": "/tmp/db.dump",
+            },
+        }
+
+        result = capture_snapshot(trigger="scheduled")
+
+        assert result["capture_outcome"] == "dump-only"
+        assert "database dump upload failed" in result["capture_failure"]
+        assert "raw upload provider detail" not in result["capture_failure"]
 
     def test_missing_authoritative_snapshot_raises(
         self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
@@ -945,23 +1872,22 @@ class TestRestoreBackup:
     def test_artifact_id_not_found_raises(
         self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
     ) -> None:
-        _, mock_persistence, _ = _mock_orch_and_backups
-        # Make get_backup_artifact raise BackupError
+        mock_orch, _, _ = _mock_orch_and_backups
         from quickscale_core.dr_engine.primitives import BackupError
 
-        mock_persistence.get_backup_artifact.side_effect = BackupError(
+        mock_orch.restore_backup_source.side_effect = BackupError(
             "Backup artifact not found: 999"
         )
 
         with pytest.raises(BackupError, match="Backup artifact not found"):
             restore_backup(artifact_id=999, confirmation="snap-001")
 
+        assert mock_orch.restore_backup_source.call_args.kwargs["artifact_id"] == 999
+
     def test_forwards_the_source_lost_acknowledgement(
         self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
     ) -> None:
-        mock_orch, mock_persistence, _ = _mock_orch_and_backups
-        artifact = MagicMock()
-        mock_persistence.get_backup_artifact.return_value = artifact
+        mock_orch, _, _ = _mock_orch_and_backups
         mock_orch.restore_backup_source.return_value = RestoreResult(
             executed=False, dry_run=True, message="validated"
         )
@@ -974,7 +1900,7 @@ class TestRestoreBackup:
 
         assert result == {"message": "validated", "warnings": []}
         mock_orch.restore_backup_source.assert_called_once_with(
-            artifact=artifact,
+            artifact_id=7,
             file_path=None,
             snapshot_id=None,
             confirmation="dump.dump",

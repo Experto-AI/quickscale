@@ -8,7 +8,6 @@ them (decisions.md, Split-Facade Seams).
 from __future__ import annotations
 
 import os
-from datetime import datetime
 from pathlib import Path
 from collections.abc import Mapping
 from typing import Any
@@ -25,6 +24,7 @@ import quickscale_cli.commands._apply_intent as _apply_intent
 import quickscale_cli.commands._apply_evidence as _apply_evidence
 import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._generation as _generation
+import quickscale_cli.commands._generation_files as _generation_files
 import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_core.project_state_manager as _project_state_manager
 import quickscale_core.schema.state_schema as _state_schema
@@ -39,13 +39,17 @@ from quickscale_cli.commands.contract_vintage import (
     record_automatic_contract_adoption,
     record_contract_adoption,
 )
+from quickscale_cli.commands._recorded_evidence import (
+    _context_acknowledges_contract_vintage as _context_acknowledges_contract_vintage,
+    _context_confirms_contract_adoption as _context_confirms_contract_adoption,
+    _enforce_post_write_adoption as _enforce_post_write_adoption,
+    _enforce_recorded_adoption_content as _enforce_recorded_adoption_content,
+)
 import quickscale_core.advisory_lock as _advisory_lock
 import quickscale_core.manifest.loader_errors as _loader_errors
-import quickscale_core.manifest.loader as _loader
-import quickscale_cli.utils.module_provenance as _module_provenance
 import quickscale_core.project_state_hashes as _project_state_hashes
+import quickscale_core.generator.analytics_assets as _analytics_assets
 import quickscale_core.generator.kit_styles as _kit_styles
-import quickscale_core.config as _config_2
 from quickscale_cli.commands._context_contract import (
     _enforce_apply_contract_vintage_preflight as _enforce_apply_contract_vintage_preflight,
 )
@@ -53,133 +57,19 @@ from quickscale_cli.commands._delta_gate import (
     _handle_delta_and_existing_state as _handle_delta_and_existing_state,
 )
 
+import quickscale_cli.commands._context_provenance as _context_provenance
+from quickscale_cli.commands._context_provenance import (
+    _attempt_provenance_repair_if_needed as _attempt_provenance_repair_if_needed,
+    _flush_deferred_provenance_repair as _flush_deferred_provenance_repair,
+    _loader as _loader,
+    _module_provenance as _module_provenance,
+    _provenance_repair_might_be_needed as _provenance_repair_might_be_needed,
+)
+
 from quickscale_cli.commands._context_wiring import (
     _build_step_context as _build_step_context,
     _regenerate_managed_wiring_for_apply as _regenerate_managed_wiring_for_apply,
 )
-
-
-def _provenance_repair_might_be_needed(ctx: ApplyContext) -> bool:
-    """Check whether any installed module has a missing commit_sha.
-
-    This is a cheap pre-lock probe used to decide whether the no-op gate
-    should defer to the locked provenance-repair path instead of aborting
-    immediately.  It does NOT perform the repair or write state.
-    """
-    if ctx.existing_state is None:
-        return False
-    if ctx.delta.has_changes:
-        return False
-    return any(
-        module_state.commit_sha is None
-        for module_state in ctx.existing_state.modules.values()
-    )
-
-
-def _attempt_provenance_repair_if_needed(ctx: ApplyContext) -> None:
-    """Phase 3: Attempt bounded provenance repair for no-op scenarios.
-
-    When delta.has_changes is False but some installed modules have missing
-    commit_sha, recover the ref from the newest local
-    ``git-subtree-split``/``git-subtree-dir`` pair for that module.  A mutable
-    branch tip is never consulted.  If a module has no local witness, warn and
-    preserve no-op behavior.  A successful repair writes authoritative state
-    once.
-
-    .. note::
-       This function writes to ``.quickscale/state.yml`` and MUST only be
-       called while the advisory lock is held (see :func:`_execute_apply_steps`).
-    """
-    if ctx.existing_state is None:
-        return
-
-    # Only attempt repair when this would otherwise be a no-op
-    if ctx.delta.has_changes:
-        return
-
-    # Check if any installed modules have missing commit_sha
-    modules_needing_repair = [
-        module_name
-        for module_name, module_state in ctx.existing_state.modules.items()
-        if module_state.commit_sha is None
-    ]
-
-    if not modules_needing_repair:
-        return
-
-    click.echo(
-        "\n🔧 Attempting provenance repair for modules with missing commit_sha..."
-    )
-
-    repaired_any = False
-    repair_timestamp = datetime.now().isoformat()
-    for module_name in modules_needing_repair:
-        module_state = ctx.existing_state.modules[module_name]
-        local_sha, refusal = _module_provenance.find_local_module_ref(
-            ctx.output_path, module_name
-        )
-        if local_sha is None:
-            click.secho(
-                f"⚠️  Cannot repair {module_name}: {refusal}",
-                fg="yellow",
-            )
-            continue
-
-        try:
-            manifest = _loader.get_manifest_for_module(ctx.output_path, module_name)
-            repaired_version = module_state.version
-            if manifest is not None:
-                normalized_version = _config_2.normalize_installed_version(
-                    manifest.version
-                )
-                if normalized_version is not None:
-                    repaired_version = normalized_version
-            # Commit the complete repair only after every lookup succeeds.
-            # An incomplete embedded module must not leave partially repaired
-            # state that can later be persisted.
-            module_state.commit_sha = local_sha
-            module_state.embedded_at = repair_timestamp
-            module_state.version = repaired_version
-            repaired_any = True
-            click.secho(
-                f"✅ Repaired {module_name}: {local_sha[:8]} (local subtree evidence)",
-                fg="green",
-            )
-        except Exception as e:
-            click.secho(
-                f"⚠️  Could not repair {module_name}: {e}",
-                fg="yellow",
-            )
-
-    if repaired_any:
-        # The desired YAML must still be the snapshot this invocation began
-        # with before the repair's state write; a lookup-time edit refuses
-        # without touching applied state.
-        _config._verify_desired_config_unchanged(ctx)
-        # Write authoritative state once with repaired commit_sha
-        # Do NOT create recovery file — this is a best-effort repair
-        try:
-            state_manager = _state_schema.StateManager(ctx.output_path)
-            state_manager.save(ctx.existing_state)
-            click.secho(
-                "✅ Updated .quickscale/state.yml with repaired provenance",
-                fg="green",
-            )
-            # Refresh the delta so the next check sees no changes
-            ctx.delta = _delta.compute_delta(
-                ctx.qs_config, ctx.existing_state, ctx.manifests
-            )
-        except Exception as e:
-            click.secho(
-                f"⚠️  Failed to save repaired state: {e}",
-                fg="yellow",
-            )
-    else:
-        click.secho(
-            "⚠️  Provenance repair could not resolve any modules. "
-            "State remains unchanged.",
-            fg="yellow",
-        )
 
 
 def _prepare_apply_context(config_path: Path) -> ApplyContext:
@@ -212,6 +102,13 @@ def _prepare_apply_context(config_path: Path) -> ApplyContext:
     output_path = _generation._determine_output_path(
         config_path, qs_config.project.slug
     )
+    if output_path.exists():
+        try:
+            output_path_identity = _generation_files._directory_identity(output_path)
+        except OSError:
+            output_path_identity = None
+    else:
+        output_path_identity = (0, 0)
 
     # Load existing state if project exists.
     # Use ProjectStateManager.load_state() for read-through legacy
@@ -305,6 +202,7 @@ def _prepare_apply_context(config_path: Path) -> ApplyContext:
         original_config_text=desired_source,
         original_config_identity=(desired_stat.st_dev, desired_stat.st_ino),
         expected_publishable_empty=publishable_empty,
+        output_path_identity=output_path_identity,
     )
 
 
@@ -316,30 +214,19 @@ def _context_had_existing_state(ctx: Any) -> bool:
     return getattr(ctx, "existing_state", None) is not None
 
 
-def _context_confirms_contract_adoption(ctx: Any) -> bool:
-    """Return the adoption flag only when it is a real bool.
-
-    Loose test doubles expose arbitrary attributes as truthy mocks; the
-    production context always carries a bool, so anything else means the
-    operator did not confirm adoption.
-    """
-    value = getattr(ctx, "confirm_contract_adoption", False)
-    return value if isinstance(value, bool) else False
-
-
-def _context_acknowledges_contract_vintage(ctx: Any) -> bool:
-    """Return the one-invocation acknowledgement flag only when it is a bool."""
-    value = getattr(ctx, "acknowledge_contract_vintage", False)
-    return value if isinstance(value, bool) else False
-
-
-def _refresh_context_after_lock(ctx: ApplyContext) -> None:
+def _refresh_context_after_lock(
+    ctx: ApplyContext, *, defer_legacy_publish: bool = False
+) -> None:
     """Re-read authoritative state and recompute delta after lock acquisition.
 
     The pre-lock context loaded in :func:`_prepare_apply_context` may be
     stale if another concurrent apply finished between the initial read
     and lock acquisition.  Re-read state and recompute the delta so that
-    the locked planning phase operates on fresh data.
+    the locked planning phase operates on fresh data.  With
+    *defer_legacy_publish* the merged legacy snapshot is carried in
+    memory on the context instead of being written to ``state.yml``
+    here, so a locked admission refusal leaves the authoritative bytes
+    untouched; the caller publishes it after admission passes.
 
     This is a no-op when the output path does not exist, has no
     authoritative state, or when the refresh would produce an inconsistent
@@ -355,6 +242,7 @@ def _refresh_context_after_lock(ctx: ApplyContext) -> None:
             "waited for the lock (the project directory is no longer present). "
             "Restore it and re-run 'quickscale apply'."
         )
+    _generation._verify_resolved_root_after_lock(ctx)
     if not ctx.output_path.exists():
         return
 
@@ -410,7 +298,9 @@ def _refresh_context_after_lock(ctx: ApplyContext) -> None:
             ctx.scheduled_embed_has_prefixes = False
         return
     if legacy_state is not None:
-        if not _state._persist_state_snapshot(ctx.output_path, merged_state):
+        if defer_legacy_publish or getattr(ctx, "defer_legacy_publish", False) is True:
+            ctx.pending_legacy_snapshot = merged_state
+        elif not _state._persist_state_snapshot(ctx.output_path, merged_state):
             raise click.ClickException(
                 "Unable to migrate a legacy apply recovery snapshot into "
                 ".quickscale/state.yml. Remove .quickscale/"
@@ -452,13 +342,19 @@ def _refresh_context_after_lock(ctx: ApplyContext) -> None:
     ctx.scheduled_embed_has_prefixes = has_prefixes
 
 
-def _refresh_context_after_lock_or_refuse(ctx: ApplyContext) -> None:
+def _refresh_context_after_lock_or_refuse(
+    ctx: ApplyContext, *, defer_legacy_publish: bool = False
+) -> None:
     """Refresh under the lock, translating a ledger failure to CLI refusal.
 
     A ledger that becomes malformed, unreadable or non-regular while apply
     waits for the lock refuses with its path instead of escaping as an
     uncaught ``StateError``.
     """
+    if defer_legacy_publish:
+        # Set rather than passed so single-argument refresh doubles in
+        # tests keep their seam; the refresh reads it back above.
+        ctx.defer_legacy_publish = True
     try:
         _refresh_context_after_lock(ctx)
     except _state_schema.StateError as error:
@@ -466,6 +362,25 @@ def _refresh_context_after_lock_or_refuse(ctx: ApplyContext) -> None:
             f"Failed to load .quickscale/{_APPLY_RECOVERY_FILENAME}: {error} "
             "Fix or clear the recovery ledger and re-run 'quickscale apply'."
         ) from error
+
+
+def _publish_pending_legacy_snapshot(ctx: ApplyContext) -> None:
+    """Publish a deferred legacy snapshot after locked admission passes.
+
+    The caller runs this only once the vintage and intent gates accept
+    the merged snapshot, preserving the legacy migration on accepted
+    runs while a refusal leaves ``state.yml`` byte-identical.
+    """
+    pending = getattr(ctx, "pending_legacy_snapshot", None)
+    if not isinstance(pending, _state_schema.QuickScaleState):
+        return
+    if not _state._persist_state_snapshot(ctx.output_path, pending):
+        raise click.ClickException(
+            "Unable to migrate a legacy apply recovery snapshot into "
+            ".quickscale/state.yml. Remove .quickscale/"
+            f"{_APPLY_RECOVERY_FILENAME} and re-run 'quickscale apply'."
+        )
+    ctx.pending_legacy_snapshot = None
 
 
 def _resolve_apply_preflight(config_path: Path) -> Path:
@@ -499,7 +414,7 @@ def _record_regenerated_wiring_hashes(ctx: ApplyContext) -> None:
     _project_state_hashes.record_managed_file_hashes(
         state.managed_files,
         ctx.output_path,
-        ctx.qs_config.project.package,
+        state.project.package,
         managed_regions=state.managed_regions,
     )
     state_manager.save_state(state)
@@ -533,18 +448,33 @@ def _regenerate_and_record_adoption(
             err=True,
         )
         return False
+    if not automatic:
+        # A refusing confirmation must leave state.yml byte-identical:
+        # judge the recorder's mint eligibility on the regenerated
+        # targets before the wiring hashes publish. The recorder
+        # rechecks after the hash record.
+        _enforce_recorded_adoption_content(ctx, check_module_mint=True)
+    _context_provenance._flush_deferred_provenance_repair(ctx)
     _record_regenerated_wiring_hashes(ctx)
     current_state = _project_state_manager.ProjectStateManager(
         ctx.output_path
     ).load_state()
     if automatic:
-        record_automatic_contract_adoption(current_state, ctx.output_path)
+        record_automatic_contract_adoption(
+            current_state,
+            ctx.output_path,
+            acknowledged=_context_acknowledges_contract_vintage(ctx),
+        )
         # A plain run may defer a manual check to this write; if the write
         # could not satisfy it, stop before the destructive phase.  The
         # operator's one-invocation acknowledgement explicitly permits the
         # run, so it keeps the preflight's bypass.
         _enforce_post_write_adoption(ctx)
     else:
+        # The confirmed adoption-only path records and reports success
+        # without entering the staged runner, so the same hard recorded
+        # policy applies here before anything is recorded.
+        _enforce_recorded_adoption_content(ctx)
         record_contract_adoption(
             current_state,
             ctx.output_path,
@@ -570,22 +500,6 @@ def _enforce_adoption_content(ctx: Any) -> None:
         return
     state = _project_state_manager.ProjectStateManager(output_path).load_state()
     enforce_adoption_content(state, output_path)
-
-
-def _enforce_post_write_adoption(ctx: Any) -> None:
-    """Run the post-write content gate unless the operator overrode it.
-
-    A confirmation run proceeds by design and records only passing steps; the
-    one-invocation acknowledgement keeps the preflight bypass it was granted.
-    Both report the failing targets themselves, so the gate would duplicate
-    the refusal.  Any other run stops before the destructive phase when a
-    deferred check still fails.
-    """
-    if _context_confirms_contract_adoption(
-        ctx
-    ) or _context_acknowledges_contract_vintage(ctx):
-        return
-    _enforce_adoption_content(ctx)
 
 
 def _context_has_pending_mechanical_adoption(ctx: Any) -> bool:
@@ -673,22 +587,61 @@ def _context_has_stale_kit_styles(ctx: Any) -> bool:
     return _kit_styles.kit_styles_are_stale(output_path)
 
 
+def _context_has_unrecorded_analytics_assets(ctx: Any) -> bool:
+    """Return whether a candidate analytics file lacks a hash record.
+
+    A module-free no-delta ``apply`` otherwise never reaches wiring or
+    capture, so a hand-adopted shipped analytics file (the declaration
+    after a declaration-only refusal, or the implementation after an
+    implementation refusal) could never record its hash. The trigger
+    fires only for a registered destination present at candidate
+    shipped bytes with no managed record; refused bytes stay
+    unrecorded and do not route. A recorded pair later lost or stale
+    is a separate stale-pair trigger, not this one.
+    """
+    existing_state = getattr(ctx, "existing_state", None)
+    if not isinstance(existing_state, _state_schema.QuickScaleState):
+        return False
+    output_path = getattr(ctx, "output_path", None)
+    if not isinstance(output_path, Path):
+        return False
+    return _analytics_assets.analytics_currency_pending(
+        output_path, existing_state.managed_files
+    )
+
+
+def _context_has_pending_vintage_completion(ctx: Any) -> bool:
+    """Return whether every active step is credited but completion lags."""
+    existing_state = getattr(ctx, "existing_state", None)
+    output_path = getattr(ctx, "output_path", None)
+    if not isinstance(existing_state, _state_schema.QuickScaleState) or not isinstance(
+        output_path, Path
+    ):
+        return False
+    return _contract_vintage_support.vintage_completion_pending(
+        existing_state, output_path
+    )
+
+
 def _context_needs_adoption_refresh(ctx: Any) -> bool:
     """Return whether a no-delta apply has contract or region work to do.
 
     The confirmation flag always takes the path so it can verify and record
     even when nothing is pending; a plain run takes it when a managed,
     region, package, verified-manual, or informational step is pending, a
-    present managed region needs refreshing, or the managed kit stylesheet is
-    stamped with another QuickScale version.
+    present managed region needs refreshing, the managed kit stylesheet is
+    stamped with another QuickScale version, or a candidate analytics
+    asset has no managed hash record yet.
     """
     return (
         _context_confirms_contract_adoption(ctx)
         or _context_has_pending_mechanical_adoption(ctx)
         or _context_has_pending_package_adoption(ctx)
         or _context_has_pending_automatic_adoption(ctx)
+        or _context_has_pending_vintage_completion(ctx)
         or _context_has_region_refresh(ctx)
         or _context_has_stale_kit_styles(ctx)
+        or _context_has_unrecorded_analytics_assets(ctx)
     )
 
 
@@ -720,6 +673,9 @@ def _record_adoption(
             f"adoption: {error}"
         ) from error
     try:
+        # The beside-config root preparation resolved must still be the
+        # locked root; a changed identity refuses before admission writes.
+        _generation._verify_resolved_root_after_lock(ctx)
         # The pre-lock preflight cannot see a journal another command created
         # while this apply waited for the lock.  Re-read it under the lock
         # before the refresh can migrate a legacy snapshot or record adoption.
@@ -734,9 +690,14 @@ def _record_adoption(
             split_ref_overrides=split_ref_overrides,
             split_refs_from_branches=split_refs_from_branches,
         )
-        _refresh_context_after_lock_or_refuse(ctx)
+        _refresh_context_after_lock_or_refuse(ctx, defer_legacy_publish=True)
         if ctx.delta.has_changes or ctx.has_pending_post_embed_recovery:
             return None
+        # A recorded lockstep failure stops this write path before
+        # normalization, regeneration, or hash writes; deferred manual
+        # repairs that the regeneration performs keep their posture.
+        _enforce_recorded_adoption_content(ctx, lockstep_only=True)
+        _publish_pending_legacy_snapshot(ctx)
         _config._persist_normalized_config_if_present(ctx)
         return _regenerate_and_record_adoption(ctx, automatic=automatic)
     finally:

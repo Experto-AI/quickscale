@@ -572,7 +572,7 @@ class TestLifecycleLeaseFileFallback:
         try:
             with pytest.raises(
                 BackupLockError,
-                match="purge, restore or media sync is already",
+                match="backup maintenance operation is already",
             ):
                 with lifecycle_lease(tmp_path, _SQLITE_SETTINGS):
                     pass  # pragma: no cover
@@ -711,7 +711,7 @@ class TestLifecycleAdvisoryLock:
         ):
             with pytest.raises(
                 BackupLockError,
-                match="purge, restore or media sync is already",
+                match="backup maintenance operation is already",
             ):
                 with lifecycle_lease(
                     tmp_path,
@@ -902,6 +902,298 @@ class TestLifecycleLeaseDirectory:
         )
 
         assert "quickscale-backup-restore" in str(directory)
+
+
+class TestCatalogMaintenanceLease:
+    def test_canonical_identity_normalizes_like_artifact_identity(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("PGPORT", raising=False)
+        settings = {
+            "ENGINE": " django.db.backends.postgresql ",
+            "HOST": " DB.Example.COM ",
+            "PORT": "",
+            "NAME": " app ",
+            "USER": "runtime_role",
+            "PASSWORD": "s3cr3t",
+        }
+        identity = lock_module._canonical_catalog_identity(settings)
+
+        assert identity == {
+            "engine": "django.db.backends.postgresql",
+            "host": "db.example.com",
+            "port": "5432",
+            "name": "app",
+        }
+
+        monkeypatch.setenv("PGPORT", "5544")
+        overridden = lock_module._canonical_catalog_identity(settings)
+        assert overridden["port"] == "5544"
+
+        monkeypatch.setenv("PGHOST", "catalog-a.example,catalog-b.example")
+        with pytest.raises(BackupConfigurationError, match="missing or ambiguous"):
+            lock_module._canonical_catalog_identity({**settings, "HOST": ""})
+        sqlite_identity = lock_module._canonical_catalog_identity(
+            {
+                "ENGINE": "django.db.backends.sqlite3",
+                "HOST": "",
+                "NAME": "db.sqlite3",
+            }
+        )
+        assert sqlite_identity["host"] == ""
+
+    @pytest.mark.parametrize(
+        "settings",
+        [
+            {},
+            {"ENGINE": "django.db.backends.postgresql"},
+            {"NAME": "app"},
+            {"ENGINE": "django.db.backends.postgresql", "NAME": ""},
+            {
+                "ENGINE": "django.db.backends.postgresql",
+                "NAME": "app",
+                "HOST": "one.internal,two.internal",
+            },
+            {
+                "ENGINE": "django.db.backends.postgresql",
+                "NAME": "app",
+                "HOST": ["one.internal"],
+            },
+            {
+                "ENGINE": "django.db.backends.postgresql",
+                "NAME": "app",
+                "OPTIONS": {"dbname": "other"},
+            },
+            {
+                "ENGINE": "django.db.backends.postgresql",
+                "NAME": "app",
+                "OPTIONS": {"service": "catalog"},
+            },
+        ],
+    )
+    def test_missing_or_ambiguous_identity_is_refused(
+        self, settings: dict[str, object]
+    ) -> None:
+        with pytest.raises(BackupConfigurationError, match="missing or ambiguous"):
+            lock_module._canonical_catalog_identity(settings)
+
+    def test_postgresql_takes_default_catalog_session_and_shared_key(
+        self, tmp_path: Path
+    ) -> None:
+        fake = _FakeDatabaseConnection([True, True])
+        key = lock_module._lifecycle_advisory_lock_key(_POSTGRESQL_SETTINGS)
+
+        with (
+            patch.object(
+                lock_module,
+                "_open_lifecycle_connection",
+                return_value=fake,
+            ) as opener,
+            patch(
+                "quickscale_core.dr_engine._connection"
+                ".resolve_guarded_backup_connection"
+            ) as resolver,
+        ):
+            with lock_module.catalog_maintenance_lease(tmp_path, _POSTGRESQL_SETTINGS):
+                assert fake.cursor_instance.executed == [
+                    ("SELECT pg_try_advisory_lock(%s)", (key,))
+                ]
+
+        resolver.assert_not_called()
+        connection = opener.call_args.args[0]
+        assert connection.source == "default catalog"
+        assert connection.url is None
+        assert connection.settings["NAME"] == "app"
+        assert fake.cursor_instance.executed == [
+            ("SELECT pg_try_advisory_lock(%s)", (key,)),
+            ("SELECT pg_advisory_unlock(%s)", (key,)),
+        ]
+        assert fake.closed is True
+
+    def test_catalog_lease_contends_with_lifecycle_lease_across_host_spellings(
+        self, tmp_path: Path
+    ) -> None:
+        first = _FakeDatabaseConnection([True, True])
+        second = _FakeDatabaseConnection([False])
+        alternate_host = {**_POSTGRESQL_SETTINGS, "HOST": "DB.INTERNAL"}
+        key = lock_module._lifecycle_advisory_lock_key(_POSTGRESQL_SETTINGS)
+
+        with patch.object(
+            lock_module,
+            "_open_lifecycle_connection",
+            side_effect=[first, second],
+        ):
+            with lock_module.catalog_maintenance_lease(tmp_path, _POSTGRESQL_SETTINGS):
+                with pytest.raises(
+                    BackupLockError,
+                    match="backup maintenance operation is already",
+                ):
+                    with lifecycle_lease(
+                        tmp_path,
+                        alternate_host,
+                        resolved_connection=_resolved_postgres("DB.INTERNAL"),
+                    ):
+                        pass  # pragma: no cover
+
+        assert first.cursor_instance.executed[0] == (
+            "SELECT pg_try_advisory_lock(%s)",
+            (key,),
+        )
+        assert second.cursor_instance.executed == [
+            ("SELECT pg_try_advisory_lock(%s)", (key,))
+        ]
+        assert second.closed is True
+
+    def test_non_postgresql_uses_the_catalog_file_lease(self, tmp_path: Path) -> None:
+        lock_path = (
+            lifecycle_lease_directory(tmp_path, _SQLITE_SETTINGS)
+            / _LIFECYCLE_LOCK_FILENAME
+        )
+
+        with lock_module.catalog_maintenance_lease(tmp_path, _SQLITE_SETTINGS):
+            assert lock_path.exists()
+
+        assert not lock_path.exists()
+
+    def test_nested_non_postgresql_catalog_lease_reuses_the_held_file_lease(
+        self, tmp_path: Path
+    ) -> None:
+        lock_path = (
+            lifecycle_lease_directory(tmp_path, _SQLITE_SETTINGS)
+            / _LIFECYCLE_LOCK_FILENAME
+        )
+
+        with lock_module.catalog_maintenance_lease(tmp_path, _SQLITE_SETTINGS) as outer:
+            with lock_module.catalog_maintenance_lease(
+                tmp_path, _SQLITE_SETTINGS
+            ) as inner:
+                assert inner is outer
+                assert lock_path.exists()
+
+        assert not lock_path.exists()
+
+    def test_catalog_lease_refuses_missing_identity_before_session(
+        self, tmp_path: Path
+    ) -> None:
+        with patch.object(lock_module, "_open_lifecycle_connection") as opener:
+            with pytest.raises(BackupConfigurationError, match="missing or ambiguous"):
+                with lock_module.catalog_maintenance_lease(
+                    tmp_path,
+                    {"ENGINE": "django.db.backends.postgresql"},
+                ):
+                    pass  # pragma: no cover
+
+        opener.assert_not_called()
+
+    def test_catalog_lease_resolves_default_settings_and_base_dir(
+        self, tmp_path: Path
+    ) -> None:
+        lock_path = (
+            lifecycle_lease_directory(tmp_path, _SQLITE_SETTINGS)
+            / _LIFECYCLE_LOCK_FILENAME
+        )
+        with (
+            patch(
+                "django.db",
+                SimpleNamespace(
+                    connections={
+                        "default": SimpleNamespace(settings_dict=dict(_SQLITE_SETTINGS))
+                    }
+                ),
+            ),
+            patch.object(
+                lock_module,
+                "_configured_catalog_base_dir",
+                return_value=tmp_path,
+            ),
+        ):
+            with lock_module.catalog_maintenance_lease():
+                assert lock_path.exists()
+
+        assert not lock_path.exists()
+
+    def test_catalog_lease_refuses_unconfigured_default_settings(
+        self, tmp_path: Path
+    ) -> None:
+        with patch("django.db", SimpleNamespace(connections={})):
+            with pytest.raises(BackupConfigurationError, match="missing or ambiguous"):
+                with lock_module.catalog_maintenance_lease(tmp_path):
+                    pass  # pragma: no cover
+
+    def test_nested_catalog_lease_reuses_the_held_session(self, tmp_path: Path) -> None:
+        fake = _FakeDatabaseConnection([True, True])
+        with patch.object(
+            lock_module,
+            "_open_lifecycle_connection",
+            return_value=fake,
+        ) as opener:
+            with lock_module.catalog_maintenance_lease(
+                tmp_path, _POSTGRESQL_SETTINGS
+            ) as outer:
+                with lock_module.catalog_maintenance_lease(
+                    tmp_path, _POSTGRESQL_SETTINGS
+                ) as inner:
+                    assert inner is outer
+
+        assert opener.call_count == 1
+
+    def test_nested_catalog_lease_probes_case_variant_socket_host(
+        self, tmp_path: Path
+    ) -> None:
+        """A case-only socket host difference must not reuse the held lease."""
+        first = _FakeDatabaseConnection([True, True])
+        second = _FakeDatabaseConnection([True, True])
+        outer_settings = {**_POSTGRESQL_SETTINGS, "HOST": "/run/pg/Primary"}
+        inner_settings = {**_POSTGRESQL_SETTINGS, "HOST": "/run/pg/primary"}
+        with (
+            patch.object(
+                lock_module,
+                "_open_lifecycle_connection",
+                side_effect=[first, second],
+            ) as opener,
+            patch.object(
+                lock_module, "_can_reuse_catalog_lease", return_value=False
+            ) as can_reuse,
+        ):
+            with lock_module.catalog_maintenance_lease(
+                tmp_path, outer_settings
+            ) as outer:
+                with lock_module.catalog_maintenance_lease(
+                    tmp_path, inner_settings
+                ) as inner:
+                    assert inner is not outer
+
+        assert opener.call_count == 2
+        can_reuse.assert_called_once()
+
+    def test_nested_catalog_lease_probes_implicit_outer_port(
+        self, tmp_path: Path
+    ) -> None:
+        """A held lease from a blank-port endpoint cannot skip the probe."""
+        first = _FakeDatabaseConnection([True, True])
+        second = _FakeDatabaseConnection([True, True])
+        outer_settings = {**_POSTGRESQL_SETTINGS, "PORT": ""}
+        inner_settings = {**_POSTGRESQL_SETTINGS, "PORT": "5432"}
+        with (
+            patch.object(
+                lock_module,
+                "_open_lifecycle_connection",
+                side_effect=[first, second],
+            ) as opener,
+            patch.object(
+                lock_module, "_can_reuse_catalog_lease", return_value=False
+            ) as can_reuse,
+        ):
+            with lock_module.catalog_maintenance_lease(
+                tmp_path, outer_settings
+            ) as outer:
+                with lock_module.catalog_maintenance_lease(
+                    tmp_path, inner_settings
+                ) as inner:
+                    assert inner is not outer
+
+        assert opener.call_count == 2
+        can_reuse.assert_called_once()
 
 
 def test_restore_lease_engine_check_resolves_through_the_defining_module() -> None:

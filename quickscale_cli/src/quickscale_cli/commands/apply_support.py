@@ -58,27 +58,31 @@ def _build_quickscale_env() -> dict[str, str]:
 def _resolve_apply_raw_root(config_path: Path) -> Path:
     """Resolve the output root from a best-effort raw config parse.
 
-    The root is the directory holding the selected config, not the config
+    The parsed apply shares this same beside-config resolution, so raw
+    preflight and parsed preparation cannot select different roots.  The
+    root is the directory holding the selected config, not the config
     link's own target: a symlinked config inside a project still names that
-    project.
+    project.  Without a readable slug the existing-project resolution runs
+    slug-less and the config's parent stays the preflight fallback; parsed
+    preparation owns the invalid-config refusal.
     """
+    from quickscale_cli.commands import _generation_target
+
     parent = config_path.parent.resolve()
     try:
         raw_config = yaml.safe_load(config_path.read_text())
     except Exception:
-        return parent
+        return _generation_target._resolve_existing_project_root(config_path) or parent
 
     if not isinstance(raw_config, Mapping):
-        return parent
+        return _generation_target._resolve_existing_project_root(config_path) or parent
     project_raw = raw_config.get("project")
     if not isinstance(project_raw, Mapping):
-        return parent
+        return _generation_target._resolve_existing_project_root(config_path) or parent
 
     slug = str(project_raw.get("slug") or "")
     if not slug:
-        return parent
-    from quickscale_cli.commands import _generation_target
-
+        return _generation_target._resolve_existing_project_root(config_path) or parent
     return _generation_target._determine_output_path(config_path, slug)
 
 
@@ -102,7 +106,8 @@ def module_option_issues(
     Every module's values are judged by the checks authored next to the
     option in its ``module.yml`` ``validation`` block, through the same
     engine the generated project's startup check uses, so the CLI holds no
-    per-module validation copy.
+    per-module validation copy and the refusal works in bundled-only
+    installations where no module source exists yet.
     """
     return validate_module_options(
         load_module_manifest_with_fallback(module_name), options or {}
@@ -214,3 +219,61 @@ def _confirm_apply(
         non_interactive=non_interactive,
     )
     return show_docker_output
+
+
+def _verify_resolved_root_after_lock(ctx: Any, *, record_proof: bool = False) -> None:
+    """Re-prove the beside-config root resolution under the project lock.
+
+    The locked paths call this before admission, cleanup, normalization or
+    publication writes: the prepared output directory must still be the
+    directory preparation resolved (same device and inode), and
+    re-resolving the selected configuration must still name it.  Contexts
+    without a captured identity tuple carry no proof obligation and skip
+    the recheck; production contexts always carry one.
+
+    A proof recorded at the post-render boundary (``record_proof``) is
+    preserved through apply-owned evidence moves such as the force-swap
+    backup: later calls still verify the directory identity against the
+    captured inode, but do not mistake the backup's own move of the sole
+    identity record for an external root change.
+    """
+    from quickscale_cli.commands import _generation_files, _generation_target
+
+    captured = getattr(ctx, "output_path_identity", None)
+    if not isinstance(captured, tuple) or len(captured) != 2:
+        return
+    if captured != (0, 0):
+        try:
+            current_identity = _generation_files._directory_identity(ctx.output_path)
+        except OSError:
+            current_identity = None
+        if current_identity != captured:
+            raise click.ClickException(
+                "The apply target changed while apply waited for the lock: "
+                f"{ctx.output_path}. Re-run 'quickscale apply'."
+            )
+    proved_root = getattr(ctx, "proved_root_path", None)
+    if isinstance(proved_root, Path) and _generation_target._same_path(
+        proved_root, ctx.output_path
+    ):
+        return
+    slug = getattr(
+        getattr(getattr(ctx, "qs_config", None), "project", None), "slug", None
+    )
+    if not isinstance(slug, str) or not slug:
+        return
+    config_path = getattr(ctx, "config_path", None)
+    if not isinstance(config_path, Path):
+        return
+    resolved = _generation_target._determine_output_path(config_path, slug)
+    if resolved != ctx.output_path:
+        raise click.ClickException(
+            "The selected configuration's project root changed while apply "
+            f"waited for the lock: {config_path} now resolves to "
+            f"{resolved}, not {ctx.output_path}. Re-run 'quickscale apply'."
+        )
+    if record_proof:
+        try:
+            ctx.proved_root_path = resolved
+        except AttributeError, TypeError:
+            pass

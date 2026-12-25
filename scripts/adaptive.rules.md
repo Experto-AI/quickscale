@@ -11,24 +11,13 @@ merge_strategy: append
 - Do not add a new script if a make target already covers the same workflow.
 
 # Adaptive
-[include](#shared)
+[include](#scout)
 
-# Plan
-[include](#shared)
+- New automation belongs in the Makefile first. Add a script only when the logic is too complex for a make target.
 - Check whether an existing make target or script already covers the need before designing a new one. See `scripts/README.md` for the full command map.
 
-# Codebase Discovery
+# Scout
 [include](#shared)
 
-# External Research
-[include](#shared)
-
-# Implement
-[include](#shared)
-- New automation belongs in the Makefile first. Add a script only when the logic is too complex for a make target.
-
-# Quality Gate
-[include](#shared)
-
-# Change Review
+# Review
 [include](#shared)

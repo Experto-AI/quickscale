@@ -5,7 +5,7 @@
 # reports every red lane, as the hosted jobs do:
 #
 #   static    make ci's install and static stages (lint, typecheck, frontend
-#             lint, every registry gate, including the local-only vintage and
+#             lint, every registry gate, including the vintage and local-only
 #             quality gates), without PostgreSQL, so a provisioning failure
 #             cannot hide a lint failure.
 #   database  make ci's coverage and integration stages, under the restricted
@@ -18,6 +18,10 @@
 #   scripts/ci_github.sh               full run: preflight, then every lane
 #   scripts/ci_github.sh --step NAME   one lane (what `make retry` replays)
 #   scripts/ci_github.sh --list        every lane name, one per line
+#   scripts/ci_github.sh --release     `make check-release`: every lane except
+#                                      module-seals (seal freshness is a
+#                                      publish step, never a tier lane)
+#   scripts/ci_github.sh --release-list  the release lane names, one per line
 #
 # Retry records: each lane owns its records.  A lane that passes clears them.
 # A lane that fails keeps what it recorded in this run and drops what an
@@ -66,6 +70,20 @@ LANES=(
     docker-build
 )
 
+# The release tier (`make check-release`) is this lane set minus module-seals:
+# that lane runs the seal-freshness publish step whenever HEAD is a tag, and
+# a validation verdict must not depend on whether the version is stamped.
+# Every release-tier closeout lane is already in this set (the topology suite
+# through the database lane's coverage stage, the generated-project proof
+# through the e2e lane's Core sweep, ui-snapshots as its own lane), so the
+# release set adds no lane of its own.
+RELEASE_LANES=()
+for lane in "${LANES[@]}"; do
+    [ "$lane" = module-seals ] || RELEASE_LANES+=("$lane")
+done
+RUN_MODE=full
+EXPECTED_LANES=("${LANES[@]}")
+
 # Scratch trees, test images and the interrupted lane's record snapshot,
 # handled on any exit (an interrupt included).
 declare -a CLEANUP_DIRS=()
@@ -96,6 +114,14 @@ project_python() {
     poetry run python -c 'import sys; print(sys.executable)'
 }
 
+require_candidate_render_python() {
+    local python_bin="$1"
+    if ! "$python_bin" -c 'import markdown_it, mdit_py_plugins, readme_renderer.markdown as _m; raise SystemExit(0 if _m.render("# Fixture") else 1)' 2>/dev/null; then
+        echo "ERROR: candidate build and verification need packaging, poetry-core, markdown-it-py, mdit-py-plugins and readme-renderer[md] with a working Markdown renderer for $python_bin." >&2
+        return 1
+    fi
+}
+
 restricted() {
     # The hosted `test` job provisions the restricted profile before these.
     scripts/provision_ci_postgres.sh run --profile restricted -- "$@"
@@ -111,16 +137,19 @@ copy_tree() {
 }
 
 smoke_python() {
-    # Candidate smoke needs one executable that imports packaging and
-    # poetry-core and satisfies requires-python (the hosted job pip-installs
-    # both).  Build it from the project interpreter, which satisfies the range
+    # Candidate smoke needs one executable that imports packaging,
+    # poetry-core, markdown-it-py and mdit-py-plugins and renders Markdown
+    # through readme-renderer[md], satisfying requires-python (the hosted job
+    # pip-installs all of them).  Build it
+    # from the project interpreter,
     # by construction, and reuse a cached venv only when it runs the same
     # major.minor as that interpreter.
     local venv="$STATE_DIR/smoke-python" base want have
     base="$(project_python)" || return 1
     want="$("$base" -c 'import sys; print("%d.%d" % sys.version_info[:2])')" || return 1
-    have="$("$venv/bin/python" -c 'import sys, packaging, poetry.core; print("%d.%d" % sys.version_info[:2])' 2>/dev/null)"
-    if [ -n "$have" ] && [ "$have" = "$want" ]; then
+    have="$("$venv/bin/python" -c 'import sys, packaging, poetry.core, markdown_it, mdit_py_plugins, readme_renderer; print("%d.%d" % sys.version_info[:2])' 2>/dev/null)"
+    if [ -n "$have" ] && [ "$have" = "$want" ] \
+        && "$venv/bin/python" -c 'import mdit_py_plugins, readme_renderer.markdown as _m; raise SystemExit(0 if _m.render("# Fixture") else 1)' 2>/dev/null; then
         printf '%s\n' "$venv/bin/python"
         return 0
     fi
@@ -128,12 +157,13 @@ smoke_python() {
     mkdir -p "$STATE_DIR"
     if "$base" -m venv "$venv" >&2 \
         && "$venv/bin/python" -m pip install --disable-pip-version-check --quiet \
-            packaging poetry-core >&2; then
+            packaging poetry-core markdown-it-py mdit-py-plugins readme-renderer[md] >&2 \
+        && "$venv/bin/python" -c 'import mdit_py_plugins, readme_renderer.markdown as _m; raise SystemExit(0 if _m.render("# Fixture") else 1)' 2>/dev/null; then
         printf '%s\n' "$venv/bin/python"
         return 0
     fi
     rm -rf "$venv"
-    echo "ERROR: could not provision the candidate smoke interpreter from $base." >&2
+    echo "ERROR: could not provision the candidate smoke interpreter from $base (needs packaging, poetry-core, markdown-it-py, mdit-py-plugins and readme-renderer[md])." >&2
     return 1
 }
 
@@ -213,6 +243,7 @@ step_build-smoke() {
     status=0
     {
         py="$(project_python)" \
+            && require_candidate_render_python "$py" \
             && copy_tree "$work/tree" \
             && "$ROOT/scripts/ci_build_candidate.sh" --root "$work/tree" --python "$py" \
             && python="$(smoke_python)" \
@@ -385,13 +416,78 @@ preflight() {
     [ "$want" = "$have" ] || echo "⚠ pnpm ${have:-missing} locally; hosted CI pins $want."
 }
 
+# Make uses PYTHON as a command prefix (for example `poetry run python`),
+# while several scripts invoked below require an executable path in PYTHON.
+# Resolve the configured launcher once, export its interpreter path, and drop
+# the command-line PYTHON assignment from MAKEFLAGS so nested makes inherit it.
+sanitize_makeflags_python() {
+    local flags="${MAKEFLAGS:-}" out="" token="" char index=0
+    local length=${#flags}
+    while [ "$index" -lt "$length" ]; do
+        char="${flags:index:1}"
+        if [ "$char" = "\\" ] && [ $((index + 1)) -lt "$length" ]; then
+            token+="${flags:index:2}"
+            index=$((index + 2))
+            continue
+        fi
+        if [ "$char" = " " ] || [ "$char" = $'\t' ]; then
+            if [ -n "$token" ]; then
+                case "$token" in
+                    PYTHON=*) ;;
+                    *) out+="${out:+ }$token" ;;
+                esac
+                token=""
+            fi
+            index=$((index + 1))
+            continue
+        fi
+        token+="$char"
+        index=$((index + 1))
+    done
+    if [ -n "$token" ]; then
+        case "$token" in
+            PYTHON=*) ;;
+            *) out+="${out:+ }$token" ;;
+        esac
+    fi
+    MAKEFLAGS="$out"
+    export MAKEFLAGS
+}
+
+normalize_python_launcher() {
+    if [ -z "${PYTHON:-}" ]; then
+        return 0
+    fi
+    local -a command
+    read -r -a command <<< "$PYTHON"
+    local resolved
+    if [ "${#command[@]}" -eq 0 ] \
+        || ! resolved="$("${command[@]}" -c 'import sys; print(sys.executable)' 2>/dev/null)" \
+        || [ -z "$resolved" ] || [ ! -x "$resolved" ]; then
+        echo "ERROR: PYTHON launcher cannot resolve an interpreter: $PYTHON" >&2
+        return 1
+    fi
+    export PYTHON="$resolved"
+    sanitize_makeflags_python
+}
+
 select_lanes() {
     # Tests narrow the run through _QS_CI_GITHUB_LANES.  Each name must be a
     # lane and appear once, and any selection other than every lane in order
-    # reports itself as partial.
+    # reports itself as partial.  The release mode refuses that selector
+    # outright: it is a full-run entrypoint, and a narrowed selection could
+    # reach the publish-only seal lane the release set excludes.
+    if [ "$RUN_MODE" = release ] && [ -n "${_QS_CI_GITHUB_LANES:-}" ]; then
+        echo "ERROR: make check-release is always a full run; it refuses _QS_CI_GITHUB_LANES lane narrowing." >&2
+        exit 2
+    fi
     local name seen=" "
     if [ -z "${_QS_CI_GITHUB_LANES:-}" ]; then
-        SELECTED_LANES=("${LANES[@]}")
+        if [ "$RUN_MODE" = release ]; then
+            SELECTED_LANES=("${RELEASE_LANES[@]}")
+        else
+            SELECTED_LANES=("${LANES[@]}")
+        fi
         return 0
     fi
     read -r -a SELECTED_LANES <<< "$_QS_CI_GITHUB_LANES"
@@ -413,6 +509,14 @@ case "${1:-}" in
         printf '%s\n' "${LANES[@]}"
         exit 0
         ;;
+    --release-list)
+        printf '%s\n' "${RELEASE_LANES[@]}"
+        exit 0
+        ;;
+    --release)
+        RUN_MODE=release
+        EXPECTED_LANES=("${RELEASE_LANES[@]}")
+        ;;
     --step)
         name="${2:-}"
         if ! is_lane "$name"; then
@@ -420,20 +524,28 @@ case "${1:-}" in
             exit 2
         fi
         refuse_scoped_run
+        normalize_python_launcher || exit 2
         run_lane "$name"
         exit $?
         ;;
     "") ;;
     *)
-        echo "Usage: $0 [--list | --step NAME]" >&2
+        echo "Usage: $0 [--list | --release-list | --release | --step NAME]" >&2
         exit 2
         ;;
 esac
 
 refuse_scoped_run
 select_lanes
+normalize_python_launcher || exit 2
 started=$(date +%s)
 preflight
+if [ "$RUN_MODE" = release ]; then
+    scripts/version_tool.sh check || {
+        echo "ERROR: VERSION parity check failed." >&2
+        exit 1
+    }
+fi
 
 declare -a RESULTS=()
 failed=0
@@ -479,17 +591,25 @@ for name in "${SELECTED_LANES[@]}"; do
 done
 
 echo ""
-echo "━━━ make ci-github summary ($(( ($(date +%s) - started) / 60 )) min) ━━━"
+if [ "$RUN_MODE" = release ]; then
+    echo "━━━ make check-release summary ($(( ($(date +%s) - started) / 60 )) min) ━━━"
+else
+    echo "━━━ make ci-github summary ($(( ($(date +%s) - started) / 60 )) min) ━━━"
+fi
 printf '%s\n' "${RESULTS[@]}"
 if [ "$failed" -ne 0 ]; then
     echo ""
     echo "Fix, then run 'make retry' (re-runs only what failed; 'make retry-show' lists it)."
-    echo "Finish with one full 'make ci-github' on the final tree."
+    if [ "$RUN_MODE" = release ]; then
+        echo "Finish with one full 'make check-release' on the final tree."
+    else
+        echo "Finish with one full 'make ci-github' on the final tree."
+    fi
     exit 1
 fi
 echo ""
-if [ "${SELECTED_LANES[*]}" != "${LANES[*]}" ]; then
+if [ "${SELECTED_LANES[*]}" != "${EXPECTED_LANES[*]}" ]; then
     echo "⚠ PARTIAL run (lanes: ${SELECTED_LANES[*]}): not a full pass."
     exit 0
 fi
-echo "All local checks passed. Push to the release branch and confirm the hosted run."
+echo "All local checks passed. Push develop and confirm the hosted run."

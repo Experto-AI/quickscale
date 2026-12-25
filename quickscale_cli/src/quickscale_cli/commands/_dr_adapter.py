@@ -17,6 +17,7 @@ import click
 from quickscale_cli.commands._dr_context import DisasterRecoveryContext
 
 import quickscale_cli.utils.project_manager as _project_manager
+import quickscale_core.dr_engine._primitives as _primitives
 from quickscale_core.dr_engine._safe_failures import SAFE_DR_ERROR_MARKER
 
 _DOCKER_TRANSPORT_PATTERN = re.compile(
@@ -34,8 +35,41 @@ def _no_duplicate_members(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return dict(pairs)
 
 
-def _parse_failure_frame(raw: str) -> str | None:
-    """Return one complete v1 failure message, or ``None`` for any other shape."""
+class _PostReplacementAdapterFailure(click.ClickException):
+    """A framed database failure reported after the replacement completed.
+
+    Unlike a lost response, the core authored this failure knowing the
+    target database was already replaced, so the CLI records proved
+    do-not-rerun evidence rather than an unconfirmed outcome.
+    """
+
+
+class _UnconfirmedAdapterOutcome(click.ClickException):
+    """A database restore dispatch whose outcome was never received.
+
+    Raised only for an unframed ``execute_database_restore`` bridge
+    failure: the child may have completed the replacement and died (or
+    lost its response) before reporting, so the CLI must record
+    uncertain do-not-rerun evidence instead of a retryable failure.  A
+    framed failure keeps the plain ``ClickException`` path: the core
+    authored and classified that refusal itself.
+    """
+
+
+class _CaptureFailureReport(click.ClickException):
+    """A capture failure carrying the adapter-owned structured report."""
+
+    def __init__(self, message: str, report: dict[str, Any]) -> None:
+        super().__init__(message)
+        self.report = report
+
+
+def _parse_failure_payload(
+    raw: str,
+    *,
+    allow_report: bool,
+) -> tuple[str, dict[str, Any] | None] | None:
+    """Return one complete v1 failure payload, or ``None`` for any other shape."""
     text = raw.strip()
     prefix = "CommandError: "
     if text.startswith(prefix):
@@ -47,12 +81,28 @@ def _parse_failure_frame(raw: str) -> str | None:
         payload = json.loads(frame, object_pairs_hook=_no_duplicate_members)
     except json.JSONDecodeError, ValueError:
         return None
-    if not isinstance(payload, dict) or set(payload) != {"message"}:
+    if not isinstance(payload, dict):
         return None
-    message = payload["message"]
+    message = payload.get("message")
     if not isinstance(message, str) or not message.strip():
         return None
-    return message.strip()
+    keys = set(payload)
+    if keys == {"message"}:
+        return message.strip(), None
+    if (
+        allow_report
+        and keys == {"message", "report"}
+        and isinstance(payload.get("report"), dict)
+        and str(payload["report"].get("capture_outcome", "")).strip() == "failed"
+    ):
+        return message.strip(), payload["report"]
+    return None
+
+
+def _parse_failure_frame(raw: str) -> str | None:
+    """Return one complete v1 failure message, or ``None`` for any other shape."""
+    parsed = _parse_failure_payload(raw, allow_report=False)
+    return parsed[0] if parsed is not None else None
 
 
 def _call_adapter(
@@ -87,36 +137,137 @@ def _call_adapter(
         input=args_json,
         capture_output=True,
         text=True,
+        # Undecodable bytes become replacements the generic withheld
+        # outcome below handles; classified frames are ASCII-safe JSON
+        # and decode unchanged.
+        errors="replace",
         check=False,
     )
 
     if result.returncode == 0:
         try:
-            return json.loads(result.stdout)  # type: ignore[no-any-return]
+            parsed: Any = json.loads(result.stdout)
         except json.JSONDecodeError as exc:
-            raise click.ClickException(
-                f"DR adapter '{function_name}' returned invalid JSON."
+            # A zero exit with an unreadable completion is a lost
+            # outcome for the destructive restore, not a proved
+            # pre-dispatch refusal: the replacement may have happened.
+            raise _unframed_adapter_failure(
+                function_name,
+                f"DR adapter '{function_name}' returned invalid JSON.",
             ) from exc
+        if not isinstance(parsed, dict):
+            raise _unframed_adapter_failure(
+                function_name,
+                f"DR adapter '{function_name}' returned invalid JSON.",
+            )
+        if (
+            function_name == "execute_database_restore"
+            and str(parsed.get("status") or "") != "completed"
+        ):
+            # A syntactically valid object with no database outcome
+            # proves nothing about a dispatched replacement.
+            raise _unframed_adapter_failure(
+                function_name,
+                f"DR adapter '{function_name}' returned invalid JSON.",
+            )
+        return parsed
 
     stdout = result.stdout.strip()
     stderr = result.stderr.strip()
     if stdout and stderr:
-        raise click.ClickException(
+        raise _unframed_adapter_failure(
+            function_name,
             f"DR adapter '{function_name}' call failed; raw diagnostics are withheld. "
-            "Run the documented read-only checks for the diagnosis."
+            "Run the documented read-only checks for the diagnosis.",
         )
     raw_output = stderr or stdout
-    frame_message = _parse_failure_frame(raw_output)
-    if frame_message is not None:
+    frame_payload = _parse_failure_payload(
+        raw_output,
+        allow_report=function_name == "capture_snapshot",
+    )
+    if frame_payload is not None:
+        frame_message, failure_report = frame_payload
+        if failure_report is not None:
+            raise _CaptureFailureReport(frame_message, failure_report)
+        if function_name == "execute_database_restore" and (
+            _database_failure_completed_effects(frame_message)
+        ):
+            raise _PostReplacementAdapterFailure(frame_message)
+        if function_name == "execute_database_restore" and (
+            _database_failure_uncertain_outcome(frame_message)
+        ):
+            raise _UnconfirmedAdapterOutcome(frame_message)
         raise click.ClickException(frame_message)
     if _DOCKER_TRANSPORT_PATTERN.fullmatch(raw_output):
         raise click.ClickException(
             "Backend container is not running. Start services with 'quickscale up' first."
         )
-    raise click.ClickException(
+    raise _unframed_adapter_failure(
+        function_name,
         f"DR adapter '{function_name}' call failed; raw diagnostics are withheld. "
-        "Run the documented read-only checks for the diagnosis."
+        "Run the documented read-only checks for the diagnosis.",
     )
+
+
+_POST_REPLACEMENT_FAILURE_PREFIXES = (
+    "Post-restore forward migration failed",
+    "Unable to launch the post-restore forward migration",
+    "The database restore completed, but",
+    "The database restore completed and re-applied",
+    "Restore executed, but",
+)
+
+_UNCERTAIN_OUTCOME_FAILURE_PREFIXES = ("Database restore failed for target",)
+
+
+def _database_failure_completed_effects(message: str) -> bool:
+    """Return whether an authored database failure followed replacement.
+
+    The bridge frame leads with the adapter name, so classification
+    looks past that prefix at the core-authored message: only these
+    post-replacement failures mean the target database was already
+    replaced when the failure was reported.
+    """
+    core_text = (
+        message.split(" failed: ", 1)[-1]
+        if message.startswith("DR adapter '")
+        else message
+    )
+    return core_text.startswith(_POST_REPLACEMENT_FAILURE_PREFIXES)
+
+
+def _database_failure_uncertain_outcome(message: str) -> bool:
+    """Return whether a framed database failure cannot prove its outcome.
+
+    A nonzero ``pg_restore`` exit can mean rollback or an ambiguous
+    commit whose acknowledgement was lost, so the replacement state is
+    uncertain rather than proved either way.
+    """
+    core_text = (
+        message.split(" failed: ", 1)[-1]
+        if message.startswith("DR adapter '")
+        else message
+    )
+    return core_text.startswith(_UNCERTAIN_OUTCOME_FAILURE_PREFIXES)
+
+
+def _unframed_adapter_failure(function_name: str, message: str) -> click.ClickException:
+    """Return the failure for a bridge call that produced no classified frame.
+
+    Only the destructive database restore reads a lost response as an
+    unconfirmed outcome; every other surface keeps the plain failure.
+    """
+    if function_name == "execute_database_restore":
+        return _UnconfirmedAdapterOutcome(message)
+    return click.ClickException(message)
+
+
+# Sidecar payloads a plan/execute snapshot fetch requests, in order.
+_SNAPSHOT_SIDECAR_PAYLOADS = (
+    _primitives._ENV_VAR_MANIFEST_FILENAME,
+    _primitives._PROMOTION_VERIFICATION_FILENAME,
+    _primitives._RELEASE_METADATA_FILENAME,
+)
 
 
 def _fetch_snapshot_report(
@@ -137,11 +288,14 @@ def _capture_snapshot_report(
     *,
     resume_snapshot_id: str | None = None,
 ) -> dict[str, Any]:
-    return _call_adapter(
-        "capture_snapshot",
-        trigger="manual",
-        resume_snapshot_id=resume_snapshot_id,
-    )
+    try:
+        return _call_adapter(
+            "capture_snapshot",
+            trigger="manual",
+            resume_snapshot_id=resume_snapshot_id,
+        )
+    except _CaptureFailureReport as failure:
+        return failure.report
 
 
 def _record_verification(
@@ -177,6 +331,13 @@ def _set_rollback_pin(
     )
 
 
+_TARGET_RUNTIME_DB_URL_ENV_VARS = (
+    "QS_BACKUPS_DB_URL",
+    "DATABASE_PUBLIC_URL",
+    "DATABASE_URL",
+)
+
+
 def _run_media_sync(
     context: DisasterRecoveryContext,
     *,
@@ -185,6 +346,59 @@ def _run_media_sync(
 ) -> dict[str, Any]:
     """Run media sync via the adapter, carrying route kind for Railway-target guard."""
     target_settings = dict(context.target_runtime_variables)
+    # Follow the engine resolver's selector order: the first applicable
+    # (present, nonempty) target DB URL wins. A sealed value (None) on
+    # that first applicable selector reads back as absent to the engine,
+    # which would silently fall back to a lower-priority URL or the
+    # source database for purge history and the lifecycle lock. Refuse
+    # before any transfer when the first applicable selector is sealed.
+    for db_name in _TARGET_RUNTIME_DB_URL_ENV_VARS:
+        if db_name not in target_settings:
+            continue
+        db_value = target_settings[db_name]
+        if db_value is None:
+            raise click.ClickException(
+                "Cannot run media sync because the target database URL "
+                f"({db_name}) is sealed and unreadable, so the target "
+                "database cannot be resolved. Unseal the variable or set "
+                "a readable target database URL, then retry."
+            )
+        if isinstance(db_value, str) and db_value.strip():
+            break
+
+    # Sealed storage selectors forward as JSON null, which the storage
+    # selection would stringify into literal "None" credentials, bucket
+    # or endpoint. Refuse by name before constructing a client; absent
+    # selectors keep the engine's own refusal, readable ones proceed.
+    def _sealed_setting(name: str) -> bool:
+        return name in target_settings and target_settings[name] is None
+
+    storage_backend = str(target_settings.get("QS_STORAGE_BACKEND") or "")
+    storage_backend = storage_backend.strip().lower()
+    if storage_backend in {"filesystem", "file"}:
+        storage_backend = "local"
+    required_storage_settings: tuple[str, ...] = ()
+    if storage_backend in {"s3", "r2"}:
+        required_storage_settings = (
+            "AWS_STORAGE_BUCKET_NAME",
+            "AWS_S3_ENDPOINT_URL",
+            "AWS_S3_REGION_NAME",
+            "AWS_ACCESS_KEY_ID",
+            "AWS_SECRET_ACCESS_KEY",
+        )
+    elif storage_backend == "local":
+        required_storage_settings = ("MEDIA_ROOT",)
+    sealed_storage_settings = [
+        name
+        for name in ("QS_STORAGE_BACKEND", *required_storage_settings)
+        if _sealed_setting(name)
+    ]
+    if sealed_storage_settings:
+        raise click.ClickException(
+            "Cannot run media sync because required target storage "
+            f"setting(s) {', '.join(sealed_storage_settings)} are sealed "
+            "and unreadable. Unseal them or set readable values, then retry."
+        )
     target_settings["ROUTE_KIND"] = context.route.target_kind
     return _call_adapter(
         "sync_media",
@@ -219,7 +433,9 @@ def _execute_database_restore(
     )
 
 
-def _load_source_live_variables(context: DisasterRecoveryContext) -> dict[str, str]:
+def _load_source_live_variables(
+    context: DisasterRecoveryContext,
+) -> dict[str, str | None]:
     if context.route.source_kind == "railway":
         return context.source_runtime_variables
 
@@ -244,7 +460,7 @@ def _load_source_live_variables(context: DisasterRecoveryContext) -> dict[str, s
         raise click.ClickException(
             f"Unable to read source environment variables: {error}"
         )
-    environment: dict[str, str] = {}
+    environment: dict[str, str | None] = {}
     for line in result.stdout.splitlines():
         if "=" not in line:
             continue

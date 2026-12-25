@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 
 from django.apps import AppConfig
+from django.urls import NoReverseMatch, reverse
 
 from quickscale_core.runtime import (
     register_module_checks,
@@ -29,6 +30,27 @@ class QuickscaleAnalyticsConfig(AppConfig):
     name = "quickscale_modules_analytics"
     label = "quickscale_analytics"
     verbose_name = "QuickScale Analytics"
+
+    def public_config_blocks(self):
+        """Declare the browser config block the kit shell tag renders."""
+        from quickscale_modules_analytics.services import (
+            analytics_public_config_block,
+        )
+
+        return (analytics_public_config_block,)
+
+    def non_tenant_paths(self) -> tuple[str, ...]:
+        """Declare the dashboard path as site-wide surface.
+
+        The overview page reads no tenant-scoped row and guards itself by
+        staff access, so tenant resolution passes it without an active
+        organization.  A switched-off module mounts no dashboard URL and
+        declares nothing.
+        """
+        try:
+            return (reverse("quickscale_analytics:dashboard"),)
+        except NoReverseMatch:
+            return ()
 
     def ready(self) -> None:
         # Late import: keep the app config importable while Django is still

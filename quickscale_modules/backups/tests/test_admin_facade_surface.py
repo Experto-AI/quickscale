@@ -167,9 +167,7 @@ def test_moved_service_lookups_resolve_on_services() -> None:
         artifact_admin.reset_stale_restore_action(MagicMock(), [restoring])
     reset.assert_called_once_with(restoring)
 
-    with (
-        patch.object(backups_services, "delete_artifact_files") as delete,
-        patch.object(django_admin.ModelAdmin, "delete_queryset"),
-    ):
-        artifact_admin.delete_queryset(MagicMock(), [MagicMock()])
-    delete.assert_called_once()
+    delete_artifact = MagicMock()
+    with patch.object(backups_services, "delete_artifact_files") as delete:
+        artifact_admin._delete_artifact_files(delete_artifact)
+    delete.assert_called_once_with(delete_artifact)

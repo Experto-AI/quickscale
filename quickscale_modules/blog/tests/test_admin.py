@@ -11,6 +11,7 @@ from django.test.utils import override_settings
 from quickscale_modules_blog.admin import (
     BlogMediaAssetAdmin,
     CategoryAdmin,
+    MissingSlugFilter,
     PostAdmin,
     TagAdmin,
 )
@@ -373,6 +374,392 @@ class TestPostAdmin:
 
         assert form.is_valid(), form.errors.as_text()
         assert form.cleaned_data["author"] is None
+
+    def test_admin_add_form_rejects_published_post_without_usable_slug(self, org):
+        """Publishing from the admin with no usable slug is a field error."""
+        site = AdminSite()
+        admin = PostAdmin(Post, site)
+        factory = RequestFactory()
+
+        request = factory.post("/admin/")
+        request.user = User.objects.create_user(
+            username="slug_refusing_admin",
+            email="slug_refusing@example.com",
+            password="pass123",
+        )
+
+        form_class = admin.get_form(request, obj=None, change=False)
+        form = form_class(
+            data={
+                "title": "!!!",
+                "slug": "",
+                "author": "",
+                "content": "Content",
+                "excerpt": "",
+                "featured_image": "",
+                "featured_image_alt": "",
+                "status": "published",
+                "category": "",
+                "tags": [],
+                "organization": str(org.pk),
+                "published_at_0": "",
+                "published_at_1": "",
+            }
+        )
+
+        assert not form.is_valid()
+        assert "slug" in form.errors
+
+    def test_admin_add_form_publishes_derived_slug_beside_legacy_blank_slug(
+        self, org, blog_org_scope
+    ):
+        """A new post publishes on its derived slug while a legacy blank row stays."""
+        with blog_org_scope(org):
+            legacy = Post.objects.create(
+                title="Legacy Post",
+                slug="legacy-slug",
+                content="Content",
+                status="draft",
+                organization=org,
+            )
+            Post.objects.filter(pk=legacy.pk).update(slug="")
+
+        site = AdminSite()
+        admin = PostAdmin(Post, site)
+        factory = RequestFactory()
+        request = factory.post("/admin/")
+        request.user = User.objects.create_user(
+            username="derived_slug_admin",
+            email="derived_slug@example.com",
+            password="pass123",
+        )
+
+        with blog_org_scope(org):
+            form_class = admin.get_form(request, obj=None, change=False)
+            form = form_class(
+                data={
+                    "title": "New public article",
+                    "slug": "",
+                    "author": "",
+                    "content": "Content",
+                    "excerpt": "",
+                    "featured_image": "",
+                    "featured_image_alt": "",
+                    "status": "published",
+                    "category": "",
+                    "tags": [],
+                    "organization": str(org.pk),
+                    "published_at_0": "",
+                    "published_at_1": "",
+                }
+            )
+
+            assert form.is_valid(), form.errors.as_text()
+            saved = form.save()
+
+            legacy.refresh_from_db()
+
+        assert saved.slug == "new-public-article"
+        assert saved.status == "published"
+        assert legacy.slug == ""
+
+    def test_admin_add_form_rejects_overlong_derived_slug(self, org):
+        """A title deriving an overlong slug is a form error, not a 500."""
+        site = AdminSite()
+        admin = PostAdmin(Post, site)
+        factory = RequestFactory()
+        request = factory.post("/admin/")
+        request.user = User.objects.create_user(
+            username="overlong_slug_admin",
+            email="overlong_slug@example.com",
+            password="pass123",
+        )
+
+        form_class = admin.get_form(request, obj=None, change=False)
+        form = form_class(
+            data={
+                "title": "ﬃ" * 67,
+                "slug": "",
+                "author": "",
+                "content": "Content",
+                "excerpt": "",
+                "featured_image": "",
+                "featured_image_alt": "",
+                "status": "published",
+                "category": "",
+                "tags": [],
+                "organization": str(org.pk),
+                "published_at_0": "",
+                "published_at_1": "",
+            }
+        )
+
+        assert not form.is_valid()
+        assert "slug" in form.errors
+
+    def test_missing_slug_filter_lists_only_unroutable_posts(
+        self, system_org, blog_org_scope
+    ):
+        """The repair filter returns blank- and malformed-slug posts only."""
+        with blog_org_scope(system_org):
+            Post.objects.create(
+                title="Routable Admin Post",
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            blank = Post.objects.create(
+                title="Blank Slug Admin Post",
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            Post.objects.filter(pk=blank.pk).update(slug="")
+            malformed = Post.objects.create(
+                title="Malformed Slug Admin Post",
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            Post.objects.filter(pk=malformed.pk).update(slug="legacy.slug")
+
+        site = AdminSite()
+        admin = PostAdmin(Post, site)
+        factory = RequestFactory()
+        request = factory.get("/admin/?unroutable_slug=unroutable")
+        request.user = User.objects.create_user(
+            username="slug_filter_admin",
+            email="slug_filter@example.com",
+            password="pass123",
+        )
+        slug_filter = MissingSlugFilter(
+            request, {"unroutable_slug": ["unroutable"]}, Post, admin
+        )
+
+        with blog_org_scope(system_org):
+            titles = list(
+                slug_filter.queryset(request, Post.objects.all()).values_list(
+                    "title", flat=True
+                )
+            )
+
+        assert set(titles) == {"Blank Slug Admin Post", "Malformed Slug Admin Post"}
+
+    def test_admin_change_form_allows_unrelated_edit_of_legacy_blank_slug(
+        self, system_org, blog_org_scope
+    ):
+        """An excerpt-only edit of a published blank-slug post stays savable."""
+        with blog_org_scope(system_org):
+            post = Post.objects.create(
+                title="東京",
+                slug="legacy-slug",
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            Post.objects.filter(pk=post.pk).update(slug="")
+            post.refresh_from_db()
+
+        site = AdminSite()
+        admin = PostAdmin(Post, site)
+        factory = RequestFactory()
+        editor = User.objects.create_superuser(
+            username="legacy_editor",
+            email="legacy_editor@example.com",
+            password="pass123",
+        )
+        request = factory.post(f"/admin/{post.pk}/change/")
+        request.user = editor
+        request.resolver_match = SimpleNamespace(kwargs={"object_id": str(post.pk)})
+
+        with blog_org_scope(system_org):
+            form_class = admin.get_form(request, obj=post, change=True)
+            form = form_class(
+                data={
+                    "title": post.title,
+                    "slug": "",
+                    "author": "",
+                    "content": post.content,
+                    "excerpt": "Edited excerpt",
+                    "featured_image": "",
+                    "featured_image_alt": post.featured_image_alt,
+                    "status": "published",
+                    "category": "",
+                    "tags": [],
+                    "published_at_0": "",
+                    "published_at_1": "",
+                },
+                instance=post,
+            )
+
+            assert form.is_valid(), form.errors.as_text()
+
+    def test_admin_change_form_rejects_derived_slug_collision(
+        self, system_org, blog_org_scope
+    ):
+        """A repair title deriving a taken slug is a form error, not a 500."""
+        with blog_org_scope(system_org):
+            Post.objects.create(
+                title="Repair Title",
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            post = Post.objects.create(
+                title="Legacy Post",
+                slug="legacy-slug",
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            Post.objects.filter(pk=post.pk).update(slug="")
+            post.refresh_from_db()
+
+        site = AdminSite()
+        admin = PostAdmin(Post, site)
+        factory = RequestFactory()
+        editor = User.objects.create_superuser(
+            username="collision_editor",
+            email="collision_editor@example.com",
+            password="pass123",
+        )
+        request = factory.post(f"/admin/{post.pk}/change/")
+        request.user = editor
+        request.resolver_match = SimpleNamespace(kwargs={"object_id": str(post.pk)})
+
+        with blog_org_scope(system_org):
+            form_class = admin.get_form(request, obj=post, change=True)
+            form = form_class(
+                data={
+                    "title": "Repair Title",
+                    "slug": "",
+                    "author": "",
+                    "content": post.content,
+                    "excerpt": post.excerpt,
+                    "featured_image": "",
+                    "featured_image_alt": post.featured_image_alt,
+                    "status": "published",
+                    "category": "",
+                    "tags": [],
+                    "published_at_0": "",
+                    "published_at_1": "",
+                },
+                instance=post,
+            )
+
+            assert not form.is_valid()
+            assert "slug" in form.errors
+
+    def test_admin_change_form_allows_excerpt_edit_when_derived_slug_taken(
+        self, system_org, blog_org_scope
+    ):
+        """An excerpt-only edit stays savable even when the derived slug is taken."""
+        with blog_org_scope(system_org):
+            Post.objects.create(
+                title="Repair Title",
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            post = Post.objects.create(
+                title="Repair Title",
+                slug="legacy-slug",
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            Post.objects.filter(pk=post.pk).update(slug="")
+            post.refresh_from_db()
+
+        site = AdminSite()
+        admin = PostAdmin(Post, site)
+        factory = RequestFactory()
+        editor = User.objects.create_superuser(
+            username="legacy_excerpt_editor",
+            email="legacy_excerpt_editor@example.com",
+            password="pass123",
+        )
+        request = factory.post(f"/admin/{post.pk}/change/")
+        request.user = editor
+        request.resolver_match = SimpleNamespace(kwargs={"object_id": str(post.pk)})
+
+        with blog_org_scope(system_org):
+            form_class = admin.get_form(request, obj=post, change=True)
+            form = form_class(
+                data={
+                    "title": post.title,
+                    "slug": "",
+                    "author": "",
+                    "content": post.content,
+                    "excerpt": "Edited excerpt",
+                    "featured_image": "",
+                    "featured_image_alt": post.featured_image_alt,
+                    "status": "published",
+                    "category": "",
+                    "tags": [],
+                    "published_at_0": "",
+                    "published_at_1": "",
+                },
+                instance=post,
+            )
+
+            assert form.is_valid(), form.errors.as_text()
+
+    def test_admin_change_form_rejects_draft_derived_slug_collision(
+        self, system_org, blog_org_scope
+    ):
+        """A draft repair deriving a taken slug is a form error, not a 500."""
+        with blog_org_scope(system_org):
+            Post.objects.create(
+                title="Repair Title",
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            post = Post.objects.create(
+                title="Legacy Post",
+                slug="legacy-slug",
+                content="Content",
+                status="draft",
+                organization=system_org,
+            )
+            Post.objects.filter(pk=post.pk).update(slug="")
+            post.refresh_from_db()
+
+        site = AdminSite()
+        admin = PostAdmin(Post, site)
+        factory = RequestFactory()
+        editor = User.objects.create_superuser(
+            username="draft_collision_editor",
+            email="draft_collision_editor@example.com",
+            password="pass123",
+        )
+        request = factory.post(f"/admin/{post.pk}/change/")
+        request.user = editor
+        request.resolver_match = SimpleNamespace(kwargs={"object_id": str(post.pk)})
+
+        with blog_org_scope(system_org):
+            form_class = admin.get_form(request, obj=post, change=True)
+            form = form_class(
+                data={
+                    "title": "Repair Title",
+                    "slug": "",
+                    "author": "",
+                    "content": post.content,
+                    "excerpt": post.excerpt,
+                    "featured_image": "",
+                    "featured_image_alt": post.featured_image_alt,
+                    "status": "draft",
+                    "category": "",
+                    "tags": [],
+                    "published_at_0": "",
+                    "published_at_1": "",
+                },
+                instance=post,
+            )
+
+            assert not form.is_valid()
+            assert "slug" in form.errors
 
     def test_get_form_submission_blank_author_preserves_existing_author_on_edit(
         self, system_org, blog_org_scope

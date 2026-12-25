@@ -123,6 +123,14 @@ function replaceWithServerError(html) {
 }
 
 export function handleHtmxFailure(event) {
+  if (event) {
+    // The document listener and the requesting element's own armed listener
+    // (below) can both receive the same failure; report it once.
+    if (event.__qsFailureHandled) {
+      return;
+    }
+    event.__qsFailureHandled = true;
+  }
   const type = event && event.type ? event.type : 'htmx:error';
   const detail = (event && event.detail) || {};
   const xhr = detail.xhr || {};
@@ -144,11 +152,66 @@ export function handleHtmxFailure(event) {
     && typeof xhr.responseText === 'string'
     && xhr.responseText.trim().startsWith('<')
   ) {
-    const html = xhr.responseText;
-    window.setTimeout(() => replaceWithServerError(html), 0);
-    return;
+    const doc = currentDocument();
+    const isPageTarget = !target || !doc || target === doc.body;
+    if (isPageTarget) {
+      const html = xhr.responseText;
+      window.setTimeout(() => replaceWithServerError(html), 0);
+      return;
+    }
+    // A fragment-targeted request (a results region, not the page) reports
+    // the failure in place instead of replacing the whole document.
   }
   showFailure();
+}
+
+const armedRequestListeners = new WeakMap();
+
+function disarmRequestErrorReporting(elt) {
+  const forward = armedRequestListeners.get(elt);
+  if (!forward) {
+    return;
+  }
+  elt.removeEventListener('htmx:responseError', forward);
+  elt.removeEventListener('htmx:sendError', forward);
+  armedRequestListeners.delete(elt);
+}
+
+/*
+ * A swapping response can detach the requesting element (a Clear link
+ * inside the results region an overlapping Apply replaces) before a slow
+ * failure arrives; htmx then dispatches the failure on the detached
+ * element, which never reaches this document listener. Arming a
+ * once-only listener directly on the requesting element at
+ * `htmx:beforeRequest` time — while it is still attached — keeps that
+ * failure reported and announced. Successful requests disarm on
+ * `htmx:afterRequest`.
+ */
+function armRequestErrorReporting(event) {
+  const detail = (event && event.detail) || {};
+  const elt =
+    event && event.target && typeof event.target.addEventListener === 'function'
+      ? event.target
+      : detail.elt;
+  if (!elt || typeof elt.addEventListener !== 'function') {
+    return;
+  }
+  disarmRequestErrorReporting(elt);
+  const forward = (failureEvent) => handleHtmxFailure(failureEvent);
+  armedRequestListeners.set(elt, forward);
+  elt.addEventListener('htmx:responseError', forward, { once: true });
+  elt.addEventListener('htmx:sendError', forward, { once: true });
+}
+
+function disarmAfterRequest(event) {
+  const detail = (event && event.detail) || {};
+  const elt =
+    event && event.target && typeof event.target.removeEventListener === 'function'
+      ? event.target
+      : detail.elt;
+  if (elt && typeof elt.removeEventListener === 'function') {
+    disarmRequestErrorReporting(elt);
+  }
 }
 
 export function handleCspViolation(event) {
@@ -228,6 +291,8 @@ export function installErrorDetection() {
   doc.addEventListener('securitypolicyviolation', handleCspViolation);
   doc.addEventListener('htmx:responseError', handleHtmxFailure);
   doc.addEventListener('htmx:sendError', handleHtmxFailure);
+  doc.addEventListener('htmx:beforeRequest', armRequestErrorReporting);
+  doc.addEventListener('htmx:afterRequest', disarmAfterRequest);
   doc.documentElement.setAttribute('data-qs-ready', '');
   return true;
 }

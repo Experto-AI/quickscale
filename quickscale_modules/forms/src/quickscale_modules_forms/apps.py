@@ -12,6 +12,7 @@ from quickscale_core.runtime import (
     PersonalDataExclusion,
     PersonalDataField,
     PersonalDataTreatment,
+    register_module_checks,
     register_module_settings_check,
 )
 
@@ -91,6 +92,15 @@ class QuickscaleFormsConfig(AppConfig):
         }
 
     def ready(self) -> None:
+        # Late import: keep the app config importable while Django is still
+        # populating the app registry.
+        from quickscale_modules_forms.checks import (
+            check_signed_time_token_age_window,
+        )
+
         # Rule 6's retired setting names are declared in module.yml and
-        # refused by the generic settings check.
+        # refused by the generic settings check.  The module check after
+        # it covers the signed-time-token age window the declared bounds
+        # cannot express (rule 12).
         register_module_settings_check(self, "forms")
+        register_module_checks(self, [check_signed_time_token_age_window])

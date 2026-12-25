@@ -10,6 +10,7 @@ stays importable from ``quickscale_core.project_state``.
 from __future__ import annotations
 
 import logging
+import posixpath
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -31,6 +32,7 @@ from quickscale_core.project_state_hashes import (
     compute_file_hashes,
     hash_managed_file,
     parse_managed_file_hashes,
+    refused_analytics_paths,
 )
 from quickscale_core.project_state_legacy import (
     load_raw_state_data,
@@ -344,14 +346,29 @@ class ProjectStateManager:
         Returns the full set of persisted hash records. Paths whose files
         do not exist at capture time are omitted (callers should treat
         missing files as drift and surface a separate warning).
+        Refused analytics bytes never form a drift baseline, including when
+        the only prior record has to be cleared.
         """
         computed = compute_file_hashes(self.project_path, file_paths)
+        refused = set(refused_analytics_paths(self.project_path))
         records = {
             path: ManagedFileHash(path=path, hash=digest)
             for path, digest in computed.items()
+            if posixpath.normpath(path) not in refused
         }
         if records:
-            self.save_managed_file_hashes(records)
+            _write_managed_file_hashes(self.project_path, records)
+            return records
+        if refused:
+            prior = self.load_managed_file_hashes()
+            retained = {
+                path: record
+                for path, record in prior.items()
+                if posixpath.normpath(path) not in refused
+            }
+            if len(retained) != len(prior):
+                _write_managed_file_hashes(self.project_path, retained)
+            return retained
         return records
 
     def detect_managed_file_drift(
@@ -648,9 +665,10 @@ def _build_materialized_state(
 
     created_at, last_applied = timestamps
 
-    # The project contract and its adopted step ids are authoritative
-    # project state; materialization must carry them forward rather than
-    # erase them.
+    # The project contract, its adopted step ids, and the contract-version
+    # scalar are authoritative project state; materialization must carry
+    # them forward rather than erase them.  The stored scalar is carried
+    # as-is — materialization never derives a new one.
     project_contract = (
         existing_state.project.project_contract if existing_state is not None else None
     )
@@ -660,6 +678,9 @@ def _build_materialized_state(
         and existing_state.project.adopted_contract_steps is not None
         else None
     )
+    contract_version = (
+        existing_state.project.contract_version if existing_state is not None else None
+    )
 
     return QuickScaleState(
         version="1",
@@ -668,6 +689,7 @@ def _build_materialized_state(
             package=package,
             theme=theme,
             project_contract=project_contract,
+            contract_version=contract_version,
             adopted_contract_steps=adopted_contract_steps,
             created_at=created_at,
             last_applied=last_applied,

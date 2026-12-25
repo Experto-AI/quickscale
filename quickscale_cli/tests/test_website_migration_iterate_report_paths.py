@@ -11,6 +11,7 @@ import fcntl
 import pytest
 import quickscale_devtools.website_migration.cli as website_migration_cli
 import quickscale_devtools.website_migration.execution as execution
+import quickscale_devtools.website_migration.execution_verification as execution_verification
 import quickscale_devtools.website_migration.promotion_filesystem as promotion_filesystem
 import quickscale_devtools.website_migration.promotion_paths as promotion_paths
 import quickscale_devtools.website_migration.recipient_promotion as recipient_promotion
@@ -1446,6 +1447,7 @@ def test_iterate_second_report_admission_io_failure_is_structured(
         raise execution.ReportPathOperationalError("simulated read failure")
 
     monkeypatch.setattr(execution, "_validate_report_path", flaky)
+    monkeypatch.setattr(execution_verification, "_validate_report_path", flaky)
     for dry_run in (True, False):
         calls.clear()
         argv = [

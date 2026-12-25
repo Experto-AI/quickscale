@@ -373,16 +373,29 @@ def _collect_option_references(option: ConfigOption) -> list[str]:
     validation = option.validation or {}
     references: list[str] = []
     references.extend(_condition_references(validation.get("required_when")))
+    references.extend(_operand_references(option))
+    for key in ("excludes", "intersects"):
+        block = validation.get(key)
+        if isinstance(block, dict):
+            references.extend(_condition_references(block.get("when")))
+    return references
+
+
+def _operand_references(option: ConfigOption) -> list[str]:
+    """Return option names referenced as operands (``any_of``/``subset_of``).
+
+    Unlike condition entries, operands must name declared options: the
+    ``debug`` pseudo-entry is a condition entry only and is never an
+    operand the evaluator consults.
+    """
+    validation = option.validation or {}
+    references: list[str] = []
     any_of = validation.get("any_of")
     if isinstance(any_of, list):
         references.extend(entry for entry in any_of if isinstance(entry, str))
     subset_of = validation.get("subset_of")
     if isinstance(subset_of, str):
         references.append(subset_of)
-    for key in ("excludes", "intersects"):
-        block = validation.get(key)
-        if isinstance(block, dict):
-            references.extend(_condition_references(block.get("when")))
     return references
 
 
@@ -395,8 +408,18 @@ def _validate_option_references(
     declared = set(mutable_options) | set(immutable_options)
     for section in (mutable_options, immutable_options):
         for option_name, option in section.items():
-            for reference in _collect_option_references(option):
+            # Operands must name declared options.  Condition entries may
+            # additionally name the ``debug`` pseudo-entry (see
+            # option_validation), which is never a declared option.
+            for reference in _operand_references(option):
                 if reference not in declared:
+                    raise ManifestError(
+                        f"Option '{option_name}' validation references unknown "
+                        f"option '{reference}'",
+                        module_name,
+                    )
+            for reference in _collect_option_references(option):
+                if reference != "debug" and reference not in declared:
                     raise ManifestError(
                         f"Option '{option_name}' validation references unknown "
                         f"option '{reference}'",

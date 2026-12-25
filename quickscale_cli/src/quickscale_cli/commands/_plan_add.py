@@ -10,6 +10,7 @@ from typing import Any
 
 
 from quickscale_core.contracts.module_catalog import ModuleCatalogEntry
+from quickscale_core.contracts.resolvers import load_module_manifest_with_fallback
 from quickscale_core.schema.config_schema import QuickScaleConfig
 from quickscale_core.schema.state_schema import QuickScaleState
 
@@ -124,18 +125,59 @@ def _parse_add_module_selection(
     return selected
 
 
+def _resolve_named_add_module(
+    name: str, available: list[ModuleCatalogEntry]
+) -> list[str]:
+    """Resolve one named --add module against the available list.
+
+    Uses the picker parser so named and picker choices share the same
+    unknown, already-installed and readiness checks.  A name is exactly
+    one module: picker numbers and comma-separated lists are picker-only
+    syntax and fail here as usage errors before any write.
+    """
+    candidate = name.strip()
+    guidance = (
+        "Name exactly one available module, e.g. 'quickscale plan --add blog', "
+        "or run 'quickscale plan --add' to pick modules interactively."
+    )
+    if not candidate:
+        raise click.UsageError(
+            f"Invalid module name {name!r}: no module was named. {guidance}"
+        )
+    if "," in candidate:
+        raise click.UsageError(
+            f"Invalid module name {candidate!r}: --add takes exactly one "
+            f"module name. {guidance}"
+        )
+    if candidate.isdigit():
+        raise click.UsageError(
+            f"Invalid module name {candidate!r}: picker numbers are not "
+            f"module names. {guidance}"
+        )
+    try:
+        return _parse_add_module_selection(candidate, available)
+    except ValueError as error:
+        raise click.UsageError(
+            f"Invalid module name {candidate!r}: {error}. {guidance}"
+        ) from error
+
+
 def _select_modules_to_add(
     existing_modules: list[str],
     *,
     include_experimental: bool = False,
     non_interactive: bool = False,
+    named_module: str | None = None,
 ) -> list[str]:
-    """Interactive module selection for adding to existing project
+    """Select modules to add to an existing project.
 
-    Shows which modules are already installed and lets user select new ones.
+    Shows which modules are already installed.  With *named_module* the
+    single named module is resolved without prompting; otherwise the user
+    picks interactively.
 
     Args:
         existing_modules: List of module names already applied
+        named_module: One module named on the command line, or None to pick
 
     Returns:
         List of newly selected module names
@@ -151,9 +193,14 @@ def _select_modules_to_add(
     if not available:
         click.echo("\n📦 Available Modules to Add:")
         click.echo("   All modules are already installed!")
+        if named_module is not None:
+            return _resolve_named_add_module(named_module, available)
         return []
 
     _display_available_modules(available)
+
+    if named_module is not None:
+        return _resolve_named_add_module(named_module, available)
 
     click.echo(
         "\n  Enter numbers separated by commas (e.g., 1,3), or press Enter to skip"
@@ -173,6 +220,33 @@ def _select_modules_to_add(
             click.secho(f"Invalid selection: {e}. Please try again.", fg="red")
 
 
+def _required_module_reasons(
+    candidates: list[str],
+    required_modules: list[str],
+) -> dict[str, str]:
+    """Map each pulled-in module to the first candidate that requires it.
+
+    Candidates are tried in order (user selection, pulled-in modules,
+    already-present modules).  The reason is explanatory output only:
+    the materializer already resolved the requirement, so a manifest
+    that cannot be reloaded here only loses its reason line.
+    """
+    reasons: dict[str, str] = {}
+    unresolved = list(required_modules)
+    for candidate in candidates:
+        if not unresolved:
+            break
+        try:
+            manifest = load_module_manifest_with_fallback(candidate)
+        except Exception:  # noqa: S112 - display-only lookup; see docstring
+            continue
+        for dependency in manifest.required_modules:
+            if dependency in unresolved:
+                reasons[dependency] = candidate
+                unresolved.remove(dependency)
+    return reasons
+
+
 def _prepare_added_module_data(
     project_path: Path,
     all_existing: list[str],
@@ -181,7 +255,7 @@ def _prepare_added_module_data(
     *,
     configure_modules: bool,
     non_interactive: bool = False,
-) -> tuple[list[str], dict[str, dict[str, Any]], list[str]]:
+) -> tuple[list[str], dict[str, dict[str, Any]], list[str], dict[str, str]]:
     """Prepare module options and required modules for add mode."""
     existing_options = _plan_shared._get_existing_module_options(
         project_path, existing_config
@@ -207,6 +281,10 @@ def _prepare_added_module_data(
             existing_options,
         )
     )
+    required_reasons = _required_module_reasons(
+        _plan_shared._merge_module_names(new_modules, required_modules, all_existing),
+        required_modules,
+    )
     if required_modules:
         new_modules = _plan_shared._merge_module_names(new_modules, required_modules)
         # Run required modules through registry-backed configurators so that
@@ -222,7 +300,7 @@ def _prepare_added_module_data(
                 )
             )
 
-    return all_modules, existing_options, new_modules
+    return all_modules, existing_options, new_modules, required_reasons
 
 
 def _build_add_config(
@@ -264,6 +342,8 @@ def _preview_and_save_added_config(
     expected_identity: tuple[int, int] | None = None,
     expected_link: _config_write._LinkBinding | None = None,
     expect_absent: bool = False,
+    required_module_reasons: dict[str, str] | None = None,
+    desired_config_path: Path | None = None,
 ) -> None:
     """Preview and save the updated configuration for add mode."""
     click.echo("\n" + "=" * 50)
@@ -274,7 +354,9 @@ def _preview_and_save_added_config(
 
     click.echo("\n🆕 New modules to add:")
     for module in new_modules:
-        click.secho(f"   + {module}", fg="green")
+        requirer = (required_module_reasons or {}).get(module)
+        suffix = f" (added because {requirer} requires {module})" if requirer else ""
+        click.secho(f"   + {module}{suffix}", fg="green")
 
     _interaction.confirm_or_cancel(
         "\n💾 Save updated configuration?",
@@ -282,7 +364,7 @@ def _preview_and_save_added_config(
         non_interactive=non_interactive,
     )
 
-    config_path = project_path / "quickscale.yml"
+    config_path = desired_config_path or project_path / "quickscale.yml"
     _config_write._write_desired_config(
         config_path,
         yaml_content,
@@ -306,11 +388,13 @@ def _handle_add_modules(
     include_experimental: bool = False,
     configure_modules: bool = False,
     non_interactive: bool = False,
+    add_module_name: str | None = None,
     expected_source: str | None = None,
     expected_identity: tuple[int, int] | None = None,
     expected_link: _config_write._LinkBinding | None = None,
     inspected_desired: _theme_validation.InspectedDesiredSource | None = None,
     expect_absent: bool = False,
+    desired_config_path: Path | None = None,
 ) -> None:
     """Handle --add flag: add modules to existing project
 
@@ -353,6 +437,7 @@ def _handle_add_modules(
         all_existing,
         include_experimental=include_experimental,
         non_interactive=non_interactive,
+        named_module=add_module_name,
     )
 
     if not new_modules:
@@ -369,13 +454,15 @@ def _handle_add_modules(
         )
         raise click.Abort()
 
-    all_modules, existing_options, new_modules = _prepare_added_module_data(
-        project_path,
-        all_existing,
-        new_modules,
-        existing_config,
-        configure_modules=configure_modules,
-        non_interactive=non_interactive,
+    all_modules, existing_options, new_modules, required_reasons = (
+        _prepare_added_module_data(
+            project_path,
+            all_existing,
+            new_modules,
+            existing_config,
+            configure_modules=configure_modules,
+            non_interactive=non_interactive,
+        )
     )
     config = _build_add_config(
         existing_config,
@@ -389,9 +476,11 @@ def _handle_add_modules(
         project_path,
         yaml_content,
         new_modules,
+        required_module_reasons=required_reasons,
         non_interactive=non_interactive,
         expected_source=expected_source,
         expected_identity=expected_identity,
         expected_link=expected_link,
         expect_absent=expect_absent,
+        desired_config_path=desired_config_path,
     )

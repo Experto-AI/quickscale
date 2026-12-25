@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
+import posthog
 import pytest
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.middleware import SessionMiddleware
@@ -23,6 +24,7 @@ class DummyClient:
     def __init__(self, **kwargs: Any) -> None:
         self.kwargs = kwargs
         self.captures: list[tuple[str, str, dict[str, Any] | None]] = []
+        self.capture_kwargs: list[dict[str, Any]] = []
         self.disabled = kwargs.get("disabled", False)
         self.shutdown_called = False
 
@@ -33,7 +35,7 @@ class DummyClient:
         properties: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> None:
-        del kwargs
+        self.capture_kwargs.append(dict(kwargs))
         self.captures.append((distinct_id, event, properties))
 
     def shutdown(self) -> None:
@@ -74,30 +76,15 @@ class BrokenShutdownClient(DummyClient):
         raise RuntimeError("boom")
 
 
-class LegacySignatureCaptureClient:
-    """Client exposing the legacy positional capture signature only."""
-
-    def __init__(self) -> None:
-        self.disabled = False
-        self.calls: list[tuple[str, str, dict[str, Any]]] = []
-
-    def capture(self, *args: Any, **kwargs: Any) -> None:
-        if kwargs:
-            raise TypeError("legacy positional signature")
-        distinct_id, event, properties = args
-        self.calls.append((distinct_id, event, properties))
-
-
-class BrokenLegacyCaptureClient:
-    """Client whose keyword and positional capture paths both fail."""
+class TypeErrorCaptureClient:
+    """Client whose capture path raises TypeError, as a mismatched SDK would."""
 
     def __init__(self) -> None:
         self.disabled = False
 
     def capture(self, *args: Any, **kwargs: Any) -> None:
-        if kwargs:
-            raise TypeError("legacy positional signature")
-        raise RuntimeError("capture failed")
+        del args, kwargs
+        raise TypeError("unexpected keyword argument")
 
 
 class BrokenCaptureClient:
@@ -135,7 +122,6 @@ def _snapshot(**overrides: Any) -> services.AnalyticsRuntimeSettingsSnapshot:
         "enabled": True,
         "provider": services.ANALYTICS_PROVIDER_POSTHOG,
         "posthog_api_key_env_var": "POSTHOG_API_KEY",
-        "posthog_host_env_var": "POSTHOG_HOST",
         "posthog_host": "https://us.i.posthog.com",
         "exclude_debug": False,
         "exclude_staff": False,
@@ -204,6 +190,20 @@ def test_configure_analytics_client_disables_when_api_key_missing() -> None:
     assert services.is_analytics_active() is False
 
 
+@override_settings(
+    DEBUG=False,
+    QS_ANALYTICS_EXCLUDE_DEBUG=False,
+    QS_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
+    QS_ANALYTICS_POSTHOG_HOST="",
+)
+def test_configure_analytics_client_disables_on_blank_host() -> None:
+    """A blank configured host disables capture; it never falls back to a default cloud."""
+    assert services.configure_analytics_client() is False
+
+    assert services._ANALYTICS_DISABLED_REASON == "invalid-host"
+    assert services.is_analytics_active() is False
+
+
 @override_settings(DEBUG=False, QS_ANALYTICS_ENABLED=False)
 def test_configure_analytics_client_disables_when_runtime_is_off() -> None:
     """Disabled analytics settings should keep the client in an explicit off state."""
@@ -231,6 +231,40 @@ def test_configure_analytics_client_missing_enabled_setting_raises_attribute_err
 
 
 @override_settings(
+    QS_ANALYTICS_ENABLED=True,
+    QS_ANALYTICS_PROVIDER="posthog",
+    QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR="POSTHOG_API_KEY",
+    QS_ANALYTICS_POSTHOG_HOST="https://eu.i.posthog.com",
+    QS_ANALYTICS_EXCLUDE_DEBUG=True,
+    QS_ANALYTICS_EXCLUDE_STAFF=False,
+    QS_ANALYTICS_ANONYMOUS_BY_DEFAULT=False,
+)
+def test_snapshot_from_settings_reads_declared_settings_directly() -> None:
+    """Rule 42: annotated snapshot fields carry the validated values as-is."""
+    snapshot = services.get_analytics_runtime_settings()
+
+    assert snapshot.enabled is True
+    assert snapshot.provider == "posthog"
+    assert snapshot.posthog_api_key_env_var == "POSTHOG_API_KEY"
+    assert snapshot.posthog_host == "https://eu.i.posthog.com"
+    assert snapshot.exclude_debug is True
+    assert snapshot.exclude_staff is False
+    assert snapshot.anonymous_by_default is False
+
+
+@override_settings(
+    QS_ANALYTICS_ENABLED="false",
+    QS_ANALYTICS_PROVIDER=123,
+)
+def test_snapshot_from_settings_does_not_coerce_wrong_typed_values() -> None:
+    """Rule 42: startup validation refuses wrong types; the snapshot never coerces."""
+    snapshot = services.get_analytics_runtime_settings()
+
+    assert snapshot.enabled == "false"
+    assert snapshot.provider == 123
+
+
+@override_settings(
     DEBUG=False,
     QS_ANALYTICS_EXCLUDE_DEBUG=False,
     QS_ANALYTICS_PROVIDER="plausible",
@@ -249,7 +283,7 @@ def test_configure_analytics_client_rejects_unsupported_providers(caplog) -> Non
     DEBUG=False,
     QS_ANALYTICS_EXCLUDE_DEBUG=False,
     QS_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
-    QS_ANALYTICS_POSTHOG_HOST_OVERRIDE="https://eu.i.posthog.com",
+    QS_ANALYTICS_POSTHOG_HOST="https://eu.i.posthog.com",
 )
 def test_configure_analytics_client_initializes_posthog_client() -> None:
     """Analytics should initialize a PostHog client from the applied settings."""
@@ -267,6 +301,7 @@ def test_configure_analytics_client_initializes_posthog_client() -> None:
     assert client.kwargs["project_api_key"] == "test-posthog-key"
     assert client.kwargs["host"] == "https://eu.i.posthog.com"
     assert client.kwargs["sync_mode"] is False
+    assert client.kwargs["disabled"] is False
     assert client.kwargs["disable_geoip"] is True
 
 
@@ -293,7 +328,7 @@ def test_configure_analytics_client_reuses_cached_settings() -> None:
     DEBUG=False,
     QS_ANALYTICS_EXCLUDE_DEBUG=False,
     QS_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
-    QS_ANALYTICS_POSTHOG_HOST_OVERRIDE="https://eu.i.posthog.com",
+    QS_ANALYTICS_POSTHOG_HOST="https://eu.i.posthog.com",
 )
 def test_configure_analytics_client_supports_module_style_posthog_fallback() -> None:
     """Older module-style PostHog SDK shapes should still be configured safely."""
@@ -361,6 +396,66 @@ def test_capture_event_uses_active_client() -> None:
     assert fake_posthog.clients[0].captures == [
         ("session:abc", "custom_event", {"source": "test"})
     ]
+    assert fake_posthog.clients[0].capture_kwargs == [{}]
+
+
+@override_settings(
+    DEBUG=False,
+    QS_ANALYTICS_EXCLUDE_DEBUG=False,
+    QS_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
+)
+def test_capture_event_marks_anonymous_captures_personless(
+    rf: RequestFactory,
+) -> None:
+    """An anonymous distinct ID captures personless, creating no PostHog person."""
+    fake_posthog = DummyPosthogModule()
+
+    with patch(
+        "quickscale_modules_analytics.services.posthog",
+        fake_posthog,
+    ):
+        assert services.configure_analytics_client() is True
+
+    request = rf.get("/")
+    request.user = SimpleNamespace(is_authenticated=False, is_staff=False)
+    distinct_id = services.get_distinct_id(request)
+    assert distinct_id.startswith("anonymous:")
+
+    services.capture_event(
+        distinct_id=distinct_id,
+        event="custom_event",
+        properties={"source": "test"},
+    )
+
+    client = fake_posthog.clients[0]
+    assert client.captures == [(distinct_id, "custom_event", {"source": "test"})]
+    assert client.capture_kwargs == [{"options": {"process_person_profile": False}}]
+
+
+@override_settings(
+    DEBUG=False,
+    QS_ANALYTICS_EXCLUDE_DEBUG=False,
+    QS_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
+)
+def test_capture_event_leaves_identified_captures_unchanged() -> None:
+    """An identified distinct ID captures with the SDK default person handling."""
+    fake_posthog = DummyPosthogModule()
+
+    with patch(
+        "quickscale_modules_analytics.services.posthog",
+        fake_posthog,
+    ):
+        assert services.configure_analytics_client() is True
+
+    services.capture_event(
+        distinct_id="42",
+        event="custom_event",
+        properties={"source": "test"},
+    )
+
+    client = fake_posthog.clients[0]
+    assert client.captures == [("42", "custom_event", {"source": "test"})]
+    assert client.capture_kwargs == [{}]
 
 
 def test_is_analytics_active_reconfigures_when_settings_change() -> None:
@@ -587,7 +682,7 @@ def test_template_context_disables_tracking_for_staff(rf: RequestFactory) -> Non
     DEBUG=False,
     QS_ANALYTICS_EXCLUDE_DEBUG=False,
     QS_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
-    QS_ANALYTICS_POSTHOG_HOST_OVERRIDE="https://eu.i.posthog.com",
+    QS_ANALYTICS_POSTHOG_HOST="https://eu.i.posthog.com",
 )
 def test_template_context_reads_applied_secret_settings() -> None:
     """Template context should read the applied secret settings without persisting them."""
@@ -604,7 +699,6 @@ def test_template_context_survives_disabled_wiring_without_projected_secrets(
     """A disabled runtime omits the projected secrets; the context must not resolve them."""
     settings.QS_ANALYTICS_ENABLED = False
     del settings.QS_ANALYTICS_POSTHOG_API_KEY
-    del settings.QS_ANALYTICS_POSTHOG_HOST_OVERRIDE
 
     context = services.get_template_analytics_context()
 
@@ -646,27 +740,10 @@ def test_capture_event_ignores_non_callable_client_capture() -> None:
         )
 
 
-def test_capture_event_falls_back_to_legacy_positional_signature() -> None:
-    """Legacy PostHog client signatures should still receive event payloads."""
-    client = LegacySignatureCaptureClient()
-    services._ANALYTICS_CLIENT = client
+def test_capture_event_logs_client_type_errors(caplog) -> None:
+    """A client rejecting the keyword capture call is logged, never retried positionally."""
+    services._ANALYTICS_CLIENT = TypeErrorCaptureClient()
 
-    with patch(
-        "quickscale_modules_analytics.services.is_analytics_active",
-        return_value=True,
-    ):
-        services.capture_event(
-            distinct_id="session:abc",
-            event="legacy_event",
-            properties={"source": "test"},
-        )
-
-    assert client.calls == [("session:abc", "legacy_event", {"source": "test"})]
-
-
-def test_capture_event_logs_when_legacy_fallback_fails(caplog) -> None:
-    """Legacy fallback failures should be logged and swallowed."""
-    services._ANALYTICS_CLIENT = BrokenLegacyCaptureClient()
     caplog.set_level(logging.WARNING, logger=services.__name__)
 
     with patch(
@@ -680,6 +757,44 @@ def test_capture_event_logs_when_legacy_fallback_fails(caplog) -> None:
         )
 
     assert "failed to capture event 'broken_event'" in caplog.text
+
+
+@pytest.mark.parametrize("distinct_id", ["", "   ", "\t\n"])
+def test_capture_event_never_captures_blank_distinct_id(distinct_id: str) -> None:
+    """Blank distinct IDs stay uncaptured instead of becoming personless 8.x events."""
+    client = DummyClient()
+    services._ANALYTICS_CLIENT = client
+
+    with patch(
+        "quickscale_modules_analytics.services.is_analytics_active",
+        return_value=True,
+    ):
+        services.capture_event(
+            distinct_id=distinct_id,
+            event="custom_event",
+            properties={"source": "test"},
+        )
+
+    assert client.captures == []
+
+
+def test_installed_posthog_sdk_matches_the_pinned_capture_surface() -> None:
+    """The installed 8.x SDK takes sync_mode/disabled/disable_geoip as keywords after host."""
+    init_parameters = inspect.signature(posthog.Posthog.__init__).parameters
+    for name in ("sync_mode", "disabled", "disable_geoip"):
+        assert init_parameters[name].kind is inspect.Parameter.KEYWORD_ONLY
+
+    capture_parameters = inspect.signature(posthog.Posthog.capture).parameters
+    parameter_names = [name for name in capture_parameters if name != "self"]
+    assert parameter_names[0] == "event"
+    assert "distinct_id" in capture_parameters or any(
+        parameter.kind is inspect.Parameter.VAR_KEYWORD
+        for parameter in capture_parameters.values()
+    )
+
+    from posthog.args import OptionalCaptureArgs
+
+    assert "options" in OptionalCaptureArgs.__annotations__
 
 
 def test_capture_event_logs_generic_client_errors(caplog) -> None:

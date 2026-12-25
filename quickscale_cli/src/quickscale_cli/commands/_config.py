@@ -204,9 +204,17 @@ def _update_module_config_in_state(
 
     for module_name, module_delta in config_deltas.items():
         if module_delta.has_mutable_changes and module_name in state.modules:
-            # Update options with new values
+            # Update options with new values. A removal (desired value
+            # absent, read as ``None`` by the delta) drops the key instead
+            # of persisting a null marker: a null entry would mismatch
+            # desired state at every later drift check and block the update
+            # that reconciles it, while absence resolves to the manifest
+            # default everywhere else.
             current_options = state.modules[module_name].options or {}
             for change in module_delta.mutable_changes:
+                if change.new_value is None:
+                    current_options.pop(change.option_name, None)
+                    continue
                 current_options[change.option_name] = change.new_value
             state.modules[
                 module_name
@@ -245,6 +253,35 @@ def _materialize_required_module_configs(qs_config: QuickScaleConfig) -> list[st
         )
 
     return list(required_configs.keys())
+
+
+def _normalize_desired_config(qs_config: QuickScaleConfig) -> None:
+    """Normalize desired config in memory exactly as apply prepares its delta."""
+    _sanitize_loaded_module_configs(qs_config)
+    _materialize_required_module_configs(qs_config)
+
+
+def _read_normalized_desired_config(config_path: Path) -> QuickScaleConfig | None:
+    """Return the read-only normalized desired state, or ``None`` if unreadable.
+
+    Mirrors the validation and normalization apply's context preparation runs
+    before computing its delta, without writing config or printing diagnostics.
+    A malformed or unreadable config returns ``None`` so the command path that
+    owns the diagnostic reports it.
+    """
+    try:
+        yaml_content = config_path.read_bytes().decode("utf-8")
+        qs_config = _config_schema.validate_config(yaml_content)
+        _normalize_desired_config(qs_config)
+    except (
+        _config_schema.ConfigValidationError,
+        ManifestError,
+        _required_modules.ImproperlyConfigured,
+        OSError,
+        UnicodeDecodeError,
+    ):
+        return None
+    return qs_config
 
 
 def _echo_refused_module_option_hint(yaml_content: str, module_name: str) -> None:

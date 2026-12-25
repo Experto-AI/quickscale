@@ -731,16 +731,26 @@ def test_dahlia_subscription_updated_keeps_item_derived_period_bounds(
 
 
 def test_manifest_adoption_step_reads_the_core_stripe_api_version() -> None:
-    """The shipped manifest references the one constant; reading it resolves it."""
-    manifest_path = REPO_ROOT / "quickscale_modules" / "billing" / "module.yml"
-    raw_text = manifest_path.read_text()
-    manifest = load_manifest_from_path(manifest_path)
+    """The shipped module entry references the one constant; reading resolves it."""
+    release_path = (
+        REPO_ROOT
+        / "quickscale_core"
+        / "src"
+        / "quickscale_core"
+        / "data"
+        / "contract_steps"
+        / "0.89.0.yml"
+    )
+    raw_text = release_path.read_text()
+    manifest = load_manifest_from_path(
+        REPO_ROOT / "quickscale_modules" / "billing" / "module.yml"
+    )
 
     assert "{stripe_api_version}" in raw_text, (
-        "the manifest must reference the core token, not a copy"
+        "the module entry must reference the core token, not a copy"
     )
     assert STRIPE_API_VERSION not in raw_text, (
-        "the manifest must not hand-copy the Stripe API version"
+        "the module entry must not hand-copy the Stripe API version"
     )
     vintage = manifest.contract_vintage
     assert vintage is not None
@@ -759,6 +769,13 @@ def test_no_product_station_hand_copies_the_stripe_api_version() -> None:
         / "quickscale_modules_billing"
         / "_settings.py",
         REPO_ROOT / "quickscale_modules" / "billing" / "module.yml",
+        REPO_ROOT
+        / "quickscale_core"
+        / "src"
+        / "quickscale_core"
+        / "data"
+        / "contract_steps"
+        / "0.89.0.yml",
         REPO_ROOT
         / "quickscale_core"
         / "src"

@@ -1,9 +1,8 @@
-"""Tests for the Railway public-API service-settings seam."""
+"""Tests for the Railway link-proof seam."""
 
 from __future__ import annotations
 
 import json
-import subprocess
 from unittest.mock import Mock, patch
 
 import pytest
@@ -12,58 +11,14 @@ from quickscale_cli.utils import _railway_api
 from quickscale_cli.utils._railway_api import (
     RailwayApiError,
     RailwayLink,
-    ensure_service_instance_settings,
+    prove_railway_deploy_target,
     read_service_instance,
     resolve_railway_link,
 )
-from quickscale_core.manifest import RailwayServiceSettings
 
 
 def _ok(payload: object) -> Mock:
     return Mock(returncode=0, stdout=json.dumps(payload), stderr="")
-
-
-def _settings() -> RailwayServiceSettings:
-    return RailwayServiceSettings(
-        start_command="./start.sh",
-        pre_deploy_command=("./predeploy.sh",),
-        healthcheck_path="/ready/",
-        healthcheck_timeout=100,
-        restart_policy_type="ON_FAILURE",
-        restart_policy_max_retries=10,
-    )
-
-
-def _link() -> RailwayLink:
-    return RailwayLink(
-        project_id="project-id",
-        environment_id="environment-id",
-        environment_name="production",
-        environment_is_fork=False,
-        service_id="service-id",
-        service_name="myapp",
-    )
-
-
-def _instance(**overrides: object) -> dict[str, object]:
-    instance: dict[str, object] = {
-        "id": "instance-id",
-        "serviceId": "service-id",
-        "environmentId": "environment-id",
-        "serviceName": "myapp",
-        "startCommand": "./start.sh",
-        "preDeployCommand": ["./predeploy.sh"],
-        "healthcheckPath": "/ready/",
-        "healthcheckTimeout": 100,
-        "healthcheckType": "HTTP",
-        "restartPolicyType": "ON_FAILURE",
-        "restartPolicyMaxRetries": 10,
-        "railwayConfigFile": None,
-        "builder": "RAILPACK",
-        "dockerfilePath": None,
-    }
-    instance.update(overrides)
-    return instance
 
 
 def _project(
@@ -256,397 +211,155 @@ class TestResolveRailwayLink:
                 resolve_railway_link("myapp")
 
 
-class _SubprocessTransport:
-    """The real runner with ``subprocess.run`` replaced beneath it."""
+def _link() -> RailwayLink:
+    return RailwayLink(
+        project_id="project-id",
+        environment_id="environment-id",
+        environment_name="production",
+        environment_is_fork=False,
+        service_id="service-id",
+        service_name="myapp",
+    )
 
-    def __init__(self, instance: dict[str, object]) -> None:
-        self.instance = instance
-        self.mutations: list[dict[str, object]] = []
-        self.fail_next_read = False
 
-    def __call__(self, cmd: list[str], **kwargs: object) -> Mock:
-        assert cmd[0] == "railway"
-        args = cmd[1:]
-        assert "api" in args
-        variables = json.loads(args[args.index("--variables") + 1])
-        query = args[-1]
-        if "query ServiceInstanceSettings" in query:
-            if self.fail_next_read:
-                self.fail_next_read = False
-                raise subprocess.TimeoutExpired(cmd, 60)
-            return Mock(
-                returncode=0,
-                stdout=json.dumps({"data": {"serviceInstance": dict(self.instance)}}),
-                stderr="",
-            )
-        service_input = variables["input"]
-        assert isinstance(service_input, dict)
-        self.mutations.append(service_input)
-        if service_input.get("railwayConfigFile", "sentinel") is None:
-            self.instance["railwayConfigFile"] = None
-            self.fail_next_read = True
-        for key, value in service_input.items():
-            if key != "railwayConfigFile":
-                self.instance[key] = value
-        return Mock(
-            returncode=0,
-            stdout=json.dumps({"data": {"serviceInstanceUpdate": True}}),
-            stderr="",
+def _instance_payload(**overrides: object) -> dict[str, object]:
+    instance: dict[str, object] = {
+        "id": "instance-id",
+        "serviceId": "service-id",
+        "environmentId": "environment-id",
+        "serviceName": "myapp",
+        "startCommand": "./start.sh",
+        "preDeployCommand": ["./predeploy.sh"],
+        "healthcheckPath": "/ready/",
+        "healthcheckTimeout": 100,
+        "healthcheckType": "HTTP",
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "railwayConfigFile": None,
+        "builder": "RAILPACK",
+        "dockerfilePath": None,
+    }
+    instance.update(overrides)
+    return {"data": {"serviceInstance": instance}}
+
+
+class TestProveRailwayDeployTarget:
+    """The apply upload proof binds IDs at the project path, without confinement."""
+
+    def test_proves_ids_at_the_project_path(self, tmp_path) -> None:
+        calls: list[tuple[list[str], object]] = []
+
+        def run(args, timeout=30, cwd=None):
+            calls.append((args, cwd))
+            if args == ["status", "--json"]:
+                return _ok(_project())
+            if args == ["environment", "list", "--json"]:
+                return _ok({"environments": _environments()})
+            if args == ["service", "list", "--json"]:
+                return _ok([{"id": "service-id", "name": "myapp"}])
+            raise AssertionError(f"unexpected Railway command: {args}")
+
+        with patch.object(_railway_api._railway_cli, "run_railway_command", run):
+            link = prove_railway_deploy_target("myapp", tmp_path)
+
+        assert link == RailwayLink(
+            project_id="project-id",
+            environment_id="environment-id",
+            environment_name="production",
+            environment_is_fork=False,
+            service_id="service-id",
+            service_name="myapp",
         )
-
-
-class _FakeApi:
-    """A stateful stand-in for ``railway api`` read and update calls."""
-
-    def __init__(
-        self,
-        instance: dict[str, object],
-        *,
-        ignore_updates: bool = False,
-        ignore_clear: bool = False,
-        confirm: bool = True,
-        ignore_healthcheck: bool = False,
-        change_instance_after_first_read: bool = False,
-        fail_after_clear: bool = False,
-    ) -> None:
-        self.instance = instance
-        self.ignore_updates = ignore_updates
-        self.ignore_clear = ignore_clear
-        self.confirm = confirm
-        self.ignore_healthcheck = ignore_healthcheck
-        self.change_instance_after_first_read = change_instance_after_first_read
-        self.fail_after_clear = fail_after_clear
-        self.calls: list[str] = []
-        self.reads = 0
-        self.fail_next_read = False
-
-    def __call__(
-        self,
-        query: str,
-        variables: dict[str, object],
-        operation: str,
-    ) -> dict[str, object]:
-        self.calls.append(operation)
-        if "query ServiceInstanceSettings" in query:
-            if self.fail_next_read:
-                self.fail_next_read = False
-                raise TimeoutError("simulated interruption")
-            if self.change_instance_after_first_read and self.reads > 0:
-                self.instance["id"] = "other-instance"
-            self.reads += 1
-            return {"serviceInstance": dict(self.instance)}
-        if not self.confirm:
-            return {"serviceInstanceUpdate": False}
-        service_input = variables["input"]
-        assert isinstance(service_input, dict)
-        if "railwayConfigFile" in service_input:
-            if not self.ignore_clear:
-                self.instance["railwayConfigFile"] = service_input["railwayConfigFile"]
-                if self.fail_after_clear and service_input["railwayConfigFile"] is None:
-                    self.fail_next_read = True
-        if not self.ignore_updates:
-            for key, value in service_input.items():
-                if key == "railwayConfigFile":
-                    continue
-                if self.ignore_healthcheck and key == "healthcheckType":
-                    continue
-                self.instance[key] = value
-        return {"serviceInstanceUpdate": True}
-
-
-class _RepairMismatchApi(_FakeApi):
-    """A provider that ignores the first HTTP field and then corrupts a value."""
-
-    def __call__(
-        self,
-        query: str,
-        variables: dict[str, object],
-        operation: str,
-    ) -> dict[str, object]:
-        if "query ServiceInstanceSettings" in query:
-            return super().__call__(query, variables, operation)
-        service_input = variables.get("input", {})
-        if (
-            isinstance(service_input, dict)
-            and "healthcheckType" in service_input
-            and "startCommand" in service_input
-        ):
-            adjusted = {
-                key: value
-                for key, value in service_input.items()
-                if key != "healthcheckType"
-            }
-            return super().__call__(query, {**variables, "input": adjusted}, operation)
-        result = super().__call__(query, variables, operation)
-        if service_input == {"healthcheckType": "HTTP"}:
-            self.instance["startCommand"] = "./wrong.sh"
-        return result
-
-
-class _TransportApi:
-    """A stateful transport double for the real ``railway api`` argv."""
-
-    def __init__(self, instance: dict[str, object]) -> None:
-        self.instance = instance
-        self.mutations: list[dict[str, object]] = []
-        self.fail_next_read = False
-
-    def __call__(self, args: list[str], timeout: int = 60) -> Mock:
-        variables = json.loads(args[args.index("--variables") + 1])
-        query = args[-1]
-        if "query ServiceInstanceSettings" in query:
-            if self.fail_next_read:
-                self.fail_next_read = False
-                raise TimeoutError("interrupted")
-            return _ok({"data": {"serviceInstance": dict(self.instance)}})
-        service_input = variables["input"]
-        assert isinstance(service_input, dict)
-        self.mutations.append(service_input)
-        if service_input.get("railwayConfigFile", "sentinel") is None:
-            self.instance["railwayConfigFile"] = None
-            self.fail_next_read = True
-        for key, value in service_input.items():
-            if key != "railwayConfigFile":
-                self.instance[key] = value
-        return _ok({"data": {"serviceInstanceUpdate": True}})
-
-
-def _ensure(fake: _FakeApi) -> tuple[str, object]:
-    with patch.object(_railway_api, "_api_data", side_effect=fake):
-        return ensure_service_instance_settings(_link(), _settings())
-
-
-class TestEnsureServiceInstanceSettings:
-    """The apply, readback, clear and reread protocol."""
-
-    def test_matching_settings_and_clear_path_is_a_noop(self) -> None:
-        fake = _FakeApi(_instance())
-
-        outcome, _ = _ensure(fake)
-        assert outcome == "unchanged"
-        assert fake.calls == ["read the Railway service instance"]
-
-    def test_applies_reads_back_clears_and_rereads(self) -> None:
-        fake = _FakeApi(_instance(startCommand=None, railwayConfigFile="railway.json"))
-
-        outcome, _ = _ensure(fake)
-        assert outcome == "updated"
-        assert fake.instance["startCommand"] == "./start.sh"
-        assert fake.instance["railwayConfigFile"] is None
-        assert fake.calls == [
-            "read the Railway service instance",
-            "apply the Railway service settings",
-            "read the Railway service instance",
-            "clear the Railway Config File path",
-            "read the Railway service instance",
+        assert calls == [
+            (["status", "--json"], tmp_path),
+            (["environment", "list", "--json"], tmp_path),
+            (["environment", "list", "--json"], tmp_path),
+            (["service", "list", "--json"], tmp_path),
         ]
 
-    def test_matching_settings_with_a_config_path_clears_it(self) -> None:
-        fake = _FakeApi(_instance(railwayConfigFile="railway.json"))
-
-        outcome, _ = _ensure(fake)
-        assert outcome == "updated"
-        assert fake.instance["railwayConfigFile"] is None
-
-    def test_a_mismatch_after_apply_refuses_before_the_clear(self) -> None:
-        fake = _FakeApi(
-            _instance(startCommand=None, railwayConfigFile="railway.json"),
-            ignore_updates=True,
+    def test_delayed_status_service_is_unproved(self, tmp_path) -> None:
+        # The single status read reports the old app service while the
+        # independent service list names only its replacement: the
+        # assembled target is unproved, so no upload is bound to it.
+        runner = _link_runner(
+            _project(),
+            _environments(),
+            [{"id": "service-2", "name": "myapp"}],
         )
 
-        with pytest.raises(RailwayApiError, match="read back different"):
-            _ensure(fake)
-        assert "clear the Railway Config File path" not in fake.calls
+        def run(args, timeout=30, cwd=None):
+            if args == ["service", "list", "--json"]:
+                return runner(args, timeout=timeout)
+            return runner(args, timeout=timeout)
 
-    def test_a_failed_clear_refuses(self) -> None:
-        fake = _FakeApi(_instance(railwayConfigFile="railway.json"), ignore_clear=True)
+        with patch.object(_railway_api._railway_cli, "run_railway_command", run):
+            with pytest.raises(RailwayApiError, match="changed while"):
+                prove_railway_deploy_target("myapp", tmp_path)
 
-        with pytest.raises(RailwayApiError, match="still reports a Config File path"):
-            _ensure(fake)
-        assert "clear the Railway Config File path" in fake.calls
+    def test_renamed_service_is_unproved(self, tmp_path) -> None:
+        # The status read names `myapp` by id, but the live service
+        # list row for that id now carries a different name: the
+        # corroboration must refuse instead of binding that id.
+        runner = _link_runner(
+            _project(),
+            _environments(),
+            [{"id": "service-id", "name": "renamed-app"}],
+        )
 
-    def test_an_unconfirmed_mutation_refuses(self) -> None:
-        fake = _FakeApi(_instance(railwayConfigFile="railway.json"), confirm=False)
+        def run(args, timeout=30, cwd=None):
+            return runner(args, timeout=timeout)
 
-        with pytest.raises(RailwayApiError, match="did not confirm"):
-            _ensure(fake)
+        with patch.object(_railway_api._railway_cli, "run_railway_command", run):
+            with pytest.raises(RailwayApiError, match="no longer names"):
+                prove_railway_deploy_target("myapp", tmp_path)
 
-    def test_sets_the_http_healthcheck_type(self) -> None:
-        fake = _FakeApi(_instance(healthcheckType="TCP"))
+    def test_unlinked_status_is_unproved(self, tmp_path) -> None:
+        def run(args, timeout=30, cwd=None):
+            return Mock(returncode=1, stdout="", stderr="No linked project found")
 
-        outcome, _ = _ensure(fake)
-        assert outcome == "updated"
-        assert fake.instance["healthcheckType"] == "HTTP"
+        with patch.object(_railway_api._railway_cli, "run_railway_command", run):
+            with pytest.raises(RailwayApiError, match="No linked project"):
+                prove_railway_deploy_target("myapp", tmp_path)
 
-    def test_read_refuses_a_different_service_instance(self) -> None:
-        fake = _FakeApi(_instance(environmentId="other-environment"))
 
-        with patch.object(_railway_api, "_api_data", side_effect=fake):
+class TestReadServiceInstance:
+    """The read-only live readback proves applied settings."""
+
+    def test_reads_the_live_values(self) -> None:
+        runner = Mock(
+            returncode=0,
+            stdout=json.dumps(_instance_payload()),
+            stderr="",
+        )
+        with patch.object(
+            _railway_api._railway_cli, "run_railway_command", return_value=runner
+        ) as run:
+            instance = read_service_instance(_link())
+
+        assert instance.start_command == "./start.sh"
+        assert instance.pre_deploy_command == ("./predeploy.sh",)
+        assert instance.healthcheck_type == "HTTP"
+        assert instance.railway_config_file is None
+        assert run.call_args.args[0][:2] == ["api", "--variables"]
+
+    def test_refuses_a_missing_config_file_field(self) -> None:
+        payload = _instance_payload()
+        del payload["data"]["serviceInstance"]["railwayConfigFile"]  # type: ignore[index]
+        runner = Mock(returncode=0, stdout=json.dumps(payload), stderr="")
+        with patch.object(
+            _railway_api._railway_cli, "run_railway_command", return_value=runner
+        ):
+            with pytest.raises(RailwayApiError, match="did not report"):
+                read_service_instance(_link())
+
+    def test_refuses_a_different_instance(self) -> None:
+        runner = Mock(
+            returncode=0,
+            stdout=json.dumps(_instance_payload(serviceId="other-id")),
+            stderr="",
+        )
+        with patch.object(
+            _railway_api._railway_cli, "run_railway_command", return_value=runner
+        ):
             with pytest.raises(RailwayApiError, match="different service instance"):
                 read_service_instance(_link())
-
-    def test_read_refuses_a_missing_config_file_field(self) -> None:
-        instance = _instance()
-        del instance["railwayConfigFile"]
-        fake = _FakeApi(instance)
-
-        with patch.object(_railway_api, "_api_data", side_effect=fake):
-            with pytest.raises(RailwayApiError, match="did not report the Config File"):
-                read_service_instance(_link())
-
-    def test_read_refuses_a_changed_instance_id(self) -> None:
-        fake = _FakeApi(
-            _instance(startCommand=None), change_instance_after_first_read=True
-        )
-
-        with pytest.raises(RailwayApiError, match="service instance changed"):
-            _ensure(fake)
-
-    def test_refuses_to_clear_without_proving_http(self) -> None:
-        """A repair that never reads back HTTP must not reach the clear."""
-        fake = _FakeApi(
-            _instance(healthcheckType="TCP", railwayConfigFile="railway.json"),
-            ignore_healthcheck=True,
-        )
-
-        with pytest.raises(RailwayApiError, match="HTTP healthcheck"):
-            _ensure(fake)
-        assert "clear the Railway Config File path" not in fake.calls
-
-    def test_repair_mismatch_refuses_before_the_clear(self) -> None:
-        """A repair read that loses a contract value must not reach the clear."""
-        fake = _RepairMismatchApi(
-            _instance(healthcheckType="TCP", railwayConfigFile="railway.json")
-        )
-
-        with pytest.raises(RailwayApiError, match="after the healthcheck update"):
-            _ensure(fake)
-        assert "clear the Railway Config File path" not in fake.calls
-
-    def test_announces_the_pre_clear_path(self) -> None:
-        """The caller receives the pre-clear evidence before the clear."""
-        fake = _FakeApi(_instance(railwayConfigFile="old.toml"))
-        seen: list[str | None] = []
-
-        with patch.object(_railway_api, "_api_data", side_effect=fake):
-            ensure_service_instance_settings(
-                _link(),
-                _settings(),
-                announce_clear=lambda current: seen.append(current.railway_config_file),
-            )
-
-        assert seen == ["old.toml"]
-
-    def test_interrupted_clear_is_safe_to_rerun(self) -> None:
-        fake = _FakeApi(
-            _instance(railwayConfigFile="railway.json"), fail_after_clear=True
-        )
-
-        with pytest.raises(TimeoutError):
-            _ensure(fake)
-        assert fake.instance["railwayConfigFile"] is None
-
-        outcome, _ = _ensure(fake)
-        assert outcome == "unchanged"
-
-
-class TestApiTransport:
-    """The transport goes through ``railway api`` and fails closed."""
-
-    def test_read_uses_the_railway_api_command(self) -> None:
-        seen: dict[str, list[str]] = {}
-
-        def runner(args: list[str], timeout: int = 60) -> Mock:
-            seen["args"] = args
-            return _ok({"data": {"serviceInstance": _instance()}})
-
-        with patch.object(_railway_api._railway_cli, "run_railway_command", runner):
-            result = read_service_instance(_link())
-
-        assert result.builder == "RAILPACK"
-        assert result.dockerfile_path is None
-        assert seen["args"][0] == "api"
-        assert "--variables" in seen["args"]
-        variables = json.loads(seen["args"][seen["args"].index("--variables") + 1])
-        assert variables == {
-            "environmentId": "environment-id",
-            "serviceId": "service-id",
-        }
-        assert "--compact" in seen["args"]
-
-    @pytest.mark.parametrize(
-        ("result", "match"),
-        [
-            (Mock(returncode=1, stdout="", stderr="boom"), "boom"),
-            (Mock(returncode=0, stdout="not-json", stderr=""), "non-JSON"),
-            (_ok({"errors": [{"message": "nope"}]}), "nope"),
-            (_ok(["not-a-dict"]), "unexpected payload"),
-            (_ok({"data": []}), "no data object"),
-        ],
-    )
-    def test_api_failures_refuse(self, result: Mock, match: str) -> None:
-        with patch.object(
-            _railway_api._railway_cli, "run_railway_command", return_value=result
-        ):
-            with pytest.raises(RailwayApiError, match=match):
-                read_service_instance(_link())
-
-    def test_api_timeout_refuses(self) -> None:
-        with patch.object(
-            _railway_api._railway_cli,
-            "run_railway_command",
-            side_effect=TimeoutError("timed out"),
-        ):
-            with pytest.raises(RailwayApiError, match="Unable to read"):
-                read_service_instance(_link())
-
-    def test_non_json_status_refuses(self) -> None:
-        with patch.object(
-            _railway_api._railway_cli,
-            "run_railway_command",
-            return_value=Mock(returncode=0, stdout="not-json", stderr=""),
-        ):
-            with pytest.raises(RailwayApiError, match="not JSON"):
-                resolve_railway_link("myapp")
-
-    def test_status_failure_refuses(self) -> None:
-        with patch.object(
-            _railway_api._railway_cli,
-            "run_railway_command",
-            return_value=Mock(returncode=1, stdout="", stderr="boom"),
-        ):
-            with pytest.raises(RailwayApiError, match="boom"):
-                resolve_railway_link("myapp")
-
-    def test_subprocess_transport_serializes_the_clear_and_retry_writes_nothing(
-        self,
-    ) -> None:
-        """The real runner serializes the clear; a retry performs reads only."""
-        fake = _SubprocessTransport(
-            _instance(startCommand=None, railwayConfigFile="old.toml")
-        )
-
-        with patch("quickscale_cli.utils._railway_cli.subprocess.run", fake):
-            with pytest.raises(RailwayApiError, match="Unable to read"):
-                ensure_service_instance_settings(_link(), _settings())
-            assert {"railwayConfigFile": None} in fake.mutations
-            assert fake.instance["railwayConfigFile"] is None
-
-            writes = len(fake.mutations)
-            outcome, _ = ensure_service_instance_settings(_link(), _settings())
-            assert outcome == "unchanged"
-            assert len(fake.mutations) == writes
-
-    def test_transport_serializes_the_clear_and_rerun_is_safe(self) -> None:
-        """The clear is null on the wire and a rerun after interruption is safe."""
-        fake = _TransportApi(_instance(startCommand=None, railwayConfigFile="old.toml"))
-
-        with patch.object(_railway_api._railway_cli, "run_railway_command", fake):
-            with pytest.raises(RailwayApiError, match="Unable to read"):
-                ensure_service_instance_settings(_link(), _settings())
-
-            assert {"railwayConfigFile": None} in fake.mutations
-            assert fake.instance["railwayConfigFile"] is None
-
-            outcome, _ = ensure_service_instance_settings(_link(), _settings())
-            assert outcome == "unchanged"

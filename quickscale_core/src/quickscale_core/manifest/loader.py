@@ -71,6 +71,9 @@ from quickscale_core.manifest.loader_sections import (
     _parse_throttle_scopes,
     _validate_declared_minimum,
 )
+from quickscale_core.manifest.loader_contract_steps import (
+    _parse_split_project_contract_vintage,
+)
 from quickscale_core.manifest.option_validation import (
     ALLOWED_VALIDATION_KEYS,
     OPTION_TYPE_LABELS,
@@ -342,6 +345,30 @@ def _validate_dependency_names(
     return dependencies
 
 
+def _read_contract_step_release_payloads(
+    declaration_path: Path,
+) -> list[tuple[str, dict[str, Any]]]:
+    """Read a split declaration's sibling ``contract_steps/<release>.yml`` files.
+
+    A declaration path carrying inline ``steps`` never reaches this
+    reader (the legacy layout); an index without ``steps`` loads its
+    sibling ``contract_steps/`` directory instead.
+    """
+    steps_dir = declaration_path.parent / "contract_steps"
+    payloads: list[tuple[str, dict[str, Any]]] = []
+    for entry in sorted(steps_dir.glob("*.yml")):
+        if not entry.is_file():
+            continue
+        try:
+            content = entry.read_text(encoding="utf-8")
+        except OSError as error:
+            raise ManifestError(
+                f"Unable to read the project contract declaration {entry}: {error}"
+            ) from error
+        payloads.append((entry.stem, _parse_yaml_content(content, None)))
+    return payloads
+
+
 def load_project_contract_vintage(
     declaration_path: Path | None = None,
 ) -> ProjectContractVintage:
@@ -349,7 +376,10 @@ def load_project_contract_vintage(
 
     Args:
         declaration_path: Optional override path (tests); defaults to the
-            declaration shipped inside ``quickscale_core``.
+            declaration shipped inside ``quickscale_core``.  A path with
+            inline ``steps`` parses through the legacy layout exactly as
+            before; an index without ``steps`` loads its sibling
+            ``contract_steps/`` release files.
 
     Returns:
         :class:`ProjectContractVintage`.
@@ -365,7 +395,11 @@ def load_project_contract_vintage(
             f"Unable to read the project contract declaration {target}: {error}"
         ) from error
     data = _parse_yaml_content(content, None)
-    return _parse_project_contract_vintage(data)
+    if "steps" in data:
+        return _parse_project_contract_vintage(data)
+    return _parse_split_project_contract_vintage(
+        data, _read_contract_step_release_payloads(target)
+    )
 
 
 def load_manifest(
@@ -382,7 +416,9 @@ def load_manifest(
         require_vintage_id: When true (the default), a declared
             ``contract_vintage`` must carry a non-empty ``id``.  Embedded
             historical copies opt out explicitly (see
-            :func:`get_manifest_for_module`).
+            :func:`get_manifest_for_module`).  A strict read also
+            synthesizes an absent section from the module's release-file
+            entry when one exists.
 
     Returns:
         ModuleManifest: Validated manifest object
@@ -467,7 +503,8 @@ def load_manifest(
         data, module_name, {**mutable_options, **immutable_options}
     )
 
-    # Parse contract-vintage section (additive; None when absent)
+    # Parse contract-vintage section (additive; synthesized on a strict
+    # read when a release-file entry exists, else None when absent)
     contract_vintage = _parse_contract_vintage(
         data, module_name, require_id=require_vintage_id
     )
@@ -674,9 +711,11 @@ __all__ = [
     "_parse_required_modules",
     "_parse_retired_options",
     "_parse_retired_settings",
+    "_parse_split_project_contract_vintage",
     "_parse_throttle_scopes",
     "_parse_ui_contract",
     "_parse_yaml_content",
+    "_read_contract_step_release_payloads",
     "_selector_chain_yields_unhashable",
     "_validate_computed_template",
     "_validate_condition_mapping",

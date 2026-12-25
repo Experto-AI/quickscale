@@ -8,18 +8,19 @@ structural controls independent of the live backlog.
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 from pathlib import Path
 from typing import Any
 
+import _roadmap_ids as ids
 import _roadmap_state as state
 import pytest
 import roadmap_tool as tool
 
 ROOT = Path(__file__).resolve().parents[1]
 ROADMAP = ROOT / "docs/technical/roadmap.md"
-BACKLOG = ROOT / "docs/technical/roadmap-v91.md"
 _STATES_HEADER = "| " + " | ".join(state.STATE_COLUMNS) + " |"
 
 ROADMAP_TEXT = f"""# Roadmap
@@ -125,17 +126,9 @@ def test_live_roadmap_parses() -> None:
     assert tuple(sorted(roadmap.open_ids)) == tuple(sorted(roadmap.rows))
 
 
-def test_live_backlog_parses_against_the_release_plan() -> None:
-    upstream = state.upstream_index([ROADMAP.read_text()])
-    roadmap = state.parse(BACKLOG.read_text(), upstream)
-    assert tuple(sorted(roadmap.open_ids)) == tuple(sorted(roadmap.rows))
-    assert state.check_sync(BACKLOG.read_text(), upstream)[0] == 0
-
-
 def test_docs_index_links_to_roadmap() -> None:
     text = (ROOT / "docs/index.md").read_text()
     assert re.search(r"\[[^\]]+\]\(technical/roadmap\.md\)", text)
-    assert re.search(r"\[[^\]]+\]\(technical/roadmap-v91\.md\)", text)
 
 
 AUDIT_INDEXES: dict[str, dict[str, Any]] = {
@@ -146,12 +139,7 @@ AUDIT_INDEXES: dict[str, dict[str, Any]] = {
 
 
 def test_audit_links_live() -> None:
-    tool.check_audits(ROADMAP.read_text(), upstream_texts=[BACKLOG.read_text()])
-    tool.check_audits(
-        BACKLOG.read_text(),
-        upstream=state.upstream_index([ROADMAP.read_text()]),
-        upstream_texts=[ROADMAP.read_text()],
-    )
+    tool.check_audits(ROADMAP.read_text())
 
 
 def test_audit_links_require_a_cited_open_slug() -> None:
@@ -816,6 +804,113 @@ def test_sync_check_ignores_git_marker_lifecycle() -> None:
     assert state.check_sync(released)[0] == 0
 
 
+@pytest.mark.parametrize(
+    ("text", "held_line", "expected_head", "dependencies"),
+    [
+        (ROADMAP_TEXT, "  Before publication. **Files** `shared.py`.", "QST900", []),
+        (ROADMAP_TEXT, "  Before publication. **Ownership** `shared.py`", "QST901", ["QST900"]),
+        (COMBINED_TEXT, "  Before publication. **Ownership** `shared.py`", "QST900+QST901", []),
+    ],
+    ids=["ordinary", "open-dependency", "joined-delivery"],
+)
+def test_operator_hold_blocks_the_queue_head_until_removed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    text: str,
+    held_line: str,
+    expected_head: str,
+    dependencies: list[str],
+) -> None:
+    worktree = _git_worktree_with_roadmap(tmp_path, "4")
+    monkeypatch.setattr(tool, "ROOT", worktree.path)
+    path = worktree.path / "docs/technical/roadmap.md"
+    args = ["--roadmap", str(path), "--base", "v90"]
+    hold = "  **Operator hold** Confirm `develop` | review the run\n"
+    reason = "waiting on operator (Confirm `develop` | review the run)"
+    board_reason = reason.replace("|", "&#124;")
+    start = text.index(held_line)
+    end = text.index("\n", start) + 1
+    path.write_text(text[:end] + hold + text[end:])
+
+    assert tool.main(["sync", *args]) == 0
+    synced = path.read_text()
+    answer = ", ".join(dependencies) if dependencies else board_reason
+    assert f"| {expected_head} | no: {answer} |" in synced
+    assert f"| {', '.join([*dependencies, board_reason])} |" in synced
+    next_ready = next(line for line in synced.splitlines() if line.startswith("Next ready work:"))
+    assert f"{expected_head} (Track " not in next_ready
+    assert tool.main(["sync", *args]) == 0
+    assert path.read_text() == synced
+    assert tool.main(["sync", "--check", *args]) == 0
+    capsys.readouterr()
+
+    assert tool.main(["ready", *args, "--json"]) == 0
+    tracks = json.loads(capsys.readouterr().out)["tracks"]
+    track = next(track for track in tracks if track["head"] == expected_head)
+    assert track["can_start"] is False
+    assert track["blocked_by"] == [*dependencies, reason]
+    assert tool.main(["ready", *args]) == 0
+    assert f"can start: no | blocked by: {', '.join([*dependencies, reason])}" in (
+        capsys.readouterr().out
+    )
+
+    path.write_text(synced.replace(hold, ""))
+    assert tool.main(["sync", *args]) == 0
+    released = path.read_text()
+    assert "waiting on operator" not in released
+    assert tool.main(["sync", "--check", *args]) == 0
+    capsys.readouterr()
+    assert tool.main(["ready", *args, "--json"]) == 0
+    tracks = json.loads(capsys.readouterr().out)["tracks"]
+    track = next(track for track in tracks if track["head"] == expected_head)
+    assert track["can_start"] is (not dependencies)
+    assert track["blocked_by"] == dependencies
+
+
+@pytest.mark.parametrize(
+    ("marker", "answer"),
+    [
+        ("in progress in `quickscale-wt-track1` (dirty tree)", "no: waiting on operator (Confirm)"),
+        ("in progress; partial merged", "in progress; partial merged"),
+    ],
+)
+def test_hold_keeps_recorded_progress_but_takes_priority_over_git_marker(
+    marker: str, answer: str
+) -> None:
+    text = ROADMAP_TEXT.replace("| QST900 | yes: no open dependency |", f"| QST900 | {marker} |")
+    text = text.replace("- [ ] **QST901", "  **Operator hold** Confirm\n- [ ] **QST901")
+    synced = state.sync_text(text, running={"1": marker})
+    assert f"| 1 | QST900 | {answer} | — | — | — | waiting on operator (Confirm) |" in synced
+    assert "Next ready work: none ready" in synced
+    assert state.check_sync(synced) == (0, "")
+
+
+def test_hold_behind_head_keeps_board_output_unchanged() -> None:
+    ordinary = state.sync_text(ROADMAP_TEXT, running={})
+    held = "  **Operator hold** Confirm the publication\n"
+    field = "  Before publication. **Files** `other.py`.\n"
+    text = ROADMAP_TEXT.replace(field, field + held)
+    assert state.sync_text(text, running={}).replace(held, "") == ordinary
+    base = tool.Worktree(Path("/base"), Path("/base/.git"), "v90")
+    assert tool.ready_report(state.parse(text), tracked=set(), worktrees=[base]) == (
+        tool.ready_report(state.parse(ROADMAP_TEXT), tracked=set(), worktrees=[base])
+    )
+
+
+@pytest.mark.parametrize(
+    "hold",
+    ["  **Operator hold**   \n", "  **Operator hold** First\n  **Operator hold** Second\n"],
+)
+def test_check_refuses_an_invalid_operator_hold(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], hold: str
+) -> None:
+    path = tmp_path / "roadmap.md"
+    path.write_text(ROADMAP_TEXT.replace("- [ ] **QST901", f"{hold}- [ ] **QST901"))
+    assert tool.main(["check", "--roadmap", str(path)]) == 1
+    assert "QST900" in capsys.readouterr().err
+
+
 def test_sync_check_still_rejects_a_wrong_ordinary_state() -> None:
     synced = state.sync_text(ROADMAP_TEXT, running={})
     wrong = synced.replace(
@@ -1075,3 +1170,238 @@ def test_state_markers_skip_a_track_with_no_queued_work(tmp_path: Path) -> None:
     )
     markers = tool.state_markers(state.parse(busy), [worktree], "v90")
     assert markers["3"].startswith("in progress in")
+
+
+def _id_tree(tmp_path: Path, files: dict[str, str]) -> list[str]:
+    for relative, text in files.items():
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    return sorted(files)
+
+
+def test_ticket_ids_live_tree() -> None:
+    ids.check_ids(tool.tracked_files(ROOT))
+
+
+def test_ticket_ids_cli_live_tree() -> None:
+    assert tool.main(["check-ids"]) == 0
+
+
+def test_ticket_ids_exceptions_match_the_live_tree() -> None:
+    tracked = tool.tracked_files(ROOT)
+    for relative, values in ids.load_exceptions(ROOT).items():
+        assert relative in tracked, relative
+        text = (ROOT / relative).read_text(encoding="utf-8")
+        present = {match.group(0).lower() for match in ids.TICKET_RE.finditer(text)}
+        present |= {match.group(0).lower() for match in ids.TICKET_RE.finditer(relative)}
+        assert values <= present, (relative, sorted(values - present))
+
+
+def test_ticket_ids_derive_keeps_from_the_documented_inventory(
+    tmp_path: Path,
+) -> None:
+    doc = (
+        "# Ticket-ID exceptions\n\n"
+        "## Enumerated step-identity keeps\n\n"
+        "- Keep `sa365-tailwind4-theme` in "
+        "`docs/technical/generated_file_ownership.md`.\n"
+    )
+    tracked = _id_tree(
+        tmp_path,
+        {
+            "docs/planning/ticket-id-exceptions.md": doc,
+            "docs/technical/generated_file_ownership.md": (
+                "Adopt through the `sa365-tailwind4-theme` step.\n"
+            ),
+        },
+    )
+    assert ids.ticket_id_problems(tmp_path, tracked) == []
+    withdrawn = doc.replace(
+        "- Keep `sa365-tailwind4-theme` in `docs/technical/generated_file_ownership.md`.",
+        "- Keep `sa999` in `other.md`.",
+    )
+    (tmp_path / "docs/planning/ticket-id-exceptions.md").write_text(withdrawn)
+    problems = ids.ticket_id_problems(tmp_path, tracked)
+    assert problems == [
+        "docs/technical/generated_file_ownership.md:1: carries ticket id 'sa365-tailwind4-theme'"
+    ]
+
+
+def test_ticket_ids_require_an_explicit_keep_for_the_detector(
+    tmp_path: Path,
+) -> None:
+    tracked = _id_tree(
+        tmp_path,
+        {
+            "docs/planning/ticket-id-exceptions.md": (
+                "# Ticket-ID exceptions\n\n"
+                "## Enumerated step-identity keeps\n\n"
+                "- Keep `sa365-tailwind4-theme` in "
+                "`docs/technical/generated_file_ownership.md`.\n"
+            ),
+            "docs/technical/generated_file_ownership.md": (
+                "Adopt through the `sa365-tailwind4-theme` step.\n"
+            ),
+            "scripts/_roadmap_ids.py": "# sa365-tailwind4-theme note\n",
+        },
+    )
+    problems = ids.ticket_id_problems(tmp_path, tracked)
+    assert problems == ["scripts/_roadmap_ids.py:1: carries ticket id 'sa365-tailwind4-theme'"]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "# SA999 legacy reason\n",
+        "# sa999-widget behaviour\n",
+        "_sa999_fixture = 1\n",
+        "class TestWidgetSA999:\n    pass\n",
+    ],
+)
+def test_ticket_ids_reject_added_ids(tmp_path: Path, content: str) -> None:
+    tracked = _id_tree(tmp_path, {"widget.py": content})
+    problems = ids.ticket_id_problems(tmp_path, tracked, exceptions={})
+    assert len(problems) == 1
+    assert "widget.py:1" in problems[0]
+    with pytest.raises(tool.RoadmapError, match="SA999|sa999"):
+        ids.check_ids(tracked, root=tmp_path, exceptions={})
+
+
+def test_ticket_ids_reject_an_id_in_a_path(tmp_path: Path) -> None:
+    tracked = _id_tree(tmp_path, {"test_sa999_widget.py": "x = 1\n"})
+    problems = ids.ticket_id_problems(tmp_path, tracked, exceptions={})
+    assert problems == ["test_sa999_widget.py: ticket id in path: 'sa999'"]
+
+
+def test_ticket_ids_reject_a_preserved_spelling_in_unrelated_prose(
+    tmp_path: Path,
+) -> None:
+    keeps = {
+        "quickscale_core/src/quickscale_core/data/project_contract.yml": frozenset(
+            {"sa365-tailwind4-theme"}
+        ),
+        "docs/technical/generated_file_ownership.md": frozenset({"sa365-tailwind4-theme"}),
+    }
+    tracked = _id_tree(
+        tmp_path,
+        {
+            "quickscale_core/src/quickscale_core/data/project_contract.yml": (
+                "steps:\n  - id: sa365-tailwind4-theme\n"
+            ),
+            "docs/technical/generated_file_ownership.md": (
+                "Adopt through the `sa365-tailwind4-theme` step.\n"
+            ),
+            "docs/index.md": (
+                "This page is a follow-up to sa365-tailwind4-theme and is not adoption guidance.\n"
+            ),
+            "widget.py": 'STEP = "sa365-tailwind4-theme-v999"\n',
+        },
+    )
+    problems = ids.ticket_id_problems(tmp_path, tracked, exceptions=keeps)
+    assert problems == [
+        "docs/index.md:1: carries ticket id 'sa365-tailwind4-theme'",
+        "widget.py:1: carries ticket id 'sa365-tailwind4-theme-v999'",
+    ]
+
+
+def test_ticket_ids_scope_exceptions_to_their_path(tmp_path: Path) -> None:
+    tracked = _id_tree(
+        tmp_path,
+        {
+            "scripts/test_e2e.sh": (
+                "label=com.quickscale.image-contract=sa142\n# SA142-QST999 follow-up\n"
+            ),
+            "widget.py": "# sa142 image contract\n",
+        },
+    )
+    problems = ids.ticket_id_problems(
+        tmp_path, tracked, exceptions={"scripts/test_e2e.sh": frozenset({"sa142"})}
+    )
+    assert problems == [
+        "scripts/test_e2e.sh:2: carries ticket id 'SA142-QST999'",
+        "widget.py:1: carries ticket id 'sa142'",
+    ]
+
+
+def test_ticket_ids_reject_an_id_in_a_binary_asset_name(tmp_path: Path) -> None:
+    tracked = _id_tree(tmp_path, {"docs/assets/logo_QST999.png": "not a png\n"})
+    problems = ids.ticket_id_problems(tmp_path, tracked, exceptions={})
+    assert problems == ["docs/assets/logo_QST999.png: ticket id in path: 'QST999'"]
+
+
+def test_ticket_ids_never_follow_a_tracked_symlink(tmp_path: Path) -> None:
+    tracked = _id_tree(tmp_path, {"widget.py": "# SA999 legacy reason\n"})
+    link = tmp_path / "bin" / "python"
+    link.parent.mkdir(parents=True)
+    link.symlink_to("/nonexistent/interpreter-424242")
+    tracked.append("bin/python")
+    problems = ids.ticket_id_problems(tmp_path, tracked, exceptions={})
+    assert problems == ["widget.py:1: carries ticket id 'SA999'"]
+
+
+def test_ticket_ids_scan_repository_text_beyond_source_suffixes(
+    tmp_path: Path,
+) -> None:
+    tracked = _id_tree(
+        tmp_path,
+        {
+            ".gitignore": "# local artifacts from QST999\n",
+            "scripts/gates.mk": "# gate fan-out (SA999)\n",
+        },
+    )
+    problems = ids.ticket_id_problems(tmp_path, tracked, exceptions={})
+    assert problems == [
+        ".gitignore:1: carries ticket id 'QST999'",
+        "scripts/gates.mk:1: carries ticket id 'SA999'",
+    ]
+
+
+def test_ticket_ids_do_not_blanket_exempt_self_tests_or_declaration(
+    tmp_path: Path,
+) -> None:
+    added = "QST" + "424242"
+    tracked = _id_tree(
+        tmp_path,
+        {
+            "scripts/test_roadmap_tool.py": f"# TODO({added}): remove this\n",
+            "quickscale_core/src/quickscale_core/data/project_contract.yml": (
+                f"# compatibility note ({added})\nsteps: []\n"
+            ),
+        },
+    )
+    problems = ids.ticket_id_problems(tmp_path, tracked, exceptions={})
+    assert len(problems) == 2
+    assert all(added in problem for problem in problems)
+
+
+def test_ticket_ids_scan_unreleased_changelog_but_not_released_history(
+    tmp_path: Path,
+) -> None:
+    added = "QST" + "424242"
+    tracked = _id_tree(
+        tmp_path,
+        {
+            "CHANGELOG.md": (
+                "# Changelog\n\n"
+                "- v0.91.0 — planned, not published\n"
+                f"  - **Planned.** A follow-up ({added}).\n\n"
+                "- v0.90.0 — released 2026-01-01\n"
+                f"  - **Shipped.** A historical follow-up ({added}).\n"
+            )
+        },
+    )
+    problems = ids.ticket_id_problems(tmp_path, tracked, exceptions={})
+    assert problems == [f"CHANGELOG.md:4: carries ticket id '{added}'"]
+
+
+def test_ticket_ids_allow_allowed_paths_and_ordinary_words(tmp_path: Path) -> None:
+    tracked = _id_tree(
+        tmp_path,
+        {
+            "docs/technical/roadmap.md": "# SA999 in the roadmap\n",
+            "docs/planning/notes.md": "# SA999 in planning\n",
+            "widget.py": "# visa42 is an ordinary word\n",
+        },
+    )
+    assert ids.ticket_id_problems(tmp_path, tracked, exceptions={}) == []

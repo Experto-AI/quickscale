@@ -278,9 +278,11 @@ def _apply_state_module_version(
     provided, ``state.modules[module].commit_sha``.  When *branch* is
     provided, it records the tracking branch the content was pulled from, so
     state never keeps a custom or stale ref after the update moves the module
-    onto the canonical split branch.  The ``embedded_at`` timestamp is always
-    refreshed to reflect the current update so the full provenance
-    (version, commit_sha, branch, embedded_at) stays consistent.
+    onto the canonical split branch.  The ``embedded_at`` timestamp is
+    refreshed only when the version, commit or branch actually changes
+    (or a caller supplies one explicitly), so a repeat update that
+    re-applies the recorded provenance publishes byte-identical state
+    instead of churning every module's timestamp.
 
     The caller owns the save.  ``quickscale update`` applies every module in
     the set here and writes ``state.yml`` once; this helper never
@@ -291,12 +293,18 @@ def _apply_state_module_version(
     if module_state is None:
         return False
 
+    changed = (
+        module_state.version != version
+        or (commit_sha is not None and module_state.commit_sha != commit_sha)
+        or (branch is not None and module_state.branch != branch)
+    )
     module_state.version = version
     if commit_sha is not None:
         module_state.commit_sha = commit_sha
     if branch is not None:
         module_state.branch = branch
-    module_state.embedded_at = timestamp or _datetime.datetime.now().isoformat()
+    if changed or timestamp is not None:
+        module_state.embedded_at = timestamp or _datetime.datetime.now().isoformat()
     return True
 
 

@@ -16,24 +16,13 @@ merge_strategy: append
   tours to AI-hydrated files.
 
 # Adaptive
-[include](#shared)
+[include](#scout)
 
-# Plan
-[include](#shared)
-
-# Codebase Discovery
-[include](#shared)
-
-# External Research
-[include](#shared)
-
-# Implement
-[include](#shared)
 - Before adding a new doc, decide: is it human-first or AI-hydration context? Add it to the right category and update `ai_hydration_topology.md` if it changes hydration.
 
-# Quality Gate
+# Scout
 [include](#shared)
 
-# Change Review
+# Review
 [include](#shared)
 - Doc changes that touch any `adaptive.rules.md`, `docs/technical/ai_context.md`, or `docs/technical/ai_hydration_topology.md` require a hydration-metrics check per the governance requirements in `docs/technical/ai_hydration_topology.md`.

@@ -35,6 +35,7 @@ import quickscale_cli.commands._module_update_seal as _module_update_seal
 import quickscale_core.manifest.loader_errors as _loader_errors
 import quickscale_core.schema.state_schema as _state_schema
 import quickscale_core.utils.git_errors as _git_errors
+from quickscale_core.utils.regular_file import ProjectInputError, read_regular_bytes
 from quickscale_core.generator.project_blocks import managed_region_paths
 
 
@@ -349,8 +350,20 @@ def _wheel_output_proves(
     outputs: dict[str, tuple[str, ...]],
     intents: dict[str, str],
     relative: str,
+    set_commit: str | None = None,
+    journal: Any = None,
 ) -> bool:
-    """Return whether the local-wheel cache still holds its final image."""
+    """Return whether the local-wheel cache still holds its final image.
+
+    An intent whose rename never landed leaves the baseline preimage
+    (or absence) in place; that proves the completed set only when no
+    pin at the set commit references the missing wheel.  A published
+    wheel that went missing never proves.
+    """
+    from quickscale_cli.commands._module_update_wheel_cache import (
+        _set_commit_references_wheel,
+    )
+
     expected = intents.get(relative)
     if expected is None:
         recorded = outputs.get(relative, ())
@@ -358,7 +371,20 @@ def _wheel_output_proves(
     if expected is None:
         return False
     current = _module_update_ownership._path_digest(project_path / relative)
-    return current != "absent" and current == expected
+    if current != "absent" and current == expected:
+        return True
+    if outputs.get(relative):
+        return False
+    if set_commit is None or journal is None:
+        return False
+    baseline = _module_update_ownership._commit_path_digest(
+        project_path, journal.pre_update_head, relative
+    )
+    if current != baseline:
+        return False
+    return not _set_commit_references_wheel(
+        project_path, set_commit, journal, Path(relative).name
+    )
 
 
 def _tracked_deletion_state(
@@ -446,7 +472,9 @@ def _journal_outputs_prove_set(project_path: Path, journal: Any) -> bool:
         return diff.returncode == 0
     for relative in set(outputs) | set(intents):
         if relative.startswith(".quickscale/wheels/"):
-            if not _wheel_output_proves(project_path, outputs, intents, relative):
+            if not _wheel_output_proves(
+                project_path, outputs, intents, relative, set_commit, journal
+            ):
                 return False
             continue
         if not _tracked_output_proves(
@@ -737,16 +765,25 @@ def _journal_baseline_package(
             return package
 
     desired = project_path / "quickscale.yml"
-    if desired.exists():
-        try:
-            document = yaml.safe_load(desired.read_text()) or {}
-        except yaml.YAMLError:
-            document = {}
-        package = (
-            document.get("project", {}).get("package")
-            if isinstance(document, dict)
-            else None
-        )
-        if isinstance(package, str) and package:
-            return package
+    try:
+        payload = read_regular_bytes(desired)
+    except ProjectInputError as error:
+        raise _module_update_journal._UpdateJournalError(
+            f"Cannot read the desired project package: {error}. "
+            f"Fix or replace {desired} and re-run 'quickscale update' "
+            "to resume the recorded set. No recovery step was run."
+        ) from error
+    if payload is None:
+        return None
+    try:
+        document = yaml.safe_load(payload.decode("utf-8")) or {}
+    except UnicodeDecodeError, yaml.YAMLError:
+        document = {}
+    package = (
+        document.get("project", {}).get("package")
+        if isinstance(document, dict)
+        else None
+    )
+    if isinstance(package, str) and package:
+        return package
     return None

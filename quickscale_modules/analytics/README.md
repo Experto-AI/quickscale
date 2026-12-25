@@ -23,8 +23,7 @@ write them to the generated settings, and `quickscale.yml` carries the desired v
 | `enabled` | boolean | `true` | `QS_ANALYTICS_ENABLED` | Enable the analytics runtime. Off keeps the module installed with its data intact and mounts none of its public analytics URLs. |
 | `provider` | string | `posthog` | `QS_ANALYTICS_PROVIDER` | Approved analytics provider; PostHog is the only supported option. |
 | `posthog_api_key_env_var` | string | `POSTHOG_API_KEY` | `QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR` | Environment-variable name containing the PostHog project API key. |
-| `posthog_host_env_var` | string | `POSTHOG_HOST` | `QS_ANALYTICS_POSTHOG_HOST_ENV_VAR` | Optional environment-variable name containing the PostHog ingestion host override. |
-| `posthog_host` | string | `https://us.i.posthog.com` | `QS_ANALYTICS_POSTHOG_HOST` | Fallback PostHog ingestion host used when the host env var is blank. |
+| `posthog_host` | string | `` (blank) | `QS_ANALYTICS_POSTHOG_HOST` | Required PostHog ingestion host when analytics is enabled; set it in `quickscale.yml`. There is no environment override and no fallback host. |
 | `exclude_debug` | boolean | `true` | `QS_ANALYTICS_EXCLUDE_DEBUG` | Disable analytics automatically when Django `DEBUG` is true. |
 | `exclude_staff` | boolean | `false` | `QS_ANALYTICS_EXCLUDE_STAFF` | Skip request-scoped analytics payloads for authenticated staff users. |
 | `anonymous_by_default` | boolean | `true` | `QS_ANALYTICS_ANONYMOUS_BY_DEFAULT` | Use random session-stored anonymous distinct IDs unless operators explicitly opt into authenticated identity linkage. |
@@ -37,8 +36,7 @@ modules:
     enabled: true
     provider: posthog
     posthog_api_key_env_var: POSTHOG_API_KEY
-    posthog_host_env_var: POSTHOG_HOST
-    posthog_host: https://us.i.posthog.com
+    posthog_host: https://eu.i.posthog.com
     exclude_debug: true
     exclude_staff: false
     anonymous_by_default: true
@@ -60,11 +58,19 @@ modules:
   PostHog's `$pageview` name stays the sending client's concern (rule 22's listed exception).
 - Template tags, loaded with `{% load quickscale_analytics %}`:
   `analytics_public_config` returns the resolved runtime config dictionary for the current
-  request, and `analytics_public_config_json` returns the same payload as JSON for inline
-  script or bootstrap patterns.
-- The module-owned dashboard page at `analytics/` requires login and the active organization's
-  `viewer` role (rule 19); anonymous visitors are redirected to login, and a caller below the
-  role is refused (`403`).
+  request, and `analytics_public_config_json` returns the same payload as JSON. The kit
+  shell renders that payload as the `quickscale-analytics` JSON block while analytics is
+  installed (declared through the `public_config_blocks` capability), and the managed
+  `frontend/src/analytics.ts` shim passes the user-owned `frontend/src/analyticsOverrides.ts`
+  options to the shipped reader in `frontend/src/quickscaleAnalytics.ts`, which initializes
+  PostHog from that block with no build-time variables, with the recommended defaults
+  snapshot and pageviews on client-side route changes (pathname or query-string) as well
+  as first load.
+- The module-owned dashboard page at `analytics/` is site-wide: it requires login and staff
+  access (rule 19 lists this staff guard as an exception); anonymous visitors are redirected
+  to the admin sign-in, and an authenticated non-staff caller is refused (`403`). No
+  organization is involved, so the page works the same with or without the orgs module
+  installed.
 
 ## URLs
 
@@ -72,7 +78,7 @@ modules:
 
 | URL name | Path | View |
 |----------|------|------|
-| `quickscale_analytics:dashboard` | `analytics/` | Module-owned analytics overview page. |
+| `quickscale_analytics:dashboard` | `analytics/` | Module-owned analytics overview page (staff-only; see Public surface). |
 
 ## Management commands
 
@@ -82,20 +88,37 @@ This module ships no management commands.
 
 - Startup is non-blocking for vendor reachability: a missing SDK, or a client that cannot
   initialize, disables analytics safely instead of preventing app startup. A live runtime
-  (enabled and not DEBUG-excluded) with an empty `QS_ANALYTICS_POSTHOG_API_KEY` is
-  invalid configuration, and the startup check refuses it.
+  (enabled and not DEBUG-excluded) with an empty `QS_ANALYTICS_POSTHOG_API_KEY`, or a blank
+  or unmappable `posthog_host`, is invalid configuration, and the startup check refuses it.
+  The host requirement is relaxed only where analytics itself is excluded (`DEBUG` with
+  `exclude_debug`), matching the key check; `plan`/`apply` refuse an enabled blank host
+  regardless.
 - The module never persists raw PostHog credentials in `quickscale.yml` or state files; the
-  `_env_var` options name the environment variables, and `quickscale apply` renders their values
-  into the `QS_ANALYTICS_POSTHOG_API_KEY` and
-  `QS_ANALYTICS_POSTHOG_HOST_OVERRIDE` settings, which module code reads (rule 35).
+  `posthog_api_key_env_var` option names the environment variable holding the key, and
+  `quickscale apply` renders its value into `QS_ANALYTICS_POSTHOG_API_KEY`, which module
+  code reads (rule 35). The ingestion host is not a secret and is not read from the
+  environment: it is the `posthog_host` value in `quickscale.yml`, projected to
+  `QS_ANALYTICS_POSTHOG_HOST`. Switching region (for example US to EU) is a
+  `quickscale.yml` edit followed by apply and deploy; an enabled analytics block with a
+  blank host is refused by `quickscale plan`/`apply` before anything is written.
+- Generated projects derive the exact PostHog CSP origins from the configured host: the
+  analytics adapter projects them as the neutral `POSTHOG_CSP_ORIGINS` setting at wiring
+  time, and the generated `settings/base.py` spreads them into both `script-src` and
+  `connect-src`. A US/EU cloud host (`us|eu.i.posthog.com`) maps to itself plus its
+  `-assets` origin; any other host serves assets from itself. Disabled analytics projects
+  no origins.
 - `exclude_debug` and `exclude_staff` keep non-production and staff traffic out of capture.
   `anonymous_by_default` gives visitors a random session-stored ID — signed-in users included;
   enabling authenticated identity linkage instead names signed-in users by their stable non-secret
-  primary key. Neither path reads the session key: a deployment upgrading from a release that did
+  primary key. A capture made with an anonymous distinct ID is sent personless
+  (`process_person_profile: False`), so it creates no PostHog person profile; an identified
+  capture keeps the SDK default person handling. Neither path reads the session key: a deployment upgrading from a release that did
   must invalidate sessions after upgrading and purge or re-key the PostHog persons created with
   session-key-derived IDs (see the release note).
-- Existing React and HTML theme files remain user-owned: use the template tags only when you
-  explicitly adopt analytics in server-rendered templates.
+- Existing React and HTML theme files remain user-owned except the managed analytics
+  reader pair and shim: fresh generations carry the config block and the managed pair
+  behind the shim with user-owned overrides, older projects adopt them through the
+  adoption steps, and other server-rendered templates use the template tags explicitly.
 
 ## Extending
 

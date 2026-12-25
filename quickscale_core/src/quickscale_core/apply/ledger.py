@@ -4,7 +4,7 @@ The recovery ledger is a YAML file (``.quickscale/apply-recovery.yml``) that
 records *where an interrupted apply stopped*: the resume checkpoint, the git
 index checkpoint captured at the post-embed boundary, and optional diagnostic
 step-progress entries keyed by the stable
-:data:`~quickscale_core.apply.step.APPLY_STEPS` step ids.  Since SA347 it also
+:data:`~quickscale_core.apply.step.APPLY_STEPS` step ids.  It also
 carries the optional canonical apply-intent identity
 (:class:`~quickscale_core.apply.intent.ApplyIntentRecord`) for the pre-effect
 resume gate to compare before a completed prefix is reused.
@@ -24,7 +24,7 @@ Design invariants
   is no silent degradation.  Ledgers written before the single-owner change
   still load: this parser ignores their old applied-state section.  The CLI
   reads that section once, outside this module, only to migrate an interrupted
-  pre-SA317 apply into ``state.yml``.
+  legacy apply into ``state.yml``.
 * **state.yml is a separate concern.**  The ``step_progress`` section only
   exists in the recovery ledger; the canonical ``state.yml`` schema is never
   extended with recovery-only fields.
@@ -46,11 +46,15 @@ import os
 import stat
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
 
 import yaml
 
 from quickscale_core.apply.intent import ApplyIntentError, ApplyIntentRecord
+from quickscale_core.apply.ledger_evidence import (
+    DOCKER_EVIDENCE_VERSION,
+    validate_docker_evidence,
+)
 from quickscale_core.apply.step import APPLY_STEPS
 from quickscale_core.schema.state_schema import StateError
 
@@ -291,7 +295,7 @@ class RecoveryLedger:
             both are treated as valid.  **Diagnostic-only.**
         intent: Optional canonical apply-intent identity
             (:class:`~quickscale_core.apply.intent.ApplyIntentRecord`).
-            Absent in pre-SA347 ledgers; retained across checkpoints and
+            Absent in ledgers written before the apply-intent identity; retained across checkpoints and
             removed with the ledger on completion.  It binds the completed
             prefix to the desired configuration; it is not applied state.
         docker_evidence: Optional versioned evidence identifying the live
@@ -318,8 +322,42 @@ class RecoveryLedger:
             checkout or replace this record, even when the retry resolves a
             different namespace from its own environment.  Absent in older
             ledgers; current evidence supplies the project, and an attempt with
-            neither binding nor current evidence refuses retry and discard
-            rather than guessing from the retry's environment.
+        neither binding nor current evidence refuses retry and discard
+        rather than guessing from the retry's environment.
+        railway_deploy_submitted_at: ISO-8601 UTC time a detached Railway
+            deploy submission was about to be dispatched for step 14,
+            recorded before dispatch so an interruption cannot be mistaken
+            for "never submitted".  It is an ambiguity marker, not a
+            dispatch receipt: a retry whose step-14 checkpoint never landed
+            refuses rather than submitting again, because a deployment
+            listing cannot prove which submission created a deployment.
+        railway_deploy_tracking_format: Format of the submission marker
+            above.  Ledgers written before the marker existed carry ``0``;
+            a retry reaching step 14 from such a ledger refuses, because
+            the earlier CLI cannot prove no submission happened.  Only a
+            fresh bind under a tracking CLI stamps ``1`` -- replay writes
+            never upgrade a legacy ledger, or they would erase exactly
+            that ambiguity.  ``2`` is the operator reconciliation stamp
+            the dashboard-proof edit sets after reconciling a recorded
+            or pre-tracking submission; a reconciled retry that still
+            owes step 14 admits only under that stamp, never under the
+            format-1 shape a fresh bind writes untouched.  ``3`` is the
+            positive-proof stamp: the operator proved a deployment the
+            interrupted apply created exists, so the retry checkpoints
+            step 14 without submitting again, wherever the cursor sits.
+        operation_token: Per-operation identity minted at bind time and
+            carried across every rewrite of this ledger.  Embed
+            checkpoints record it so a retry can prove the pending
+            operation itself embedded a module, across separate
+            operations that happen to share an intent digest.
+        confirm_contract_adoption: Whether the bound invocation passed
+            ``--confirm-contract-adoption``.  ``None`` means an older
+            ledger predates the marker; a retry that drops a recorded
+            confirmation refuses as stale intent instead of silently
+            losing it, while adding one on retry stays allowed.
+        acknowledge_contract_vintage: Whether the bound invocation passed
+            ``--acknowledge-contract-vintage``; same presence semantics
+            as *confirm_contract_adoption*.
     """
 
     git_index_checkpoint: str
@@ -330,6 +368,11 @@ class RecoveryLedger:
     first_provision: bool | None = field(default=None)
     docker_startup_attempted: bool = field(default=False)
     docker_namespace: str | None = field(default=None)
+    railway_deploy_submitted_at: str | None = field(default=None)
+    railway_deploy_tracking_format: int = field(default=0)
+    operation_token: str | None = field(default=None)
+    confirm_contract_adoption: bool | None = field(default=None)
+    acknowledge_contract_vintage: bool | None = field(default=None)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialise to a YAML-friendly mapping suitable for atomic write."""
@@ -353,6 +396,20 @@ class RecoveryLedger:
         if self.docker_namespace is not None:
             data["docker_namespace"] = self.docker_namespace
 
+        if self.railway_deploy_submitted_at is not None:
+            data["railway_deploy_submitted_at"] = self.railway_deploy_submitted_at
+        if self.railway_deploy_tracking_format:
+            data["railway_deploy_tracking_format"] = self.railway_deploy_tracking_format
+
+        if self.operation_token is not None:
+            data["operation_token"] = self.operation_token
+
+        if self.confirm_contract_adoption is not None:
+            data["confirm_contract_adoption"] = self.confirm_contract_adoption
+
+        if self.acknowledge_contract_vintage is not None:
+            data["acknowledge_contract_vintage"] = self.acknowledge_contract_vintage
+
         if self.step_progress:
             data["step_progress"] = [
                 entry.to_dict() for entry in self.step_progress.values()
@@ -369,25 +426,6 @@ class RecoveryLedger:
 
 _LEDGER_FILENAME = "apply-recovery.yml"
 _LEDGER_TMP_FILENAME = "apply-recovery.tmp"
-
-#: Current Docker evidence format.  Version 1 (the legacy
-#: ``{fingerprint, environment}`` shape) stays readable for diagnostics but is
-#: never accepted as a retry authorization.
-DOCKER_EVIDENCE_VERSION = 2
-_DOCKER_EVIDENCE_KEYS = frozenset(
-    {
-        "version",
-        "compose",
-        "daemon",
-        "volumes",
-        "database",
-        "environment",
-        "captured_at",
-    }
-)
-_DOCKER_EVIDENCE_REQUIRED_KEYS = frozenset(
-    {"version", "compose", "daemon", "volumes", "environment", "captured_at"}
-)
 
 
 class LedgerManager:
@@ -518,6 +556,53 @@ class LedgerManager:
 # ---------------------------------------------------------------------------
 
 
+def _parse_railway_deploy_marker(raw: dict[str, Any]) -> tuple[str | None, int]:
+    """Parse the optional step-14 Railway submission marker and its format.
+
+    Absent fields mean a pre-tracking ledger: no timestamp and format 0.
+    """
+    submitted_at = raw.get("railway_deploy_submitted_at")
+    if submitted_at is not None and (
+        not isinstance(submitted_at, str) or not submitted_at
+    ):
+        raise LedgerError("Invalid railway_deploy_submitted_at marker")
+    tracking_format = raw.get("railway_deploy_tracking_format", 0)
+    if (
+        isinstance(tracking_format, bool)
+        or not isinstance(tracking_format, int)
+        or tracking_format < 0
+    ):
+        raise LedgerError("Invalid railway_deploy_tracking_format marker")
+    return submitted_at, tracking_format
+
+
+def _parse_intent_section(raw: dict[str, Any]) -> ApplyIntentRecord | None:
+    """Parse the optional apply-intent section, refusing unsupported formats."""
+    if "intent" not in raw:
+        return None
+    try:
+        return ApplyIntentRecord.from_dict(raw["intent"])
+    except ApplyIntentError as exc:
+        raise LedgerError(f"Invalid apply intent section: {exc}") from exc
+
+
+def _validate_docker_namespace_agreement(
+    docker_namespace: str | None,
+    evidence: dict[str, Any] | None,
+) -> None:
+    """Refuse a namespace that disagrees with current Docker evidence."""
+    if (
+        docker_namespace is not None
+        and isinstance(evidence, dict)
+        and evidence.get("version") == DOCKER_EVIDENCE_VERSION
+    ):
+        recorded_project = evidence.get("compose", {}).get("project")
+        if recorded_project != docker_namespace:
+            raise LedgerError(
+                "docker_namespace disagrees with the recorded Docker evidence"
+            )
+
+
 def _parse_ledger(raw: Any) -> RecoveryLedger:
     """Parse raw ``yaml.safe_load`` output into a :class:`RecoveryLedger`.
 
@@ -548,13 +633,8 @@ def _parse_ledger(raw: Any) -> RecoveryLedger:
     if raw_rc is not None:
         resume_checkpoint = _parse_resume_checkpoint(raw_rc)
 
-    # --- Optional apply-intent identity (SA347, absent in older ledgers) -
-    intent: ApplyIntentRecord | None = None
-    if "intent" in raw:
-        try:
-            intent = ApplyIntentRecord.from_dict(raw["intent"])
-        except ApplyIntentError as exc:
-            raise LedgerError(f"Invalid apply intent section: {exc}") from exc
+    # --- Optional apply-intent identity (absent in older ledgers) ---
+    intent = _parse_intent_section(raw)
 
     # --- Required git_index_checkpoint field ----------------------------
     raw_gic = raw.get("git_index_checkpoint")
@@ -581,16 +661,27 @@ def _parse_ledger(raw: Any) -> RecoveryLedger:
         not isinstance(docker_namespace, str) or not docker_namespace
     ):
         raise LedgerError("Invalid docker_namespace marker")
-    if (
-        docker_namespace is not None
-        and isinstance(evidence, dict)
-        and evidence.get("version") == DOCKER_EVIDENCE_VERSION
+
+    operation_token = raw.get("operation_token")
+    if operation_token is not None and (
+        not isinstance(operation_token, str) or not operation_token
     ):
-        recorded_project = evidence.get("compose", {}).get("project")
-        if recorded_project != docker_namespace:
-            raise LedgerError(
-                "docker_namespace disagrees with the recorded Docker evidence"
-            )
+        raise LedgerError("Invalid operation_token marker")
+
+    confirm_contract_adoption = raw.get("confirm_contract_adoption")
+    if confirm_contract_adoption is not None and not isinstance(
+        confirm_contract_adoption, bool
+    ):
+        raise LedgerError("Invalid confirm_contract_adoption marker")
+
+    acknowledge_contract_vintage = raw.get("acknowledge_contract_vintage")
+    if acknowledge_contract_vintage is not None and not isinstance(
+        acknowledge_contract_vintage, bool
+    ):
+        raise LedgerError("Invalid acknowledge_contract_vintage marker")
+
+    railway_deploy_submitted_at, tracking_format = _parse_railway_deploy_marker(raw)
+    _validate_docker_namespace_agreement(docker_namespace, evidence)
 
     return RecoveryLedger(
         resume_checkpoint=resume_checkpoint,
@@ -600,133 +691,13 @@ def _parse_ledger(raw: Any) -> RecoveryLedger:
         docker_startup_attempted=startup_attempted,
         docker_evidence=evidence,
         docker_namespace=docker_namespace,
+        railway_deploy_submitted_at=railway_deploy_submitted_at,
+        railway_deploy_tracking_format=tracking_format,
+        operation_token=operation_token,
+        confirm_contract_adoption=confirm_contract_adoption,
+        acknowledge_contract_vintage=acknowledge_contract_vintage,
         git_index_checkpoint=raw_gic,
     )
-
-
-def _validated_nonempty_string(value: Any, label: str) -> str:
-    """Return a non-empty string, refusing every other shape."""
-    if not isinstance(value, str) or not value:
-        raise LedgerError(f"Invalid Docker recovery evidence: {label}")
-    return value
-
-
-def _invalid_evidence(label: str) -> NoReturn:
-    """Raise the shared evidence refusal."""
-    raise LedgerError(f"Invalid Docker recovery evidence: {label}")
-
-
-def _validate_compose_evidence(value: Any) -> None:
-    """Validate the recorded effective Compose identity."""
-    if not isinstance(value, dict) or set(value) != {"project", "digest"}:
-        _invalid_evidence("compose")
-    _validated_nonempty_string(value["project"], "compose project")
-    _validated_nonempty_string(value["digest"], "compose digest")
-
-
-def _validate_daemon_evidence(value: Any) -> None:
-    """Validate the recorded Docker daemon identity."""
-    if not isinstance(value, dict) or set(value) != {"id"}:
-        _invalid_evidence("daemon")
-    _validated_nonempty_string(value["id"], "daemon id")
-
-
-def _validate_volume_evidence(value: Any) -> None:
-    """Validate the recorded owned volume identities."""
-    if not isinstance(value, list):
-        _invalid_evidence("volumes")
-    seen_keys: set[str] = set()
-    seen_names: set[str] = set()
-    for volume in value:
-        if not isinstance(volume, dict) or set(volume) != {
-            "key",
-            "name",
-            "created_at",
-            "driver",
-        }:
-            _invalid_evidence("volume entry")
-        key = _validated_nonempty_string(volume["key"], "volume key")
-        name = _validated_nonempty_string(volume["name"], "volume name")
-        _validated_nonempty_string(volume["created_at"], "volume creation time")
-        _validated_nonempty_string(volume["driver"], "volume driver")
-        if key in seen_keys or name in seen_names:
-            _invalid_evidence("duplicate volume")
-        seen_keys.add(key)
-        seen_names.add(name)
-
-
-def _validate_database_evidence(value: Any) -> None:
-    """Validate the recorded migration connection identity."""
-    if not isinstance(value, dict) or set(value) != {
-        "service",
-        "container",
-        "backend_container",
-        "database",
-        "system_identifier",
-        "database_oid",
-        "user",
-        "storage_volume",
-        "storage_target",
-        "data_directory",
-        "backend_container_id",
-    }:
-        _invalid_evidence("database")
-    for field_name in (
-        "service",
-        "container",
-        "backend_container",
-        "database",
-        "system_identifier",
-        "database_oid",
-        "user",
-        "storage_volume",
-        "storage_target",
-        "data_directory",
-        "backend_container_id",
-    ):
-        _validated_nonempty_string(value[field_name], f"database {field_name}")
-
-
-def _validate_evidence_environment(value: Any) -> None:
-    """Validate the bounded interpolation overlay."""
-    if not isinstance(value, dict) or not all(
-        isinstance(key, str) and isinstance(item, str) for key, item in value.items()
-    ):
-        _invalid_evidence("environment")
-
-
-def validate_docker_evidence(evidence: Any) -> dict[str, Any]:
-    """Validate one Docker evidence record.
-
-    Version 2 is the retry-authorizing shape.  The legacy version 1 record
-    keeps loading so an older interrupted run can still be read and
-    explicitly discarded, but it never identifies the live target.
-    """
-    if not isinstance(evidence, dict):
-        raise LedgerError("Invalid Docker recovery evidence")
-
-    if evidence.get("version") != DOCKER_EVIDENCE_VERSION:
-        if set(evidence) == {"fingerprint", "environment"}:
-            _validated_nonempty_string(evidence["fingerprint"], "fingerprint")
-            _validate_evidence_environment(evidence["environment"])
-            return evidence
-        raise LedgerError("Invalid Docker recovery evidence")
-
-    if set(evidence) - _DOCKER_EVIDENCE_KEYS:
-        raise LedgerError("Invalid Docker recovery evidence")
-    if _DOCKER_EVIDENCE_REQUIRED_KEYS - set(evidence):
-        raise LedgerError("Invalid Docker recovery evidence")
-
-    _validate_compose_evidence(evidence["compose"])
-    _validate_daemon_evidence(evidence["daemon"])
-    _validate_volume_evidence(evidence["volumes"])
-    database = evidence.get("database")
-    if database is not None:
-        _validate_database_evidence(database)
-    _validate_evidence_environment(evidence["environment"])
-    _validated_nonempty_string(evidence["captured_at"], "capture time")
-
-    return evidence
 
 
 def _parse_step_progress(raw_sp: Any) -> dict[str, StepProgress]:

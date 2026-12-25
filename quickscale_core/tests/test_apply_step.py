@@ -12,7 +12,15 @@ from __future__ import annotations
 
 import pytest
 
-from quickscale_core.apply import APPLY_STEPS, ApplyStep, step_by_id
+from quickscale_core.apply import (
+    APPLY_STEPS,
+    ApplyStep,
+    first_step,
+    step_by_id,
+    step_index,
+    steps_from,
+    successor_step,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -179,7 +187,7 @@ class TestStepById:
         step = step_by_id("railway deploy")
         assert step.order == 14
         assert step.failed_step_label == "railway deploy"
-        assert step.resume == "idempotent-rerun"
+        assert step.resume == "reconcile-before-rerun"
 
     def test_lookup_last_step(self) -> None:
         step = step_by_id("display next steps")
@@ -189,6 +197,84 @@ class TestStepById:
     def test_lookup_unknown_id_raises_key_error(self) -> None:
         with pytest.raises(KeyError):
             step_by_id("nonexistent step id")
+
+
+# ---------------------------------------------------------------------------
+# Literal identity snapshot (independent of APPLY_STEPS derivation)
+# ---------------------------------------------------------------------------
+
+
+_EXPECTED_ORDER_ID: tuple[tuple[int, str], ...] = (
+    (1, "module embedding"),
+    (2, "post-embed state snapshot"),
+    (3, "managed module wiring generation"),
+    (4, "capture managed file hashes"),
+    (5, "backups gitignore hardening"),
+    (6, "notifications env example sync"),
+    (7, "analytics env example sync"),
+    (8, "billing env example sync"),
+    (9, "module dependency sync"),
+    (10, "post-generation dependency and migration setup"),
+    (11, "apply mutable config"),
+    (12, "docker startup"),
+    (13, "database migrations"),
+    (14, "railway deploy"),
+    (15, "authoritative state persistence"),
+    (16, "display next steps"),
+)
+
+
+class TestRegistryIdentitySnapshot:
+    """The 16 (order, step_id) pairs must match the literal snapshot verbatim.
+
+    This guards steps 11 and 16, whose ``failed_step_label`` is ``None``, so
+    their identities were previously pinned only indirectly.
+    """
+
+    def test_full_order_id_sequence_matches(self) -> None:
+        actual = tuple((step.order, step.step_id) for step in APPLY_STEPS)
+        assert actual == _EXPECTED_ORDER_ID
+
+
+# ---------------------------------------------------------------------------
+# Name-keyed successor/index helpers
+# ---------------------------------------------------------------------------
+
+
+class TestNamedStepHelpers:
+    """first_step/step_index/successor_step/steps_from resolve by step_id."""
+
+    def test_first_step_is_module_embedding(self) -> None:
+        assert first_step().step_id == "module embedding"
+        assert first_step().order == 1
+
+    def test_step_index_for_every_step(self) -> None:
+        for index, (order, step_id) in enumerate(_EXPECTED_ORDER_ID):
+            assert step_index(step_id) == index
+            assert order == index + 1
+
+    def test_successor_for_every_step(self) -> None:
+        ids = [step_id for _, step_id in _EXPECTED_ORDER_ID]
+        for index, step_id in enumerate(ids):
+            successor = successor_step(step_id)
+            if index + 1 < len(ids):
+                assert successor is not None
+                assert successor.step_id == ids[index + 1]
+            else:
+                assert successor is None
+
+    def test_steps_from_for_every_step(self) -> None:
+        ids = [step_id for _, step_id in _EXPECTED_ORDER_ID]
+        for index, step_id in enumerate(ids):
+            assert [step.step_id for step in steps_from(step_id)] == ids[index:]
+
+    def test_unknown_id_raises_key_error(self) -> None:
+        with pytest.raises(KeyError):
+            step_index("nonexistent step id")
+        with pytest.raises(KeyError):
+            successor_step("nonexistent step id")
+        with pytest.raises(KeyError):
+            steps_from("nonexistent step id")
 
 
 # ---------------------------------------------------------------------------
@@ -214,7 +300,10 @@ _EXPECTED_ACTION_RESUME: tuple[tuple[str, str], ...] = (
     ("apply mutable config", "idempotent-rerun"),  # step 11
     ("docker startup", "idempotent-rerun"),  # step 12
     ("database migrations", "idempotent-rerun"),  # step 13
-    ("railway deploy", "idempotent-rerun"),  # step 14 — F12.3b
+    (
+        "railway deploy",
+        "reconcile-before-rerun",
+    ),  # step 14 — reconcile, never blind-rerun
     ("finalize apply state", "finalize"),  # step 15 — differs from step_id
     ("display next steps", "display"),  # step 16 — resume=display, not idempotent-rerun
 )
@@ -223,7 +312,8 @@ _EXPECTED_ACTION_RESUME: tuple[tuple[str, str], ...] = (
 class TestApplyStepsActionResume:
     """apply_action and resume values must match the authoritative sequence verbatim.
 
-    Steps 15 and 16 are intentionally different from the general pattern:
+    Steps 14, 15 and 16 are intentionally different from the general pattern:
+    - step 14: resume='reconcile-before-rerun' (not a presence-gated rerun)
     - step 15: apply_action='finalize apply state' (not the step_id), resume='finalize'
     - step 16: resume='display' (not 'idempotent-rerun')
     Any future edit to step.py that silently changes these will cause a test failure.
@@ -233,11 +323,11 @@ class TestApplyStepsActionResume:
         actual = tuple((step.apply_action, step.resume) for step in APPLY_STEPS)
         assert actual == _EXPECTED_ACTION_RESUME
 
-    def test_idempotent_rerun_steps_are_1_through_14(self) -> None:
+    def test_idempotent_rerun_steps_are_1_through_13(self) -> None:
         idempotent_orders = [
             step.order for step in APPLY_STEPS if step.resume == "idempotent-rerun"
         ]
-        assert idempotent_orders == list(range(1, 15))
+        assert idempotent_orders == list(range(1, 14))
 
     def test_step_15_has_finalize_resume(self) -> None:
         step = APPLY_STEPS[14]  # 0-based index for order=15
@@ -264,8 +354,13 @@ class TestApplyStepsActionResume:
             )
 
     def test_resume_values_are_from_known_set(self) -> None:
-        """resume must be one of the three documented sentinel values."""
-        allowed = {"idempotent-rerun", "finalize", "display"}
+        """resume must be one of the four documented sentinel values."""
+        allowed = {
+            "idempotent-rerun",
+            "reconcile-before-rerun",
+            "finalize",
+            "display",
+        }
         for step in APPLY_STEPS:
             assert step.resume in allowed, (
                 f"step {step.order}: unexpected resume={step.resume!r}"

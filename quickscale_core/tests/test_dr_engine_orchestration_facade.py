@@ -18,11 +18,14 @@ import django.utils as _utils
 import quickscale_core.dr_engine._policy as _policy_2
 import quickscale_core.dr_engine._types as _types
 import quickscale_core.dr_engine._prune as _prune
+import quickscale_core.dr_engine._lock as _lock
 import quickscale_core.dr_engine._media as _media
 import quickscale_core.dr_engine._capture as _capture
 import quickscale_core.dr_engine._restore as _restore
+import quickscale_core.dr_engine._restore_resolution as _restore_resolution
 
 import sys
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -175,6 +178,11 @@ class TestFacadePatchTargets:
                 return_value={"status": "ready"},
             ),
             patch.object(_utils.timezone, "now", return_value=_NOW),
+            patch.object(
+                _lock,
+                "catalog_maintenance_lease",
+                return_value=nullcontext(object()),
+            ),
         ):
             result = _report.clear_backup_snapshot_rollback_pin("snap-1")
 
@@ -197,6 +205,12 @@ class TestFacadePatchTargets:
             ) as artifacts,
             patch.object(persistence, "get_newest_live_snapshot", return_value=None),
             patch.object(persistence, "get_newest_live_artifact", return_value=None),
+            patch.object(persistence, "iter_retained_snapshots", return_value=[]),
+            patch.object(
+                _lock,
+                "catalog_maintenance_lease",
+                return_value=nullcontext(object()),
+            ),
         ):
             deleted = _prune.prune_expired_backups(dry_run=True, now=_NOW)
 
@@ -222,10 +236,10 @@ class TestFacadePatchTargets:
         assert runtime["backend"] == "local"
 
     def test_restore_guard_resolves_core_seam_through_the_facade(self) -> None:
-        """Patching the restore sibling's core guard reaches the wrapper."""
+        """Patching the resolution sibling's core guard reaches the wrapper."""
         with (
             patch.object(
-                _restore,
+                _restore_resolution,
                 "_core_restore_execution_allowed",
                 return_value=True,
             ) as guard,

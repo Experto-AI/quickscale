@@ -67,6 +67,7 @@ from scripts.module_conventions.rules_routes import (
     rule_9_http_apis,
     rule_19_authorization,
     rule_32_throttles,
+    rule_53_post_redirect,
 )
 from scripts.module_conventions.rules_settings import (
     rule_1_settings_names,
@@ -145,6 +146,7 @@ RULES: tuple[Rule, ...] = (
     Rule(50, "notification person links", rule_50_notification_links),
     Rule(51, "module UI contract and kit-class drift", rule_51_module_ui),
     Rule(52, "extension surfaces", rule_52_extension_surfaces),
+    Rule(53, "post-redirect-get after a successful HTML POST", rule_53_post_redirect),
 )
 
 

@@ -13,6 +13,7 @@ from .constants import (
 )
 from .design_layer import _execute_port_donor_design
 from .identity import _build_identity_reconciliation_plan
+from .manual_checks import _identity_write_through_alias_failure
 from .model import (
     WebsiteMigrationInput,
     WebsiteMigrationReport,
@@ -25,11 +26,18 @@ from .model import (
     _record_changed_file,
     _remove_path,
 )
+from .page_copy import (
+    _complete_partial_page_directory,
+    _copy_router_app_staged,
+    _is_proven_intact_page_copy,
+    _is_truncated_page_copy,
+)
 from .planning import (
     _build_pending_manual_actions,
     _fresh_first_actions,
     _prepare_website_migration_report,
 )
+from .report_actions import _manual_continuation_actions
 from .package_json_editing import (
     _collect_missing_frontend_dependencies,
     _insert_frontend_dependencies,
@@ -42,6 +50,7 @@ from .preflight import (
 )
 from .project_apps import (
     _copy_project_app,
+    _donor_migration_carry_inventory,
     _mount_project_app_urls,
     _register_project_apps,
 )
@@ -70,11 +79,14 @@ from quickscale_core.project_state import ProjectStateManager
 from quickscale_core.schema.state_schema import StateManager
 from typing import Any
 from .execution_verification import (
+    _admit_journal_dependent_report_path as _admit_journal_dependent_report_path,
     _append_verification_result as _append_verification_result,
     _build_verification_subprocess_context as _build_verification_subprocess_context,
     _execute_verification_stack as _execute_verification_stack,
+    _report_path_failure as _report_path_failure,
     _run_verification_command as _run_verification_command,
     _verification_command_specs as _verification_command_specs,
+    run_manual_continuation as run_manual_continuation,
 )
 
 
@@ -94,13 +106,20 @@ def _refresh_recipient_snapshot(report: WebsiteMigrationReport) -> ProjectSnapsh
     refreshed = _load_project_snapshot(report.recipient.path)
     report.recipient = refreshed
     if report.donor is not None and report.path_dependency_diff is not None:
-        report.planned_actions = _fresh_first_actions(
+        fresh_first_actions = _fresh_first_actions(
             report.donor,
             refreshed,
             identity_reconciliation_required=report.identity_reconciliation_required,
             path_dependency_diff=report.path_dependency_diff,
             project_apps=report.donor.project_apps,
             frontend_dependency_merge=report.frontend_dependency_merge,
+        )
+        report.planned_actions = (
+            _manual_continuation_actions(
+                report.donor, refreshed, fresh_first_actions=fresh_first_actions
+            )
+            if report.manual_continuation
+            else fresh_first_actions
         )
     return refreshed
 
@@ -121,12 +140,22 @@ def _execute_identity_reconciliation(report: WebsiteMigrationReport) -> None:
     recipient_snapshot = report.recipient
     old_slug = recipient_snapshot.identity.slug
     old_package = recipient_snapshot.identity.package
+    # Refuse an aliased donor hard link before taking the state lock,
+    # whose acquisition creates the recipient .quickscale directory;
+    # the locked re-check below stays authoritative for the writes.
+    pre_lock_plan = _build_identity_reconciliation_plan(report)
+    pre_lock_failure = _identity_write_through_alias_failure(report, pre_lock_plan)
+    if pre_lock_failure is not None:
+        raise ValueError(pre_lock_failure)
     state_lock = AdvisoryLock(
         recipient_snapshot.path,
         operation="website-migration-identity-reconciliation",
     )
     with state_lock:
         plan = _build_identity_reconciliation_plan(report)
+        alias_failure = _identity_write_through_alias_failure(report, plan)
+        if alias_failure is not None:
+            raise ValueError(alias_failure)
         recipient_snapshot.config_path.write_text(plan.config_content)
         _record_changed_file(report, recipient_snapshot.config_path)
 
@@ -160,13 +189,7 @@ def _execute_identity_reconciliation(report: WebsiteMigrationReport) -> None:
 
 
 def _execute_copy_custom_router_and_pages(report: WebsiteMigrationReport) -> None:
-    """Copy donor-only SPA pages into the recipient when the donor carries them.
-
-    The templates-first starter has no SPA router or page directory, so a
-    donor generated from the current theme has nothing to copy.  A legacy
-    donor that still carries the retired shell keeps its custom pages until
-    the site migration moves them onto Django templates.
-    """
+    """Copy donor-only SPA pages into the recipient when the donor carries them."""
     if report.donor is None or report.recipient is None:
         raise ValueError("Donor and recipient snapshots are required before execution.")
 
@@ -176,11 +199,12 @@ def _execute_copy_custom_router_and_pages(report: WebsiteMigrationReport) -> Non
         donor_app = report.donor.path / app_relative_path
         if donor_app.is_file():
             recipient_app = report.recipient.path / app_relative_path
-            shutil.copy2(donor_app, recipient_app)
+            _copy_router_app_staged(donor_app, recipient_app)
             _record_changed_file(report, recipient_app)
             copied_app = True
 
     copied_pages: list[str] = []
+    incomplete_pages: list[str] = []
     if FRESH_FIRST_COPY_MISSING_DIRS:
         pages_relative_path = FRESH_FIRST_COPY_MISSING_DIRS[0]
         donor_pages_dir = report.donor.path / pages_relative_path
@@ -191,12 +215,39 @@ def _execute_copy_custom_router_and_pages(report: WebsiteMigrationReport) -> Non
             for source_path in sorted(
                 donor_pages_dir.iterdir(), key=lambda item: item.name
             ):
-                if source_path.name in recipient_names:
-                    continue
                 destination_path = recipient_pages_dir / source_path.name
+                if source_path.is_dir() and destination_path.is_dir():
+                    if _complete_partial_page_directory(
+                        report,
+                        source_path,
+                        destination_path,
+                        recipient_pages_dir,
+                        incomplete_pages,
+                        report.recipient.path,
+                    ):
+                        copied_pages.append(source_path.name)
+                    continue
+                if source_path.name in recipient_names:
+                    if (
+                        source_path.is_file()
+                        and destination_path.is_file()
+                        and _is_truncated_page_copy(source_path, destination_path)
+                        and not _is_proven_intact_page_copy(
+                            report.recipient.path, destination_path
+                        )
+                    ):
+                        incomplete_pages.append(source_path.name)
+                    continue
                 _copy_path(source_path, destination_path)
                 _record_changed_file(report, destination_path)
                 copied_pages.append(source_path.name)
+    if incomplete_pages:
+        raise ValueError(
+            "copy-custom-router-and-pages: partially copied page file(s) "
+            f"remain: {', '.join(sorted(incomplete_pages))}; if a named file "
+            "is a complete page, preserve it outside the tree before "
+            "removing it, remove partial copies, and rerun"
+        )
 
     _append_completed_step(
         report,
@@ -351,7 +402,7 @@ def _execute_rewrite_pre_facade_production_settings(
 
 
 def _execute_copy_project_owned_apps(report: WebsiteMigrationReport) -> None:
-    """Copy the donor's project-owned apps without their migration history."""
+    """Copy the donor's project-owned apps, carrying donor migrations byte for byte."""
     if report.donor is None or report.recipient is None:
         raise ValueError("Donor and recipient snapshots are required before execution.")
 
@@ -359,12 +410,14 @@ def _execute_copy_project_owned_apps(report: WebsiteMigrationReport) -> None:
         _copy_project_app(report.donor, report.recipient, app_name)
         _record_changed_file(report, report.recipient.path / app_name)
 
+    inventory = "; ".join(_donor_migration_carry_inventory(report.donor)) or "(none)"
     _append_completed_step(
         report,
         step="copy-project-owned-apps",
         detail=(
-            "Copied donor project-owned apps without migrations: "
-            f"{', '.join(report.donor.project_apps) or '(none)'}"
+            "Copied donor project-owned apps into the recipient: "
+            f"{', '.join(report.donor.project_apps) or '(none)'}. "
+            f"Donor migration carry: {inventory}."
         ),
     )
 
@@ -484,7 +537,9 @@ def _execute_write_handoff_prompt(report: WebsiteMigrationReport) -> None:
     )
 
 
-def _execute_fresh_first(report: WebsiteMigrationReport) -> WebsiteMigrationReport:
+def _execute_fresh_first(
+    report: WebsiteMigrationReport, *, lock_fd: int | None = None
+) -> WebsiteMigrationReport:
     """Execute the deterministic fresh-first workflow on the recipient."""
     step_handlers: list[tuple[str, Any]] = [
         ("identity-reconciliation", _execute_identity_reconciliation),
@@ -507,7 +562,12 @@ def _execute_fresh_first(report: WebsiteMigrationReport) -> WebsiteMigrationRepo
         ("merge-frontend-dependencies", _execute_merge_frontend_dependencies),
         ("port-donor-design", _execute_port_donor_design),
         ("preserve-managed-recipient-files", _execute_preserve_managed_recipient_files),
-        ("run-verification-stack", _execute_verification_stack),
+        (
+            "run-verification-stack",
+            lambda step_report: _execute_verification_stack(
+                step_report, lock_fd=lock_fd
+            ),
+        ),
         ("write-handoff-prompt", _execute_write_handoff_prompt),
     ]
 
@@ -573,8 +633,9 @@ def _run_website_migration_iterate(
             return report
         if not _existing_recipient_clean_tree_check(report):
             report.status = "blocked"
+            report.pending_manual_actions = _build_pending_manual_actions(report)
             return report
-        report = _execute_fresh_first(report)
+        report = _execute_fresh_first(report, lock_fd=lock_fd)
         report.pending_manual_actions = _build_pending_manual_actions(report)
         return report
 
@@ -593,33 +654,9 @@ def _run_website_migration_iterate(
     if report.blockers:
         return report
 
-    report = _execute_fresh_first(report)
+    report = _execute_fresh_first(report, lock_fd=lock_fd)
     report.pending_manual_actions = _build_pending_manual_actions(report)
     return report
-
-
-def _report_path_failure(
-    inputs: WebsiteMigrationInput, exc: Exception
-) -> WebsiteMigrationReport:
-    """Build the structured blocked report for an unverifiable destination."""
-    report = _make_report(inputs, phase="admission")
-    detail = f"Could not verify the report destination: {exc}"
-    _append_check(report, name="report-path", status="failed", detail=detail)
-    _append_blocker(report, detail)
-    report.pending_manual_actions = _build_pending_manual_actions(report)
-    return report
-
-
-def _admit_journal_dependent_report_path(
-    inputs: WebsiteMigrationInput,
-) -> tuple[Path | None, WebsiteMigrationReport | None]:
-    """Re-check the journal-dependent report reservation, reporting I/O failures."""
-    if inputs.report_path is None:
-        return None, None
-    try:
-        return _validate_report_path(inputs), None
-    except (ReportPathOperationalError, OSError) as exc:
-        return None, _report_path_failure(inputs, exc)
 
 
 def _run_website_migration_without_lock(
@@ -654,7 +691,7 @@ def _run_website_migration_locked(
         report.pending_manual_actions = _build_pending_manual_actions(report)
         return report
 
-    report = _execute_fresh_first(report)
+    report = _execute_fresh_first(report, lock_fd=lock_fd)
     report.pending_manual_actions = _build_pending_manual_actions(report)
     return report
 
@@ -679,11 +716,9 @@ def _preflight_shared_paths(
 def run_website_migration(inputs: WebsiteMigrationInput) -> WebsiteMigrationReport:
     """Run the requested website migration workflow.
 
-    The report destination is admitted before any mutation and recorded on the
-    report, so the CLI publishes to the same external destination the run
-    admitted instead of re-resolving a path that may have moved. Invalid iterate
-    paths are refused before the admission lock exists, and the same checks run
-    again under the lock before recovery or mutation.
+    The report destination is admitted before any mutation and recorded on
+    the report; invalid iterate paths refuse before the admission lock, and
+    the same checks run again under the lock.
     """
     try:
         admitted_report_path = _validate_report_path(inputs, include_journal=False)
@@ -704,7 +739,9 @@ def run_website_migration(inputs: WebsiteMigrationInput) -> WebsiteMigrationRepo
                 None if admitted_report_path is None else str(admitted_report_path)
             )
             return shared_preflight
-    if not inputs.recipient.parent.is_dir():
+    if inputs.manual_continuation:
+        report = run_manual_continuation(inputs, admitted_report_path)
+    elif not inputs.recipient.parent.is_dir():
         # The admission lock lives beside the recipient. A missing or invalid
         # parent is a preflight blocker, so render it through the structured
         # report instead of failing while opening the lock.

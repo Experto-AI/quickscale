@@ -44,9 +44,9 @@ Shared workflows run through `make` targets. The tier bounds the obligation
 
 | Tier | When | Command |
 |---|---|---|
-| `change` | one phase or one correction | `make check-fast QUIET=1`, then a focused `poetry run pytest <path-or-node> --tb=short -m "not e2e" -o addopts= --no-cov` over the changed behavior |
-| `task` | completed plan, cross-package delta | owning section suite or `make check QUIET=1` |
-| `release` | closeout, version bump, generator-template change | `make ci` (`make ci-e2e` when an E2E trigger applies), then `make release-gate` (`SKIP_STEPS_COVERED_BY_CI_E2E=1` after a green unscoped `make ci-e2e` on the same bytes) |
+| `change` | one phase or one correction | `make check-change T=<path-or-node>` |
+| `task` | completed plan, cross-package delta, generator-template change (generated-project lane included) | `make check-task` |
+| `release` | closeout, version bump, shared build/CI/test infrastructure | `make check-release` (VERSION parity, local pre-push filter; a green hosted `verify.yml` run on the `develop` push finishes the tier) |
 
 Scoped runs (`K=`, `ARGS=`, `make ci ONLY=/FROM=/SKIP_INSTALL=`) satisfy no tier
 ([§Scoping and Rerun Variables](./validation_policy.md#scoping-and-rerun-variables)).
@@ -56,3 +56,18 @@ Scoped runs (`K=`, `ARGS=`, `make ci ONLY=/FROM=/SKIP_INSTALL=`) satisfy no tier
 
 Generated projects are user-owned code. `quickscale_modules/` is maintainer-repository context,
 not generated-project structure.
+
+The generated root contains `manage.py`, `quickscale.yml`, dependency and container
+files, `Makefile` and `scripts/`. `<package>/settings/` and `<package>/urls.py`
+are the Django host seams; `<package>/quickscale_managed/` is regenerated and
+hash-tracked. `modules/<name>/` contains embedded dependencies. `frontend/` and
+`templates/` contain user-owned starter output. Marker-paired regions of the
+Makefile, Compose, CI workflow and Dockerfile are managed; surrounding lines belong to the user.
+
+## Task-specific authority (read on demand)
+
+- **Read on demand**: [decisions-upgrades.md](./decisions-upgrades.md) — for adoption evidence, immutable contract-step identity, supersession and ownership seams.
+- **Read on demand**: [module_architecture.md](./module_architecture.md) and [versioning.md](./versioning.md) — for installed-module ownership and sealed delivery; consult the module publishing procedure in [publish_procedure.md](./publish_procedure.md).
+- **Read on demand**: [generated_file_ownership.md](./generated_file_ownership.md) — before editing generated outputs or managed regions.
+- **Read on demand**: [plan-apply-system.md](./plan-apply-system.md) and [decisions-recovery.md](./decisions-recovery.md) — for state writes, acknowledgement, interrupted operations and recovery.
+- **Read on demand**: [roadmap.md](./roadmap.md) — for ticket acceptance, dependencies, slice size, review convergence and authorized remaining cycles.

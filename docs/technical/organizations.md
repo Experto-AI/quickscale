@@ -463,7 +463,7 @@ and uses the first one that answers, so `orgs` never subclasses or imports the a
 def post_login_redirect(request) -> str | None:
     if not request.user.is_authenticated:
         return None
-    saas = settings.QS_ORGS_MODE == "saas"
+    saas = is_saas_mode()
     has_membership = OrganizationMembership.objects.filter(user=request.user).exists()
     if not saas and not has_membership:
         Organization.objects.create_personal_for(request.user)
@@ -494,7 +494,7 @@ Invitations are active only in SaaS mode. In Solo mode the invitation views stay
     - Redemption happens in `AcceptInvitationView` after auth, and membership side effects run only when the signed-in email matches the invitation email after normalization.
     - New users can complete signup first; the same accept view resumes and redeems the invite after auth succeeds.
 5. Expired or already-accepted tokens return HTTP 410 with a user-facing message.
-6. Revoking an invitation deletes the `OrganizationInvitation` row; the token URL becomes HTTP 404.
+6. Revoking an invitation deletes the `OrganizationInvitation` row; the token URL becomes HTTP 404. Revoke and acceptance serialize on the invitation row: when they overlap, at most one can succeed — if acceptance wins, the accepted row and the membership (newly created or already present) remain and the revoke returns 404; if revoke wins, the row is gone, acceptance returns 404, and no membership is created.
 7. Ordinary SaaS no-membership traffic still goes to `/orgs/new/`; the public invitation accept path is the narrow bootstrap carveout for pending invite continuation.
 
 Both invite paths (the HTML members surface and the JSON API) are throttled through two DRF
@@ -602,6 +602,10 @@ single-membership user beyond `/orgs/new/`; opening a workspace is a full docume
 No organization management pages are exposed in solo mode; the module's routes live under
 `/orgs/` and answer 404 there, apart from the superuser VIEW-AS debug routes.
 
+Like public form pages, public Blog pages and the sitemap select the System organization in
+Solo even when middleware resolved a personal organization for a signed-in reader. See the
+[tenant ownership rules](decisions-tenancy.md#multitenant-saas-architecture).
+
 ### Subdomain Routing (Future-Ready)
 
 Subdomain routing (`acme.myapp.com`) is not in scope, but the architecture is designed to support it with no changes to views or models.
@@ -636,6 +640,8 @@ Key behaviours (current):
 - **Solo mode** → resolves the personal org from the authenticated user's membership.
 - **VIEW-AS debug override** → a superuser debug session org takes priority over the normal Solo/SaaS branch.
 - **Org-management path bypass** → `/orgs/...` and `/orgs/api/...` requests owned by the orgs module bypass middleware tenant resolution so the views can own access control.
+
+**Restore-maintenance guard**: `RestoreMaintenanceMiddleware` is registered immediately before `TenantMiddleware`. While a database restore's replay marker is pending — or its state cannot be read — it answers `503` with a maintenance page to every path it sees except `/healthcheck/` (the liveness bypass, which performs no marker read), `/ready/` included. It re-reads the marker with one existence query per ordinary request, so an already-running process stops serving restored state when a separate restore sets the marker and resumes on the next request after the marker clears. Restores run from the CLI or a one-off operator job, never through the web process (see the [Railway operations runbook](../deployment/railway-operations.md#interrupted-or-failed-restore)).
 
 **Connection/RLS note**: DB-level `app.current_org_id` priming is now caller-managed (`tenant_context(...)`, `org_scope(...)`, `org_scope_restored()` for callers that manage their own transaction and set the ContextVar themselves, or the execute-wrapper path where applicable). When deployment topology requires session-level `SET` instead of transaction-local `SET LOCAL`, document that explicitly in `docs/deployment/railway.md`.
 
@@ -699,7 +705,7 @@ All open questions from the original design were resolved before implementation 
 | Solo vs SaaS resolution? | **Runtime** — `QS_ORGS_MODE` setting | Start solo, scale to SaaS without code regeneration; one schema, one codebase |
 | Billing migration path? | **Current installs require organization ownership** | The retired recovery command `migrate_billing_to_orgs` is deleted; no supported install holds the nullable shape it repaired |
 | Admin panel isolation? | **Operator access is explicit, authorized and separate from tenant runtime** | The enrolled tenant-table surface now runs under the per-org runtime-role admin contract (authorized explicit per-org selection → session → operator default + notice → fail-closed for denied or stale selections); SaaS scope is owner-only, outside SaaS a non-operator needs membership, and no operator bypass or `BYPASSRLS` is deployed |
-| Active org routing? | **Session-based in SaaS; personal-org resolution in Solo** | Org-management pages stay under `/orgs/...`; blog, listings, CRM and billing are flat and resolve the session's active organization, while public form pages resolve the System organization. Solo mode resolves the personal org transparently. |
+| Active org routing? | **Session-based in SaaS; personal-org resolution in Solo** | Org-management pages stay under `/orgs/...`; module routes are flat, with the System-scoped public exceptions listed in the [tenant ownership rules](decisions-tenancy.md#multitenant-saas-architecture). |
 | Post-signup flow? | **SaaS: force `/orgs/new/`. Solo: auto-create personal org** | SaaS users must name their workspace; solo users should not see org concepts |
 | Module access per plan? | **Feature gates + credits** | Credits for consumption metering; feature gates for upsell leverage; no per-org custom flags |
 | Seat pricing? | **Optional, designed in** | Operator-configurable; enforced at UI/API layer; hard DB enforcement deferred |

@@ -1,7 +1,7 @@
 """Snapshot verification and rollback-pin logic — Django-free DR engine foundation.
 
 These are the platform-level snapshot verification contracts and rollback-pin
-lifecycle helpers defined in docs/technical/decisions.md § Disaster Recovery
+lifecycle helpers defined in docs/technical/decisions-recovery.md § Disaster Recovery
 Engine Boundary Contract (F5 / M10), phase F5.2b. They have no Django
 dependency and may be imported by the CLI layer, the embeddable backups
 module, or any future consumer.

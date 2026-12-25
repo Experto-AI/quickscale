@@ -9,15 +9,20 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack
+from pathlib import Path
 from typing import Any
 
 import click
 
 from quickscale_cli.commands._types import ApplyContext
 
+import quickscale_cli.commands._apply_evidence as _apply_evidence
 import quickscale_cli.commands._apply_intent as _apply_intent
 import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._context as _context
+import quickscale_cli.commands._context_contract as _context_contract
+import quickscale_cli.commands._context_provenance as _context_provenance
+import quickscale_cli.commands.apply_support as _apply_support
 import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._split_refs as _split_refs
 import quickscale_cli.commands._state as _state
@@ -33,37 +38,61 @@ from quickscale_cli.commands.contract_vintage import (
 )
 
 
-def _run_locked_apply_gates(
+def _reenforce_vintage_after_refresh(
     ctx: ApplyContext,
-    *,
-    no_modules: bool,
-    no_docker: bool,
-    split_ref_overrides: Mapping[str, str] | None,
-    split_refs_from_branches: bool,
-    non_interactive: bool,
-    verify_lock: Callable[[], None] | None = None,
-    namespace_lock: ExitStack | None = None,
-    admitted_namespace: str | None = None,
-) -> tuple[bool, Mapping[str, str] | None, str | None]:
-    """Run the under-lock admission and planning gates.
-
-    *verify_lock* re-proves the caller still owns the admitted destination
-    immediately before each gate that writes.  *namespace_lock* receives the
-    pending Docker recovery's namespace admission before the first gate write.
-    Returns ``(True, effective_split_refs, admitted_namespace)`` when the apply
-    steps should run, or ``(False, effective_split_refs, admitted_namespace)``
-    when the run ends as an adoption or a settling no-op.
-    """
+    verify_lock: Callable[[], None] | None,
+) -> None:
+    """Re-run the vintage gate on refreshed state for a recovery retry."""
     if verify_lock is not None:
         verify_lock()
+    configured_modules = getattr(getattr(ctx, "qs_config", None), "modules", None)
+    _context_contract.reenforce_apply_contract_vintage_after_refresh(
+        ctx.existing_state,
+        ctx.output_path,
+        configured_modules=(
+            set(configured_modules)
+            if isinstance(configured_modules, Mapping)
+            else set()
+        ),
+        delta_has_changes=ctx.delta.has_changes,
+        has_pending_recovery=getattr(ctx, "has_pending_post_embed_recovery", False)
+        is True,
+        discard_recovery=getattr(ctx, "discard_recovery", False) is True,
+        acknowledged=_context._context_acknowledges_contract_vintage(ctx),
+        confirming=_context._context_confirms_contract_adoption(ctx),
+    )
 
-    # The pre-lock preflight cannot see a journal another command created
-    # while this apply waited for the lock; re-read it under the lock.
-    _operation_admission.enforce_project_admission(ctx.output_path, operation="apply")
 
-    # A pending Docker recovery may still have a live child that mounts this
-    # checkout.  Admit its namespace before this gate group rewrites desired
-    # state, migrates a recovery snapshot, or replaces the recovery evidence.
+def _locked_vintage_recheck_needed(ctx: ApplyContext) -> bool:
+    """Return whether the refreshed vintage recheck must run under the lock.
+
+    The fresh-delta branch requires a real context, matching the
+    recheck's own loose-test-double guard: production apply always
+    carries an ``ApplyContext``, while loose doubles keep their prior
+    path into the locked runner.
+    """
+    if ctx.has_pending_post_embed_recovery is True:
+        return True
+    return (
+        isinstance(ctx, ApplyContext)
+        and ctx.existing_state is not None
+        and ctx.delta.has_changes
+    )
+
+
+def _admit_pending_recovery_namespace(
+    ctx: ApplyContext,
+    *,
+    namespace_lock: ExitStack | None,
+    admitted_namespace: str | None,
+) -> str | None:
+    """Admit a pending Docker recovery's namespace before any gate write.
+
+    A pending Docker recovery may still have a live child that mounts this
+    checkout, so its namespace is admitted before this gate group rewrites
+    desired state, migrates a recovery snapshot, or replaces the recovery
+    evidence.
+    """
     if (
         admitted_namespace is None
         and namespace_lock is not None
@@ -82,20 +111,29 @@ def _run_locked_apply_gates(
             )
         except _steps_recovery._StartupRefusal as refusal:
             _steps_recovery._abort_unsettled_recovery(str(refusal))
+    return admitted_namespace
 
-    # Reread the desired YAML before the intent gate can bind a recovery
-    # ledger, so a source edit made while apply waited for the lock refuses
-    # without leaving a stray ledger behind.
-    _config._verify_desired_config_unchanged(ctx)
 
-    # A legacy ledger has no intent, so the authoritative gate cannot
-    # authorize the refresh's snapshot migration.  Refuse it here before any
-    # state write; an explicit discard keeps the compatibility path.
-    _apply_intent.enforce_legacy_recovery_before_refresh(ctx)
+def _refresh_locked_apply_context(
+    ctx: ApplyContext,
+    *,
+    no_modules: bool,
+    no_docker: bool,
+    split_ref_overrides: Mapping[str, str] | None,
+    split_refs_from_branches: bool,
+) -> Mapping[str, str] | None:
+    """Refresh state under the lock and check the recorded intent.
 
-    # Re-read authoritative state and recompute delta after acquiring the
-    # lock so that planning uses fresh state, not a stale pre-lock snapshot.
-    _context._refresh_context_after_lock_or_refuse(ctx)
+    Re-reads authoritative state and recomputes the delta after acquiring
+    the lock so planning uses fresh state, not a stale pre-lock snapshot.
+    Captures verified first installs against the refreshed state before any
+    adoption predicate judges it, re-derives the embed set's split-ref
+    overrides, and checks a recorded ledger read-only before any write, so
+    neither a mismatched intent nor a source refusal can leave a stray
+    recovery pointer behind.
+    """
+    _context._refresh_context_after_lock_or_refuse(ctx, defer_legacy_publish=True)
+    ctx.first_install_modules = _apply_evidence.capture_first_install_modules(ctx)
     # The embed set can change under the lock, so a set derived before it
     # would no longer cover exactly the modules being embedded.  Re-derive
     # rather than re-validating a stale map.
@@ -118,6 +156,36 @@ def _run_locked_apply_gates(
         split_ref_overrides=split_ref_overrides,
         split_refs_from_branches=split_refs_from_branches,
     )
+    return split_ref_overrides
+
+
+def _enforce_refreshed_delta_gate(
+    ctx: ApplyContext,
+    *,
+    non_interactive: bool,
+    verify_lock: Callable[[], None] | None,
+) -> bool:
+    """Re-run the vintage and delta gates on the refreshed state.
+
+    Returns whether the refreshed project needs contract adoption.
+    Admission accepted the merged snapshot before the deferred legacy
+    migration may publish it, so a refusal before that publication leaves
+    state.yml byte-identical; a refusal after it leaves the published
+    snapshot in place.
+    """
+    # A staged recovery retry resumes completed steps on evidence that
+    # predates this invocation, and the refresh may have replaced the
+    # snapshot the pre-lock gates judged.  Re-run the vintage gate on the
+    # refreshed state before the delta gate or any write below.  A fresh
+    # delta invocation on an existing project gets the same recheck from
+    # its first step, so a missing pin its pending sync cannot repair in
+    # proof-passing form refuses before the intent bind or any write.
+    if _locked_vintage_recheck_needed(ctx):
+        _reenforce_vintage_after_refresh(ctx, verify_lock)
+    # Admission accepted the merged snapshot; only now may the deferred
+    # legacy migration publish it, so a refusal above leaves state.yml
+    # byte-identical.
+    _context._publish_pending_legacy_snapshot(ctx)
 
     # Re-run top-level gate decisions with the refreshed state so that stale
     # pre-lock no-op / immutable-change / config-removal decisions cannot
@@ -127,31 +195,90 @@ def _run_locked_apply_gates(
     # applied leaves both untouched.  Provenance repair and adoption are
     # recognized so a no-delta project continues into those paths.
     needs_adoption = _context._context_needs_adoption_refresh(ctx)
+    writes_without_steps = _config._normalization_pending(
+        ctx
+    ) or _context_provenance._provenance_repair_might_be_needed(ctx)
+    if (
+        (needs_adoption or writes_without_steps)
+        and not ctx.delta.has_changes
+        and not ctx.has_pending_post_embed_recovery
+    ):
+        # No-delta write paths (adoption-only, normalization-only, and
+        # provenance repair) cannot reach dependency sync, so a recorded
+        # lockstep failure refuses here, before normalization,
+        # regeneration, hash, or provenance writes below.
+        _context._enforce_recorded_adoption_content(ctx, lockstep_only=True)
     _context._handle_delta_and_existing_state(
         ctx.delta,
         ctx.existing_state,
         has_pending_post_embed_recovery=ctx.has_pending_post_embed_recovery,
         has_pending_provenance_repair=(
-            _context._provenance_repair_might_be_needed(ctx)
+            _context_provenance._provenance_repair_might_be_needed(ctx)
         ),
         has_pending_adoption=needs_adoption,
         has_pending_normalization=_config._normalization_pending(ctx),
         non_interactive=non_interactive,
+        config_path=getattr(ctx, "config_path", None),
     )
+    return needs_adoption
 
-    # The desired YAML was read and normalized in memory before the lock.
-    # Persist it only after the source reread under the lock and the delta
-    # gate; a refusal here leaves no new recovery pointer behind.
+
+def _persist_desired_and_repair_provenance(
+    ctx: ApplyContext,
+    *,
+    needs_adoption: bool,
+    verify_lock: Callable[[], None] | None,
+) -> None:
+    """Persist the normalized desired config and repair provenance.
+
+    The desired YAML was read and normalized in memory before the lock, so
+    it is persisted only after the source reread under the lock and the
+    delta gate; a refusal here leaves no new recovery pointer behind.
+    Provenance repair writes applied state, so it runs only after that
+    last desired-source check: a source refusal can no longer leave a
+    repaired SHA on disk.  Each write re-proves the lock immediately
+    before it.
+    """
     if verify_lock is not None:
         verify_lock()
     _config._persist_normalized_config_if_present(ctx)
 
-    # Provenance repair writes applied state, so it runs only after the last
-    # desired-source check above: a source refusal can no longer leave a
-    # repaired SHA on disk.
     if verify_lock is not None:
         verify_lock()
-    _context._attempt_provenance_repair_if_needed(ctx)
+    _context_provenance._attempt_provenance_repair_if_needed(
+        ctx,
+        defer_save=(
+            needs_adoption
+            and _context._context_confirms_contract_adoption(ctx)
+            and not ctx.delta.has_changes
+            and not ctx.has_pending_post_embed_recovery
+        ),
+    )
+
+
+def _finish_locked_apply_gates(
+    ctx: ApplyContext,
+    *,
+    no_modules: bool,
+    no_docker: bool,
+    non_interactive: bool,
+    split_ref_overrides: Mapping[str, str] | None,
+    split_refs_from_branches: bool,
+    admitted_namespace: str | None,
+    needs_adoption: bool,
+    verify_lock: Callable[[], None] | None,
+) -> tuple[bool, Mapping[str, str] | None, str | None]:
+    """Persist desired state, repair provenance, and bind the intent.
+
+    Each write stage re-proves the lock immediately before it.  A confirmed
+    adoption on a project with nothing else to apply records here and ends
+    the run, as does a normalization-only no-op.
+    """
+    _persist_desired_and_repair_provenance(
+        ctx,
+        needs_adoption=needs_adoption,
+        verify_lock=verify_lock,
+    )
 
     # Bind this invocation's intent, or refuse progress recorded for a
     # different/unidentified one, after all source checks and before step 1.
@@ -202,6 +329,79 @@ def _run_locked_apply_gates(
         return False, split_ref_overrides, admitted_namespace
 
     return True, split_ref_overrides, admitted_namespace
+
+
+def _run_locked_apply_gates(
+    ctx: ApplyContext,
+    *,
+    no_modules: bool,
+    no_docker: bool,
+    split_ref_overrides: Mapping[str, str] | None,
+    split_refs_from_branches: bool,
+    non_interactive: bool,
+    verify_lock: Callable[[], None] | None = None,
+    namespace_lock: ExitStack | None = None,
+    admitted_namespace: str | None = None,
+) -> tuple[bool, Mapping[str, str] | None, str | None]:
+    """Run the under-lock admission and planning gates.
+
+    *verify_lock* re-proves the caller still owns the admitted destination
+    immediately before each gate that writes.  *namespace_lock* receives the
+    pending Docker recovery's namespace admission before the first gate write.
+    Returns ``(True, effective_split_refs, admitted_namespace)`` when the apply
+    steps should run, or ``(False, effective_split_refs, admitted_namespace)``
+    when the run ends as an adoption or a settling no-op.
+    """
+    if verify_lock is not None:
+        verify_lock()
+
+    # The beside-config root preparation resolved must still be the locked
+    # root; a changed identity refuses before admission reads any journal.
+    _apply_support._verify_resolved_root_after_lock(ctx)
+
+    # The pre-lock preflight cannot see a journal another command created
+    # while this apply waited for the lock; re-read it under the lock.
+    _operation_admission.enforce_project_admission(ctx.output_path, operation="apply")
+
+    admitted_namespace = _admit_pending_recovery_namespace(
+        ctx,
+        namespace_lock=namespace_lock,
+        admitted_namespace=admitted_namespace,
+    )
+
+    # Reread the desired YAML before the intent gate can bind a recovery
+    # ledger, so a source edit made while apply waited for the lock refuses
+    # without leaving a stray ledger behind.
+    _config._verify_desired_config_unchanged(ctx)
+
+    # A legacy ledger has no intent, so the authoritative gate cannot
+    # authorize the refresh's snapshot migration.  Refuse it here before any
+    # state write; an explicit discard keeps the compatibility path.
+    _apply_intent.enforce_legacy_recovery_before_refresh(ctx)
+
+    split_ref_overrides = _refresh_locked_apply_context(
+        ctx,
+        no_modules=no_modules,
+        no_docker=no_docker,
+        split_ref_overrides=split_ref_overrides,
+        split_refs_from_branches=split_refs_from_branches,
+    )
+    needs_adoption = _enforce_refreshed_delta_gate(
+        ctx,
+        non_interactive=non_interactive,
+        verify_lock=verify_lock,
+    )
+    return _finish_locked_apply_gates(
+        ctx,
+        no_modules=no_modules,
+        no_docker=no_docker,
+        non_interactive=non_interactive,
+        split_ref_overrides=split_ref_overrides,
+        split_refs_from_branches=split_refs_from_branches,
+        admitted_namespace=admitted_namespace,
+        needs_adoption=needs_adoption,
+        verify_lock=verify_lock,
+    )
 
 
 def _apply_target_has_content(output_path: Any) -> bool:
@@ -268,6 +468,10 @@ def _run_locked_apply_sequence(
 
         if verify_lock is not None:
             verify_lock()
+        # Keep the flag-bearing recovery ledger until adoption recording
+        # below is durable: the finalize step must not clear the only
+        # durable copy of the bound invocation's flags before it.
+        ctx.defer_recovery_clear = True
         locked_runner(
             ctx,
             force,
@@ -301,4 +505,17 @@ def _run_locked_apply_sequence(
                 mechanical_classes=(applied_mechanical_step_classes(ctx.output_path)),
             )
         else:
-            record_automatic_contract_adoption(current_state, ctx.output_path)
+            record_automatic_contract_adoption(
+                current_state,
+                ctx.output_path,
+                acknowledged=_context._context_acknowledges_contract_vintage(ctx),
+            )
+
+    # Adoption is durable (or nothing needed recording): the recovery
+    # ledger the finalize step deferred clearing can now go.  A runner or
+    # recording failure propagates above with the ledger retained, so the
+    # retry resumes at the finalize step with its flags intact.
+    if getattr(ctx, "recovery_clear_deferred", False) is True and isinstance(
+        getattr(ctx, "output_path", None), Path
+    ):
+        _state._clear_apply_recovery_state(ctx.output_path)

@@ -7,7 +7,10 @@ in-memory snapshot and artifact doubles, so no database is required.
 
 from __future__ import annotations
 
+import hashlib
+import os
 import uuid
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -504,6 +507,426 @@ def test_complete_capture_records_a_prune_failure(
 
     assert result is not None
     assert [str(error) for error in recorded] == ["prune failed"]
+
+
+def test_complete_capture_failed_spliced_descriptor_blocks_ready(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rival's failed verification descriptor cannot let capture commit ready."""
+    snapshot = _snapshot(
+        local_root_path=str(tmp_path),
+        child_descriptors_json={"sidecars": {}},
+    )
+    artifact = _artifact(status="pending")
+    rival_failed = {
+        "status": "failed",
+        "checksum_sha256": "rival",
+        "error": "upload failed",
+    }
+    monkeypatch.setattr(
+        _capture._sidecar,
+        "_capture_snapshot_sidecars",
+        lambda **kwargs: (
+            {
+                "database": {},
+                "sidecars": {
+                    "promotion-verification.json": {
+                        "status": "ready",
+                        "checksum_sha256": "capture",
+                    }
+                },
+            },
+            [],
+        ),
+    )
+    monkeypatch.setattr(
+        _state,
+        "get_backup_snapshot",
+        lambda snapshot_id: SimpleNamespace(
+            child_descriptors_json={
+                "sidecars": {"promotion-verification.json": dict(rival_failed)}
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        _capture._persistence, "save_snapshot", lambda *args, **kwargs: None
+    )
+    monkeypatch.setattr(
+        _capture._state,
+        "_persist_snapshot_metadata_on_artifact",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(_capture._prune, "prune_expired_backups", lambda **kwargs: None)
+
+    _capture._complete_capture_after_dump(
+        artifact,
+        snapshot,
+        resolved_policy=_policy(),
+        local_path=tmp_path / "dump.dump",
+        remote_uploader=None,
+        remote_deleter=None,
+        child_descriptors_json={"database": {}},
+        previous_failure_note="",
+        now=NOW,
+    )
+
+    assert snapshot.status == "failed"
+    assert artifact.status == "pending"
+    assert "promotion-verification.json" in snapshot.failure_note
+    assert not getattr(snapshot, "_capture_ready_committed", False)
+
+
+def test_capture_save_preserves_concurrent_verification_descriptor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A capture save adopts the append's newer descriptor, not its own stale one."""
+    old_descriptor = {
+        "status": "ready",
+        "checksum_sha256": "old",
+        "metadata": {"manifest_status": "reserved"},
+    }
+    live_bytes = b'{"reports": [{"route": "rival"}]}\n'
+    (tmp_path / "promotion-verification.json").write_bytes(live_bytes)
+    committed_descriptor = {
+        "status": "ready",
+        "checksum_sha256": hashlib.sha256(live_bytes).hexdigest(),
+        "size_bytes": len(live_bytes),
+        "metadata": {"manifest_status": "next"},
+    }
+    snapshot = _snapshot(
+        local_root_path=str(tmp_path),
+        child_descriptors_json={
+            "sidecars": {"promotion-verification.json": dict(old_descriptor)}
+        },
+    )
+    catalog_state: dict[str, object] = {
+        "sidecars": {"promotion-verification.json": dict(committed_descriptor)}
+    }
+    monkeypatch.setattr(
+        _state,
+        "get_backup_snapshot",
+        lambda snapshot_id: SimpleNamespace(child_descriptors_json=catalog_state),
+    )
+    outgoing = {
+        "sidecars": {
+            "promotion-verification.json": {
+                "status": "ready",
+                "checksum_sha256": "capture",
+                "metadata": {"manifest_status": "reserved"},
+            }
+        }
+    }
+    saved: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        _capture._persistence,
+        "save_snapshot",
+        lambda snap, update_fields: saved.append(snap.child_descriptors_json),
+    )
+
+    _capture._verification_publication._save_snapshot_preserving_verification_descriptor(
+        snapshot,
+        outgoing,
+        dict(old_descriptor),
+        ["child_descriptors_json", "updated_at"],
+    )
+
+    assert saved == [outgoing]
+    assert outgoing["sidecars"]["promotion-verification.json"] == committed_descriptor
+
+
+def test_capture_save_refuses_when_lock_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lock failure fails the save explicitly without replacing the catalog."""
+    snapshot = _snapshot(
+        local_root_path=str(tmp_path),
+        child_descriptors_json={
+            "sidecars": {
+                "promotion-verification.json": {
+                    "status": "ready",
+                    "checksum_sha256": "old",
+                }
+            }
+        },
+    )
+
+    outgoing = {
+        "sidecars": {
+            "promotion-verification.json": {
+                "status": "ready",
+                "checksum_sha256": "capture",
+            }
+        }
+    }
+    saved: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        _capture._persistence,
+        "save_snapshot",
+        lambda snap, update_fields: saved.append(snap.child_descriptors_json),
+    )
+    real_open = os.open
+
+    def failing_lock_open(path: object, *args: object, **kwargs: object) -> int:
+        if ".lock" in str(path):
+            raise OSError(24, "Too many open files")
+        return real_open(path, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(os, "open", failing_lock_open)
+    with pytest.raises(_primitives.BackupError, match="Unable to lock"):
+        _capture._verification_publication._save_snapshot_preserving_verification_descriptor(
+            snapshot,
+            outgoing,
+            {"status": "ready", "checksum_sha256": "old"},
+            ["child_descriptors_json", "updated_at"],
+        )
+
+    assert saved == []
+
+
+def test_capture_save_keeps_capture_generation_over_prior_failed_append(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An append committed before capture's read is captured evidence, not clobbered."""
+    failed_descriptor = {
+        "status": "failed",
+        "checksum_sha256": "new",
+        "error": "upload failed",
+    }
+    live_bytes = b'{"reports": [{"route": "prior"}]}\n'
+    (tmp_path / "promotion-verification.json").write_bytes(live_bytes)
+    capture_descriptor = {
+        "status": "ready",
+        "checksum_sha256": hashlib.sha256(live_bytes).hexdigest(),
+        "size_bytes": len(live_bytes),
+        "remote_key": "snapshots/snap/captured.json",
+    }
+    snapshot = _snapshot(
+        local_root_path=str(tmp_path),
+        child_descriptors_json={
+            "sidecars": {"promotion-verification.json": dict(failed_descriptor)}
+        },
+    )
+    snapshot._capture_verification_baseline = dict(failed_descriptor)
+    monkeypatch.setattr(
+        _state,
+        "get_backup_snapshot",
+        lambda snapshot_id: SimpleNamespace(
+            child_descriptors_json={
+                "sidecars": {"promotion-verification.json": dict(failed_descriptor)}
+            }
+        ),
+    )
+    outgoing = {"sidecars": {"promotion-verification.json": dict(capture_descriptor)}}
+    saved: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        _capture._persistence,
+        "save_snapshot",
+        lambda snap, update_fields: saved.append(snap.child_descriptors_json),
+    )
+
+    # The entry baseline predates the failed append; the capture-time
+    # generation recorded on the snapshot supersedes it.
+    _capture._verification_publication._save_snapshot_preserving_verification_descriptor(
+        snapshot,
+        outgoing,
+        {"status": "reserved", "checksum_sha256": "old"},
+        ["child_descriptors_json", "updated_at"],
+    )
+
+    assert saved == [outgoing]
+    assert outgoing["sidecars"]["promotion-verification.json"] == capture_descriptor
+
+
+def test_capture_save_refuses_stale_descriptor_after_rival_rename(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rival rename without a catalog commit cannot leave a stale ready descriptor."""
+    baseline_descriptor = {
+        "status": "ready",
+        "checksum_sha256": "baseline",
+        "metadata": {"manifest_status": "reserved"},
+    }
+    snapshot = _snapshot(
+        local_root_path=str(tmp_path),
+        child_descriptors_json={
+            "sidecars": {"promotion-verification.json": dict(baseline_descriptor)}
+        },
+    )
+    monkeypatch.setattr(
+        _state,
+        "get_backup_snapshot",
+        lambda snapshot_id: SimpleNamespace(
+            child_descriptors_json={
+                "sidecars": {"promotion-verification.json": dict(baseline_descriptor)}
+            }
+        ),
+    )
+    (tmp_path / "promotion-verification.json").write_bytes(b'{"reports": []}\n')
+    outgoing = {
+        "sidecars": {
+            "promotion-verification.json": {
+                "status": "ready",
+                "checksum_sha256": "stale-capture-checksum",
+                "metadata": {"manifest_status": "reserved"},
+            }
+        }
+    }
+    saved: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        _capture._persistence,
+        "save_snapshot",
+        lambda snap, update_fields: saved.append(snap.child_descriptors_json),
+    )
+
+    with pytest.raises(_primitives.BackupError, match="changed during capture"):
+        _capture._verification_publication._save_snapshot_preserving_verification_descriptor(
+            snapshot,
+            outgoing,
+            dict(baseline_descriptor),
+            ["child_descriptors_json", "updated_at"],
+        )
+
+    assert saved == []
+
+
+def test_capture_intermediate_save_skips_live_verification(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Intermediate saves skip the live check so resume can reconcile later."""
+    snapshot = _snapshot(
+        local_root_path=str(tmp_path),
+        child_descriptors_json={
+            "sidecars": {
+                "promotion-verification.json": {
+                    "status": "ready",
+                    "checksum_sha256": "baseline",
+                }
+            }
+        },
+    )
+    monkeypatch.setattr(
+        _state,
+        "get_backup_snapshot",
+        lambda snapshot_id: SimpleNamespace(
+            child_descriptors_json={
+                "sidecars": {
+                    "promotion-verification.json": {
+                        "status": "ready",
+                        "checksum_sha256": "baseline",
+                    }
+                }
+            }
+        ),
+    )
+    (tmp_path / "promotion-verification.json").write_bytes(b'{"reports": []}\n')
+    outgoing = {
+        "sidecars": {
+            "promotion-verification.json": {
+                "status": "ready",
+                "checksum_sha256": "stale-intermediate",
+            }
+        }
+    }
+    saved: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        _capture._persistence,
+        "save_snapshot",
+        lambda snap, update_fields: saved.append(snap.child_descriptors_json),
+    )
+
+    _capture._verification_publication._save_snapshot_preserving_verification_descriptor(
+        snapshot,
+        outgoing,
+        {"status": "ready", "checksum_sha256": "baseline"},
+        ["child_descriptors_json", "updated_at"],
+        verify_live=False,
+    )
+
+    assert saved == [outgoing]
+
+
+def test_resume_link_saves_without_verification_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lock-directory failure cannot strand a created dump on resume."""
+    root = tmp_path / "root"
+    root.mkdir()
+    lock_directory = tmp_path / "locks"
+    lock_directory.mkdir()
+    snapshot = _snapshot(
+        local_root_path=str(root),
+        child_descriptors_json={
+            "database": {"relative_path": "database/dump", "status": "pending"},
+            "sidecars": {},
+        },
+    )
+    artifact = _artifact()
+    snapshot.authoritative_dump = artifact
+    monkeypatch.setattr(
+        _capture._state, "get_backup_snapshot", lambda snapshot_id: snapshot
+    )
+    monkeypatch.setattr(
+        _capture, "_validate_resume_preconditions", lambda snap, policy: policy
+    )
+    monkeypatch.setattr(
+        _capture._paths,
+        "_build_snapshot_lock_directory",
+        lambda snap: lock_directory,
+    )
+    monkeypatch.setattr(
+        _capture._lock,
+        "_backup_creation_lock",
+        lambda *args, **kwargs: nullcontext(),
+    )
+    monkeypatch.setattr(
+        _capture, "_capture_snapshot_error_context", lambda snap: nullcontext()
+    )
+    monkeypatch.setattr(_capture._persistence, "refresh_snapshot", lambda snap: None)
+    lock_failure_armed = {"armed": False}
+
+    def fake_resume_existing(art: object, snap: object, policy: object) -> Path:
+        lock_failure_armed["armed"] = True
+        return tmp_path / "dump.dump"
+
+    monkeypatch.setattr(_capture, "_resume_existing_artifact", fake_resume_existing)
+    completed: list[dict[str, object]] = []
+
+    def fake_complete(art: object, snap: object, **kwargs: object) -> object:
+        completed.append(kwargs)
+        return art
+
+    monkeypatch.setattr(_capture, "_complete_capture_after_dump", fake_complete)
+    real_ensure = _capture._primitives._ensure_private_directory
+
+    def gating_ensure(directory: Path) -> Path:
+        if lock_failure_armed["armed"] and Path(directory) == tmp_path:
+            raise OSError(28, "No space left on device")
+        return real_ensure(directory)
+
+    monkeypatch.setattr(
+        _capture._primitives, "_ensure_private_directory", gating_ensure
+    )
+    saved_fields: list[list[str]] = []
+    monkeypatch.setattr(
+        _capture._persistence,
+        "save_snapshot",
+        lambda snap, update_fields: saved_fields.append(list(update_fields)),
+    )
+
+    result = _capture._resume_backup_capture(
+        "snapshot-1",
+        trigger="manual",
+        policy=_policy(),
+        shell_runner=None,
+        remote_uploader=None,
+        remote_deleter=None,
+        now=NOW,
+    )
+
+    assert result is artifact
+    assert saved_fields == [["authoritative_dump", "updated_at"]]
+    assert "database" in snapshot.child_descriptors_json
+    assert completed
 
 
 def test_resume_refuses_a_deleted_authoritative_artifact() -> None:

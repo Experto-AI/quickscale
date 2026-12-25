@@ -18,7 +18,7 @@ from django.urls import reverse
 from django.utils.xmlutils import SimplerXMLGenerator
 from django.views import View
 
-from .models import Category, Post, Tag
+from .models import _ROUTABLE_SLUG_PATTERN, Category, Post, Tag
 from .views import BlogPublicReadMixin
 
 SITEMAP_NAMESPACE = "http://www.sitemaps.org/schemas/sitemap/0.9"
@@ -36,15 +36,15 @@ class BlogSitemapView(BlogPublicReadMixin, View):
 
         self._add_url(xml, request, reverse("quickscale_blog:post_list"))
 
-        for category in Category.objects.all():
+        for category in Category.objects.filter(slug__regex=_ROUTABLE_SLUG_PATTERN):
             self._add_url(xml, request, category.get_seo()["canonical"])
 
-        for tag in Tag.objects.all():
+        for tag in Tag.objects.filter(slug__regex=_ROUTABLE_SLUG_PATTERN):
             self._add_url(xml, request, tag.get_seo()["canonical"])
 
-        posts = Post.objects.filter(status=Post.Status.PUBLISHED).order_by(
-            "-published_at", "-created_at"
-        )
+        posts = Post.objects.filter(
+            status=Post.Status.PUBLISHED, slug__regex=_ROUTABLE_SLUG_PATTERN
+        ).order_by("-published_at", "-created_at")
         for post in posts:
             self._add_url(
                 xml,

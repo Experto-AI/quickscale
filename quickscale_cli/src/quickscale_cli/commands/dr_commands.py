@@ -6,8 +6,10 @@ F5.3: All DR operations now call the explicit typed adapter
 docker-exec/management-command/env-var/stdout-JSON protocol.
 
 The implementation lives in private sibling modules grouped by concern
-(``_dr_context``, ``_dr_adapter``, ``_dr_env_sync``, ``_dr_report``); this module owns the public command surface, re-exports public names for
-unchanged import paths, and resolves collaborators through the sibling modules
+(``_dr_context``, ``_dr_adapter``, ``_dr_env_sync``, ``_dr_report``,
+``_dr_execute``, ``_dr_receipt``); this module owns the public command surface,
+re-exports public names for unchanged import paths, and resolves collaborators
+through the sibling modules
 that define them (decisions.md, Split-Facade Seams).
 """
 
@@ -41,18 +43,14 @@ from quickscale_cli.commands._dr_context import (
     DrRouteSpec as DrRouteSpec,
 )
 import quickscale_cli.commands.dr_output as _dr_output
+from quickscale_core.dr_engine._capture_outcome import _sanitize_capture_report
 import quickscale_core.dr_engine._primitives as _primitives
-from quickscale_core.dr_engine._safe_failures import (
-    safe_backup_failure_message,
-)
 import quickscale_cli.commands._dr_context as _dr_context
 import quickscale_cli.commands._dr_adapter as _dr_adapter
 import quickscale_cli.commands._dr_env_sync as _dr_env_sync
 import quickscale_cli.commands._dr_report as _dr_report
-
-# Sidecar filename constant used by env-sync planning (maps to
-# _ENV_VAR_MANIFEST_FILENAME in primitives.py).
-_ENV_MANIFEST_FILENAME = _primitives._ENV_VAR_MANIFEST_FILENAME
+import quickscale_cli.commands._dr_execute as _dr_execute
+import quickscale_cli.commands._dr_receipt as _dr_receipt
 
 
 @click.group(cls=QuickScaleGroup)
@@ -101,12 +99,23 @@ def capture(
         context,
         resume_snapshot_id=str(resume_snapshot_id or "").strip() or None,
     )
+    outcome = str(snapshot_report.get("capture_outcome") or "").strip()
+    if not outcome:
+        raise click.ClickException(
+            "Snapshot capture report is missing its capture_outcome."
+        )
+    snapshot_report = _sanitize_capture_report(snapshot_report)
     if as_json:
         _dr_report._echo_json(
             {"route": context.route.label, "snapshot": snapshot_report}
         )
-        return
-    _dr_output._echo_capture_summary(context, snapshot_report)
+    else:
+        _dr_output._echo_capture_summary(context, snapshot_report)
+    if (
+        outcome != _primitives._CAPTURE_OUTCOME_FULL
+        or str(snapshot_report.get("capture_failure") or "").strip()
+    ):
+        raise click.exceptions.Exit(1)
 
 
 @dr.command()
@@ -155,11 +164,7 @@ def plan(
     snapshot_report = _dr_adapter._fetch_snapshot_report(
         context,
         snapshot_id=snapshot_id,
-        sidecar_payloads=(
-            _ENV_MANIFEST_FILENAME,
-            _primitives._PROMOTION_VERIFICATION_FILENAME,
-            _primitives._RELEASE_METADATA_FILENAME,
-        ),
+        sidecar_payloads=_dr_adapter._SNAPSHOT_SIDECAR_PAYLOADS,
     )
     database_plan = _dr_adapter._build_database_plan(context, snapshot_report)
     media_plan = _dr_adapter._run_media_sync(
@@ -184,49 +189,6 @@ def plan(
         _dr_report._echo_json(plan_payload)
         return
     _dr_output._echo_plan_summary(plan_payload)
-
-
-def _require_execute_surface_selection(
-    *, database: bool, media: bool, env_vars: bool, resume: bool
-) -> None:
-    """Reject an execute invocation that selects no operational surface."""
-    if not any((database, media, env_vars)) and not resume:
-        raise click.ClickException(
-            "Choose at least one operational surface: --database, --media, or --env-vars."
-        )
-
-
-def _require_production_rollback_pin(
-    context: Any, *, hours: int | None, reason: str | None, resume: bool
-) -> None:
-    """Require a rollback pin before executing against a production route."""
-    if resume or not context.route.involves_production():
-        return
-    if hours is not None and str(reason or "").strip():
-        return
-    raise click.ClickException(
-        "Routes involving Railway production require --rollback-pin-hours and --rollback-pin-reason before execution."
-    )
-
-
-def _require_resume_rollback_pin(
-    context: Any,
-    existing_rollback_pin: dict[str, Any] | None,
-    *,
-    hours: int | None,
-    reason: str | None,
-    resume: bool,
-) -> None:
-    """Require a rollback pin (or an active stored one) when resuming production."""
-    if not (context.route.involves_production() and resume):
-        return
-    if hours is not None and str(reason or "").strip():
-        return
-    if existing_rollback_pin is not None and existing_rollback_pin.get("active"):
-        return
-    raise click.ClickException(
-        "Routes involving Railway production require --rollback-pin-hours and --rollback-pin-reason before execution."
-    )
 
 
 def _execute_one_surface(
@@ -267,76 +229,18 @@ def _execute_selected_surfaces(
     source_lost_confirmation: str | None,
 ) -> bool:
     """Run each selected surface in order; True when a selected surface failed."""
-    latest_surface_statuses = _dr_report._latest_execute_surface_statuses(
-        latest_execute_record
+    return _dr_execute._execute_selected_surfaces(
+        context,
+        snapshot_id=snapshot_id,
+        snapshot_report=snapshot_report,
+        selected_surfaces=selected_surfaces,
+        latest_execute_record=latest_execute_record,
+        env_sync_plan=env_sync_plan,
+        resume=resume,
+        execute_payload=execute_payload,
+        source_lost_confirmation=source_lost_confirmation,
+        run_one_surface=_execute_one_surface,
     )
-    surface_failure = False
-    abort_remaining = False
-    for surface_name in _dr_report._DR_EXECUTE_SURFACES:
-        if surface_name not in selected_surfaces:
-            continue
-
-        if resume and latest_surface_statuses.get(surface_name) == "completed":
-            execute_payload[surface_name] = {
-                "status": "skipped",
-                "reason": "already completed in the latest execute record",
-            }
-            continue
-
-        if abort_remaining:
-            execute_payload[surface_name] = {
-                "status": "incomplete",
-                "reason": "not attempted because an earlier selected surface failed",
-            }
-            continue
-
-        try:
-            surface_payload = _execute_one_surface(
-                context,
-                surface_name,
-                snapshot_id=snapshot_id,
-                snapshot_report=snapshot_report,
-                env_sync_plan=env_sync_plan,
-                source_lost_confirmation=source_lost_confirmation,
-            )
-            execute_payload[surface_name] = surface_payload
-            if _dr_report._surface_result_failed(surface_payload):
-                surface_failure = True
-        except click.ClickException as exc:
-            # The bridge already classified its child output; the redaction is
-            # a defence-in-depth pass for a CLI-authored message.
-            execute_payload[surface_name] = {
-                "status": "failed",
-                "error": _primitives._redact_database_connection_urls(str(exc)),
-                "error_type": exc.__class__.__name__,
-            }
-            surface_failure = True
-            abort_remaining = True
-        except Exception as exc:
-            # An arbitrary exception is untrusted: withhold it whole instead
-            # of echoing a URL-shaped fragment of its text.
-            execute_payload[surface_name] = {
-                "status": "failed",
-                "error": safe_backup_failure_message(exc),
-                "error_type": exc.__class__.__name__,
-            }
-            surface_failure = True
-            abort_remaining = True
-    return surface_failure
-
-
-def _mark_partial_execute_payload(execute_payload: dict[str, Any]) -> None:
-    """Mark the execute payload partial when a surface needs follow-up."""
-    if any(
-        _dr_report._surface_result_requires_follow_up(surface)
-        for surface in (
-            execute_payload["env_vars"],
-            execute_payload["database"],
-            execute_payload["media"],
-        )
-        if isinstance(surface, dict)
-    ):
-        execute_payload["status"] = "partial"
 
 
 @dr.command()
@@ -408,7 +312,7 @@ def execute(
     as_json: bool,
 ) -> None:
     """Execute selected DR surfaces for one stored snapshot."""
-    _require_execute_surface_selection(
+    _dr_execute._require_execute_surface_selection(
         database=database, media=media, env_vars=env_vars, resume=resume
     )
 
@@ -420,92 +324,65 @@ def execute(
         target_railway_environment=target_railway_environment,
         include_target=True,
     )
-    _require_production_rollback_pin(
+    _dr_execute._require_production_rollback_pin(
         context,
         hours=rollback_pin_hours,
         reason=rollback_pin_reason,
         resume=resume,
     )
 
-    snapshot_report = _dr_adapter._fetch_snapshot_report(
+    snapshot_report, latest_execute_record = _dr_execute._fetch_latest_execute_record(
+        context, snapshot_id=snapshot_id, resume=resume
+    )
+    _dr_execute._require_resume_identity_and_media_proof(
         context,
         snapshot_id=snapshot_id,
-        sidecar_payloads=(
-            _ENV_MANIFEST_FILENAME,
-            _primitives._PROMOTION_VERIFICATION_FILENAME,
-            _primitives._RELEASE_METADATA_FILENAME,
-        ),
-    )
-    latest_execute_record = (
-        _dr_report._latest_route_phase_record(
-            snapshot_report,
-            route=context.route.label,
-            phase="execute",
-        )
-        if resume
-        else None
-    )
-    if resume and latest_execute_record is None:
-        raise click.ClickException(
-            "Cannot resume execute because no prior execute record is stored for this route and snapshot."
-        )
-    selected_surfaces = _dr_report._resolve_execute_surface_selection(
+        resume=resume,
         latest_execute_record=latest_execute_record,
-        database=database,
-        media=media,
-        env_vars=env_vars,
+    )
+    selected_surfaces, carry_database_evidence, latest_identity_ok = (
+        _dr_execute._resolve_execute_selection(
+            context,
+            snapshot_id=snapshot_id,
+            database=database,
+            media=media,
+            env_vars=env_vars,
+            resume=resume,
+            latest_execute_record=latest_execute_record,
+            source_lost_confirmation=source_lost_confirmation,
+        )
+    )
+    _dr_execute._require_not_stale_database_receipt(
+        snapshot_report=snapshot_report,
+        selected_surfaces=selected_surfaces,
+        latest_execute_record=latest_execute_record,
         resume=resume,
     )
-    if source_lost_confirmation is not None and "database" not in selected_surfaces:
-        raise click.ClickException("--source-lost requires the --database surface.")
-
-    rollback_pin_payload = snapshot_report.get("rollback_pin")
-    existing_rollback_pin = (
-        rollback_pin_payload if isinstance(rollback_pin_payload, dict) else None
-    )
-    _require_resume_rollback_pin(
+    existing_rollback_pin = _dr_execute._existing_rollback_pin(
         context,
-        existing_rollback_pin,
+        snapshot_report=snapshot_report,
         hours=rollback_pin_hours,
         reason=rollback_pin_reason,
         resume=resume,
     )
-
     env_sync_plan = _dr_env_sync._build_env_sync_plan(context, snapshot_report)
-
-    rollback_pin: dict[str, Any] | None = existing_rollback_pin
-    if rollback_pin_hours is not None and str(rollback_pin_reason or "").strip():
-        rollback_report = _dr_adapter._set_rollback_pin(
-            context,
-            snapshot_id=snapshot_id,
-            hours=rollback_pin_hours,
-            reason=str(rollback_pin_reason),
-        )
-        rollback_pin = rollback_report.get("rollback_pin")
-
-    execute_payload: dict[str, Any] = {
-        "status": "completed",
-        "snapshot_id": snapshot_id,
-        "route": context.route.label,
-        "source": {
-            "environment": context.route.source_environment,
-            "service": context.source_service,
-            "railway_environment": context.source_railway_environment,
-        },
-        "target": {
-            "environment": context.route.target_environment,
-            "service": context.target_service,
-            "railway_environment": context.target_railway_environment,
-        },
-        "rollback_pin": rollback_pin,
-        "env_vars": {"status": "skipped"},
-        "database": {"status": "skipped"},
-        "media": {"status": "skipped"},
-    }
-    execute_payload.update(
-        _dr_report._latest_execute_surface_payloads(latest_execute_record)
+    rollback_pin = _dr_execute._apply_requested_rollback_pin(
+        context,
+        snapshot_id=snapshot_id,
+        existing_rollback_pin=existing_rollback_pin,
+        hours=rollback_pin_hours,
+        reason=rollback_pin_reason,
     )
-
+    execute_payload, carried_database_payload = _dr_execute._build_execute_payload(
+        context,
+        snapshot_id=snapshot_id,
+        rollback_pin=rollback_pin,
+        resume=resume,
+        latest_execute_record=latest_execute_record,
+        carry_database_evidence=carry_database_evidence,
+        latest_identity_ok=latest_identity_ok,
+    )
+    seeded_database_payload = execute_payload.get("database")
     surface_failure = _execute_selected_surfaces(
         context,
         snapshot_id=snapshot_id,
@@ -517,20 +394,80 @@ def execute(
         execute_payload=execute_payload,
         source_lost_confirmation=source_lost_confirmation,
     )
-    _mark_partial_execute_payload(execute_payload)
-
-    _dr_adapter._record_verification(
-        context,
-        snapshot_id=snapshot_id,
-        phase="execute",
-        status=execute_payload["status"],
-        payload=execute_payload,
+    _dr_receipt._mark_partial_execute_payload(execute_payload)
+    database_evidence_carried = (resume or carry_database_evidence) and (
+        "database" not in selected_surfaces
+    )
+    if _dr_receipt._restore_carried_database_after_abort(
+        execute_payload,
+        carried_database_payload=carried_database_payload,
+        latest_execute_record=latest_execute_record,
+        snapshot_report=snapshot_report,
+    ):
+        database_evidence_carried = True
+    stale_database_stop = _dr_receipt._apply_stale_database_stop(
+        execute_payload,
+        database_evidence_carried=database_evidence_carried,
+        latest_execute_record=latest_execute_record,
+        snapshot_report=snapshot_report,
+    )
+    unresolved_database_stop = _dr_receipt._apply_unresolved_database_stop(
+        execute_payload,
+        seeded_database_payload=seeded_database_payload,
+        carried_database_payload=carried_database_payload,
+        stale_database_stop=stale_database_stop,
+        resume=resume,
+        database=database,
+        media=media,
+        env_vars=env_vars,
+    )
+    _dr_receipt._stamp_carried_database_evidence(
+        execute_payload,
+        database_evidence_carried=database_evidence_carried,
+        unresolved_database_stop=unresolved_database_stop,
+        latest_execute_record=latest_execute_record,
+    )
+    _dr_receipt._finalize_media_destination(execute_payload)
+    record_error, record_unconfirmed = _dr_receipt._record_execute_verification(
+        context, snapshot_id=snapshot_id, execute_payload=execute_payload
+    )
+    _dr_receipt._apply_record_failure_database_stop(
+        execute_payload,
+        record_error=record_error,
+        stale_database_stop=stale_database_stop,
+        unresolved_database_stop=unresolved_database_stop,
+    )
+    media_historical = _dr_output._media_guidance_is_historical(
+        resume=resume,
+        selected_surfaces=selected_surfaces,
+        media_payload=execute_payload.get("media"),
     )
     if as_json:
         _dr_report._echo_json(execute_payload)
+        # Guidance rides stderr so stdout stays the one parseable report.
+        _dr_output._echo_partial_media_json_guidance(
+            execute_payload.get("media"), historical=media_historical
+        )
     else:
-        _dr_output._echo_execute_summary(execute_payload)
-    if surface_failure:
+        _dr_output._echo_execute_summary(
+            execute_payload, media_historical=media_historical
+        )
+        if record_error:
+            if record_unconfirmed:
+                click.echo(
+                    f"Verification record outcome is unconfirmed: {record_error}"
+                )
+            else:
+                click.echo(f"Verification record was not stored: {record_error}")
+        manual_reconciliation = execute_payload.get("manual_reconciliation")
+        if isinstance(manual_reconciliation, str) and manual_reconciliation:
+            click.echo(manual_reconciliation)
+    if (
+        surface_failure
+        or record_error
+        or stale_database_stop
+        or unresolved_database_stop
+    ):
         raise click.exceptions.Exit(1)
 
 

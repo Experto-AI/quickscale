@@ -28,6 +28,9 @@ _EXPECTED_DEFAULTS: dict[str, object] = {
     "submissions_per_page": 25,
     "per_page": 25,
     "spam_protection_enabled": True,
+    "signed_time_token_enabled": False,
+    "signed_time_token_min_age_seconds": 3,
+    "signed_time_token_max_age_seconds": 3600,
     "rate_limit": "5/hour",
     "retention_days": 365,
     "api_enabled": False,
@@ -77,6 +80,18 @@ class TestFormsManifestContract:
             manifest.get_option("spam_protection_enabled").django_setting
             == "QS_FORMS_SPAM_PROTECTION_ENABLED"
         )
+        assert (
+            manifest.get_option("signed_time_token_enabled").django_setting
+            == "QS_FORMS_SIGNED_TIME_TOKEN_ENABLED"
+        )
+        assert (
+            manifest.get_option("signed_time_token_min_age_seconds").django_setting
+            == "QS_FORMS_SIGNED_TIME_TOKEN_MIN_AGE_SECONDS"
+        )
+        assert (
+            manifest.get_option("signed_time_token_max_age_seconds").django_setting
+            == "QS_FORMS_SIGNED_TIME_TOKEN_MAX_AGE_SECONDS"
+        )
         assert manifest.get_option("rate_limit").django_setting == "QS_FORMS_RATE_LIMIT"
         assert (
             manifest.get_option("retention_days").django_setting
@@ -91,6 +106,15 @@ class TestFormsManifestContract:
         assert manifest.get_option("submissions_per_page").option_type == "integer"
         assert manifest.get_option("per_page").option_type == "integer"
         assert manifest.get_option("spam_protection_enabled").option_type == "boolean"
+        assert manifest.get_option("signed_time_token_enabled").option_type == "boolean"
+        assert (
+            manifest.get_option("signed_time_token_min_age_seconds").option_type
+            == "integer"
+        )
+        assert (
+            manifest.get_option("signed_time_token_max_age_seconds").option_type
+            == "integer"
+        )
         assert manifest.get_option("rate_limit").option_type == "string"
         assert manifest.get_option("retention_days").option_type == "integer"
         assert manifest.get_option("api_enabled").option_type == "boolean"
@@ -227,6 +251,9 @@ class TestFormsProjection:
             "QS_FORMS_SUBMISSIONS_PER_PAGE": 25,
             "QS_FORMS_PER_PAGE": 25,
             "QS_FORMS_SPAM_PROTECTION_ENABLED": True,
+            "QS_FORMS_SIGNED_TIME_TOKEN_ENABLED": False,
+            "QS_FORMS_SIGNED_TIME_TOKEN_MIN_AGE_SECONDS": 3,
+            "QS_FORMS_SIGNED_TIME_TOKEN_MAX_AGE_SECONDS": 3600,
             "QS_FORMS_RATE_LIMIT": "5/hour",
             "QS_FORMS_RETENTION_DAYS": 365,
             "QS_FORMS_API_ENABLED": False,
@@ -239,6 +266,9 @@ class TestFormsProjection:
                 "submissions_per_page": 50,
                 "per_page": 30,
                 "spam_protection_enabled": False,
+                "signed_time_token_enabled": True,
+                "signed_time_token_min_age_seconds": 5,
+                "signed_time_token_max_age_seconds": 7200,
                 "rate_limit": "10/minute",
                 "retention_days": 90,
                 "api_enabled": False,
@@ -248,6 +278,9 @@ class TestFormsProjection:
             "QS_FORMS_SUBMISSIONS_PER_PAGE": 50,
             "QS_FORMS_PER_PAGE": 30,
             "QS_FORMS_SPAM_PROTECTION_ENABLED": False,
+            "QS_FORMS_SIGNED_TIME_TOKEN_ENABLED": True,
+            "QS_FORMS_SIGNED_TIME_TOKEN_MIN_AGE_SECONDS": 5,
+            "QS_FORMS_SIGNED_TIME_TOKEN_MAX_AGE_SECONDS": 7200,
             "QS_FORMS_RATE_LIMIT": "10/minute",
             "QS_FORMS_RETENTION_DAYS": 90,
             "QS_FORMS_API_ENABLED": False,
@@ -293,8 +326,8 @@ class TestFormsConfigurator:
     def test_interactive_values_are_returned_canonical(
         self, mock_confirm, mock_prompt
     ) -> None:
-        mock_confirm.side_effect = [False, False, False]
-        mock_prompt.side_effect = [40, 25, "  10/minute  ", 30]
+        mock_confirm.side_effect = [False, False, False, False]
+        mock_prompt.side_effect = [40, 25, 5, 7200, "  10/minute  ", 30]
 
         entry = MODULE_CONFIGURATOR_REGISTRY["forms"]
         config = entry.configure(non_interactive=False)
@@ -304,6 +337,9 @@ class TestFormsConfigurator:
             "submissions_per_page": 40,
             "per_page": 25,
             "spam_protection_enabled": False,
+            "signed_time_token_enabled": False,
+            "signed_time_token_min_age_seconds": 5,
+            "signed_time_token_max_age_seconds": 7200,
             "rate_limit": "10/minute",
             "retention_days": 30,
             "api_enabled": False,
@@ -315,8 +351,8 @@ class TestFormsConfigurator:
         self, mock_confirm, mock_prompt
     ) -> None:
         """The planner's own output carries the canonical rate limit."""
-        mock_confirm.side_effect = [True, True, True]
-        mock_prompt.side_effect = [40, 25, "  10/minute  ", 30]
+        mock_confirm.side_effect = [True, True, True, True]
+        mock_prompt.side_effect = [40, 25, 3, 3600, "  10/minute  ", 30]
 
         configured = _configure_selected_modules(
             ["forms"],

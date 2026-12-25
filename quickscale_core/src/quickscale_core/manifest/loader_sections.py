@@ -24,6 +24,13 @@ from quickscale_core.manifest._loader_contract_checks import (
 from quickscale_core.manifest.loader_railway import (
     _parse_railway_service_settings,
 )
+from quickscale_core.manifest.loader_contract_steps import (
+    _declared_structured_evidence_boundary,
+    _parse_direct_upgrade_floor,
+    _parse_step_supersedes,
+    _parse_structured_evidence_marker,
+    _validate_supersession,
+)
 from quickscale_core.manifest.schema import (
     CONTRACT_STEP_CLASSES,
     MANAGED_FILE_ROOT_PREFIX,
@@ -477,6 +484,58 @@ def _validate_declared_minimum(
     return minimum
 
 
+#: Release-file module vintages grouped by module, loaded once per process:
+#: the packaged declaration is static for the life of an installed core, and
+#: synthesizing a shipped manifest's vintage must not re-parse it per read.
+_RELEASE_MODULE_VINTAGES: dict[str, list[ContractVintage]] | None = None
+
+
+def _synthesized_contract_vintage(
+    data: dict[str, Any], module_name: str | None
+) -> ContractVintage | None:
+    """Return the release-file module vintage for a shipped manifest.
+
+    The vintage lives as a ``module_steps`` entry; synthesize the
+    manifest-semantics value (legacy ``id``, ``minimum``, resolved steps,
+    no module tag) for the manifest's declared ``name``.  More than one
+    entry for one module fails closed: picking silently would hide an
+    obligation.
+    """
+    global _RELEASE_MODULE_VINTAGES  # noqa: PLW0603 - process-static cache
+    declared_name = data.get("name")
+    name = (
+        declared_name
+        if isinstance(declared_name, str) and declared_name
+        else module_name
+    )
+    if not name:
+        return None
+    if _RELEASE_MODULE_VINTAGES is None:
+        from quickscale_core.manifest.loader import (  # noqa: PLC0415
+            load_project_contract_vintage,
+        )
+
+        grouped: dict[str, list[ContractVintage]] = {}
+        for vintage in load_project_contract_vintage().module_vintages:
+            grouped.setdefault(vintage.module or "", []).append(vintage)
+        _RELEASE_MODULE_VINTAGES = grouped
+    matches = _RELEASE_MODULE_VINTAGES.get(name, [])
+    if not matches:
+        return None
+    if len(matches) > 1:
+        raise ManifestError(
+            "multiple release-file module vintages declare module "
+            f"'{name}'; a shipped manifest carries exactly one",
+            name,
+        )
+    vintage = matches[0]
+    return ContractVintage(
+        minimum=vintage.minimum,
+        manual_adoption_steps=list(vintage.manual_adoption_steps),
+        id=vintage.id,
+    )
+
+
 def _parse_contract_vintage(
     data: dict[str, Any],
     module_name: str | None,
@@ -486,7 +545,9 @@ def _parse_contract_vintage(
     """Parse the optional ``contract_vintage`` section from manifest data.
 
     Returns a :class:`ContractVintage` instance when the section is present,
-    or ``None`` when absent.  A present section must declare a non-empty
+    when a strict read synthesizes it from the module's release-file entry,
+    or ``None`` when absent (a tolerant read, or a strict read whose module
+    has no entry).  A present section must declare a non-empty
     ``id``: the id is the step's identity in the one adopted-step namespace
     (Module Manifest Architecture), so an authored vintage without one is
     refused.  ``require_id=False`` is the explicit opt-out for a historical
@@ -495,21 +556,30 @@ def _parse_contract_vintage(
     for inspection and upgrade; a present ``id`` that is null, empty, or
     not a string is refused either way.
 
+    On a strict read an absent section synthesizes the module's
+    release-file vintage when the module has an entry; a tolerant read
+    keeps returning ``None``, as does a strict read with no entry, so an
+    embedded copy without a block stays exactly as readable as before.
+
     Args:
         data: The full parsed YAML data dictionary.
         module_name: Optional module name for error messages.
-        require_id: When true (the default), refuse a missing ``id``.
+        require_id: When true (the default), refuse a missing ``id`` and
+            synthesize an absent section from the release files.
 
     Returns:
         :class:`ContractVintage` or ``None``.
 
     Raises:
         ManifestError: If the section is malformed, omits ``id`` while one
-            is required, or declares a null, non-string, or empty one.
+            is required, declares a null, non-string, or empty one, or the
+            release files declare several vintages for one module.
     """
     raw = data.get("contract_vintage")
     if raw is None:
-        return None
+        if not require_id:
+            return None
+        return _synthesized_contract_vintage(data, module_name)
 
     if not isinstance(raw, dict):
         raise ManifestError("'contract_vintage' must be a mapping", module_name)
@@ -627,6 +697,8 @@ def _parse_project_contract_step_body(
         manual_adoption_steps=adoption_steps,
         content_check=content_check,
         package_minimum=package_minimum,
+        supersedes=_parse_step_supersedes(raw_step, label),
+        structured_evidence=_parse_structured_evidence_marker(raw_step, label),
     )
 
 
@@ -687,9 +759,25 @@ def _parse_project_contract_vintage(data: dict[str, Any]) -> ProjectContractVint
             raise ManifestError(f"'{label}.id' duplicates {step_id!r}")
         seen_ids.add(step_id)
 
-        steps.append(_parse_project_contract_step_body(raw_step, label, step_id))
+        step = _parse_project_contract_step_body(raw_step, label, step_id)
+        # The inline legacy layout synthesizes order from file position,
+        # exactly as it parsed before the split layout existed; a stray
+        # authored order is inert data here, never a refusal.
+        step.order = i
+        step.version_key = f"{step.minimum}/{step.id}"
+        steps.append(step)
+
+    _validate_supersession(steps)
+
+    direct_upgrade_floor = _parse_direct_upgrade_floor(data)
+    evidence_since, grandfathered_ids = _declared_structured_evidence_boundary(
+        steps, data
+    )
 
     return ProjectContractVintage(
         steps=steps,
         railway=_parse_railway_service_settings(data),
+        direct_upgrade_floor=direct_upgrade_floor,
+        structured_evidence_since=evidence_since,
+        structured_evidence_grandfathered_ids=grandfathered_ids,
     )

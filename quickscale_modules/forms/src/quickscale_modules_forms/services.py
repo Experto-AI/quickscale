@@ -20,9 +20,14 @@ import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Final
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from typing import Any, Final, cast
 
 from django.conf import settings
+from django.contrib.auth import get_user
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.validators import URLValidator
 from django.db import transaction
 from django.db.models import Min, Prefetch
 from django.http import HttpRequest
@@ -36,12 +41,12 @@ from quickscale_modules_forms.exceptions import (
     FormsValidationError,
 )
 from quickscale_modules_forms.models import (
-    HONEYPOT_FIELD_NAME,
     Form,
     FormField,
     FormFieldValue,
     FormSubmission,
-    is_form_spam_protection_enabled,
+    exempt_submission_keys,
+    submission_is_spam,
 )
 from quickscale_modules_forms.validators import make_field_validator
 from quickscale_modules_orgs.current_org import (
@@ -70,6 +75,11 @@ _OPTION_FIELD_TYPES = frozenset(
 
 #: the literal values the shipped React checkbox control submits
 _BOOLEAN_CHECKBOX_VALUES = frozenset({"true", "false"})
+
+#: the HTML floating-point syntax a browser number control submits
+_NUMBER_PATTERN = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$")
+
+_URL_VALIDATOR = URLValidator()
 
 _SPREADSHEET_FORMULA_PREFIXES = ("=", "+", "-", "@")
 
@@ -100,10 +110,10 @@ class FormSubmissionResult:
     send is scheduled (a raised sender error or a persisted provider failure
     is logged for operators and does not change the value), ``"no_recipients"``
     when the form names none, ``"skipped"`` when notifications is switched off,
-    and ``"enqueue_error"`` when preparation failed.  It is ``None`` on the
-    honeypot path, whose response deliberately omits it (a bot gets no delivery
-    clue); the helper reports ``"skipped_spam"`` for a submission already
-    flagged as spam, which the public payload never carries.
+    and ``"enqueue_error"`` when preparation failed.  It is ``None`` on the spam path
+    (a filled honeypot or an invalid signed time token), whose response deliberately
+    omits it (a bot gets no delivery clue); the helper reports ``"skipped_spam"`` for
+    a submission already flagged as spam, which the public payload never carries.
     """
 
     message: str
@@ -183,22 +193,40 @@ def submission_errors(*, form: Form, data: dict[str, Any]) -> dict[str, list[str
     The form's active field definitions are the whole vocabulary: a key the
     form does not declare is unknown, a declared field validates against its
     own type, required flag, options, and ``validation_rules``.  The honeypot
-    key is never a field error; the submission flow handles it separately.
+    key is never a field error; the time-token key is exempt only while
+    screening is enabled for the form, when the flow handles it separately.
     """
     active_fields = list(form.fields.filter(is_active=True).order_by("order"))
     known_names = {field.name for field in active_fields}
     errors: dict[str, list[str]] = {}
 
-    submitted_keys = {key for key in data if key != HONEYPOT_FIELD_NAME}
+    submitted_keys = {key for key in data if key not in exempt_submission_keys(form)}
     for key in submitted_keys - known_names:
         errors[key] = ["Unknown field."]
 
     for field in active_fields:
-        field_errors = _submitted_field_errors(field, data.get(field.name, ""))
+        field_errors = _submitted_field_errors(field, _data_value(data, field.name))
         if field_errors:
             errors[field.name] = field_errors
 
     return errors
+
+
+def _data_value(data: dict[str, Any], name: str) -> Any:
+    """Return one field's submitted value without collapsing repeats.
+
+    A mapping with ``getlist`` (a ``QueryDict``) keeps every submitted
+    value: more than one arrives at the validator as a list, so the
+    scalar-field check rejects it instead of silently keeping the last
+    value.  Plain mappings pass their stored value through unchanged.
+    """
+    getlist = getattr(data, "getlist", None)
+    if callable(getlist):
+        values = getlist(name)
+        if len(values) > 1:
+            return list(values)
+        return values[0] if values else ""
+    return data.get(name, "")
 
 
 def submit_public_form(
@@ -211,8 +239,9 @@ def submit_public_form(
 
     The caller resolves the form first (:func:`public_form`), so a missing or
     inactive form answers not-found before the request body is parsed.  The
-    honeypot branch skips validation, persists the payload marked spam, and
-    returns the ordinary success message so a bot learns nothing.  A normal
+    spam branch (filled honeypot or invalid signed time token) skips
+    validation, persists the payload marked spam, and returns the ordinary
+    success message so a bot learns nothing.  A normal
     payload is validated against the form's field definitions before the
     write; ``FormsValidationError`` carries the field map the API adapter
     renders.  Notification and analytics are scheduled on the write's commit,
@@ -228,7 +257,7 @@ def submit_public_form(
         ip_address = get_client_ip(request)
         user_agent = request.META.get("HTTP_USER_AGENT", "")[:500]
 
-        if is_form_spam_protection_enabled(form) and data.get(HONEYPOT_FIELD_NAME, ""):
+        if submission_is_spam(form, data):
             with transaction.atomic():
                 submission = FormSubmission.objects.create(
                     form=form,
@@ -403,6 +432,71 @@ def _create_field_values(
         )
 
 
+@dataclass(frozen=True)
+class _AnalyticsPolicyContext:
+    """The only request inputs the analytics policy reads: ``user``, ``session``.
+
+    Analytics decides staff exclusion and authenticated identity linkage from
+    ``user`` and mints the anonymous identifier in ``session`` (its rules 21
+    and 22); nothing else on the request — body, headers, submitted data —
+    reaches the on-commit analytics callback.
+    """
+
+    user: Any | None
+    session: Any | None
+
+
+def _session_actor(django_request: Any) -> Any | None:
+    """Return the signed-in actor Django resolves from the request session.
+
+    A missing session yields no actor. A session that is present but cannot
+    be read raises: the caller treats an unknown actor as a skipped capture
+    (fail-closed for exclusions) rather than mistaking the submitter for an
+    anonymous one, and the persisted submission still answers normally.
+    """
+    if getattr(django_request, "session", None) is None:
+        return None
+    return get_user(django_request)
+
+
+def _analytics_policy_context(
+    request: HttpRequest | Request,
+) -> _AnalyticsPolicyContext:
+    """Snapshot the analytics policy inputs for one submission.
+
+    The HTML page passes a plain Django request whose ``user`` the
+    authentication middleware set from the session. The JSON adapter is a
+    DRF view with no authenticators (``authentication_classes = []``,
+    ``AllowAny`` — permission semantics unchanged), and DRF replaces the
+    underlying request's user with an anonymous one on that path, so a
+    signed-in submitter would look anonymous to analytics and configured
+    staff exclusion would be bypassed. When the presented user is not
+    authenticated, resolve the actor from the session the way Django does;
+    the result feeds only the analytics policy read, never authorization.
+    A session that cannot be read raises; the caller logs the failure and
+    skips the capture instead of mistaking the submitter for an anonymous
+    one.
+    """
+    django_request = getattr(request, "_request", request)
+    presented_user = getattr(request, "user", None)
+    if presented_user is not None and getattr(
+        presented_user, "is_authenticated", False
+    ):
+        user = presented_user
+    else:
+        underlying_user = getattr(django_request, "user", None)
+        if underlying_user is not None and getattr(
+            underlying_user, "is_authenticated", False
+        ):
+            user = underlying_user
+        else:
+            user = _session_actor(django_request) or presented_user or underlying_user
+    session = getattr(django_request, "session", None)
+    if session is None:
+        session = getattr(request, "session", None)
+    return _AnalyticsPolicyContext(user=user, session=session)
+
+
 def _capture_submission_analytics(
     submission: FormSubmission, request: HttpRequest | Request
 ) -> None:
@@ -411,27 +505,42 @@ def _capture_submission_analytics(
     Analytics is a required module (rule 43), so its services are imported
     directly and asked ``is_enabled()``: a switched-off analytics module
     registers no callback, and forms never probes the app registry for it.
+    The callback receives only the analytics policy context snapshotted
+    here, so both request adapters enforce the same configured exclusions.
     """
     from quickscale_modules_analytics.services import is_enabled as analytics_enabled
 
     if not analytics_enabled():
         return
 
-    transaction.on_commit(lambda: _emit_submission_event(submission, request))
+    try:
+        context = _analytics_policy_context(request)
+    except Exception as exc:
+        # No traceback: a backend error can carry actor-identifying text, and
+        # the diagnostic must stay redaction-safe (rule 3.2).
+        logger.warning(
+            "Failed to resolve the analytics actor for submission #%s (form: %s, "
+            "error: %s); skipping analytics capture.",
+            submission.pk,
+            submission.form.slug,
+            type(exc).__name__,
+        )
+        return
+    transaction.on_commit(lambda: _emit_submission_event(submission, context))
 
 
 def _emit_submission_event(
-    submission: FormSubmission, request: HttpRequest | Request
+    submission: FormSubmission, context: _AnalyticsPolicyContext
 ) -> None:
     """Best-effort emission of the forms-owned submission event (rule 22)."""
     # Lazy import — analytics is a required module, so these symbols resolve at
     # runtime, not at module load time.
     from quickscale_modules_analytics.services import capture_event, get_distinct_id
 
-    django_request = getattr(request, "_request", request)
-
     try:
-        distinct_id = get_distinct_id(django_request)
+        # The policy context carries exactly the ``user``/``session`` inputs
+        # ``get_distinct_id`` reads; the cast names that duck-typed seam.
+        distinct_id = get_distinct_id(cast(HttpRequest, context))
         if not distinct_id.strip():
             return
 
@@ -508,6 +617,69 @@ def _email_error(field: FormField, value: str) -> str | None:
     return "Enter a valid email address."
 
 
+def _multiple_value_error(field: FormField) -> str | None:
+    """Return the over-cardinality error for an option-backed choice field.
+
+    A field backed by a scalar answer offers exclusive selection, so
+    several submitted values are an explicit error, never a silent pick
+    of the first or last.  Other scalar fields reject a list through the
+    shared text check in :func:`_submitted_field_errors`.
+    """
+    if field.field_type in _OPTION_FIELD_TYPES and _declared_option_values(field):
+        return "Choose only one option."
+    return None
+
+
+def _number_error(field: FormField, value: str) -> str | None:
+    """Return the number-format or numeric-bound error for *value*."""
+    if not _NUMBER_PATTERN.match(value):
+        return "Enter a number."
+    try:
+        number = Decimal(value)
+    except InvalidOperation:
+        return "Enter a number."
+    rules = field.validation_rules if isinstance(field.validation_rules, dict) else {}
+    for rule_name, is_minimum in (("min", True), ("max", False)):
+        if rule_name not in rules or rules[rule_name] is None:
+            continue
+        try:
+            bound = Decimal(str(rules[rule_name]))
+        except InvalidOperation:
+            return f"Validation rule `{rule_name}` must be a number."
+        if not bound.is_finite():
+            return f"Validation rule `{rule_name}` must be a number."
+        if is_minimum and number < bound:
+            return f"This field must be at least {rules[rule_name]}."
+        if not is_minimum and number > bound:
+            return f"This field must be at most {rules[rule_name]}."
+    return None
+
+
+def _typed_value_error(field: FormField, value: str) -> str | None:
+    """Return the type-format error for *value* on a typed field, if any.
+
+    Number, date and URL values are checked here, in the common service
+    both entry points share, instead of relying on browser controls.
+    The submitted string is still stored verbatim.  Telephone values
+    have no intrinsic format to check, so they stay text-shaped.
+    """
+    if field.field_type == FormField.FieldType.NUMBER:
+        return _number_error(field, value)
+    if field.field_type == FormField.FieldType.DATE:
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            return "Enter a valid date."
+        return None
+    if field.field_type == FormField.FieldType.URL:
+        try:
+            _URL_VALIDATOR(value)
+        except DjangoValidationError:
+            return "Enter a valid URL."
+        return None
+    return None
+
+
 def _validator_errors(field: FormField, value: str) -> list[str]:
     """Return the field-validator errors for *value*, or an empty list."""
     try:
@@ -526,6 +698,11 @@ def _submitted_field_errors(field: FormField, submitted_value: Any) -> list[str]
     """Return every validation error for one submitted value."""
     if submitted_value is None:
         return ["This field is required."] if field.required else []
+    if isinstance(submitted_value, (list, tuple)):
+        multiple_error = _multiple_value_error(field)
+        if multiple_error is not None:
+            return [multiple_error]
+        return ["This field must be text."]
     if not isinstance(submitted_value, str):
         return ["This field must be text."]
     if field.required and not submitted_value:
@@ -538,6 +715,9 @@ def _submitted_field_errors(field: FormField, submitted_value: Any) -> list[str]
     email_error = _email_error(field, submitted_value)
     if email_error is not None:
         return [email_error]
+    typed_error = _typed_value_error(field, submitted_value)
+    if typed_error is not None:
+        return [typed_error]
     return _validator_errors(field, submitted_value)
 
 

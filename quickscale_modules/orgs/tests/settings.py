@@ -79,6 +79,7 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "allauth.account.middleware.AccountMiddleware",
+    "quickscale_modules_orgs.middleware.RestoreMaintenanceMiddleware",
     "quickscale_modules_orgs.middleware.TenantMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     # The suite renders blog, listings and CRM pages through the kit's htmx
@@ -191,6 +192,9 @@ QS_FORMS_ENABLED = True
 QS_FORMS_API_ENABLED = True
 QS_FORMS_RATE_LIMIT = "5/hour"
 QS_FORMS_SPAM_PROTECTION_ENABLED = True
+QS_FORMS_SIGNED_TIME_TOKEN_ENABLED = False
+QS_FORMS_SIGNED_TIME_TOKEN_MIN_AGE_SECONDS = 3
+QS_FORMS_SIGNED_TIME_TOKEN_MAX_AGE_SECONDS = 3600
 QS_FORMS_SUBMISSIONS_PER_PAGE = 25
 QS_FORMS_PER_PAGE = 25
 QS_FORMS_RETENTION_DAYS = 365
@@ -225,17 +229,15 @@ QS_CRM_COMPANIES_PER_PAGE = 50
 QS_CRM_STAGES_PER_PAGE = 50
 QS_CRM_CONTACT_NOTES_PER_PAGE = 50
 QS_CRM_DEAL_NOTES_PER_PAGE = 50
-# analytics — the debug-banner discovery test renders its org-scoped page.
+# analytics — mounted as a site-wide page the banner discovery walk skips.
 QS_ANALYTICS_ENABLED = True
 QS_ANALYTICS_PROVIDER = "posthog"
 QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR = "POSTHOG_API_KEY"
-QS_ANALYTICS_POSTHOG_HOST_ENV_VAR = "POSTHOG_HOST"
 QS_ANALYTICS_POSTHOG_HOST = "https://us.i.posthog.com"
 QS_ANALYTICS_EXCLUDE_DEBUG = True
 QS_ANALYTICS_EXCLUDE_STAFF = False
 QS_ANALYTICS_ANONYMOUS_BY_DEFAULT = True
 QS_ANALYTICS_POSTHOG_API_KEY = ""
-QS_ANALYTICS_POSTHOG_HOST_OVERRIDE = ""
 # backups
 QS_BACKUPS_ENABLED = True
 QS_BACKUPS_RETENTION_DAYS = 14

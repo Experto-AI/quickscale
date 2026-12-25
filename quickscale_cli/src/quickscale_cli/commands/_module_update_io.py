@@ -16,6 +16,7 @@ import click
 from quickscale_cli.commands._module_shared import _UpdatePathSnapshot
 
 import quickscale_core.project_state_hashes as _project_state_hashes
+from quickscale_core.generator.analytics_assets import READER_OVERRIDES_RELATIVE_PATH
 from quickscale_core.generator.island_entries import ISLAND_SHIM_DIRECTORY
 from quickscale_core.generator.project_blocks import (
     ProjectBlockRegionError,
@@ -33,11 +34,18 @@ from quickscale_cli.commands._module_update_publication import (
     _publish_update_bytes as _publish_update_bytes,
     _publish_wiring_path as _publish_wiring_path,
     _remove_update_path as _remove_update_path,
+    _seed_omitted_analytics_inputs,
+    _unchanged_linked_analytics_path,
+    _validate_linked_analytics_inputs,
     _wiring_publication_paths as _wiring_publication_paths,
     _wiring_refresh_ignore as _wiring_refresh_ignore,
 )
 from quickscale_cli.commands._module_update_restore import (
     _restore_non_region_paths as _restore_non_region_paths,
+)
+from quickscale_cli.commands._module_update_wheel_cache import (
+    _referenced_wheel_paths as _referenced_wheel_paths,
+    _unstage_wheel_cache as _unstage_wheel_cache,
 )
 
 
@@ -66,7 +74,7 @@ def _snapshot_update_path(
     label: str,
 ) -> _UpdatePathSnapshot:
     """Snapshot a file or directory before a module update mutates it."""
-    if not path.exists():
+    if not path.exists() and not path.is_symlink():
         return _UpdatePathSnapshot(
             path=path,
             backup_path=None,
@@ -75,7 +83,7 @@ def _snapshot_update_path(
         )
 
     backup_path = backup_root / label
-    if path.is_dir():
+    if path.is_dir() and not path.is_symlink():
         shutil.copytree(path, backup_path)
         return _UpdatePathSnapshot(
             path=path,
@@ -85,7 +93,7 @@ def _snapshot_update_path(
         )
 
     backup_path.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(path, backup_path)
+    shutil.copy2(path, backup_path, follow_symlinks=False)
     return _UpdatePathSnapshot(
         path=path,
         backup_path=backup_path,
@@ -109,7 +117,7 @@ def _restore_update_snapshot(snapshot: _UpdatePathSnapshot) -> None:
         return
 
     snapshot.path.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(snapshot.backup_path, snapshot.path)
+    shutil.copy2(snapshot.backup_path, snapshot.path, follow_symlinks=False)
 
 
 def _restore_update_snapshots(snapshots: list[_UpdatePathSnapshot]) -> None:
@@ -148,12 +156,12 @@ def _restore_update_snapshots_atomically(
         if snapshot.backup_path is None:
             raise RuntimeError(f"Missing rollback payload for {snapshot.path}")
         staged = restore_root / f"{index}-{snapshot.path.name}"
-        if staged.exists():
+        if staged.exists() or staged.is_symlink():
             _remove_update_path(staged)
         if snapshot.is_dir:
             shutil.copytree(snapshot.backup_path, staged)
         else:
-            shutil.copy2(snapshot.backup_path, staged)
+            shutil.copy2(snapshot.backup_path, staged, follow_symlinks=False)
         _publish_wiring_path(project_path, staging_root, relative, staged)
 
 
@@ -294,6 +302,7 @@ def _regenerate_and_record_managed_wiring(
             for index, relative in enumerate(paths)
         ]
         try:
+            _validate_linked_analytics_inputs(project_path)
             if staging_root is not None:
                 staging_root.mkdir(parents=True, exist_ok=True)
                 source = staging_root / "source"
@@ -312,6 +321,7 @@ def _regenerate_and_record_managed_wiring(
                 symlinks=True,
             )
             _remove_recovery.relocate_internal_symlinks(source, project_path)
+            _seed_omitted_analytics_inputs(project_path, source)
             success, message = _module_wiring_manager.regenerate_managed_wiring(
                 source,
                 project_package=project_package,
@@ -321,12 +331,13 @@ def _regenerate_and_record_managed_wiring(
             publications: list[tuple[str, Path, str]] = []
             for relative in paths:
                 staged = source / relative
+                live = project_path / relative
                 if relative == ".env" and not staged.exists():
                     continue
+                if _unchanged_linked_analytics_path(live, staged, relative):
+                    continue
                 staged_digest = _module_update_ownership._path_digest(staged)
-                live_digest = _module_update_ownership._path_digest(
-                    project_path / relative
-                )
+                live_digest = _module_update_ownership._path_digest(live)
                 if staged_digest == live_digest:
                     continue
                 publications.append((relative, staged, staged_digest))
@@ -468,17 +479,20 @@ def _path_in_commit(project_path: Path, commit: str, path: str) -> bool:
 def _read_commit_path(
     project_path: Path, commit: str, relative_path: str
 ) -> str | None:
-    """Return one tracked file's content at *commit*, or None when absent."""
+    """Return one tracked file's content at *commit*, or None when absent.
+
+    Bytes are decoded without newline translation so a CRLF baseline keeps
+    its terminators through region restoration.
+    """
     result = subprocess.run(  # noqa: S603, S607 - fixed argv, PATH-resolved git
         ["git", "show", f"{commit}:{relative_path}"],  # noqa: S607
         cwd=project_path,
         capture_output=True,
-        text=True,
         check=False,
     )
     if result.returncode != 0:
         return None
-    return result.stdout
+    return result.stdout.decode("utf-8")
 
 
 def _commit_exists(project_path: Path, commit: str) -> bool:
@@ -515,34 +529,26 @@ def _commit_module_update_set(
 
     ``git subtree pull`` creates its own transport commit per module; this
     single commit carries the set's metadata: every pulled module prefix, the
-    refreshed ``pyproject.toml``/``poetry.lock``, the surviving legacy
+    refreshed ``pyproject.toml``/``poetry.lock``, the staged candidate wheels
+    a repin copied into ``.quickscale/wheels``, the surviving legacy
     tracking file, the one authoritative ``state.yml`` write, and the
     regenerated managed wiring and hash records.  The update journal is never
     staged.  Returns ``True`` when a commit moved ``HEAD`` and ``False`` for a
     successful no-op.
     """
     tracked_paths: list[str] = [f"modules/{name}" for name in module_names]
-    package_root = Path(project_package) if project_package else None
     managed_paths: list[Path] = [
         Path(".quickscale") / "config.yml",
         Path(".quickscale") / "state.yml",
+        *_referenced_wheel_paths(module_names),
         Path("pyproject.toml"),
         Path("poetry.lock"),
     ]
-    if package_root is not None:
+    if project_package:
         managed_paths.extend(
-            [
-                package_root / "settings" / "modules.py",
-                package_root / "urls_modules.py",
-                package_root / "quickscale_managed",
-                Path(ISLAND_SHIM_DIRECTORY),
-                *(
-                    Path(relative)
-                    for relative in _project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS
-                ),
-                *(Path(relative) for relative in managed_region_paths()),
-            ]
+            Path(relative) for relative in _managed_update_paths(project_package)
         )
+        managed_paths.extend(Path(relative) for relative in managed_region_paths())
     for managed_path in managed_paths:
         # A path that no longer exists but is tracked must be staged so a
         # regeneration that removes a managed file commits its deletion.
@@ -603,11 +609,15 @@ def _managed_update_paths(project_package: str | None) -> list[str]:
         f"{project_package}/quickscale_managed",
         ISLAND_SHIM_DIRECTORY,
         *_project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS,
+        READER_OVERRIDES_RELATIVE_PATH,
     ]
 
 
 def _update_tracking_paths(project_package: str | None) -> list[str]:
     """Return the tracking paths a resume restores from its baseline."""
+    # The wheel cache is deliberately not a tracking path: resume owns it
+    # per file through its journal receipts, and a directory entry would
+    # demand a directory receipt no publication records.
     return [
         *_managed_update_paths(project_package),
         ".quickscale/state.yml",
@@ -643,13 +653,15 @@ def _prepare_region_restorations(
             continue
         current_path = project_path / relative
         if current_path.is_file():
-            current = current_path.read_text(encoding="utf-8")
+            current = current_path.read_bytes().decode("utf-8")
             restored = restore_managed_region_content(current, baseline)
             if restored != current:
                 updates.append((relative, restored))
                 continue
             staged = _module_update_ownership._read_index_text(project_path, relative)
-            if staged is not None and staged != restored:
+            if staged is not None and staged.replace("\r\n", "\n") != restored.replace(
+                "\r\n", "\n"
+            ):
                 # The worktree is already restored but the index still holds
                 # the interrupted run's body; stage the restored image too.
                 updates.append((relative, restored))
@@ -692,22 +704,39 @@ def _write_and_stage_region_restorations(
         )
 
 
-def _commit_rollback_changes(project_path: Path) -> None:
-    """Commit the staged rollback changes, or no-op when nothing is staged."""
-    cached_diff = subprocess.run(
-        ["git", "diff", "--cached", "--quiet"],  # noqa: S607 - PATH-resolved executable by design
+def _commit_rollback_changes(project_path: Path, paths: list[str]) -> None:
+    """Commit only the staged changes under the restored *paths*.
+
+    Staged changes outside the restored paths (a module repin the
+    interrupted set commit already staged, for example) stay in the
+    index for the resumed set commit instead of being swept into a
+    rollback commit whose tree would reference artifacts it does not
+    contain.  Selecting the staged subset first keeps every committed
+    pathspec known to git.
+    """
+    _unstage_wheel_cache(project_path)
+    if not paths:
+        return
+    staged = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "diff", "--cached", "--name-only", "--", *paths],  # noqa: S607 - PATH-resolved executable by design
         cwd=project_path,
         capture_output=True,
         text=True,
+        check=True,
     )
-    if cached_diff.returncode == 0:
+    files = [line for line in staged.stdout.splitlines() if line.strip()]
+    if not files:
         return
-    if cached_diff.returncode != 1:
-        raise _git_errors.GitError(
-            "Failed to inspect staged changes before the rollback commit"
-        )
     subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        ["git", "commit", "-m", "chore: roll back partial module update"],  # noqa: S607 - PATH-resolved executable by design
+        [  # noqa: S607 - PATH-resolved executable by design
+            "git",
+            "commit",
+            "-m",
+            "chore: roll back partial module update",
+            "--only",
+            "--",
+            *files,
+        ],
         cwd=project_path,
         check=True,
         capture_output=True,
@@ -744,7 +773,10 @@ def _roll_back_partial_module_update(
         region_updates = _prepare_region_restorations(project_path, pre_update_head)
         _restore_non_region_paths(project_path, pre_update_head, restore_paths)
         _write_and_stage_region_restorations(project_path, region_updates)
-        _commit_rollback_changes(project_path)
+        _commit_rollback_changes(
+            project_path,
+            [*restore_paths, *[relative for relative, _ in region_updates]],
+        )
     except (
         subprocess.CalledProcessError,
         _git_errors.GitError,

@@ -139,14 +139,21 @@ def _enforcing_policy(
     assert marker in source
     body = source.split(marker, 1)[1].split("\n}\n", 1)[0]
     expression = ast.parse("{" + body + "\n}", mode="eval")
-    return eval(  # noqa: S307 - evaluates the repository's own settings template
+    namespace = {
+        "CSP": CSP,
+        "MEDIA_CSP_ORIGINS": list(media_origins),
+        "POSTHOG_CSP_ORIGINS": (),
+        "_SCRIPT_SRC": [CSP.SELF, *kit_csp_script_sources()],
+        "_CONNECT_SRC": [CSP.SELF],
+        "kit_csp_script_sources": kit_csp_script_sources,
+    }
+    policy = eval(  # noqa: S307 - evaluates the repository's own settings template
         compile(expression, "<generated-csp>", "eval"),
-        {
-            "CSP": CSP,
-            "MEDIA_CSP_ORIGINS": list(media_origins),
-            "kit_csp_script_sources": kit_csp_script_sources,
-        },
+        namespace,
     )
+    policy["script-src"] = namespace["_SCRIPT_SRC"]
+    policy["connect-src"] = namespace["_CONNECT_SRC"]
+    return policy
 
 
 def _embed(**overrides) -> SimpleNamespace:

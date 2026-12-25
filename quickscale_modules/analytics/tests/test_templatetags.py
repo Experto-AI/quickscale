@@ -79,6 +79,11 @@ def test_analytics_public_config_json_tag_escapes_html_sensitive_chars(
     }
 
     monkeypatch.setattr(
+        services,
+        "get_template_analytics_context",
+        lambda _request=None: payload,
+    )
+    monkeypatch.setattr(
         quickscale_analytics,
         "get_template_analytics_context",
         lambda _request: payload,
@@ -112,3 +117,30 @@ def test_analytics_public_config_tag_accepts_missing_request_context() -> None:
     rendered = template.render(Context({}))
 
     assert rendered == "posthog|True"
+
+
+@override_settings(
+    DEBUG=False,
+    QS_ANALYTICS_EXCLUDE_DEBUG=False,
+    QS_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
+    QS_ANALYTICS_POSTHOG_HOST="https://eu.i.posthog.com",
+)
+@pytest.mark.django_db()
+def test_public_config_block_provider_returns_the_shell_block(
+    rf: RequestFactory,
+) -> None:
+    """The declared capability provider returns the block the shell renders."""
+    from django.apps import apps
+
+    services._ANALYTICS_LAST_SETTINGS = None
+    request = _request_with_session(rf)
+
+    config = apps.get_app_config("quickscale_analytics")
+    assert config.public_config_blocks() == (services.analytics_public_config_block,)
+
+    block_id, payload = services.analytics_public_config_block(request)
+
+    assert block_id == "quickscale-analytics"
+    parsed = json.loads(payload)
+    assert parsed["enabled"] is True
+    assert parsed["posthog_host"] == "https://eu.i.posthog.com"

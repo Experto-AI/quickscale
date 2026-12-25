@@ -73,12 +73,63 @@ def test_snapshot_from_settings_reads_declared_settings_directly(
 
 def test_snapshot_from_settings_uses_explicit_runtime_values(settings: Any) -> None:
     settings.QS_NOTIFICATIONS_ENABLED = False
-    settings.QS_NOTIFICATIONS_PROVIDER = "smtp"
+    settings.QS_NOTIFICATIONS_PROVIDER = "resend"
+    settings.QS_NOTIFICATIONS_SENDER_NAME = "Ops Alerts"
+    settings.QS_NOTIFICATIONS_SENDER_EMAIL = "ops@example.com"
+    settings.QS_NOTIFICATIONS_RESEND_DOMAIN = "mg.example.com"
+    settings.QS_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR = "OPS_RESEND_API_KEY"
+    settings.QS_NOTIFICATIONS_WEBHOOK_SECRET_ENV_VAR = "OPS_RESEND_WEBHOOK"
+    settings.QS_NOTIFICATIONS_DEFAULT_TAGS = ["ops", "alerts"]
+    settings.QS_NOTIFICATIONS_ALLOWED_TAGS = ["ops", "alerts", "billing"]
+    settings.QS_NOTIFICATIONS_WEBHOOK_TTL_SECONDS = 600
+    settings.EMAIL_BACKEND = "anymail.backends.resend.EmailBackend"
 
     snapshot = NotificationSettingsSnapshot.from_settings()
 
+    # This tests settings reads only; the overridden backend is not exercised.
     assert snapshot.enabled is False
-    assert snapshot.provider_name == "smtp"
+    assert snapshot.provider_name == "resend"
+    assert snapshot.sender_name == "Ops Alerts"
+    assert snapshot.sender_email == "ops@example.com"
+    assert snapshot.resend_domain == "mg.example.com"
+    assert snapshot.resend_api_key_env_var == "OPS_RESEND_API_KEY"
+    assert snapshot.webhook_secret_env_var == "OPS_RESEND_WEBHOOK"
+    assert snapshot.email_backend == "anymail.backends.resend.EmailBackend"
+    # Rule 42: scalar fields are direct reads; list settings become the
+    # immutable tuple copies the annotated fields declare.
+    assert snapshot.default_tags == ("ops", "alerts")
+    assert type(snapshot.default_tags) is tuple
+    assert snapshot.allowed_tags == ("ops", "alerts", "billing")
+    assert snapshot.webhook_ttl_seconds == 600
+    assert type(snapshot.webhook_ttl_seconds) is int
+
+
+def test_snapshot_from_settings_does_not_coerce_wrong_typed_values(
+    settings: Any,
+) -> None:
+    """Rule 42: startup validation refuses wrong types; the snapshot never coerces."""
+    settings.QS_NOTIFICATIONS_ENABLED = "false"
+    settings.QS_NOTIFICATIONS_PROVIDER = 123
+    settings.QS_NOTIFICATIONS_WEBHOOK_TTL_SECONDS = "300"
+
+    snapshot = NotificationSettingsSnapshot.from_settings()
+
+    assert snapshot.enabled == "false"
+    assert snapshot.provider_name == 123
+    assert snapshot.webhook_ttl_seconds == "300"
+
+
+def test_ready_tolerates_non_string_email_backend(settings: Any) -> None:
+    """EMAIL_BACKEND is Django-owned and unvalidated: str() normalizes it at the boundary."""
+    settings.QS_NOTIFICATIONS_ENABLED = True
+    settings.QS_NOTIFICATIONS_WEBHOOK_SECRET = "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
+    settings.EMAIL_BACKEND = None
+
+    _build_config().ready()
+
+    snapshot = NotificationSettingsSnapshot.from_settings()
+    assert snapshot.email_backend == "None"
+    assert snapshot.live_delivery_enabled() is False
 
 
 def test_ready_raises_when_provider_missing(settings: Any) -> None:
@@ -158,9 +209,16 @@ def test_vendor_secret_check_reports_empty_resend_key_for_live_backend(
 
 
 def test_vendor_secret_check_passes_when_disabled(settings: Any) -> None:
-    """A disabled notifications runtime needs no vendor secrets."""
+    """A disabled notifications runtime needs no vendor secrets.
+
+    The exemption holds even when the configured backend string names the
+    live Resend backend: with the switch off, neither the webhook secret
+    nor the Resend API key is required at startup.
+    """
     settings.QS_NOTIFICATIONS_ENABLED = False
     settings.QS_NOTIFICATIONS_WEBHOOK_SECRET = ""
+    settings.QS_NOTIFICATIONS_RESEND_API_KEY = ""
+    settings.EMAIL_BACKEND = "anymail.backends.resend.EmailBackend"
 
     assert check_vendor_secrets() == []
 

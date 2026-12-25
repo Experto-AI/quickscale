@@ -168,7 +168,9 @@ def _resume_first_unsatisfied_step(
             return _apply.resolve_resume_step(None)
         first_step = _apply.resolve_resume_step(ledger.resume_checkpoint)
         if auto_docker and ledger.resume_checkpoint is not None:
-            if first_step.order > _apply.APPLY_STEPS[11].order:
+            if _apply.step_index(first_step.step_id) > _apply.step_index(
+                "docker startup"
+            ):
                 if not _docker_evidence.is_current_evidence(ledger.docker_evidence):
                     raise click.ClickException(
                         "The live Docker migration target cannot be proven from "
@@ -291,7 +293,9 @@ def _require_resumed_live_target(
     """
     if first_step is None or ledger is None:
         return
-    if first_step.order <= _apply.APPLY_STEPS[12].order:
+    if _apply.step_index(first_step.step_id) <= _apply.step_index(
+        "database migrations"
+    ):
         return
     try:
         with _compose_start_lock.verification_deadline(

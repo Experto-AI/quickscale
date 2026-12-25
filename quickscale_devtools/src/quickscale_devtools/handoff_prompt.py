@@ -20,7 +20,7 @@ HANDOFF_PROMPT_FILENAME = "MIGRATION_PROMPT.md"
 #: whenever the prompt's sections, constraints, or remaining-work form change,
 #: and update ``quickscale_cli/tests/fixtures/handoff_prompt.md`` in the same
 #: change; a recipient can then name the exported format it follows.
-HANDOFF_PROMPT_VERSION = "1"
+HANDOFF_PROMPT_VERSION = "4"
 
 HARD_CONSTRAINTS: tuple[str, ...] = (
     "Keep the donor project read-only; every change lands in the recipient.",
@@ -108,13 +108,30 @@ def _render_remaining_action(action: PendingManualAction) -> list[str]:
 
 def _render_handoff_header(report: WebsiteMigrationReport) -> list[str]:
     """Render the run-identity header with its verification tallies."""
+    if report.manual_continuation:
+        attribution = (
+            "This recipient was recovered by the manual website-migration "
+            "continuation (`make website-migrate-continue`) after an "
+            "interrupted run;"
+        )
+        verification_phrase = (
+            "completeness was proved and local verification already ran "
+            "under the promotion lock. Complete the remaining"
+        )
+    else:
+        attribution = (
+            "This recipient was produced by the fresh-first website migration "
+            "(`make website-migrate-fresh`);"
+        )
+        verification_phrase = (
+            "the deterministic file migration and local verification already ran. "
+            "Complete the remaining"
+        )
     lines: list[str] = [
         "# Website migration handoff prompt",
         "",
-        "This recipient was produced by the fresh-first website migration "
-        "(`make website-migrate-fresh`);",
-        "the deterministic file migration and local verification already ran. Complete the "
-        "remaining",
+        attribution,
+        verification_phrase,
         "work below, then hand the recipient back to the maintainer.",
         "",
         f"- Mode: {report.mode}",
@@ -188,10 +205,10 @@ def _render_migrated_section(
     carried_steps = [
         step
         for step in report.completed_steps
-        if step.step == "carry-project-app-migration-operations"
+        if step.step == "copy-project-owned-apps"
     ]
     if carried_steps:
-        lines += ["", "Carried migration operations:"]
+        lines += ["", "Carried donor migrations:"]
         lines += _render_bullet_lines([step.detail for step in carried_steps])
 
     lines += _render_changed_paths(report, recipient_root)

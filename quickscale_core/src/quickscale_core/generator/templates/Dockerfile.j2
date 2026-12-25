@@ -7,38 +7,8 @@ FROM node:24.22.1-slim as frontend-builder
 WORKDIR /app
 RUN corepack enable
 # Copy dependency files
-COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./frontend/
-WORKDIR /app/frontend
-# Install dependencies with retry logic for network resilience.
-# Retry up to 3 times to handle transient registry.npmjs.org slowness/timeouts,
-# mirroring the Python dependency step below. pnpm's own fetch timeout/retries
-# are also raised so a single slow download does not fail the whole build.
-# ``--frozen-lockfile`` requires the committed lockfile to exist and match
-# package.json, so the image never resolves versions the project did not pin;
-# the COPY above fails the build when the lockfile is missing.
-#
-# Each attempt is wrapped in `timeout` so a STALLED install (dead socket / hung
-# connection that never returns) is killed and retried, instead of hanging the
-# whole build forever — pnpm's per-request fetch-timeout does not cover a
-# connection that stalls mid-stream, so the retry loop alone is insufficient.
-# `--reporter=append-only` emits timestamped progress lines (buildkit logs have
-# no TTY, so the default spinner prints almost nothing) — this lets you tell a
-# stale build from a progressing one from the log alone.
-RUN echo "📦 Installing frontend dependencies..." && \
-    for attempt in 1 2 3; do \
-        echo "  Attempt $attempt of 3 (started $(date -u +%H:%M:%SZ))..." && \
-        timeout 600 pnpm install --config.strict-dep-builds=false --frozen-lockfile \
-            --reporter=append-only \
-            --config.fetch-retries=5 && break; \
-        rc=$?; \
-        if [ $rc -eq 124 ]; then echo "  ⏱️ Attempt $attempt stalled and was killed after 600s"; fi; \
-        if [ $attempt -lt 3 ]; then \
-            echo "  ⚠️ Attempt $attempt failed (rc=$rc), retrying in 5 seconds..." && sleep 5; \
-        else \
-            echo "  ❌ All attempts failed (rc=$rc)" && exit 1; \
-        fi; \
-    done && \
-    echo "✅ Frontend dependencies installed"
+# QuickScale frontend install (managed)
+{{ dockerfile_frontend_install }}# End QuickScale frontend install
 # Copy the whole project context: Tailwind's managed @source list points at
 # templates/ and each embedded modules/<name>/ folder, which sit beside
 # frontend/ at the project root.  The .dockerignore keeps build artifacts,
@@ -188,15 +158,8 @@ RUN echo "📁 Creating application directories..." && \
     echo "✅ Directories created"
 
 {% if theme == 'showcase_react' %}
-# Copy frontend build output to static/frontend/ (where STATICFILES_DIRS finds them).
-# collectstatic will then copy them to staticfiles/ for WhiteNoise in production.
-# The Vite manifest stays in the source static tree beside the assets: django-vite
-# reads it at startup to resolve each page's island entry to its built filename.
-RUN echo "📦 Copying frontend assets..."
-COPY --from=frontend-builder --chown=django:django /app/static/frontend/assets /app/static/frontend/assets
-COPY --from=frontend-builder --chown=django:django /app/static/frontend/favicon.svg /app/static/frontend/favicon.svg
-COPY --from=frontend-builder --chown=django:django /app/static/frontend/.vite /app/static/frontend/.vite
-RUN echo "✅ Frontend assets copied"
+# QuickScale frontend build output (managed)
+{{ dockerfile_frontend_build_output }}# End QuickScale frontend build output
 {% endif %}
 
 # Switch to non-root user
@@ -234,9 +197,9 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
 
 # Run start.sh: it strips the superuser and backup database URLs and execs gunicorn under
 # the restricted runtime role. Role provisioning and schema work run in
-# ./predeploy.sh before the deployment starts (the API-applied pre-deploy
+# ./predeploy.sh before the deployment starts (the IaC-declared pre-deploy
 # command). The CMD keeps the generated launcher in the image, and the deploy
-# also applies it as the service start command through the Railway API;
+# also declares it as the service start command in .railway/railway.py;
 # readiness checks the database, pending migrations and the selected database
 # cache table before the deployment serves traffic.
 CMD ["./start.sh"]

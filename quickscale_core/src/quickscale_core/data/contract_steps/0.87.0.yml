@@ -1,0 +1,20 @@
+# Generated-project contract steps for the 0.87.0 release.
+#
+# Append-only module vintages for the 0.87.0 release. This file carries no
+# project steps and no `order`: each entry is a module's
+# `contract_vintage` under its module tag, identified by
+# `0.87.0/<module>/<legacy-id>`, and its `minimum` is this file's release.
+# The loader synthesizes each shipped manifest's `contract_vintage` from
+# the entry for its module; a project-embedded manifest that still carries
+# its own block parses exactly as authored.
+module_steps:
+  - module: backups
+    id: sa282-backups-pg18-tooling
+    minimum: "0.87.0"
+    manual_adoption_steps:
+      - "PostgreSQL 18 backups contract requires updated Docker image packages and CI runner tooling. Existing generated projects must manually update Dockerfile, docker-compose.yml, and CI workflow files. See `docs/technical/implementation_contract.md` and `docs/technical/decisions.md` §Backups-Contract for the tooling specification."
+  - module: social
+    id: sa282-social-public-pages
+    minimum: "0.87.0"
+    manual_adoption_steps:
+      - "Public `/social` and `/social/embeds` pages are fresh-generation-only. Existing projects and non-React themes must manually adopt equivalent public pages. See `docs/technical/decisions.md` §Themes for the current scaffolding policy."

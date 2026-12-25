@@ -33,6 +33,7 @@ No imports from ``quickscale_cli`` are permitted here; this module is pure
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
@@ -43,7 +44,13 @@ from quickscale_core.apply.ledger import (
     ResumeCheckpoint,
     StepProgress,
 )
-from quickscale_core.apply.step import APPLY_STEPS, ApplyStep, step_by_id
+from quickscale_core.apply.step import (
+    ApplyStep,
+    first_step,
+    step_by_id,
+    steps_from,
+    successor_step,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -78,7 +85,7 @@ def resolve_resume_step(
                 f"Resume checkpoint references unknown step_id="
                 f"{resume_checkpoint.resume_step_id!r}"
             ) from exc
-    return APPLY_STEPS[0]
+    return first_step()
 
 
 def advance_resume_checkpoint(
@@ -112,13 +119,10 @@ def advance_resume_checkpoint(
     if next_step_id is not None:
         resume_id = next_step_id
     else:
-        # Advance to the next step in registry order.
-        completed_step = step_by_id(completed_step_id)
-        next_index = completed_step.order  # 1-based index -> next
-        if next_index < len(APPLY_STEPS):
-            resume_id = APPLY_STEPS[
-                next_index
-            ].step_id  # index=order (0-based is order-1)
+        # Advance to the next step in registry order, resolved by name.
+        successor = successor_step(completed_step_id)
+        if successor is not None:
+            resume_id = successor.step_id
         else:
             # Already on the last step — stay on the same step.
             resume_id = completed_step_id
@@ -128,6 +132,37 @@ def advance_resume_checkpoint(
         suspend_after_step_id=suspend_after,
         checkpoint_tree_id=checkpoint_tree_id,
     )
+
+
+def _resolve_checkpoint_next_step_id(
+    step: ApplyStep,
+    next_step: ApplyStep | None,
+) -> str | None:
+    """Return the explicit or successor step id after *step*, if any."""
+    if next_step is not None:
+        return next_step.step_id
+    successor = successor_step(step.step_id)
+    if successor is not None:
+        return successor.step_id
+    return None
+
+
+def _resolve_git_index_checkpoint(
+    checkpoint_tree_id: str | None,
+    existing: RecoveryLedger | None,
+) -> str:
+    """Return the explicit, carried-forward, or pending checkpoint id.
+
+    A ledger created before the post-embed checkpoint has no real tree
+    id yet, so the ``"pending"`` sentinel keeps the required field
+    non-empty until it is captured.
+    """
+    git_index_checkpoint = checkpoint_tree_id
+    if not git_index_checkpoint and existing is not None:
+        git_index_checkpoint = existing.git_index_checkpoint
+    if not git_index_checkpoint:
+        git_index_checkpoint = "pending"
+    return git_index_checkpoint
 
 
 # ---------------------------------------------------------------------------
@@ -258,13 +293,7 @@ class ApplyExecutor:
         )
 
         # Compute the next step for the resume checkpoint.
-        next_step_id: str | None = None
-        if next_step is not None:
-            next_step_id = next_step.step_id
-        elif step.order < len(APPLY_STEPS):
-            next_step_id = APPLY_STEPS[
-                step.order
-            ].step_id  # order is 1-based, next is at same index
+        next_step_id = _resolve_checkpoint_next_step_id(step, next_step)
 
         new_checkpoint = advance_resume_checkpoint(
             existing.resume_checkpoint if existing else None,
@@ -279,15 +308,7 @@ class ApplyExecutor:
             merged_progress.update(existing.step_progress)
         merged_progress[step.step_id] = progress_entry
 
-        # Honour an explicit checkpoint_tree_id when one is provided; otherwise
-        # carry the existing ledger's value forward.  A ledger created before
-        # the post-embed checkpoint has no real tree id yet, so the explicit
-        # sentinel keeps the required field non-empty until it is captured.
-        gic = checkpoint_tree_id
-        if not gic and existing is not None:
-            gic = existing.git_index_checkpoint
-        if not gic:
-            gic = "pending"
+        gic = _resolve_git_index_checkpoint(checkpoint_tree_id, existing)
 
         ledger = RecoveryLedger(
             resume_checkpoint=new_checkpoint,
@@ -310,6 +331,25 @@ class ApplyExecutor:
             else (existing.docker_evidence if existing is not None else None),
             docker_namespace=(
                 existing.docker_namespace if existing is not None else None
+            ),
+            railway_deploy_submitted_at=(
+                None
+                if step.step_id == "railway deploy"
+                else (
+                    existing.railway_deploy_submitted_at
+                    if existing is not None
+                    else None
+                )
+            ),
+            railway_deploy_tracking_format=(
+                existing.railway_deploy_tracking_format if existing is not None else 0
+            ),
+            operation_token=existing.operation_token if existing is not None else None,
+            confirm_contract_adoption=(
+                existing.confirm_contract_adoption if existing is not None else None
+            ),
+            acknowledge_contract_vintage=(
+                existing.acknowledge_contract_vintage if existing is not None else None
             ),
             git_index_checkpoint=gic,
         )
@@ -343,7 +383,63 @@ class ApplyExecutor:
             docker_startup_attempted=True,
             docker_evidence=existing.docker_evidence,
             docker_namespace=docker_namespace or existing.docker_namespace,
+            railway_deploy_submitted_at=existing.railway_deploy_submitted_at,
+            railway_deploy_tracking_format=existing.railway_deploy_tracking_format,
+            operation_token=existing.operation_token,
+            confirm_contract_adoption=existing.confirm_contract_adoption,
+            acknowledge_contract_vintage=existing.acknowledge_contract_vintage,
             git_index_checkpoint=existing.git_index_checkpoint,
+        )
+        self._ledger_manager.save(ledger)
+        return ledger
+
+    def mark_railway_deploy_submitted(self, submitted_at: str) -> RecoveryLedger:
+        """Record that a detached Railway deploy is about to be submitted.
+
+        The marker is written *before* the submission call and survives a
+        crash between Railway accepting it and the step-14 checkpoint, so a
+        retry can tell an ambiguous submission from one that never happened.
+        When no recovery ledger exists yet, one is created with the pending
+        git checkpoint placeholder — the same fallback the recovery-state
+        save uses — so the submission is never dispatched without a durable
+        marker.
+        """
+        if not submitted_at:
+            raise LedgerError(
+                "Cannot record a Railway deploy submission without a timestamp."
+            )
+        existing = self._ledger_manager.load()
+        if existing is None:
+            ledger = RecoveryLedger(
+                git_index_checkpoint="pending",
+                railway_deploy_submitted_at=submitted_at,
+                railway_deploy_tracking_format=1,
+            )
+            self._ledger_manager.save(ledger)
+            return ledger
+        ledger = replace(
+            existing,
+            railway_deploy_submitted_at=submitted_at,
+        )
+        self._ledger_manager.save(ledger)
+        return ledger
+
+    def clear_railway_deploy_submitted(self) -> RecoveryLedger:
+        """Clear the Railway deploy submission marker after a proved outcome.
+
+        Used only when the command was proved never to have been dispatched
+        (for example the Railway CLI is missing), never for a mere failed
+        exit, so a retry may submit again.  It refuses when the recovery
+        ledger is absent.
+        """
+        existing = self._ledger_manager.load()
+        if existing is None:
+            raise LedgerError(
+                "Cannot clear a Railway deploy submission without a recovery ledger."
+            )
+        ledger = replace(
+            existing,
+            railway_deploy_submitted_at=None,
         )
         self._ledger_manager.save(ledger)
         return ledger
@@ -375,11 +471,10 @@ class ApplyExecutor:
             contains steps that ran successfully; *failed* contains the
             first step that failed (empty on full success).
         """
-        start_index = from_step.order - 1  # 0-based index
         completed: list[ApplyStep] = []
         failed: list[ApplyStep] = []
 
-        for step in APPLY_STEPS[start_index:]:
+        for step in steps_from(from_step.step_id):
             success = step_fn(step)
 
             if not success:

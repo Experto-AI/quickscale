@@ -24,7 +24,7 @@ The implementation lives in private ``_publish_module_*`` siblings:
 ``_publish_module_core`` (root, output, inventory, version checks),
 ``_publish_module_git`` (runner bindings, seal SHA/ref helpers, working-tree
 checks), ``_publish_module_seal`` (the seal state machine),
-``_publish_module_publish`` (publish and release-gate flows),
+``_publish_module_publish`` (publish and release-authority gate flows),
 ``_publish_module_status`` (read-only status diagnostics), and
 ``_publish_module_cli`` (parser and argument validation).  This module owns
 the CLI dispatch and re-exports the pre-split surface for unchanged import

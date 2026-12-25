@@ -5,7 +5,7 @@ language. [rules.md](rules.md) is authoritative for engineering rules.
 
 ## Review Checklist
 
-Review the change against these questions:
+Read the selected ticket’s acceptance criteria, ownership, prerequisites and remaining authorized review-cycle budget. Apply the documented Operating Scale and the ticket’s threat model. Review the change against these questions:
 
 - does it stay inside the requested scope and preserve approved boundaries?
 - does it fit the documented architecture and approved stack?
@@ -33,6 +33,10 @@ Review the change against these questions:
 
 When review finds issues:
 
-- separate blockers from optional follow-up improvements
+- classify a finding as blocking only when it is within the ticket scope and Operating Scale and has reproducible failure evidence against the delivered tree; record the failing control and expected behavior
+- record in-scope advisory findings and out-of-model known limits according to the roadmap review-convergence rules
 - call out missing evidence such as validation gaps or documentation gaps explicitly
 - tie each finding to the rule it breaks (a `rules.md` number or a `decisions.md` section)
+- treat an interruption or concurrency scenario whose actor lies outside
+  [decisions.md § Operating Scale](../technical/decisions.md#operating-scale) as a known limit,
+  never a blocker (rules.md 3.3)

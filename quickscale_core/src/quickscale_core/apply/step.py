@@ -37,9 +37,11 @@ class ApplyStep:
             informational steps).  Currently None for steps 11 and 16.
         apply_action: Short stable descriptor of what the step does.
         resume: Compensating/resume descriptor.  There is no rollback today;
-            all irreversible steps use ``"idempotent-rerun"`` (presence-gated
-            re-execution).  Finalization and display steps use ``"finalize"``
-            and ``"display"`` respectively.
+            irreversible steps use ``"idempotent-rerun"`` (presence-gated
+            re-execution), except step 14, which uses
+            ``"reconcile-before-rerun"``: its remote submission must be
+            proved or refused before any re-execution.  Finalization and
+            display steps use ``"finalize"`` and ``"display"`` respectively.
         reversible: ``False`` for all steps; the full apply pipeline has no
             rollback capability.  Steps 1-14 are tagged explicitly
             irreversible (cross-system side effects); steps 15-16 are
@@ -171,7 +173,7 @@ APPLY_STEPS: tuple[ApplyStep, ...] = (
         step_id="railway deploy",
         failed_step_label="railway deploy",
         apply_action="railway deploy",
-        resume="idempotent-rerun",
+        resume="reconcile-before-rerun",
         reversible=False,
     ),
     ApplyStep(
@@ -212,8 +214,57 @@ def step_by_id(step_id: str) -> ApplyStep:
     raise KeyError(f"No ApplyStep with step_id={step_id!r}")
 
 
+def first_step() -> ApplyStep:
+    """Return the first step in the registry."""
+    return APPLY_STEPS[0]
+
+
+def step_index(step_id: str) -> int:
+    """Return the 0-based registry index of the step with ``step_id``.
+
+    Resolution is by name through :func:`step_by_id`, never by the
+    step's ``order`` field, so callers do not re-derive positions from
+    order arithmetic.
+
+    Raises:
+        KeyError: If no step with that ``step_id`` exists in the registry.
+
+    """
+    step_by_id(step_id)
+    return next(
+        index for index, step in enumerate(APPLY_STEPS) if step.step_id == step_id
+    )
+
+
+def successor_step(step_id: str) -> ApplyStep | None:
+    """Return the step after ``step_id``, or ``None`` for the last step.
+
+    Raises:
+        KeyError: If no step with that ``step_id`` exists in the registry.
+
+    """
+    index = step_index(step_id)
+    if index + 1 < len(APPLY_STEPS):
+        return APPLY_STEPS[index + 1]
+    return None
+
+
+def steps_from(step_id: str) -> tuple[ApplyStep, ...]:
+    """Return the registry suffix starting at ``step_id``, in order.
+
+    Raises:
+        KeyError: If no step with that ``step_id`` exists in the registry.
+
+    """
+    return APPLY_STEPS[step_index(step_id) :]
+
+
 __all__ = [
     "APPLY_STEPS",
     "ApplyStep",
+    "first_step",
     "step_by_id",
+    "step_index",
+    "steps_from",
+    "successor_step",
 ]

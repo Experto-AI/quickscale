@@ -37,6 +37,7 @@ from quickscale_core.purge_authority import (
 from quickscale_core.runtime import BackupLockError, lifecycle_lease
 
 NOW = datetime(2026, 11, 17, 12, 0, tzinfo=timezone.utc)
+_CATALOG_SETTINGS = {"ENGINE": "pg", "NAME": "test"}
 
 
 def _record(
@@ -215,6 +216,14 @@ def _patched_restore(
         )
         stack.enter_context(
             patch(
+                "quickscale_core.dr_engine._restore._lock.catalog_maintenance_lease",
+                side_effect=lambda *_args, **_kwargs: lifecycle_lease(
+                    tmp_path, _CATALOG_SETTINGS
+                ),
+            )
+        )
+        stack.enter_context(
+            patch(
                 "quickscale_core.dr_engine._restore._connection"
                 ".resolve_guarded_backup_connection",
                 return_value=SimpleNamespace(settings=connection_settings or {}),
@@ -291,6 +300,46 @@ def test_execute_restore_reapplies_the_recorded_purges_after_pg_restore(
     reapply.assert_called_once_with(history)
     assert result.executed is True
     assert "purge_history_reapplied" in {warning.code for warning in result.warnings}
+
+
+def test_replay_failure_after_replacement_never_claims_reapplied(
+    tmp_path: Path,
+) -> None:
+    """A failed re-applier binds the typed error without success evidence.
+
+    The replacement happened, so the error is the typed
+    post-replacement type; but the replay it describes never
+    succeeded, so no ``purge_history_reapplied`` warning rides the
+    result, and the arbitrary exception text stays on the chain only.
+    """
+    history = (_record(),)
+    reapply = MagicMock(
+        side_effect=ValueError("sentinel row secret@example.com detail")
+    )
+    with (
+        _patched_restore(
+            tmp_path,
+            decisions=[_decision(history), _decision(history)],
+            result=RestoreResult(executed=True, dry_run=False, message="done"),
+            reapply=reapply,
+        ),
+        pytest.raises(_restore._RestorePostReplacementError) as raised,
+    ):
+        _restore._execute_restore_for_resolved_source(
+            _restore_source(tmp_path),
+            confirmation="dump",
+            dry_run=False,
+            allow_production=False,
+            shell_runner=None,
+            recovery_point=NOW,
+        )
+
+    assert "sentinel" not in str(raised.value)
+    assert raised.value.result.executed is True
+    assert "purge_history_reapplied" not in {
+        warning.code for warning in raised.value.result.warnings
+    }
+    assert isinstance(raised.value.__cause__, ValueError)
 
 
 def test_execute_restore_merges_both_history_reads(tmp_path: Path) -> None:
@@ -1045,7 +1094,7 @@ def test_source_refresh_failure_reapplies_known_history_before_raising(
 def _record_inside_lease(tmp_path: Path, order: list[str], name: str) -> None:
     """Prove the restore's lifecycle lease is held, then record the step."""
     with pytest.raises(BackupLockError):
-        with lifecycle_lease(tmp_path, {}):
+        with lifecycle_lease(tmp_path, _CATALOG_SETTINGS):
             pass
     order.append(name)
 
@@ -1124,7 +1173,7 @@ def test_restore_steps_run_in_order_inside_the_lease(tmp_path: Path) -> None:
         "clear",
     ]
     # The successful restore released the lease.
-    with lifecycle_lease(tmp_path, {}):
+    with lifecycle_lease(tmp_path, _CATALOG_SETTINGS):
         pass
 
 

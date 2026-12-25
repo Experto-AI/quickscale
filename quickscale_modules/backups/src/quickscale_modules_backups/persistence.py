@@ -11,28 +11,46 @@ edges: artifact CRUD, snapshot CRUD, and policy introspection.
 
 from __future__ import annotations
 
-import re
+import subprocess as _subprocess_module
 from collections.abc import Iterator
-from dataclasses import asdict
 from datetime import datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from django.db import DatabaseError, transaction
 from django.db.models import Q
 
 if TYPE_CHECKING:
-    from quickscale_core.runtime import PersistedBackupPolicy
+    pass
 
 from quickscale_core.runtime import (
+    BackupConfigurationError,
     BackupError,
     BackupRestoreBlocked,
     RestoreWarning,
+)
+from quickscale_modules_backups._persistence_trust import (
+    _get_admin_uploaded_restore_artifact_trust_issue,
+)
+from quickscale_modules_backups._owner_probe import (
+    _OWNER_PROBE_SNIPPET,
+    owner_point_is_live_probe,
+)
+from quickscale_modules_backups._persistence_policy import (
+    _BackupPolicyPersistenceProvider,
+)
+from quickscale_modules_backups._persistence_snapshots import (
+    _artifact_is_recoverable,
+    _artifact_retention_tier,
+    _SnapshotPersistenceMixin,
 )
 
 # Lazy-imported to break the circular potential with orchestration;
 # orchestration imports models at module level, so these are imported
 # inside the methods that need them.
 #   from quickscale_modules_backups.models import BackupArtifact, BackupPolicy
+
+_POPEN = _subprocess_module.Popen
 
 __all__ = [
     "artifact_persistence",
@@ -45,136 +63,12 @@ __all__ = [
 # ---------------------------------------------------------------------------
 
 
-def _get_admin_uploaded_restore_artifact_trust_issue(
-    artifact: Any,
-) -> str | None:
-    """Return why one checksum-matched artifact is not trusted for admin upload."""
-    artifact_issue = _admin_uploaded_artifact_trust_issue(artifact)
-    if artifact_issue is not None:
-        return artifact_issue
-    return _admin_uploaded_snapshot_trust_issue(artifact)
-
-
-def _admin_uploaded_artifact_trust_issue(artifact: Any) -> str | None:
-    """Return why the artifact row itself is not a trusted restore candidate."""
-    from quickscale_modules_backups.models import BackupArtifact
-
-    if artifact.status == BackupArtifact.Status.DELETED:
-        return "matching recorded artifact has been deleted"
-    if artifact.is_export_only() or artifact.backup_format != "pg_dump_custom":
-        return (
-            "matching recorded artifact is not a PostgreSQL custom-format "
-            "restore candidate"
-        )
-    if artifact.effective_restore_scope() not in {
-        BackupArtifact.RestoreScope.LOCAL_ONLY,
-        BackupArtifact.RestoreScope.PORTABLE,
-    }:
-        return (
-            "matching recorded artifact is not classified as an eligible "
-            "restore candidate"
-        )
-    return None
-
-
-def _admin_uploaded_snapshot_trust_issue(artifact: Any) -> str | None:
-    """Return why the linked snapshot fails the full-backup trust contract."""
-    from quickscale_core.runtime import (
-        _build_snapshot_full_backup_contract,
-        _get_authoritative_snapshot_for_artifact,
-    )
-    from quickscale_modules_backups.models import BackupSnapshot
-
-    snapshot = _get_authoritative_snapshot_for_artifact(artifact)
-    if snapshot is None:
-        return "matching recorded artifact is not linked to an authoritative snapshot"
-    if snapshot.status == BackupSnapshot.Status.DELETED:
-        return "matching authoritative snapshot has been deleted or pruned"
-
-    full_backup_contract = _build_snapshot_full_backup_contract(snapshot)
-    if str(full_backup_contract.get("status", "")).strip() != "complete":
-        contract_issues = _summarize_full_backup_contract_issues(full_backup_contract)
-        if contract_issues:
-            return (
-                "matching authoritative snapshot does not satisfy the full-backup "
-                f"contract: {contract_issues}"
-            )
-        return (
-            "matching authoritative snapshot does not satisfy the full-backup contract"
-        )
-
-    return _admin_uploaded_dump_provenance_trust_issue(artifact, full_backup_contract)
-
-
-def _admin_uploaded_dump_provenance_trust_issue(
-    artifact: Any,
-    full_backup_contract: dict[str, Any],
-) -> str | None:
-    """Return why the snapshot's authoritative-dump metadata does not match."""
-    provenance = full_backup_contract.get("provenance", {})
-    authoritative_dump = (
-        provenance.get("authoritative_dump", {}) if isinstance(provenance, dict) else {}
-    )
-    if not isinstance(authoritative_dump, dict):
-        return (
-            "matching authoritative snapshot does not record authoritative "
-            "dump metadata"
-        )
-    if authoritative_dump.get("artifact_id") != artifact.pk:
-        return "matching authoritative snapshot does not point back to this artifact"
-    if (
-        str(authoritative_dump.get("checksum_sha256", "")).strip()
-        != artifact.checksum_sha256
-    ):
-        return (
-            "matching authoritative snapshot checksum metadata does not match "
-            "the artifact row"
-        )
-    if authoritative_dump.get("size_bytes") != artifact.size_bytes:
-        return (
-            "matching authoritative snapshot size metadata does not match "
-            "the artifact row"
-        )
-
-    return None
-
-
-def _summarize_full_backup_contract_issues(
-    full_backup_contract: dict[str, Any],
-) -> str:
-    """Flatten completeness and provenance issues from the Phase 1 contract."""
-    issues: list[str] = []
-
-    completeness = full_backup_contract.get("completeness", {})
-    if isinstance(completeness, dict):
-        completeness_issues = completeness.get("issues", [])
-        if isinstance(completeness_issues, list):
-            issues.extend(
-                str(issue).strip()
-                for issue in completeness_issues
-                if str(issue).strip()
-            )
-
-    provenance = full_backup_contract.get("provenance", {})
-    if isinstance(provenance, dict):
-        provenance_issues = provenance.get("issues", [])
-        if isinstance(provenance_issues, list):
-            issues.extend(
-                str(issue).strip() for issue in provenance_issues if str(issue).strip()
-            )
-
-    return "; ".join(dict.fromkeys(issues))
-
-
 # ---------------------------------------------------------------------------
 # Artifact persistence provider
 # ---------------------------------------------------------------------------
 
 
-_SNAPSHOT_LOCATOR_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
-
-
-class _BackupArtifactPersistenceProvider:
+class _BackupArtifactPersistenceProvider(_SnapshotPersistenceMixin):
     """Django-backed artifact persistence — queries ``BackupArtifact``.
 
     The artifact provider covers upload resolution to full
@@ -202,6 +96,96 @@ class _BackupArtifactPersistenceProvider:
             raise BackupLookupError(
                 f"Backup artifact not found: {artifact_id}"
             ) from exc
+
+    def get_backup_artifact_by_local_path(self, local_path: str) -> Any | None:
+        """Return the newest artifact recorded at the same local file.
+
+        The comparison is by resolved path on both sides: capture records
+        the configured backup directory's spelling, which may contain
+        ``..`` segments or symlinks the operator's spelling does not, and
+        an exact-string match would miss the catalog row for the very
+        file an interrupted prune left behind.
+        """
+        from quickscale_modules_backups.models import BackupArtifact
+
+        requested = Path(local_path).expanduser().resolve()
+        exact = (
+            BackupArtifact.objects.filter(local_path__in={local_path, str(requested)})
+            .order_by("-created_at", "-pk")
+            .first()
+        )
+        if exact is not None:
+            return exact
+        # No basename prefilter: a catalog row may record the dump
+        # through a renamed leaf symlink, so only the resolved-path
+        # comparison below can prove (or exclude) each candidate.
+        candidates = BackupArtifact.objects.all().order_by("-created_at", "-pk")
+        for artifact in candidates:
+            stored = str(artifact.local_path or "").strip()
+            if not stored:
+                continue
+            try:
+                resolved_stored = Path(stored).expanduser().resolve()
+            except OSError, RuntimeError:
+                continue
+            if resolved_stored == requested:
+                return artifact
+        return None
+
+    def has_pending_tombstone(self, *, since: datetime | None) -> bool:
+        """Return whether a post-*since* deletion tombstone is still pending."""
+        from quickscale_modules_backups.models import BackupArtifact, BackupSnapshot
+
+        snapshots = BackupSnapshot.objects.all()
+        if since is not None:
+            snapshots = snapshots.exclude(updated_at__lte=since)
+        # A deleted snapshot whose dump row is gone was completed by the
+        # admin delete route (which hard-deletes the artifact and leaves
+        # the link null); only a still-present, not-yet-deleted dump
+        # marks cleanup as pending.
+        pending_snapshots = snapshots.filter(
+            status=BackupSnapshot.Status.DELETED,
+            authoritative_dump__isnull=False,
+            authoritative_dump__deleted_at__isnull=True,
+        )
+        if pending_snapshots.exists():
+            return True
+        artifacts = BackupArtifact.objects.all()
+        if since is not None:
+            artifacts = artifacts.exclude(updated_at__lte=since)
+        return artifacts.filter(metadata_json__storage_cleanup_pending=True).exists()
+
+    def capture_rollback_pins(self) -> dict[str, tuple[datetime, str] | None]:
+        """Return every snapshot's pin state by snapshot id.
+
+        Cleared pins are recorded as ``None`` so reapplying the captured
+        state also undoes an archive-resurrected pin after a committed
+        unpin, not only drops pins the archive never had.
+        """
+        from quickscale_modules_backups.models import BackupSnapshot
+
+        pins: dict[str, tuple[datetime, str] | None] = {}
+        rows = BackupSnapshot.objects.values_list(
+            "snapshot_id", "rollback_pin_expires_at", "rollback_pin_reason"
+        )
+        for snapshot_id, expires_at, reason in rows:
+            pins[str(snapshot_id)] = (
+                (expires_at, str(reason or "")) if expires_at is not None else None
+            )
+        return pins
+
+    def reapply_rollback_pins(
+        self, pins: dict[str, tuple[datetime, str] | None]
+    ) -> None:
+        """Restore captured pin state onto snapshots present after a restore."""
+        from quickscale_modules_backups.models import BackupSnapshot
+
+        for snapshot_id, pin in pins.items():
+            expires_at, reason = pin if pin is not None else (None, "")
+            BackupSnapshot.objects.filter(snapshot_id=snapshot_id).update(
+                rollback_pin_expires_at=expires_at,
+                rollback_pin_reason=reason,
+            )
 
     def resolve_admin_uploaded_restore_artifact(
         self,
@@ -287,6 +271,86 @@ class _BackupArtifactPersistenceProvider:
         from quickscale_modules_backups.models import BackupArtifact
 
         return BackupArtifact.objects.create(**kwargs)
+
+    def record_artifact_validation(
+        self,
+        artifact: Any,
+        *,
+        status: str,
+        validated_at: datetime,
+        validation_notes: str,
+        expected_status: str,
+        expected_restore_started_at: datetime | None,
+    ) -> None:
+        """Record one checked validation outcome on a backup artifact row.
+
+        Allowed validation metadata is ``validated_at`` and ``validation_notes``.
+        The conditional update transitions ``status`` to ``validated`` or
+        ``failed`` only while the row still matches the pre-check
+        ``expected_status`` and the observed restore claim identity
+        ``expected_restore_started_at``.  An active ``restoring`` claim's
+        ``status``, ``restore_started_at`` and ``restore_error`` are never
+        changed, and an intervening claim's terminal outcome is preserved.  A
+        status outcome that loses the race refreshes the artifact, records only
+        the permitted validation metadata with the claim fields preserved, and
+        raises ``BackupError``.
+        """
+        from quickscale_modules_backups.models import BackupArtifact
+
+        if status not in (
+            BackupArtifact.Status.VALIDATED,
+            BackupArtifact.Status.FAILED,
+        ):
+            raise BackupConfigurationError(
+                f"Unsupported backup artifact validation status: {status!r}."
+            )
+        eligible_expected_statuses = (
+            BackupArtifact.Status.READY,
+            BackupArtifact.Status.VALIDATED,
+            BackupArtifact.Status.FAILED,
+            BackupArtifact.Status.RESTORED,
+        )
+        if expected_status not in eligible_expected_statuses:
+            raise BackupConfigurationError(
+                "Backup artifact validation requires an eligible pre-validation "
+                f"status, not {expected_status!r}."
+            )
+
+        updated = BackupArtifact.objects.filter(
+            pk=artifact.pk,
+            status=expected_status,
+            restore_started_at=expected_restore_started_at,
+        ).update(
+            status=status,
+            validated_at=validated_at,
+            validation_notes=validation_notes,
+            updated_at=validated_at,
+        )
+        if updated:
+            artifact.status = status
+            artifact.validated_at = validated_at
+            artifact.validation_notes = validation_notes
+            artifact.updated_at = validated_at
+            return
+
+        try:
+            artifact.refresh_from_db()
+        except BackupArtifact.DoesNotExist as exc:
+            raise BackupError(
+                "Backup artifact validation could not be recorded because the "
+                "artifact no longer exists."
+            ) from exc
+        BackupArtifact.objects.filter(pk=artifact.pk).update(
+            validated_at=validated_at,
+            validation_notes=validation_notes,
+        )
+        artifact.validated_at = validated_at
+        artifact.validation_notes = validation_notes
+        raise BackupError(
+            "Backup artifact validation could not record its status because "
+            "the artifact's status or restore claim changed while validation "
+            "was running; only the validation metadata was recorded."
+        )
 
     def save_artifact(self, artifact: Any, update_fields: list[str]) -> None:
         """Persist changes to one backup artifact row."""
@@ -434,6 +498,22 @@ class _BackupArtifactPersistenceProvider:
             )
             snapshot_id = str(metadata.get("snapshot_id") or "").strip()
         if not snapshot_id:
+            if snapshot is not None:
+                # A caller that expects a snapshot linkage ran the checked
+                # relink without an identity to check against.  Returning
+                # silently would leave the restored snapshot present but
+                # unlinked while the restore reads as successful, so the
+                # later verification append refuses with no receipt.  An
+                # artifact-only restore (no snapshot expected) keeps the
+                # no-op relink.
+                raise BackupError(
+                    "Restore executed, but the restored snapshot for "
+                    f"artifact {restored_artifact.pk} could not be "
+                    "identified: the expected snapshot records no "
+                    "snapshot_id and the artifact metadata records none; "
+                    "keep deployment blocked and reconcile the restored "
+                    "catalog by hand before recording any completion."
+                )
             return
 
         row = BackupSnapshot.objects.filter(snapshot_id=snapshot_id).first()
@@ -468,7 +548,17 @@ class _BackupArtifactPersistenceProvider:
         self,
         cutoff: datetime,
     ) -> Iterator[Any]:
-        """Yield expired artifacts that have no authoritative snapshot link."""
+        """Yield expired artifacts that have no authoritative snapshot link.
+
+        A tombstoned artifact carrying the durable
+        ``storage_cleanup_pending`` marker (or still-present local storage)
+        is yielded again so a retry completes the deletion its
+        tombstone-first prune pass was interrupted partway through,
+        including a remote object whose first delete failed; completed
+        deletions have neither the marker nor a local file left to yield.
+        A tombstoned artifact is yielded regardless of age: its deletion
+        was already admitted, so only storage cleanup remains.
+        """
         from quickscale_modules_backups.models import BackupArtifact
 
         yield from BackupArtifact.objects.filter(
@@ -476,226 +566,177 @@ class _BackupArtifactPersistenceProvider:
             created_at__lt=cutoff,
             authoritative_snapshot__isnull=True,
         )
-
-    def get_newest_live_artifact(self) -> Any | None:
-        """Return the newest artifact that still counts as a recovery point."""
-        from quickscale_modules_backups.models import BackupArtifact
-
-        return (
-            BackupArtifact.objects.filter(deleted_at__isnull=True)
-            .exclude(status=BackupArtifact.Status.DELETED)
-            .order_by("-created_at", "-pk")
-            .first()
+        yield from (
+            artifact
+            for artifact in BackupArtifact.objects.filter(
+                deleted_at__isnull=False,
+                status=BackupArtifact.Status.DELETED,
+                authoritative_snapshot__isnull=True,
+            )
+            if (
+                isinstance(artifact.metadata_json, dict)
+                and artifact.metadata_json.get("storage_cleanup_pending") is True
+            )
+            or Path(str(artifact.local_path or "")).is_file()
         )
+
+    def get_newest_live_artifact(
+        self,
+        artifact_predicate: Any = None,
+    ) -> Any | None:
+        """Return the newest artifact that still counts as a recovery point.
+
+        An artifact linked to a deleted snapshot is a split pair excluded
+        from retention with storage cleanup possibly still pending; it is
+        not a recovery point and must not win retention over a surviving
+        older artifact on a prune retry.  An artifact whose storage is
+        already
+        gone (an interruption before the first tombstone) likewise cannot
+        count: retention falls through to the newest recoverable artifact
+        so a retry never deletes the last intact point behind a damaged
+        newer row. A pending or actively restoring dump likewise never
+        occupies the slot. Verified tier-1 dumps (ready, validated,
+        restored, or failed with a checksum-matching local copy) are
+        searched before unverified tier-2 failed dumps, so a corrupt or
+        unverified newer dump cannot displace the last verified older
+        dump, while a dump whose failure was a restore attempt still
+        counts when nothing verified exists.
+        """
+        from quickscale_modules_backups.models import BackupArtifact, BackupSnapshot
+
+        candidates = (
+            BackupArtifact.objects.filter(deleted_at__isnull=True)
+            .filter(
+                status__in=[
+                    BackupArtifact.Status.READY,
+                    BackupArtifact.Status.VALIDATED,
+                    BackupArtifact.Status.RESTORED,
+                    BackupArtifact.Status.FAILED,
+                ]
+            )
+            .filter(
+                Q(authoritative_snapshot__isnull=True)
+                | ~Q(authoritative_snapshot__status=BackupSnapshot.Status.DELETED)
+            )
+            .order_by("-created_at", "-pk")
+        )
+        for tier in (1, 2):
+            for candidate in candidates:
+                if artifact_predicate is not None and artifact_predicate(candidate):
+                    continue
+                if _artifact_retention_tier(candidate) != tier:
+                    continue
+                if _artifact_is_recoverable(candidate):
+                    return candidate
+        return None
 
     # ------------------------------------------------------------------
     # Snapshot operations
     # ------------------------------------------------------------------
 
-    def get_authoritative_snapshot_for_artifact(
+    def owner_point_is_live(
         self,
-        artifact: Any,
-    ) -> Any | None:
-        """Return the linked snapshot for a dump artifact if one exists."""
-        from quickscale_modules_backups.models import BackupSnapshot
+        *,
+        connection_settings: Any,
+        snapshot_id: str | None,
+        filename: str | None,
+        checksum_sha256: str | None,
+    ) -> bool:
+        """Return whether the matching point is live in the owning catalog.
 
-        try:
-            return artifact.authoritative_snapshot  # reverse relation
-        except BackupSnapshot.DoesNotExist:
-            return None
-
-    def get_backup_snapshot(self, snapshot_id: str) -> Any:
-        """Return one stored snapshot by snapshot_id with authoritative_dump."""
-        from quickscale_modules_backups.models import BackupSnapshot
-        from quickscale_core.runtime import (
-            BackupConfigurationError,
-            BackupLookupError,
-        )
-
-        normalized_snapshot_id = snapshot_id.strip()
-        if not normalized_snapshot_id:
-            raise BackupConfigurationError("snapshot_id cannot be blank")
-        if not _SNAPSHOT_LOCATOR_PATTERN.fullmatch(normalized_snapshot_id):
-            raise BackupConfigurationError(
-                "snapshot_id is not a valid snapshot locator; use the stored "
-                "snapshot id."
-            )
-
-        try:
-            return BackupSnapshot.objects.select_related("authoritative_dump").get(
-                snapshot_id=normalized_snapshot_id
-            )
-        except BackupSnapshot.DoesNotExist as exc:
-            raise BackupLookupError(
-                f"Backup snapshot not found: {normalized_snapshot_id}"
-            ) from exc
-
-    def create_snapshot(self, **kwargs: Any) -> Any:
-        """Create and return a new BackupSnapshot row."""
-        from quickscale_modules_backups.models import BackupSnapshot
-
-        return BackupSnapshot.objects.create(**kwargs)
-
-    def save_snapshot(self, snapshot: Any, update_fields: list[str]) -> None:
-        """Persist changes to one backup snapshot row."""
-        snapshot.save(update_fields=update_fields)
-
-    def refresh_snapshot(self, snapshot: Any) -> None:
-        """Refresh a snapshot instance from the database."""
-        snapshot.refresh_from_db()
-
-    def iter_expired_snapshots(self, cutoff: datetime) -> Iterator[Any]:
-        """Yield expired snapshots that have not yet been deleted."""
-        from quickscale_modules_backups.models import BackupSnapshot
-
-        yield from BackupSnapshot.objects.filter(
-            created_at__lt=cutoff,
-        ).exclude(status=BackupSnapshot.Status.DELETED)
-
-    def iter_retained_snapshots(self) -> Iterator[Any]:
-        """Yield every snapshot whose report is retained in the catalog.
-
-        Deleted snapshots and deleted authoritative dumps are excluded.  A
-        pending or failed capture without a dump is not a report and is
-        skipped; a ready snapshot without its dump is yielded so the report
-        reader can refuse it instead of silently omitting a recorded purge.
+        Runs the probe in a deadline-bounded child process (10 seconds
+        including DNS and startup); a timeout or spawn failure is
+        never proof.
         """
-        from quickscale_modules_backups.models import BackupArtifact, BackupSnapshot
+        import json
+        import sys
+        import time
 
-        snapshots = (
-            BackupSnapshot.objects.select_related("authoritative_dump")
-            .filter(
-                Q(authoritative_dump__isnull=True)
-                | (
-                    Q(authoritative_dump__deleted_at__isnull=True)
-                    & ~Q(authoritative_dump__status=BackupArtifact.Status.DELETED)
-                )
+        payload = {
+            "connection_settings": {
+                key: str(connection_settings[key])
+                for key in ("NAME", "USER", "PASSWORD", "HOST", "PORT")
+                if connection_settings.get(key) is not None
+            }
+            | (
+                {
+                    "OPTIONS": {
+                        str(name): str(value)
+                        for name, value in dict(
+                            connection_settings.get("OPTIONS") or {}
+                        ).items()
+                        if value not in (None, "")
+                    }
+                }
+                if isinstance(connection_settings.get("OPTIONS"), dict)
+                else {}
+            ),
+            "snapshot_id": snapshot_id,
+            "filename": filename,
+            "checksum_sha256": checksum_sha256,
+        }
+        settings_module = "-"
+        try:
+            from django.conf import settings as django_settings
+
+            if django_settings.configured and django_settings.SETTINGS_MODULE:
+                settings_module = django_settings.SETTINGS_MODULE
+        except Exception:  # noqa: S110 - best-effort settings propagation
+            pass
+        deadline = time.monotonic() + 10
+        try:
+            process = _POPEN(  # noqa: S603 - fixed argv list, shell disabled
+                [sys.executable, "-c", _OWNER_PROBE_SNIPPET, settings_module],
+                stdin=_subprocess_module.PIPE,
+                stdout=_subprocess_module.PIPE,
+                stderr=_subprocess_module.PIPE,
+                text=True,
             )
-            .exclude(status=BackupSnapshot.Status.DELETED)
-            .order_by("created_at", "pk")
-        )
-        for snapshot in snapshots:
-            if (
-                snapshot.authoritative_dump is None
-                and snapshot.status != BackupSnapshot.Status.READY
-            ):
-                continue
-            yield snapshot
-
-    def get_newest_live_snapshot(self) -> Any | None:
-        """Return the newest complete snapshot that counts as a recovery point."""
-        from quickscale_modules_backups.models import BackupArtifact, BackupSnapshot
-
-        return (
-            BackupSnapshot.objects.filter(
-                authoritative_dump__isnull=False,
-                authoritative_dump__deleted_at__isnull=True,
-                authoritative_dump__status__in=[
-                    BackupArtifact.Status.READY,
-                    BackupArtifact.Status.VALIDATED,
-                    BackupArtifact.Status.RESTORED,
-                ],
-                status=BackupSnapshot.Status.READY,
+        except Exception:
+            return False
+        try:
+            stdout, _stderr = process.communicate(
+                input=json.dumps(payload),
+                timeout=max(0.0, deadline - time.monotonic()),
             )
-            .order_by("-created_at", "-pk")
-            .first()
+        except Exception:
+            try:
+                process.kill()
+                process.wait()
+            except Exception:  # noqa: S110 - best-effort child cleanup
+                pass
+            return False
+        if time.monotonic() >= deadline:
+            return False
+        if process.returncode != 0:
+            return False
+        lines = stdout.strip().splitlines()
+        return bool(lines and lines[-1] == "true")
+
+    def _owner_point_is_live_probe(
+        self,
+        *,
+        connection_settings: Any,
+        snapshot_id: str | None,
+        filename: str | None,
+        checksum_sha256: str | None,
+    ) -> bool:
+        """Return whether the matching point is live in the owning catalog.
+
+        Delegates to the owner-probe module, which owns the child-side
+        proof session and its single deadline.
+        """
+        return owner_point_is_live_probe(
+            connection_settings=connection_settings,
+            snapshot_id=snapshot_id,
+            filename=filename,
+            checksum_sha256=checksum_sha256,
         )
 
 
 # ---------------------------------------------------------------------------
 # Policy persistence provider
 # ---------------------------------------------------------------------------
-
-
-class _BackupPolicyPersistenceProvider:
-    """Django-backed policy persistence — reads/writes ``BackupPolicy``.
-
-    The policy provider adds has_any_policy and ensure_default_policy for policy
-    introspection without direct ORM access from dr_engine.
-    """
-
-    def load_default_policy(self) -> Any:
-        """Load the default policy snapshot from the database or settings.
-
-        Returns a ``BackupPolicySnapshot`` built from the default policy row.
-        Falls back to backups' own declared settings when no row exists.
-        """
-        from quickscale_core.runtime import _build_policy_snapshot_from_model
-        from quickscale_modules_backups.models import BackupPolicy
-        from quickscale_modules_backups._settings import (
-            build_policy_snapshot_from_settings,
-        )
-
-        policy = BackupPolicy.objects.filter(key="default").first()
-        if policy is None:
-            return build_policy_snapshot_from_settings()
-        return _build_policy_snapshot_from_model(policy)
-
-    def settings_policy_snapshot(self) -> Any:
-        """Return the policy snapshot built from backups' own settings.
-
-        The DR engine asks for this through the registered persistence seam,
-        so it never names a backups setting or writes a backups default.
-        """
-        from quickscale_modules_backups._settings import (
-            build_policy_snapshot_from_settings,
-        )
-
-        return build_policy_snapshot_from_settings()
-
-    def save_default_policy(self, policy: Any) -> None:
-        """Persist a policy snapshot to the default ``BackupPolicy`` row.
-
-        Uses ``get_or_create`` to handle the first-save case, then updates
-        changed fields.  ORM errors propagate to the caller.
-        """
-        from quickscale_modules_backups.models import BackupPolicy
-
-        defaults = asdict(policy)
-        obj, created = BackupPolicy.objects.get_or_create(
-            key="default",
-            defaults=defaults,
-        )
-        if not created:
-            updated_fields = [
-                field_name
-                for field_name, value in defaults.items()
-                if getattr(obj, field_name) != value
-            ]
-            if updated_fields:
-                for field_name in updated_fields:
-                    setattr(obj, field_name, defaults[field_name])
-                obj.save(update_fields=[*updated_fields, "updated_at"])
-
-    def has_any_policy(self) -> bool:
-        """Return whether at least one BackupPolicy row exists."""
-        from quickscale_modules_backups.models import BackupPolicy
-
-        return BackupPolicy.objects.exists()
-
-    def ensure_default_policy(self) -> PersistedBackupPolicy:
-        """Ensure a default policy row exists, creating one from settings.
-
-        Returns the persisted ``BackupPolicy`` row.
-        """
-        from quickscale_modules_backups.models import BackupPolicy
-        from quickscale_modules_backups._settings import (
-            build_policy_snapshot_from_settings,
-        )
-
-        snapshot = build_policy_snapshot_from_settings()
-        defaults = asdict(snapshot)
-        policy, _ = BackupPolicy.objects.get_or_create(key="default", defaults=defaults)
-        updated_fields = [
-            field_name
-            for field_name, value in defaults.items()
-            if getattr(policy, field_name) != value
-        ]
-        if updated_fields:
-            for field_name in updated_fields:
-                setattr(policy, field_name, defaults[field_name])
-            policy.save(update_fields=[*updated_fields, "updated_at"])
-        return policy
 
 
 # ---------------------------------------------------------------------------

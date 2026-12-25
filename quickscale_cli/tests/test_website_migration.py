@@ -1504,7 +1504,7 @@ def test_unrelated_custom_production_settings_are_allowed(
 
 
 _INLINE_CONTRACT_PRODUCTION_SETTINGS = (
-    '"""Inline command-mode contract (pre-SA206 donor copy)."""\n'
+    '"""Inline command-mode contract (legacy donor copy)."""\n'
     "import dj_database_url\n"
     "import os\n"
     "from decouple import config\n"
@@ -5154,7 +5154,7 @@ def test_project_ci_test_environment_reads_the_test_job_and_falls_back_safely(
 
 
 def test_project_ci_test_environment_reads_the_managed_file(tmp_path: Path) -> None:
-    """The managed CI environment file is the current credential contract (SA286)."""
+    """The managed CI environment file is the current credential contract."""
     recipient = tmp_path / "recipient"
     recipient.mkdir()
     managed = recipient / ".github" / "quickscale-ci-env"
@@ -7786,7 +7786,7 @@ def test_verification_refuses_a_database_container_owned_by_another_project(
 
 
 # ---------------------------------------------------------------------------
-# CR-SA94-REV-B-001: Theme preflight blocks on retired/malformed sources
+# Theme preflight blocks on retired/malformed sources
 # ---------------------------------------------------------------------------
 
 
@@ -8048,7 +8048,7 @@ class TestMalformedConfigBlocksFreshFirst:
         assert calls == [], f"No subprocess calls should have been made: {calls}"
 
 
-# SA62 regression: module-dependency-sync validated writer rejects invalid TOML
+# Module-dependency-sync validated writer rejects invalid TOML
 # ---------------------------------------------------------------------------
 
 
@@ -8074,7 +8074,7 @@ def test_module_dependency_sync_write_validated_toml_rejects_invalid_content(
     """The module-dependency-sync validated writer must refuse to write TOML
     that does not parse, matching the sibling writers' existing test pattern.
 
-    This is the regression guard for SA62: _patch_module_path_dependencies now
+    This is the regression guard: _patch_module_path_dependencies now
     routes through _write_validated_toml, so invalid splice output is rejected
     before touching disk — exactly like _append_dependency_entries and
     _update_dependency_entries.
@@ -8094,7 +8094,7 @@ def test_module_dependency_sync_write_validated_toml_rejects_invalid_content(
 def test_patch_module_path_dependencies_replaces_path_with_version(
     tmp_path: Path,
 ) -> None:
-    """SA62 regression: _patch_module_path_dependencies should replace non-existent
+    """_patch_module_path_dependencies should replace non-existent
     path dependencies with the canonical lockstep pin when the splice produces
     valid TOML, exercising the validated-writer route."""
     from quickscale_cli.utils._dependency_write import _patch_module_path_dependencies
@@ -8139,20 +8139,20 @@ def test_patch_module_path_dependencies_replaces_path_with_version(
     tomllib.loads(updated)
 
 
-def test_patch_module_path_dependencies_rejects_invalid_splice(
+def test_patch_module_path_dependencies_escapes_quoted_spec(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """SA62 regression: _patch_module_path_dependencies must refuse to write
-    TOML when the line-level splice produces invalid content, protecting
-    against silent data corruption before target-file mutation.
+    """_patch_module_path_dependencies escapes a quoted spec instead of
+    splicing it raw, so the rewrite stays valid TOML by construction.
 
-    The patched published spec carries an embedded double-quote character
-    that, after line-level splice, produces unparseable TOML.
-    _write_validated_toml catches the malformed document and raises
-    DependencySyncError before anything touches disk.
+    The patched published spec carries an embedded double-quote
+    character.  The writer shares the sealed reader's complete
+    rewrite, which renders string specs through the escaping
+    ``toml_literal``: the spliced line parses back to the exact
+    spec value, and the validated writer remains the backstop for
+    genuinely invalid output.
     """
     from quickscale_cli.utils import _dependency_write
-    from quickscale_cli.utils._dependency_io import DependencySyncError
 
     project = tmp_path / "project"
     project.mkdir()
@@ -8178,24 +8178,28 @@ def test_patch_module_path_dependencies_rejects_invalid_splice(
         '  - "quickscale-core"\n'
     )
 
-    # A spec with a double-quote character spliced as
-    # ``quickscale-core = "">=0.86.0,<0.87.0"`` is invalid TOML (empty string
-    # followed by garbage); the validated writer must refuse it.
+    # A spec with a leading double-quote character must splice to the
+    # escaped canonical line, never to the raw unquoted form.
+    spec = '">=0.86.0,<0.87.0'
     monkeypatch.setattr(
         _dependency_write,
         "_published_path_dependency_spec",
-        lambda dep_name: '">=0.86.0,<0.87.0',
+        lambda dep_name: spec,
     )
 
-    with pytest.raises(DependencySyncError, match="invalid TOML"):
-        _dependency_write._patch_module_path_dependencies(project, {"foo": None})
+    _dependency_write._patch_module_path_dependencies(project, {"foo": None})
 
-    # The file must not have been modified.
-    assert pyproject_path.read_text() == module_pyproject
+    updated = pyproject_path.read_text()
+    assert updated != module_pyproject
+    assert '{path = "../../nonexistent", develop = true}' not in updated
+    import tomllib
+
+    parsed = tomllib.loads(updated)
+    assert parsed["tool"]["poetry"]["dependencies"]["quickscale-core"] == spec
 
 
 # ---------------------------------------------------------------------------
-# SA191: the completed run writes the recipient handoff prompt
+# The completed run writes the recipient handoff prompt
 # ---------------------------------------------------------------------------
 
 _HANDOFF_PROMPT_SNAPSHOT_PATH = Path(__file__).parent / "fixtures" / "handoff_prompt.md"
@@ -8274,7 +8278,7 @@ def test_run_fresh_first_writes_handoff_prompt_matching_snapshot(
     assert all(action.rule for action in report.pending_manual_actions)
     assert "auto-deploy" in actions["create-pr-and-merge"].rule
     assert "quickscale deploy railway" in actions["deploy-and-verify"].detail
-    assert "retain that evidence" in actions["deploy-and-verify"].detail
+    assert "retain the plan and apply output" in actions["deploy-and-verify"].detail
     adoption = actions["adopt-production-deployment-contract"]
     assert "Do not deploy from the throwaway recipient" in adoption.detail
     assert "deploy's confirmation" not in adoption.detail

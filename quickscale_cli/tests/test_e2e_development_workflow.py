@@ -1517,8 +1517,18 @@ class TestDevelopmentApplyAndBuildE2E(TestDevelopmentCommandsE2E):
             }
             result = runner.invoke(
                 cli,
-                ["plan", project_slug, "--package", project_slug],
-                input="1\nanalytics\ny\ny\nn\ny\n",
+                [
+                    "plan",
+                    project_slug,
+                    "--package",
+                    project_slug,
+                    "--configure-modules",
+                ],
+                input=(
+                    "1\nanalytics\ny\ny\nn\n"
+                    "y\n\n\nhttps://eu.i.posthog.com\ny\nn\ny\n"
+                    "y\n"
+                ),
                 env=base_env,
             )
             assert result.exit_code == 0, f"plan failed: {result.output}"

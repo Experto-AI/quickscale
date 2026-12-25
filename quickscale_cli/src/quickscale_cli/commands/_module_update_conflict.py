@@ -21,20 +21,28 @@ from typing import Any
 import quickscale_cli.commands._module_update_helpers as _module_update_helpers
 import quickscale_cli.commands._module_update_io as _module_update_io
 import quickscale_cli.commands._module_update_journal as _module_update_journal
+import quickscale_cli.commands._module_update_journal_model as _journal_model
+import quickscale_cli.commands._module_update_journal_staging as _journal_staging
 import quickscale_cli.commands._module_update_ownership as _module_update_ownership
 import quickscale_cli.utils._dependency_write as _dependency_write
 
 
 def _read_git_text(project_path: Path, spec: str) -> str | None:
-    """Return a Git object's text, or ``None`` when it cannot be read."""
-    result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        ["git", "show", spec],  # noqa: S607
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return result.stdout if result.returncode == 0 else None
+    """Return a Git object's text with its line endings preserved.
+
+    The bytes decode without newline translation, so a committed
+    CRLF document reaches the pin rewrite byte-for-byte; the
+    rewrite itself decides whether a changed pin value earns the
+    whole-file reconstruction, and an unchanged pin round-trips
+    the original CRLF bytes the ownership checker compares.
+    """
+    data = _read_git_bytes(project_path, spec)
+    if data is None:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 def _unmerged_paths(project_path: Path) -> list[str]:
@@ -366,14 +374,14 @@ def _resolve_module_pin_conflict(
     ) != _normalize_conflict(live_bytes):
         return False  # an operator edit, leave the bytes and merge untouched
     staging_root = (
-        _module_update_journal._journal_staging_root(project_path, journal)
+        _journal_staging._journal_staging_root(project_path, journal)
         if journal is not None
         else None
     )
     if journal is not None:
         _module_update_journal._record_update_journal_intents(
             project_path,
-            {conflict: _module_update_journal._digest_bytes(encoded)},
+            {conflict: _journal_model._digest_bytes(encoded)},
         )
     _module_update_io._publish_update_bytes(
         project_path, staging_root, conflict, encoded
@@ -468,7 +476,7 @@ def _pending_merge_paths(project_path: Path) -> list[str]:
         check=False,
     )
     if status.returncode != 0:
-        raise _module_update_journal._UpdateJournalError(
+        raise _journal_model._UpdateJournalError(
             "The interrupted update's pending merge could not be inspected. "
             "Reconcile the module set manually."
         )
@@ -506,7 +514,7 @@ def _settle_transaction_merge(project_path: Path, journal: Any) -> None:
     )
     if merge_head.returncode != 0:
         return
-    _module_update_journal._assert_journal_staging_owned(project_path, journal)
+    _journal_staging._assert_journal_staging_owned(project_path, journal)
     merge_tree = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
         ["git", "rev-parse", "MERGE_HEAD^{tree}"],  # noqa: S607
         cwd=project_path,
@@ -525,7 +533,7 @@ def _settle_transaction_merge(project_path: Path, journal: Any) -> None:
     }
     merge_target = _merge_transport_target(target_trees, merge_tree.stdout.strip())
     if merge_tree.returncode != 0 or merge_target is None:
-        raise _module_update_journal._UpdateJournalError(
+        raise _journal_model._UpdateJournalError(
             "The interrupted update's pending merge is not its recorded "
             "transport target. Reconcile the module set manually."
         )
@@ -538,7 +546,7 @@ def _settle_transaction_merge(project_path: Path, journal: Any) -> None:
         if path != merge_prefix and not path.startswith(merge_prefix + "/")
     ]
     if outside:
-        raise _module_update_journal._UpdateJournalError(
+        raise _journal_model._UpdateJournalError(
             "The interrupted update's pending merge holds staged paths outside "
             "its recorded target: " + ", ".join(outside) + ". Reconcile the "
             "module set manually."
@@ -560,7 +568,7 @@ def _settle_transaction_merge(project_path: Path, journal: Any) -> None:
             )
         ):
             return
-        raise _module_update_journal._UpdateJournalError(
+        raise _journal_model._UpdateJournalError(
             "The interrupted update's pending merge could not be proved and "
             "resolved. Reconcile the module set manually."
         )
@@ -568,7 +576,7 @@ def _settle_transaction_merge(project_path: Path, journal: Any) -> None:
         _module_update_helpers._abort_pending_merge(project_path)
         return
     if not _staged_module_owned(project_path, merge_target, journal):
-        raise _module_update_journal._UpdateJournalError(
+        raise _journal_model._UpdateJournalError(
             "The interrupted update's staged module image is not its recorded "
             "target. Reconcile the module set manually."
         )
@@ -582,7 +590,7 @@ def _settle_transaction_merge(project_path: Path, journal: Any) -> None:
     if committed.returncode == 0:
         return
     _module_update_helpers._abort_pending_merge(project_path)
-    raise _module_update_journal._UpdateJournalError(
+    raise _journal_model._UpdateJournalError(
         "The interrupted update's pending merge could not be concluded. "
         "Reconcile the module set manually."
     )

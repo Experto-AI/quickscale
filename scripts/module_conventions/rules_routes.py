@@ -3,7 +3,8 @@ Route, template, API, authorization, and throttle rules.
 
 The mechanics live in private sibling modules grouped by rule theme
 (``_routes_urls``, ``_routes_templates``, ``_routes_http_apis``,
-``_routes_view_index``, ``_routes_authorization``, ``_routes_throttles``);
+``_routes_view_index``, ``_routes_authorization``, ``_routes_throttles``,
+``_routes_post_redirect``);
 this module keeps rule 37's module-name exception tables (rule 37's allowlist
 exempts only ``rules_routes.py``), orchestrates
 rule 7's and rule 19's ordered finding groups, and re-exports every moved name
@@ -59,6 +60,9 @@ from scripts.module_conventions._routes_http_apis import (
 from scripts.module_conventions._routes_http_apis import (
     rule_9_http_apis as _rule_9_http_apis,
 )
+from scripts.module_conventions._routes_post_redirect import (
+    rule_53_post_redirect,
+)
 from scripts.module_conventions._routes_templates import (
     _is_admin_model_override,
     rule_8_templates,
@@ -78,6 +82,7 @@ from scripts.module_conventions._routes_urls import (
     _declares_literal_wiring,
     _dev_proxy_mount_literal_violations,
     _module_url_violations,
+    _nested_route_ownership_violations,
     _route_name_violations,
     _theme_api_literal_violations,
     _url_prefix_collision_violations,
@@ -151,6 +156,7 @@ __all__ = (
     "_is_view_base",
     "_is_view_module",
     "_module_helper_index",
+    "_nested_route_ownership_violations",
     "_pagination_bindings",
     "_pagination_violations",
     "_paginator_classifications",
@@ -179,6 +185,7 @@ __all__ = (
     "_webhook_view_names",
     "rule_19_authorization",
     "rule_32_throttles",
+    "rule_53_post_redirect",
     "rule_7_urls",
     "rule_8_templates",
     "rule_9_http_apis",
@@ -278,15 +285,18 @@ RULE_7_ALLOWED_TEMPLATE_MOUNTS: dict[tuple[str, str], str] = {
     ),
 }
 
-# Rule 19's listed operator path where a superuser check is sanctioned
-# (audited cross-tenant operator access): orgs' permissions file defines
-# ``is_platform_operator``, the one helper every module calls (rule 44), so no
-# other file keeps an ``is_superuser`` allowance; the listed traffic filter
-# stays separate.  The tables stay defined here because rule 37's allowlist
-# exempts only this module; ``_routes_authorization`` scans with them, and a
-# token is sanctioned only by an explicit mapping entry.
+# Rule 19's listed operator paths: orgs' permissions file defines
+# ``is_platform_operator``, the one helper every module calls for audited
+# cross-tenant operator access (rule 44), so no other file keeps an
+# ``is_superuser`` allowance; analytics' dashboard view reads ``is_staff``
+# because that page is site-wide operator surface reading no tenant-scoped
+# row, guarded staff-only with no organization role.  The listed traffic
+# filter stays separate.  The tables stay defined here because rule 37's
+# allowlist exempts only this module; ``_routes_authorization`` scans with
+# them, and a token is sanctioned only by an explicit mapping entry.
 OPERATOR_TOKENS: dict[tuple[str, str], frozenset[str]] = {
     ("orgs", "permissions.py"): frozenset({"is_superuser"}),
+    ("analytics", "views.py"): frozenset({"is_staff"}),
 }
 
 # Rule 19's listed exception for analytics' EXCLUDE_STAFF: the filter reads
@@ -302,6 +312,7 @@ def rule_7_urls(corpus: Corpus) -> list[str]:
         violations.extend(_module_url_violations(module))
     violations.extend(_template_mount_literal_violations(corpus))
     violations.extend(_url_prefix_collision_violations(corpus))
+    violations.extend(_nested_route_ownership_violations(corpus))
     violations.extend(_theme_api_literal_violations(corpus))
     violations.extend(_dev_proxy_mount_literal_violations(corpus))
     return violations

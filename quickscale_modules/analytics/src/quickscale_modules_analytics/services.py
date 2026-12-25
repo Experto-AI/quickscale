@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from threading import Lock
 from typing import Any, Protocol, cast
@@ -11,6 +12,7 @@ import posthog
 from django.conf import settings
 from django.http import HttpRequest
 
+from quickscale_modules_analytics._csp import posthog_host_is_derivable
 from quickscale_modules_analytics._settings import (
     AnalyticsRuntimeSettingsSnapshot as AnalyticsRuntimeSettingsSnapshot,
     get_analytics_runtime_settings as get_analytics_runtime_settings,
@@ -25,6 +27,8 @@ ANALYTICS_PROVIDER_POSTHOG = "posthog"
 # The live session credential is never read to build an outbound value.
 _ANONYMOUS_SESSION_KEY = "quickscale_analytics:anonymous_id"
 
+_ANONYMOUS_DISTINCT_ID_PREFIX = "anonymous:"
+
 
 class AnalyticsClient(Protocol):
     """Minimal PostHog client protocol used by the runtime helpers."""
@@ -33,8 +37,9 @@ class AnalyticsClient(Protocol):
 
     def capture(
         self,
-        distinct_id: str,
         event: str,
+        *,
+        distinct_id: str,
         properties: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> Any: ...
@@ -124,6 +129,18 @@ def configure_analytics_client() -> bool:
         if not api_key:
             return _set_disabled_state(snapshot, "missing-api-key")
 
+        host = snapshot.resolve_posthog_host()
+        if not posthog_host_is_derivable(host):
+            # The startup check refuses this host for a live runtime; never
+            # hand a blank or unmappable host to the SDK, whose own default
+            # would silently retarget events to another cloud.
+            logger.warning(
+                "QuickScale analytics capture remains disabled because the "
+                "configured PostHog host is blank or unmappable. Set "
+                "posthog_host in quickscale.yml."
+            )
+            return _set_disabled_state(snapshot, "invalid-host")
+
         posthog_module = posthog
 
         try:
@@ -133,7 +150,7 @@ def configure_analytics_client() -> bool:
                     AnalyticsClient,
                     factory(
                         project_api_key=api_key,
-                        host=snapshot.resolve_posthog_host(),
+                        host=host,
                         sync_mode=False,
                         disabled=False,
                         disable_geoip=True,
@@ -144,7 +161,7 @@ def configure_analytics_client() -> bool:
                 if hasattr(client, "project_api_key"):
                     client.project_api_key = api_key
                 if hasattr(client, "host"):
-                    client.host = snapshot.resolve_posthog_host()
+                    client.host = host
                 if hasattr(client, "disabled"):
                     client.disabled = False
 
@@ -171,6 +188,30 @@ def is_analytics_active() -> bool:
     )
 
 
+#: The browser bundle reads its config from the JSON block with this id.
+ANALYTICS_CONFIG_BLOCK_ID = "quickscale-analytics"
+
+#: JSON text embedded in a script block must not be able to close it.
+_JSON_HTML_ESCAPES = {
+    ord("<"): "\\u003C",
+    ord(">"): "\\u003E",
+    ord("&"): "\\u0026",
+}
+
+
+def get_template_analytics_json(request: HttpRequest | None = None) -> str:
+    """Return the template analytics config as script-safe JSON text."""
+    payload = get_template_analytics_context(request)
+    return json.dumps(payload, sort_keys=True).translate(_JSON_HTML_ESCAPES)
+
+
+def analytics_public_config_block(
+    request: HttpRequest | None,
+) -> tuple[str, str]:
+    """Return this module's shell config block as ``(id, JSON text)``."""
+    return ANALYTICS_CONFIG_BLOCK_ID, get_template_analytics_json(request)
+
+
 def get_template_analytics_context(
     request: HttpRequest | None = None,
 ) -> dict[str, object]:
@@ -183,7 +224,6 @@ def get_template_analytics_context(
         "posthog_api_key": snapshot.resolve_posthog_api_key() if enabled else "",
         "posthog_api_key_env_var": snapshot.posthog_api_key_env_var,
         "posthog_host": snapshot.resolve_posthog_host() if enabled else "",
-        "posthog_host_env_var": snapshot.posthog_host_env_var,
         "exclude_debug": snapshot.exclude_debug,
         "exclude_staff": snapshot.exclude_staff,
         "anonymous_by_default": snapshot.anonymous_by_default,
@@ -205,13 +245,13 @@ def _anonymous_distinct_id(request: HttpRequest) -> str:
             if not anonymous_id:
                 anonymous_id = uuid4().hex
                 session[_ANONYMOUS_SESSION_KEY] = anonymous_id
-            return f"anonymous:{anonymous_id}"
+            return f"{_ANONYMOUS_DISTINCT_ID_PREFIX}{anonymous_id}"
         except Exception:
             logger.debug(
                 "QuickScale analytics could not persist an anonymous ID.",
                 exc_info=True,
             )
-    return f"anonymous:{uuid4().hex}"
+    return f"{_ANONYMOUS_DISTINCT_ID_PREFIX}{uuid4().hex}"
 
 
 def get_distinct_id(request: HttpRequest) -> str:
@@ -250,7 +290,14 @@ def capture_event(
     module names its own event; rule 23's listed exception keeps it
     best-effort, because a vendor outage must not fail a request.
     """
-    if not distinct_id or not event or not is_analytics_active():
+    # A blank distinct ID never captures: the 8.x SDK would otherwise treat
+    # it as missing, synthesize a personless ID, and send the event under it.
+    if (
+        not distinct_id
+        or not distinct_id.strip()
+        or not event
+        or not is_analytics_active()
+    ):
         return
 
     capture = getattr(_ANALYTICS_CLIENT, "capture", None)
@@ -258,17 +305,19 @@ def capture_event(
         return
 
     payload = dict(properties or {})
+    capture_options: dict[str, Any] = {}
+    if distinct_id.startswith(_ANONYMOUS_DISTINCT_ID_PREFIX):
+        # An anonymous distinct ID supplied without this option creates a
+        # PostHog person profile; the option marks the event personless.
+        # Identified captures keep the SDK default person handling.
+        capture_options["options"] = {"process_person_profile": False}
     try:
-        capture(distinct_id=distinct_id, event=event, properties=payload)
-    except TypeError:
-        try:
-            capture(distinct_id, event, payload)
-        except Exception:
-            logger.warning(
-                "QuickScale analytics failed to capture event '%s'.",
-                event,
-                exc_info=bool(settings.DEBUG),
-            )
+        capture(
+            distinct_id=distinct_id,
+            event=event,
+            properties=payload,
+            **capture_options,
+        )
     except Exception:
         logger.warning(
             "QuickScale analytics failed to capture event '%s'.",
@@ -287,12 +336,15 @@ def is_enabled() -> bool:
 
 
 __all__ = [
+    "ANALYTICS_CONFIG_BLOCK_ID",
     "ANALYTICS_PROVIDER_POSTHOG",
     "analytics_enabled_for_request",
+    "analytics_public_config_block",
     "capture_event",
     "configure_analytics_client",
     "get_distinct_id",
     "get_template_analytics_context",
+    "get_template_analytics_json",
     "is_analytics_active",
     "is_enabled",
 ]

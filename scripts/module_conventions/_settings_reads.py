@@ -27,6 +27,25 @@ from scripts.module_conventions.core import (
     module_setting_prefixes,
 )
 
+_COERCION_BUILTINS = frozenset({"bool", "float", "int", "list", "str", "tuple"})
+
+#: Scalar wrappers a reader must not apply to a manifest-validated setting
+#: read (rule 3 ordinary readers, rule 42 snapshot factories: read it
+#: directly). Sequence copies (``tuple``/``list`` of a validated list
+#: setting) are meaning-preserving and stay allowed; discovery still
+#: recognizes every wrapper above so a wrapped read is found before it is
+#: rejected. Rule 42's snapshot scan imports these names from here.
+#:
+#: Detector scope: bare-name, single-positional-argument wrappers over a
+#: direct read (``bool(settings.QS_...)``, including nested outermost-first).
+#: Keyword and qualified spellings (``str(object=settings.QS_...)``,
+#: ``builtins.str(settings.QS_...)``) are a known limit outside this
+#: detector; no shipped reader uses them. A wrapper over a setting without a
+#: validated manifest type is not flagged here: rule 3's declared-read clause
+#: governs whether that read is allowed at all, and a Django-owned setting
+#: such as ``MEDIA_URL`` keeps its existing normalization.
+_SCALAR_COERCION_BUILTINS = frozenset({"bool", "float", "int", "str"})
+
 
 def _option_settings(module: Module) -> set[str]:
     """Rule 3: the setting names the manifest's options declare."""
@@ -46,18 +65,15 @@ def _option_settings(module: Module) -> set[str]:
     return settings
 
 
-def _manifest_declared_settings(module: Module) -> set[str]:
+def _env_var_projections(module: Module) -> set[str]:
     """
-    Rule 3: the settings the manifest declares for the module's runtime.
+    Rule 3: the projected secret settings each ``_env_var`` option renders.
 
-    An option's ``django_setting``; for an ``_env_var`` option also the
-    ``_ENV_VAR`` projection core renders for it (the name minus its
-    ``_ENV_VAR`` suffix); and every ``derivation.derived_settings``
-    ``setting_key`` the manifest declares (a computed setting such as
-    analytics' ``QS_ANALYTICS_POSTHOG_HOST_OVERRIDE`` is manifest-owned
-    runtime surface, not an undeclared read).
+    A projection is the option's setting minus its ``_ENV_VAR`` suffix; it
+    carries the secret value itself. The generic startup check validates
+    only its presence, never a manifest type.
     """
-    declared = _option_settings(module)
+    projections: set[str] = set()
     config = module.manifest.get("config")
     if isinstance(config, Mapping):
         for kind in ("mutable", "immutable"):
@@ -73,7 +89,35 @@ def _manifest_declared_settings(module: Module) -> set[str]:
                     and key.endswith("_env_var")
                     and setting.endswith("_ENV_VAR")
                 ):
-                    declared.add(setting[: -len("_ENV_VAR")])
+                    projections.add(setting[: -len("_ENV_VAR")])
+    return projections
+
+
+def _manifest_typed_settings(module: Module) -> set[str]:
+    """
+    Rule 3: manifest-declared settings carrying a validated manifest type.
+
+    The manifest-declared set minus ``_env_var`` projections: an option's
+    own setting and every declared derived setting carry the type the
+    startup check validated, so a reader may use them directly; a projected
+    secret setting carries only a presence check and keeps its existing
+    normalization at its reader.
+    """
+    return _manifest_declared_settings(module) - _env_var_projections(module)
+
+
+def _manifest_declared_settings(module: Module) -> set[str]:
+    """
+    Rule 3: the settings the manifest declares for the module's runtime.
+
+    An option's ``django_setting``; for an ``_env_var`` option also the
+    ``_ENV_VAR`` projection core renders for it (the name minus its
+    ``_ENV_VAR`` suffix); and every ``derivation.derived_settings``
+    ``setting_key`` the manifest declares (a computed setting the manifest
+    declares is manifest-owned runtime surface, not an undeclared read).
+    """
+    declared = _option_settings(module)
+    declared |= _env_var_projections(module)
     derivation = module.manifest.get("derivation")
     if isinstance(derivation, Mapping):
         bodies = [derivation]
@@ -149,8 +193,13 @@ def _tests_settings_violations(module: Module) -> list[str]:
     return violations
 
 
-def _read_violations(module: Module, declared: set[str]) -> list[str]:
+def _read_violations(
+    module: Module,
+    declared: set[str],
+    scalar_modules: frozenset[str] = frozenset(),
+) -> list[str]:
     """Rule 3: module code reads only declared settings, and never through getattr()."""
+    typed_settings = _manifest_typed_settings(module) if module.name in scalar_modules else None
     violations: list[str] = []
     for rel, text in module.files.items():
         if not rel.endswith(".py") or rel.startswith("migrations/"):
@@ -172,7 +221,7 @@ def _read_violations(module: Module, declared: set[str]) -> list[str]:
                 violations.append(
                     f"rule 3: {module.name}: {rel}:{node.lineno} reads settings through getattr()"
                 )
-        violations.extend(_coercion_violations(module, rel, tree, declared))
+        violations.extend(_coercion_violations(module, rel, tree, declared, typed_settings))
     return violations
 
 
@@ -316,11 +365,127 @@ def _is_declared_read(
     )
 
 
+def _direct_read_setting_name(
+    node: ast.expr,
+    names: set[str],
+    modules: set[tuple[str, ...]],
+) -> str | None:
+    """Return the setting name a direct (possibly wrapped) read reads, if any."""
+    if isinstance(node, ast.Attribute) and _is_settings_receiver(node.value, names, modules):
+        return node.attr
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in _COERCION_BUILTINS
+        and len(node.args) == 1
+        and not node.keywords
+    ):
+        return _direct_read_setting_name(node.args[0], names, modules)
+    return None
+
+
+def _typed_read_setting_name(
+    node: ast.expr,
+    names: set[str],
+    modules: set[tuple[str, ...]],
+) -> str | None:
+    """Return the setting a strict-receiver direct read reads, wrappers unwrapped."""
+    if isinstance(node, ast.Attribute) and _strict_settings_receiver(node.value, names, modules):
+        return node.attr
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in _COERCION_BUILTINS
+        and len(node.args) == 1
+        and not node.keywords
+    ):
+        return _typed_read_setting_name(node.args[0], names, modules)
+    return None
+
+
+def _innermost_subject(node: ast.expr) -> ast.expr:
+    """Return the expression a chain of bare coercion wrappers wraps."""
+    current = node
+    while (
+        isinstance(current, ast.Call)
+        and isinstance(current.func, ast.Name)
+        and current.func.id in _COERCION_BUILTINS
+        and len(current.args) == 1
+        and not current.keywords
+    ):
+        current = current.args[0]
+    return current
+
+
+def _scalar_wrapped_builtin(node: ast.AST) -> str | None:
+    """Return the builtin name when *node* is a bare scalar wrapper call."""
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in _SCALAR_COERCION_BUILTINS
+        and len(node.args) == 1
+        and not node.keywords
+    ):
+        return node.func.id
+    return None
+
+
+def _isinstance_coercion_violation(
+    module: Module,
+    rel: str,
+    node: ast.Call,
+    declared: set[str],
+    aliases: Mapping[str, str],
+    names: set[str],
+    modules: set[tuple[str, ...]],
+) -> str | None:
+    """Return the rule 3 violation for an ``isinstance()`` call, if it coerces."""
+    if not isinstance(node.func, ast.Name) or node.func.id != "isinstance":
+        return None
+    if not node.args or not isinstance(node.args[0], ast.expr):
+        return None
+    subject = node.args[0]
+    setting: str | None = None
+    if _is_declared_read(subject, declared, names, modules):
+        setting = subject.attr
+    elif isinstance(subject, ast.Name):
+        setting = aliases.get(subject.id)
+    if setting is None:
+        return None
+    return f"rule 3: {module.name}: {rel}:{node.lineno} coerces {setting} with isinstance()"
+
+
+def _scalar_coercion_violation(
+    module: Module,
+    rel: str,
+    node: ast.Call,
+    typed_settings: set[str],
+    aliases: Mapping[str, str],
+    names: set[str],
+    modules: set[tuple[str, ...]],
+    wrapped_args: set[int],
+) -> str | None:
+    """Return the rule 3 violation for a scalar wrapper call, if it coerces."""
+    builtin = _scalar_wrapped_builtin(node)
+    if builtin is None or id(node) in wrapped_args:
+        return None
+    subject = node.args[0]
+    setting = _typed_read_setting_name(subject, names, modules)
+    if setting is None:
+        inner = _innermost_subject(subject)
+        if isinstance(inner, ast.Name):
+            setting = aliases.get(inner.id)
+    if setting is None or setting not in typed_settings:
+        return None
+    return f"rule 3: {module.name}: {rel}:{node.lineno} coerces {setting} with {builtin}()"
+
+
 def _coercion_violations(
     module: Module,
     rel: str,
     tree: ast.Module,
     declared: set[str],
+    typed_settings: set[str] | None = None,
 ) -> list[str]:
     """
     Rule 3: a reader never re-inspects a validated setting's type at runtime.
@@ -330,12 +495,21 @@ def _coercion_violations(
     (coherence ``settings-reader-coercion-defaults``).  The read may reach the
     branch directly or through a local alias bound to it in the same scope.
 
+    For a module the facade lists (``typed_settings`` given), a bare
+    ``bool``/``float``/``int``/``str`` wrapper over a manifest-typed read or a
+    same-scope alias of one is the same surface: the scalar predicate is rule
+    42's, shared from this module, applied outermost-first so a nested
+    ``bool(str(...))`` reports the outer wrapper only.  Sequence copies
+    (``tuple``/``list``) and operations on a direct read stay outside.
+
     Covered forms: a real ``django.conf`` ``settings`` import (or qualified
     ``django.conf.settings``) read directly, and a local name whose every simple
     assignment binds such a read or an alias of one.  Known limits: a parameter
     or local that shadows the import is still attributed to it, comprehension
-    targets suppress attribution in the enclosing scope, and the file-wide
-    import inventory is not a lexical scope table.  No module in the repository
+    targets suppress attribution in the enclosing scope, a wrapper in a
+    function default, decorator or annotation sits outside the walked
+    bodies, and the file-wide import inventory is not a lexical scope
+    table.  No module in the repository
     uses those shapes, and Rule 3's requirement names none; a live case should
     move this walk to a ``symtable``-backed resolver.
     """
@@ -350,24 +524,25 @@ def _coercion_violations(
     for scope in scopes:
         nodes = _body_nodes(scope)
         aliases = _scope_aliases(nodes, declared, names, modules)
+        wrapped_args: set[int] = set()
+        if typed_settings is not None:
+            for candidate in nodes:
+                if _scalar_wrapped_builtin(candidate) is not None and isinstance(
+                    candidate, ast.Call
+                ):
+                    wrapped_args.add(id(candidate.args[0]))
         for node in nodes:
             if not isinstance(node, ast.Call):
                 continue
-            if not isinstance(node.func, ast.Name) or node.func.id != "isinstance":
-                continue
-            if not node.args or not isinstance(node.args[0], ast.expr):
-                continue
-            subject = node.args[0]
-            setting: str | None = None
-            if _is_declared_read(subject, declared, names, modules):
-                setting = subject.attr
-            elif isinstance(subject, ast.Name):
-                setting = aliases.get(subject.id)
-            if setting is None:
-                continue
-            violations.append(
-                f"rule 3: {module.name}: {rel}:{node.lineno} coerces {setting} with isinstance()"
+            violation = _isinstance_coercion_violation(
+                module, rel, node, declared, aliases, names, modules
             )
+            if violation is None and typed_settings is not None:
+                violation = _scalar_coercion_violation(
+                    module, rel, node, typed_settings, aliases, names, modules, wrapped_args
+                )
+            if violation is not None:
+                violations.append(violation)
     return violations
 
 

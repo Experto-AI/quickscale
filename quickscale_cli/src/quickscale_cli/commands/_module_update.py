@@ -16,9 +16,12 @@ import click
 from quickscale_cli.commands._module_update_flow import (
     _acquire_update_lock as _acquire_update_lock,
     _ensure_authoritative_state_for_update as _ensure_authoritative_state_for_update,
+    _format_required_module_error as _format_required_module_error,
     _load_update_state as _load_update_state,
     _missing_required_module_error as _missing_required_module_error,
     _preflight_local_guards as _preflight_local_guards,
+    _refuse_package_disagreement as _refuse_package_disagreement,
+    _refuse_resume_package_disagreement as _refuse_resume_package_disagreement,
     _regenerate_update_wiring as _regenerate_update_wiring,
     _report_update_outcome as _report_update_outcome,
     _resolve_pre_update_head as _resolve_pre_update_head,
@@ -45,8 +48,8 @@ from quickscale_cli.commands._module_update_helpers import (
     _resume_identity_guard as _resume_identity_guard,
     _rollback_failed_module_update as _rollback_failed_module_update,
 )
-from quickscale_cli.commands._module_update_flow import (
-    _format_required_module_error as _format_required_module_error,
+from quickscale_cli.commands._module_update_wheel_cache import (
+    _journal_wheel_refusal as _journal_wheel_refusal,
 )
 from quickscale_cli.commands._module_update_identity import (
     _collect_update_migration_identity,
@@ -70,6 +73,7 @@ import quickscale_cli.commands._module_update_io as _module_update_io
 import quickscale_cli.commands._module_update_ownership as _module_update_ownership
 import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._module_update_journal as _module_update_journal
+import quickscale_cli.commands._module_update_journal_staging as _module_update_journal_staging
 import quickscale_cli.commands._module_update_conflict as _module_update_conflict
 import quickscale_cli.commands._module_update_seal as _module_update_seal
 
@@ -278,11 +282,6 @@ def _update_all_modules(
     return failed_modules, updated_modules
 
 
-def _journal_commit_proves_set(project_path: Path, journal: Any) -> bool:
-    """Return whether a set commit carrying the journal's id exists."""
-    return _journal_set_commit(project_path, journal) is not None
-
-
 def _journal_targets_prove_set(project_path: Path, journal: Any, state: Any) -> bool:
     """Return whether every recorded target reached its recorded state."""
     for target in journal.targets:
@@ -326,7 +325,9 @@ def _journal_status_is_clean(project_path: Path, journal: Any) -> bool:
         str(_module_update_journal.UPDATE_JOURNAL_TEMP_RELATIVE_PATH),
     }
     staging_parent = _module_update_journal.UPDATE_STAGING_RELATIVE_PATH.as_posix()
-    state_stage_prefix = _module_update_journal._journal_state_stage_prefix(journal)
+    state_stage_prefix = _module_update_journal_staging._journal_state_stage_prefix(
+        journal
+    )
     for line in status.stdout.splitlines():
         if not line.strip():
             continue
@@ -357,7 +358,7 @@ def _journal_transaction_complete(
 ) -> bool:
     """Return whether the interrupted transaction already committed its set."""
     return (
-        _journal_commit_proves_set(project_path, journal)
+        _journal_set_commit(project_path, journal) is not None
         and _journal_targets_prove_set(project_path, journal, state)
         and _journal_outputs_prove_set(project_path, journal)
         and _journal_status_is_clean(project_path, journal)
@@ -454,7 +455,7 @@ def _clear_or_refuse_settled_journal(
     if current_state is not None and _journal_transaction_complete(
         project_path, journal, current_state
     ):
-        _module_update_journal._clear_update_journal_when_proven(
+        _module_update_journal_staging._clear_update_journal_when_proven(
             project_path, journal, complete=True
         )
         click.secho(
@@ -470,7 +471,7 @@ def _clear_or_refuse_settled_journal(
             "manually, then remove "
             f"{_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH}."
         )
-    if _journal_commit_proves_set(project_path, journal):
+    if _journal_set_commit(project_path, journal) is not None:
         # The set commit exists but its final-image proof failed before the
         # committed phase receipt could be written.  Restoring the baseline
         # would overwrite work done after that commit, so refuse instead.
@@ -489,15 +490,15 @@ def _resume_journaled_update(
     journal: Any,
     *,
     confirm_contract_adoption: bool,
+    acknowledge_contract_vintage: bool = False,
 ) -> _UpdateOutcome:
     """Complete the module set recorded by an interrupted update.
 
     Completed pulls are left in place: re-pulling an already merged split
-    commit would make Git report the target as integrated without reapplying
-    its content.  The transaction's tracking files are restored to the
-    journal's baseline, modules not yet at their target are pulled, and the
-    set is finalized with one state write and one commit.
+    commit would report the target integrated without reapplying content.
+    Remaining modules are pulled, then finalized with one state write.
     """
+    _refuse_resume_package_disagreement(project_path, journal.pre_update_head)
     if not _module_update_io._commit_exists(project_path, journal.pre_update_head):
         raise _UpdateJournalError(
             "The journal records a pre-pull commit that is not in this "
@@ -534,8 +535,8 @@ def _resume_journaled_update(
     # Pre-publication stages are the transaction's own.  Refuse another
     # transaction's stage, then remove this transaction's before the baseline
     # restore so a partial stage is never mistaken for operator work.
-    _module_update_journal._discard_journal_state_stages(project_path, journal)
-    _module_update_journal._discard_journal_staging_root(project_path, journal)
+    _module_update_journal_staging._discard_journal_state_stages(project_path, journal)
+    _module_update_journal_staging._discard_journal_staging_root(project_path, journal)
 
     # A commit after the interruption belongs to this transaction only when it
     # carries the journal's transaction id or is a recorded transport/region
@@ -579,6 +580,10 @@ def _resume_journaled_update(
             "manually and remove "
             f"{_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH}."  # noqa: S608
         )
+
+    wheel_refusal = _journal_wheel_refusal(project_path, journal)
+    if wheel_refusal is not None:
+        raise _UpdateJournalError(wheel_refusal)
 
     # The interrupted run may have written tracking files before its commit.
     # Restore them to the pre-update baseline so the pulls and the migration
@@ -649,6 +654,7 @@ def _resume_journaled_update(
         state,
         targets,
         confirm_contract_adoption=confirm_contract_adoption,
+        acknowledge_contract_vintage=acknowledge_contract_vintage,
         transaction_id=journal.transaction_id,
     )
 
@@ -661,13 +667,12 @@ def _run_update_under_lock(
     confirm_contract_adoption: bool,
     allow_local_changes: bool,
     resume_requested: bool = False,
+    acknowledge_contract_vintage: bool = False,
 ) -> _UpdateOutcome:
     """Run the locked journaled update sequence.
 
-    *resume_requested* records that the preflight saw a pending journal and
-    skipped the fresh-update checks.  If that journal disappears while the
-    lock is acquired, the run refuses instead of starting a fresh transaction
-    without those checks.
+    *resume_requested* records the preflight's pending-journal observation; if
+    that journal disappears while the lock is acquired, the run refuses.
     """
     lock = _acquire_update_lock(project_path)
     try:
@@ -681,6 +686,7 @@ def _run_update_under_lock(
                 project_path,
                 journal,
                 confirm_contract_adoption=confirm_contract_adoption,
+                acknowledge_contract_vintage=acknowledge_contract_vintage,
             )
         if resume_requested:
             raise click.ClickException(
@@ -711,7 +717,7 @@ def _run_update_under_lock(
             )
             raise click.Abort()
         state = applied_state
-
+        _refuse_package_disagreement(state, project_path)
         # The hand-edit check runs under the lock, after the last read of
         # state and before the first pull, so it judges the tree the update
         # is about to replace.
@@ -786,6 +792,7 @@ def _run_update_under_lock(
             state,
             updated_modules,
             confirm_contract_adoption=confirm_contract_adoption,
+            acknowledge_contract_vintage=acknowledge_contract_vintage,
             transaction_id=journal.transaction_id,
         )
     finally:

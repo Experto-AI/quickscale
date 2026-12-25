@@ -92,7 +92,9 @@ load_inventory() {
     previous="$item"
     MODULES+=("$item")
   done <<< "$output"
-  ((${#MODULES[@]} == 12)) || die "module inventory count drift: expected 12, found ${#MODULES[@]}"
+  # The discovery shim's bundled fallback describes an installed tree, not
+  # this checkout; provisioning must refuse a missing workspace.
+  [[ -d "$ROOT/quickscale_modules" ]] || die "module workspace is absent: $ROOT/quickscale_modules"
 }
 
 profile_scope() {

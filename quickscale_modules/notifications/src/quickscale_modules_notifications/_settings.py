@@ -75,25 +75,23 @@ class NotificationSettingsSnapshot:
         Rule 3: every declared value is read directly; apply wrote the
         canonical values and the module's startup check has validated them,
         so the snapshot neither defaults nor coerces.  ``EMAIL_BACKEND`` is
-        Django's own setting.
+        Django's own setting, not a manifest-declared option, so no startup
+        validation guarantees its type and its ``str()`` normalization stays
+        at this boundary.
         """
         return cls(
-            enabled=bool(settings.QS_NOTIFICATIONS_ENABLED),
-            provider_name=str(settings.QS_NOTIFICATIONS_PROVIDER),
+            enabled=settings.QS_NOTIFICATIONS_ENABLED,
+            provider_name=settings.QS_NOTIFICATIONS_PROVIDER,
             email_backend=str(settings.EMAIL_BACKEND),
-            sender_name=str(settings.QS_NOTIFICATIONS_SENDER_NAME),
-            sender_email=str(settings.QS_NOTIFICATIONS_SENDER_EMAIL),
-            reply_to_email=str(settings.QS_NOTIFICATIONS_REPLY_TO_EMAIL),
-            resend_domain=str(settings.QS_NOTIFICATIONS_RESEND_DOMAIN),
-            resend_api_key_env_var=str(
-                settings.QS_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR
-            ),
-            webhook_secret_env_var=str(
-                settings.QS_NOTIFICATIONS_WEBHOOK_SECRET_ENV_VAR
-            ),
+            sender_name=settings.QS_NOTIFICATIONS_SENDER_NAME,
+            sender_email=settings.QS_NOTIFICATIONS_SENDER_EMAIL,
+            reply_to_email=settings.QS_NOTIFICATIONS_REPLY_TO_EMAIL,
+            resend_domain=settings.QS_NOTIFICATIONS_RESEND_DOMAIN,
+            resend_api_key_env_var=settings.QS_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR,
+            webhook_secret_env_var=settings.QS_NOTIFICATIONS_WEBHOOK_SECRET_ENV_VAR,
             default_tags=tuple(settings.QS_NOTIFICATIONS_DEFAULT_TAGS),
             allowed_tags=tuple(settings.QS_NOTIFICATIONS_ALLOWED_TAGS),
-            webhook_ttl_seconds=int(settings.QS_NOTIFICATIONS_WEBHOOK_TTL_SECONDS),
+            webhook_ttl_seconds=settings.QS_NOTIFICATIONS_WEBHOOK_TTL_SECONDS,
         )
 
     def as_model_defaults(self) -> dict[str, Any]:

@@ -18,8 +18,9 @@ MANAGED_FILE_ROOT_PREFIX = "quickscale_managed/"
 #: ``managed`` is written by ``quickscale apply``/``update``,
 #: ``region`` is refreshed inside a marker-paired region, ``manual`` is a
 #: user-owned file the operator edits and verifies, ``package`` is a change
-#: that reaches the project only through the installed ``quickscale-core``
-#: lockstep pin, and ``informational`` records a change with no generated-project
+#: that reaches the project only through the effective lockstep pin state
+#: (declared bounds, resolved lock, installed core/UI distributions), and
+#: ``informational`` records a change with no generated-project
 #: runtime behavior (tests, docs, CI pins, or lockfiles).
 CONTRACT_STEP_CLASSES = frozenset(
     {"managed", "region", "manual", "package", "informational"}
@@ -116,14 +117,14 @@ class ContractVintage:
 
     Every declared vintage carries an ``id`` — the loader refuses a
     shipped vintage without one; a generated project's embedded copy of an
-    older release is the explicit exception — and the step is satisfied
-    only while the project records that id in its
-    ``adopted_contract_steps``.  A project that has not recorded it is
-    behind the module's contract and should follow
-    ``manual_adoption_steps`` before the module is fully supported.
+    older release is the explicit exception — and the CLI credits the step
+    while the project records its release-keyed version key or a legacy id
+    that is unique across the declaration.  A project that has not credited
+    it is behind the module's contract and follows ``manual_adoption_steps``
+    before the module is fully supported.
 
-    ``quickscale status`` compares each installed module's declared step
-    id against the project's recorded ids and surfaces the gap.
+    ``quickscale status`` compares each installed module's declared vintage
+    against the project's recorded tokens and surfaces the gap.
 
     Attributes:
         minimum: The QuickScale release that introduced the contract.
@@ -132,17 +133,28 @@ class ContractVintage:
         manual_adoption_steps: Human-readable list of steps an existing
             project must follow to catch up to the module's current
             contract.  Empty when no specific manual action is required.
-        id: The step's stable identity in the one adopted-step namespace.
-            A declared vintage must carry one: the loader refuses a
-            missing id (only an embedded historical copy may omit the
-            key) and any present id that is not a non-empty string.  The
-            step is satisfied only while the id is recorded in the
-            project's ``adopted_contract_steps``.
+        id: The step's legacy id in the adopted-step namespace.  A declared
+            vintage must carry one: the loader refuses a missing id (only an
+            embedded historical copy may omit the key) and any present id
+            that is not a non-empty string.  A reader credits the step by
+            its release-keyed version key or by this id when the id is
+            unique across the declaration.
+        module: The module that declares this vintage, set only on the
+            module entries the project-contract loader exposes from a
+            split release file.  A manifest's own parsed vintage leaves
+            it ``None``: the manifest is its own module context.
+        version_key: The version-keyed identity
+            ``<release>/<module>/<id>`` the loader derives for an
+            exposed module entry.  Empty on a manifest-parsed vintage;
+            readers derive it from the manifest's module context and
+            release.
     """
 
     minimum: str
     manual_adoption_steps: list[str] = field(default_factory=list)
     id: str | None = None
+    module: str | None = None
+    version_key: str = ""
 
 
 @dataclass(frozen=True)
@@ -151,16 +163,28 @@ class ContentCheckTarget:
 
     A check declares one or more targets, and the step is satisfied only
     while every applicable target carries its declared change.  Exactly one
-    of ``contains``, ``sha256``, ``logging_handlers_require_filter``,
-    ``manifest_enabled_setting`` and the ``yaml_path``/``yaml_equals`` pair is
-    declared per target, so each target has one meaning and never passes on an
-    ambiguous comparison.
+    of ``contains``, ``contains_any``, ``sha256``,
+    ``logging_handlers_require_filter``, ``manifest_enabled_setting``,
+    ``manifest_dependency``, ``python_ast_contains``, ``toml_dependency``,
+    ``toml_lockstep_dependency``, ``package_call``, the
+    ``managed_region``/``managed_region_contains`` pair and the
+    ``yaml_path``/``yaml_equals`` pair
+    is declared per target, so each target has one meaning and never passes
+    on an ambiguous comparison.
 
     Attributes:
         path: Project-relative target, with ``{package}`` standing in for
             the generated project's Python package where needed.
         contains: Text the target must contain.  ``{package}`` is
             substituted from the project's Python package like the path.
+        contains_any: Non-empty alternatives, at least one of which the
+            target must contain.  This is the form for a change a project
+            may already carry in an equivalent hand-written shape (for
+            example a per-folder ``COPY`` line added by hand where the
+            shipped template now copies the whole build output): every
+            alternative is a complete accepted form, and a target carrying
+            none of them still fails.  ``{package}`` is substituted in
+            each alternative like ``contains``.
         sha256: Hex SHA-256 digest the target must match.
         logging_handlers_require_filter: Name of a logging filter every
             handler in every module-level ``LOGGING`` block of the target
@@ -173,11 +197,44 @@ class ContentCheckTarget:
             is parsed through the authoritative module-manifest loader, so
             comments, quoting and line endings do not affect the comparison
             and a differently named setting fails.
+        manifest_dependency: Package name the target module manifest's
+            ``dependencies`` list must declare.  The target is parsed through
+            the authoritative module-manifest loader, so comments, quoting and
+            line endings do not affect the comparison.
+        python_ast_contains: Python source statements the target must contain,
+            matched structurally through :mod:`ast` rather than as text.
+            Comments and formatting cannot satisfy it; an import matches when
+            the target imports every declared binding from the same module, and
+            a list literal matches when its declared elements appear in order
+            among the target's elements.  It proves source structure, not
+            whether the matching statements execute or supply the effective
+            runtime setting.
+        toml_dependency: Package name the target TOML file's
+            ``[tool.poetry.dependencies]`` table must declare with a non-empty
+            string or table specification.  The target is parsed as TOML, so a
+            comment cannot satisfy it.
+        toml_lockstep_dependency: Package name the target TOML file must
+            declare in ``[tool.poetry.dependencies]`` with a declared version
+            range that overlaps the file's declared ``quickscale-core`` pin and
+            admits a version at or after the step's ``minimum`` release.  Both
+            dependencies must carry a usable declared version; a missing,
+            malformed, disjoint or stale declaration fails closed.
         yaml_path: Dot-separated mapping path in a YAML target, such as
             ``services.backend.user``.  Declared with ``yaml_equals``; both
             fields are one check mode, so a commented-out or differently
             owned mapping entry cannot satisfy it.
         yaml_equals: The string the value at ``yaml_path`` must equal.
+        package_call: The verified package call or kit tag the target must
+            carry live, declared as ``<module>.<symbol>`` for the
+            ``quickscale_core.runtime.settings`` or ``quickscale_ui.settings``
+            facade, or as ``qs_ui.<tag>``.  A Python
+            target passes only on a live call or binding of that named
+            symbol; a template target passes only on a live tag invocation
+            outside a template comment.
+        managed_region: Title declared with ``managed_region_contains`` (one mode);
+            markers ``# QuickScale <title> (managed)`` / ``# End QuickScale <title>``.
+        managed_region_contains: Live body text; commented or outside-marker
+            text fails, surrounding custom code passes; ``{package}`` substitutes.
         optional: A target a project is not required to carry, such as a
             user-owned page only fresh generations emit.  A present target is
             still checked; only its absence proves nothing to migrate.
@@ -189,8 +246,20 @@ class ContentCheckTarget:
     logging_handlers_require_filter: str | None = None
     optional: bool = False
     manifest_enabled_setting: str | None = None
+    manifest_dependency: str | None = None
+    python_ast_contains: str | None = None
+    toml_dependency: str | None = None
+    toml_lockstep_dependency: str | None = None
     yaml_path: str | None = None
     yaml_equals: str | None = None
+    # Declared after every pre-existing field: this type is exported
+    # and constructed positionally by callers, so a new mode must never
+    # rebind an established positional slot (a digest passed third must
+    # stay the digest).
+    contains_any: tuple[str, ...] | None = None
+    package_call: str | None = None
+    managed_region: str | None = None
+    managed_region_contains: str | None = None
 
 
 @dataclass(frozen=True)
@@ -221,7 +290,7 @@ class ContractContentCheck:
     requires_modules: tuple[str, ...] = ()
 
 
-#: The restart policies Railway's ``ServiceInstanceUpdateInput`` accepts.
+#: The restart policies Railway service settings accept.
 RAILWAY_RESTART_POLICY_TYPES = frozenset({"ALWAYS", "NEVER", "ON_FAILURE"})
 
 
@@ -229,17 +298,19 @@ RAILWAY_RESTART_POLICY_TYPES = frozenset({"ALWAYS", "NEVER", "ON_FAILURE"})
 class RailwayServiceSettings:
     """The generated project's Railway service-instance settings.
 
-    Declared once in the packaged generated-project contract.  ``quickscale
-    deploy railway`` applies these values through Railway's public API before
-    it uploads, so the project contract is their single source and the retired
-    ``railway.json`` template no longer carries a copy.  The keys ``builder``
-    and ``dockerfilePath`` are deliberately absent: Railway detects the root
-    Dockerfile, and the deploy reads them back for its operator evidence.
+    Declared once in the packaged generated-project contract.  The generator
+    renders these values into the generated project's
+    ``.railway/railway.py`` Python IaC file, and ``quickscale deploy
+    railway`` applies that file through ``railway config plan``/``apply``
+    before it uploads, so the project contract is their single source and
+    the retired ``railway.json`` template carries no copy.  The keys
+    ``builder`` and ``dockerfilePath`` are deliberately absent: Railway
+    detects the root Dockerfile.
 
     Attributes:
         start_command: The service's start command (``./start.sh``).
         pre_deploy_command: The pre-deploy command argv
-            (``("./predeploy.sh",)``), applied as Railway's ``[String!]``.
+            (``("./predeploy.sh",)``).
         healthcheck_path: The readiness path Railway gates promotion on
             (``/ready/``).
         healthcheck_timeout: The readiness timeout in seconds.
@@ -255,7 +326,7 @@ class RailwayServiceSettings:
     restart_policy_max_retries: int
 
     def api_input(self) -> dict[str, object]:
-        """Return the settings under Railway's API input field names."""
+        """Return the settings under Railway's service-instance field names."""
         return {
             "startCommand": self.start_command,
             "preDeployCommand": list(self.pre_deploy_command),
@@ -277,7 +348,7 @@ class ProjectContractStep:
     ``managed`` file is rewritten by ``quickscale apply``/``update``,
     a ``region`` file is refreshed in its marker pair, a ``manual`` file is
     edited by the operator, a ``package`` step is proven by the project's
-    installed ``quickscale-core`` lockstep pin, and an
+    effective lockstep pin state, and an
     ``informational`` step changes no generated-project runtime behavior.  A
     ``manual`` step always declares a check and adoption records it only after
     the target verifies.
@@ -291,10 +362,42 @@ class ProjectContractStep:
         manual_adoption_steps: Human-readable steps an existing project
             follows to catch up.
         content_check: The verifiable check a ``manual`` step declares.
-        package_minimum: For a ``package`` step, the minimum installed
-            ``quickscale-core`` version that carries the change.  The project's
-            declared lockstep pin is compared against it, so the step records
-            with no confirmation flag once the pin carries this release.
+        package_minimum: For a ``package`` step, the minimum version that
+            carries the change.  The step records with no confirmation flag
+            only once the declared core/UI bounds, the resolved lock
+            entries, and the installed distributions all agree at or above
+            this release.
+        supersedes: Earlier declared step ids this step replaces as active
+            predicates.  The replaced steps keep their declarations and
+            recorded ids stay readable; at or after the direct-upgrade floor
+            they no longer appear behind, pend for recording, or re-verify.
+        supersedes_version_keys: The resolved version keys of the steps in
+            ``supersedes``, in the same order.  Each authored entry resolves
+            first by exact version key, then by a legacy name unique across
+            the declaration; the authored values in ``supersedes`` stay
+            byte-identical for existing readers.
+        order: The step's position in the declaration's loaded order.
+            The inline legacy layout synthesizes it from file position and
+            the split layout requires each step to declare it; consumers
+            that render or record steps in order keep today's order under
+            either layout.  ``None`` only on a directly constructed step
+            the loader never parsed.
+        version_key: The version-keyed identity ``<release>/<id>`` the
+            loader derives from the step's release (its ``minimum``, which
+            the split layout also requires to equal its file's release).
+            Empty only on a directly constructed step.  Readers credit the
+            step by this version key or by its legacy ``id`` when that id
+            is unique across the declaration; displayed ids stay the legacy
+            names, while writers record a new adoption's version key and
+            preserve legacy alias tokens already in state by union.
+        structured_evidence: Whether the step was declared under the
+            structured-evidence contract.  The declaration index declares
+            the contract's introduction release and the fixed set of
+            grandfathered unmarked ids; a declared boundary refuses at
+            assembly a step that is neither marked nor grandfathered,
+            and a marked step refuses when no introduction is declared.
+            Unmarked is the historical reading every existing
+            declaration carries.
     """
 
     id: str
@@ -304,6 +407,13 @@ class ProjectContractStep:
     manual_adoption_steps: list[str] = field(default_factory=list)
     content_check: ContractContentCheck | None = None
     package_minimum: str | None = None
+    supersedes: tuple[str, ...] = ()
+    supersedes_version_keys: tuple[str, ...] = ()
+    order: int | None = None
+    version_key: str = ""
+    # Declared last, after every pre-existing field (see ContentCheckTarget
+    # for the positional-construction rule this preserves).
+    structured_evidence: bool = False
 
 
 @dataclass
@@ -311,18 +421,52 @@ class ProjectContractVintage:
     """The generated-project contract vintage declaration.
 
     Declares each template contract change once, with its adoption steps.
-    Loaded from the packaged ``data/project_contract.yml``.
+    Loaded from the packaged declaration index ``data/project_contract.yml``
+    and its ``data/contract_steps/<release>.yml`` release files.
 
     Attributes:
         steps: Ordered declared contract steps.
-        railway: The Railway service-instance settings ``deploy railway``
-            applies through the public API, or ``None`` for a declaration
-            that predates the typed block.  The deploy refuses to mutate a
-            service without it.
+        railway: The Railway service-instance settings the generator
+            renders into ``.railway/railway.py``, or ``None`` for a
+            declaration that predates the typed block.  The generator and
+            the deploy refuse a declaration without it.
+        direct_upgrade_floor: The oldest recorded ``project_contract``
+            version a project may carry into a direct upgrade with the
+            running release, or ``None`` for a declaration that predates
+            the floor.  A project recorded below it must first reach the
+            floor's baseline through the documented intermediate path;
+            steps whose ``minimum`` is below it are retired as active
+            predicates for a project at or after it, while their
+            declarations stay in ``steps`` so recorded history remains
+            readable.
+        module_vintages: Module contract-vintage entries exposed from a
+            split declaration's release files, sorted by (release,
+            module).  They keep their manifest semantics under their
+            module tag and never become project steps; empty for the
+            inline legacy layout, where each module manifest's own
+            ``contract_vintage`` block stays the module-vintage source.
+            A shipped manifest load synthesizes its ``contract_vintage``
+            from the entry for its module, so the exposed entries are the
+            shipped modules' vintage source.
+        structured_evidence_since: The release that introduced the
+            structured-evidence contract marker, or ``None`` for a
+            declaration that predates it.  Its presence activates the
+            assembly boundary below; with no introduction declared an
+            unmarked declaration loads unchanged and a marked step
+            refuses at assembly.
+        structured_evidence_grandfathered_ids: The fixed set of
+            then-existing unmarked step ids the introduction grandfathered,
+            as declared in the index.  A declared boundary refuses an assembled
+            step that is neither marked nor in this set, and a set entry
+            naming no assembled step or a marked step.
     """
 
     steps: list[ProjectContractStep] = field(default_factory=list)
     railway: RailwayServiceSettings | None = None
+    direct_upgrade_floor: str | None = None
+    module_vintages: tuple[ContractVintage, ...] = ()
+    structured_evidence_since: str | None = None
+    structured_evidence_grandfathered_ids: tuple[str, ...] = ()
 
 
 @dataclass
@@ -596,18 +740,23 @@ class ModuleManifest:
     # This optional field carries the module's contract-vintage step —
     # its id, minimum, and the manual-adoption steps an existing project
     # must follow when its generation contract predates the module's
-    # current vintage.  Populated when the loader encounters a
-    # ``contract_vintage`` section in the manifest YAML; a shipped section
-    # must carry a non-empty ``id`` — the loader refuses a missing one
-    # unless the read is the explicit embedded-historical-copy opt-out,
-    # and refuses any present id that is null, empty, or not a string.
-    # Existing ``module.yml`` files without that section leave this field
-    # as ``None``.
+    # current vintage.  Populated from the manifest's own
+    # ``contract_vintage`` section when present (a shipped section must
+    # carry a non-empty ``id`` — the loader refuses a missing one unless
+    # the read is the explicit embedded-historical-copy opt-out, and
+    # refuses any present id that is null, empty, or not a string);
+    # otherwise a strict shipped read synthesizes it from the module's
+    # release-file entry when one exists (a module with no entry keeps
+    # ``None``), and an embedded historical copy without a section keeps
+    # ``None`` as well.
     # ------------------------------------------------------------------ #
     contract_vintage: ContractVintage | None = None
     """Optional contract-vintage declaration for this module.
     ``None`` when the module has not declared a vintage boundary; a
-    shipped section must carry a non-empty id."""
+    shipped section must carry a non-empty id.  A shipped manifest
+    without a section synthesizes it from the module's release-file
+    entry when one exists (a module with no entry stays ``None``); an
+    embedded historical copy without one stays ``None``."""
 
     # ------------------------------------------------------------------ #
     # Readiness / lifecycle metadata

@@ -133,6 +133,25 @@ async function mainLinkHrefs(page: Page): Promise<string[]> {
   )
 }
 
+type PageHead = {
+  title: string
+  canonical: string | null
+  robots: string | null
+}
+
+/** Title, canonical href and robots content the document head carries. */
+async function readPageHead(page: Page): Promise<PageHead> {
+  return page.evaluate(() => ({
+    title: document.title,
+    canonical:
+      document.querySelector('link[rel="canonical"]')?.getAttribute('href') ??
+      null,
+    robots:
+      document.querySelector('meta[name="robots"]')?.getAttribute('content') ??
+      null,
+  }))
+}
+
 test('resolves the development asset origin from the project settings', () => {
   expect(
     developmentAssetOrigin({
@@ -459,6 +478,464 @@ test.describe('listings filters and gallery', () => {
         'Back navigation',
       )
       await expect(page.locator('#listing-results')).toBeVisible()
+    } finally {
+      await context.close()
+    }
+  })
+
+  test('filter, clear, back and forward keep robots and canonical like a direct load', async ({
+    browser,
+  }) => {
+    test.skip(
+      moduleFlags.listings !== true,
+      'listings module is not installed and enabled',
+    )
+
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    const direct = await context.newPage()
+    try {
+      await page.goto('/listings/', { waitUntil: 'networkidle' })
+      const unfilteredHead = await readPageHead(page)
+      expect(unfilteredHead.robots).toBeNull()
+      expect(unfilteredHead.canonical).toContain('/listings/')
+
+      await page.locator('#listing-filter-location').fill('Head navigation')
+      await page.evaluate(() => {
+        ;(window as unknown as { __qsHeadPushSeen?: boolean })
+          .__qsHeadPushSeen = true
+      })
+      const filterResponse = page.waitForResponse(
+        (response) =>
+          response.url().includes('location=Head') &&
+          response.request().headers()['hx-request'] === 'true',
+      )
+      await page.getByRole('button', { name: 'Apply filters' }).click()
+      await filterResponse
+      await page.waitForURL(/[?&]location=Head/)
+      expect(
+        await page.evaluate(
+          () =>
+            (window as unknown as { __qsHeadPushSeen?: boolean })
+              .__qsHeadPushSeen === true,
+        ),
+        'the filter must swap the results through htmx instead of reloading the page',
+      ).toBe(true)
+
+      await direct.goto('/listings/?location=Head+navigation', {
+        waitUntil: 'domcontentloaded',
+      })
+      const filteredDirectHead = await readPageHead(direct)
+      expect(
+        filteredDirectHead.robots,
+        'a direct filtered load must be noindex',
+      ).toBe('noindex')
+      await expect
+        .poll(
+          () => readPageHead(page),
+          'the enhanced filter response must carry the direct load\'s head',
+        )
+        .toEqual(filteredDirectHead)
+
+      await page.getByRole('link', { name: 'Clear filters' }).first().click()
+      await page.waitForURL(/\/listings\/$/)
+      expect(
+        await page.evaluate(
+          () =>
+            (window as unknown as { __qsHeadPushSeen?: boolean })
+              .__qsHeadPushSeen === true,
+        ),
+        'clearing must swap the results in the same document, not reload',
+      ).toBe(true)
+      await expect(page.locator('#listing-filter-location')).toHaveValue('')
+      await expect(page.locator('#listing-filter-status')).toHaveValue('')
+      await expect
+        .poll(() => readPageHead(page), 'clearing restores the unfiltered head')
+        .toEqual(unfilteredHead)
+
+      await page.goBack()
+      await page.waitForURL(/[?&]location=Head/)
+      expect(
+        await page.evaluate(
+          () =>
+            (window as unknown as { __qsHeadPushSeen?: boolean })
+              .__qsHeadPushSeen === true,
+        ),
+        'back must restore within the same document, not reload',
+      ).toBe(true)
+      await expect
+        .poll(
+          () => page.locator('#listing-filter-location').inputValue(),
+          'back restores the filtered form values',
+        )
+        .toBe('Head navigation')
+      await expect
+        .poll(
+          () => readPageHead(page),
+          'back restores the filtered head without a reload',
+        )
+        .toEqual(filteredDirectHead)
+
+      await page.goForward()
+      await page.waitForURL(/\/listings\/$/)
+      expect(
+        await page.evaluate(
+          () =>
+            (window as unknown as { __qsHeadPushSeen?: boolean })
+              .__qsHeadPushSeen === true,
+        ),
+        'forward must restore within the same document, not reload',
+      ).toBe(true)
+      await expect
+        .poll(
+          () => page.locator('#listing-filter-location').inputValue(),
+          'forward restores the cleared form values',
+        )
+        .toBe('')
+      await expect
+        .poll(
+          () => readPageHead(page),
+          'forward restores the unfiltered head',
+        )
+        .toEqual(unfilteredHead)
+
+      // A directly loaded filtered page clears the same way, through the
+      // empty-results control, without replacing the document.
+      await direct.goto('/listings/?location=NowhereHead', {
+        waitUntil: 'networkidle',
+      })
+      await direct.evaluate(() => {
+        ;(window as unknown as { __qsHeadDirectSeen?: boolean })
+          .__qsHeadDirectSeen = true
+      })
+      await direct
+        .locator('#listing-results a.qs-btn-primary')
+        .first()
+        .click()
+      await direct.waitForURL(/\/listings\/$/)
+      expect(
+        await direct.evaluate(
+          () =>
+            (window as unknown as { __qsHeadDirectSeen?: boolean })
+              .__qsHeadDirectSeen === true,
+        ),
+        'the empty-results clear must not replace the document',
+      ).toBe(true)
+      await expect(direct.locator('#listing-filter-location')).toHaveValue('')
+
+      // Back to a legacy sold-status URL restores the direct-load default
+      // selection (All) in the same document, with the empty result.
+      await direct.goto('/listings/?status=sold', {
+        waitUntil: 'networkidle',
+      })
+      await direct.evaluate(() => {
+        ;(window as unknown as { __qsHeadDirectSeen?: boolean })
+          .__qsHeadDirectSeen = true
+      })
+      await direct.getByRole('link', { name: 'Clear filters' }).first().click()
+      await direct.waitForURL(/\/listings\/$/)
+      await direct.goBack()
+      await direct.waitForURL(/[?&]status=sold/)
+      expect(
+        await direct.evaluate(
+          () =>
+            (window as unknown as { __qsHeadDirectSeen?: boolean })
+              .__qsHeadDirectSeen === true,
+        ),
+        'back to the legacy sold URL must not replace the document',
+      ).toBe(true)
+      await expect
+        .poll(
+          () =>
+            direct.locator('#listing-filter-status').evaluate((element) => {
+              const select = element as HTMLSelectElement
+              return {
+                value: select.value,
+                selectedIndex: select.selectedIndex,
+                text: select.options[select.selectedIndex]?.text ?? null,
+              }
+            }),
+          'back to the legacy sold URL shows the All default selection',
+        )
+        .toEqual({ value: '', selectedIndex: 0, text: 'All' })
+
+      // A failed Clear request leaves the URL and the form untouched; only a
+      // successful swap realigns the controls with the bare URL.
+      await direct.goto('/listings/?location=Boston', {
+        waitUntil: 'networkidle',
+      })
+      await direct.route('**/listings/', async (route) => {
+        await route.fulfill({ status: 503, body: 'unavailable' })
+      })
+      const failedClear = direct.waitForResponse(
+        (response) =>
+          response.url().endsWith('/listings/') && response.status() === 503,
+      )
+      await direct.getByRole('link', { name: 'Clear filters' }).first().click()
+      await failedClear
+      await expect(direct).toHaveURL(/[?&]location=Boston/)
+      await expect(direct.locator('#listing-filter-location')).toHaveValue(
+        'Boston',
+      )
+      await direct.unroute('**/listings/')
+
+      // A denied Clear shows the permission message out of band but pushes
+      // no history and leaves the results, head and unsent edit untouched.
+      await direct.evaluate(() => {
+        ;(window as unknown as { __qsHeadDirectSeen?: boolean })
+          .__qsHeadDirectSeen = true
+      })
+      const deniedResultsBefore = await direct
+        .locator('#listing-results')
+        .innerText()
+      const deniedHeadBefore = await readPageHead(direct)
+      await direct.locator('#listing-filter-location').fill('Unsent edit')
+      await direct.route('**/listings/', async (route) => {
+        await route.fulfill({
+          status: 403,
+          contentType: 'text/html',
+          headers: { 'HX-Reswap': 'none', 'HX-Push-Url': 'false' },
+          body: '<!doctype html><html><head><title>403 Forbidden</title></head><body><div id="qs-messages" hx-swap-oob="innerHTML">permission denied</div></body></html>',
+        })
+      })
+      const deniedClear = direct.waitForResponse(
+        (response) =>
+          response.url().endsWith('/listings/') && response.status() === 403,
+      )
+      await direct.getByRole('link', { name: 'Clear filters' }).first().click()
+      await deniedClear
+      await expect
+        .poll(
+          () => direct.locator('#qs-messages').innerText(),
+          'the permission message is announced out of band',
+        )
+        .toContain('permission denied')
+      expect(
+        await direct.evaluate(
+          () =>
+            (window as unknown as { __qsHeadDirectSeen?: boolean })
+              .__qsHeadDirectSeen === true,
+        ),
+        'a denied Clear must not replace the document',
+      ).toBe(true)
+      await expect
+        .poll(
+          () => direct.locator('#listing-results').innerText(),
+          'a denied Clear leaves the results untouched',
+        )
+        .toBe(deniedResultsBefore)
+      await expect
+        .poll(
+          () => readPageHead(direct),
+          'a denied Clear leaves the filtered head untouched, title included',
+        )
+        .toEqual(deniedHeadBefore)
+      await expect(direct).toHaveURL(/[?&]location=Boston/)
+      await expect(direct.locator('#listing-filter-location')).toHaveValue(
+        'Unsent edit',
+      )
+      await expect(direct.locator('#listing-filter-status')).toHaveValue('')
+      await direct.unroute('**/listings/')
+
+      // The empty-results Clear control is denied the same way: no push, no
+      // form or document change, permission announced out of band.
+      await direct.goto('/listings/?location=NowhereHead', {
+        waitUntil: 'networkidle',
+      })
+      await direct.evaluate(() => {
+        ;(window as unknown as { __qsHeadDirectSeen?: boolean })
+          .__qsHeadDirectSeen = true
+      })
+      const deniedEmptyHeadBefore = await readPageHead(direct)
+      await direct.route('**/listings/**', async (route) => {
+        await route.fulfill({
+          status: 403,
+          contentType: 'text/html',
+          headers: { 'HX-Reswap': 'none', 'HX-Push-Url': 'false' },
+          body: '<!doctype html><html><head><title>403 Forbidden</title></head><body><div id="qs-messages" hx-swap-oob="innerHTML">permission denied</div></body></html>',
+        })
+      })
+      const deniedEmptyClear = direct.waitForResponse(
+        (response) =>
+          response.url().endsWith('/listings/') && response.status() === 403,
+      )
+      await direct
+        .locator('#listing-results a.qs-btn-primary')
+        .first()
+        .click()
+      await deniedEmptyClear
+      await expect
+        .poll(() => direct.locator('#qs-messages').innerText())
+        .toContain('permission denied')
+      await expect
+        .poll(
+          () => readPageHead(direct),
+          'a denied empty-results Clear leaves the head untouched, title included',
+        )
+        .toEqual(deniedEmptyHeadBefore)
+      await expect(direct).toHaveURL(/[?&]location=NowhereHead/)
+      await expect(direct.locator('#listing-filter-location')).toHaveValue(
+        'NowhereHead',
+      )
+      await direct.unroute('**/listings/**')
+
+      // An HTML 503 for a fragment request reports the failure in place
+      // instead of replacing the listings document.
+      await direct.goto('/listings/?location=Boston', {
+        waitUntil: 'networkidle',
+      })
+      const beforeHtml503 = await direct.locator('#listing-results').innerText()
+      await direct.locator('#listing-filter-location').fill('Unsent edit')
+      await direct.route('**/listings/', async (route) => {
+        await route.fulfill({
+          status: 503,
+          contentType: 'text/html',
+          body: '<!doctype html><html><head><title>Maintenance</title></head><body><main>Service unavailable</main></body></html>',
+        })
+      })
+      const html503Clear = direct.waitForResponse(
+        (response) =>
+          response.url().endsWith('/listings/') && response.status() === 503,
+      )
+      await direct.getByRole('link', { name: 'Clear filters' }).first().click()
+      await html503Clear
+      await direct.waitForTimeout(250)
+      await expect(direct).toHaveURL(/[?&]location=Boston/)
+      await expect(direct.locator('#listing-filter-location')).toHaveValue(
+        'Unsent edit',
+      )
+      await expect
+        .poll(() => direct.locator('#listing-results').innerText())
+        .toBe(beforeHtml503)
+      await expect(direct.locator('#qs-failure')).toBeVisible()
+      await direct.unroute('**/listings/')
+
+      // An overlapping Apply completes on its own response while a Clear is
+      // still in flight; each response updates only its own URL and state.
+      await direct.goto('/listings/?location=Boston', {
+        waitUntil: 'networkidle',
+      })
+      let releaseClear: (() => void) | null = null
+      await direct.route('**/listings/**', async (route) => {
+        if (route.request().url().includes('location=Chicago')) {
+          await route.continue()
+          return
+        }
+        await new Promise<void>((resolve) => {
+          releaseClear = resolve
+        })
+        const response = await route.fetch()
+        await route.fulfill({ response })
+      })
+      await direct.getByRole('link', { name: 'Clear filters' }).first().click()
+      await direct.locator('#listing-filter-location').fill('Chicago')
+      await direct.getByRole('button', { name: 'Apply filters' }).click()
+      await direct.waitForURL(/[?&]location=Chicago/)
+      await expect(direct.locator('#listing-filter-location')).toHaveValue(
+        'Chicago',
+      )
+      expect((await readPageHead(direct)).robots).toBe('noindex')
+      releaseClear?.()
+      await direct.waitForURL(/\/listings\/$/)
+      await expect
+        .poll(() => direct.locator('#listing-filter-location').inputValue())
+        .toBe('')
+      await direct.unroute('**/listings/**')
+
+      // An HTML 503 for the empty-results Clear is still announced when an
+      // overlapping Apply completes first and detaches that Clear link
+      // before the failure arrives: the failure reports in place without
+      // changing Apply's results, URL, form or head.
+      await direct.goto('/listings/?location=NowhereOverlap', {
+        waitUntil: 'networkidle',
+      })
+      let releaseFailedClear: (() => void) | null = null
+      await direct.route('**/listings/**', async (route) => {
+        if (route.request().url().includes('location=Chicago')) {
+          await route.continue()
+          return
+        }
+        await new Promise<void>((resolve) => {
+          releaseFailedClear = resolve
+        })
+        await route.fulfill({
+          status: 503,
+          contentType: 'text/html',
+          body: '<!doctype html><html><head><title>Maintenance</title></head><body><main>Service unavailable</main></body></html>',
+        })
+      })
+      await direct
+        .locator('#listing-results a.qs-btn-primary')
+        .first()
+        .click()
+      await direct.locator('#listing-filter-location').fill('Chicago')
+      await direct.getByRole('button', { name: 'Apply filters' }).click()
+      await direct.waitForURL(/[?&]location=Chicago/)
+      await expect(direct.locator('#listing-filter-location')).toHaveValue(
+        'Chicago',
+      )
+      const overlapResultsBefore = await direct
+        .locator('#listing-results')
+        .innerText()
+      const overlapHeadBefore = await readPageHead(direct)
+      const reportEndpoint = await direct.evaluate(
+        () =>
+          document.documentElement?.getAttribute('data-qs-report-url') ??
+          '/csp-report/',
+      )
+      const failureReports: string[] = []
+      direct.on('request', (request) => {
+        if (
+          request.method() !== 'POST' ||
+          !request.url().includes(reportEndpoint)
+        ) {
+          return
+        }
+        try {
+          const payload = request.postDataJSON() as {
+            kind?: string
+            status?: number
+            target?: string
+          }
+          if (
+            payload.kind === 'htmx-error' &&
+            payload.status === 503 &&
+            payload.target === '#listing-results'
+          ) {
+            failureReports.push(request.url())
+          }
+        } catch {
+          // Not a JSON failure report for this endpoint.
+        }
+      })
+      releaseFailedClear?.()
+      await expect(
+        direct.locator('#qs-failure'),
+        'the detached Clear failure must still be announced',
+      ).toBeVisible()
+      await expect
+        .poll(
+          () => failureReports.length,
+          'the detached Clear failure must still be reported',
+        )
+        .toBeGreaterThan(0)
+      await expect(direct).toHaveURL(/[?&]location=Chicago/)
+      await expect(direct.locator('#listing-filter-location')).toHaveValue(
+        'Chicago',
+      )
+      await expect
+        .poll(
+          () => direct.locator('#listing-results').innerText(),
+          'the failed detached Clear leaves Apply results intact',
+        )
+        .toBe(overlapResultsBefore)
+      await expect
+        .poll(
+          () => readPageHead(direct),
+          'the failed detached Clear leaves the full head intact',
+        )
+        .toEqual(overlapHeadBefore)
+      await direct.unroute('**/listings/**')
     } finally {
       await context.close()
     }

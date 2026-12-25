@@ -1,11 +1,12 @@
 """Managed generated-project regions for module-declared blocks.
 
-The generated project's ``Makefile``, ``.github/workflows/ci.yml``, and
-``docker-compose.yml`` are user-owned.  Each carries one or more marker-paired
-managed regions; every installed module's ``project_blocks`` declaration
-renders into the matching region.  Core therefore names no module, and
-``quickscale apply``/``update``/``remove`` refresh the regions from the
-installed manifests without rewriting the user-owned lines around them.
+The generated project's ``Makefile``, ``.github/workflows/ci.yml``,
+``docker-compose.yml``, and ``Dockerfile`` are user-owned.  Each carries one or more
+marker-paired managed regions; every installed module's ``project_blocks`` declaration
+renders into the matching region, the Dockerfile's frontend regions and the Compose
+frontend install render core-owned constant bodies.  Core therefore names no module,
+and ``quickscale apply``/``update``/``remove`` refresh the regions from the installed
+manifests without rewriting the user-owned lines around them.
 
 Generation emits the same region content the CLI recomputes, so a fresh
 project and an applied one agree byte for byte for the same module set and
@@ -17,11 +18,11 @@ Regions are delimited by::
     ...
     # End QuickScale module make targets
 
-The marker's leading whitespace is the region's indentation; rendered content
-is indented to match.  A project generated before this contract has no
-markers, so the sync leaves it untouched (the contract-vintage step documents
-the one-time adoption).  A file carrying only one of a pair fails explicitly
-instead of silently leaving a half-written region.
+The marker's leading whitespace is the region's indentation; rendered content is
+indented to match.  A project generated before this contract has no markers, so the
+sync leaves it untouched (the contract-vintage step documents the one-time adoption).
+A file carrying only one of a pair fails explicitly instead of silently leaving a
+half-written region.
 """
 
 from __future__ import annotations
@@ -49,8 +50,12 @@ __all__ = [
     "CI_TEST_ENV_REGION_TITLE",
     "CI_STEPS_REGION_TITLE",
     "CI_WORKFLOW_RELATIVE_PATH",
+    "COMPOSE_FRONTEND_INSTALL_REGION_TITLE",
     "COMPOSE_REGION_TITLE",
     "COMPOSE_RELATIVE_PATH",
+    "DOCKERFILE_FRONTEND_BUILD_OUTPUT_REGION_TITLE",
+    "DOCKERFILE_FRONTEND_INSTALL_REGION_TITLE",
+    "DOCKERFILE_RELATIVE_PATH",
     "MAKEFILE_RELATIVE_PATH",
     "MAKE_REGION_TITLE",
     "PROJECT_BLOCK_TOKENS",
@@ -77,12 +82,76 @@ __all__ = [
 MAKEFILE_RELATIVE_PATH = "Makefile"
 CI_WORKFLOW_RELATIVE_PATH = ".github/workflows/ci.yml"
 COMPOSE_RELATIVE_PATH = "docker-compose.yml"
+DOCKERFILE_RELATIVE_PATH = "Dockerfile"
 
 MAKE_REGION_TITLE = "module make targets"
 CI_TEST_ENV_REGION_TITLE = "module CI environment"
 CI_STEPS_REGION_TITLE = "module CI steps"
 CI_JOBS_REGION_TITLE = "module CI jobs"
 COMPOSE_REGION_TITLE = "module environment"
+COMPOSE_FRONTEND_INSTALL_REGION_TITLE = "frontend install"
+DOCKERFILE_FRONTEND_INSTALL_REGION_TITLE = "frontend install"
+DOCKERFILE_FRONTEND_BUILD_OUTPUT_REGION_TITLE = "frontend build output"
+
+#: The core-owned Dockerfile frontend-install region body, verbatim.
+_DOCKERFILE_FRONTEND_INSTALL_BODY = """\
+COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./frontend/
+WORKDIR /app/frontend
+# Install dependencies with retry logic for network resilience.
+# Retry up to 3 times to handle transient registry.npmjs.org slowness/timeouts,
+# mirroring the Python dependency step below. pnpm's own fetch timeout/retries
+# are also raised so a single slow download does not fail the whole build.
+# ``--frozen-lockfile`` requires the committed lockfile to exist and match
+# package.json, so the image never resolves versions the project did not pin;
+# the COPY above fails the build when the lockfile is missing.
+#
+# Each attempt is wrapped in `timeout` so a STALLED install (dead socket / hung
+# connection that never returns) is killed and retried, instead of hanging the
+# whole build forever — pnpm's per-request fetch-timeout does not cover a
+# connection that stalls mid-stream, so the retry loop alone is insufficient.
+# `--reporter=append-only` emits timestamped progress lines (buildkit logs have
+# no TTY, so the default spinner prints almost nothing) — this lets you tell a
+# stale build from a progressing one from the log alone.
+RUN echo "📦 Installing frontend dependencies..." && \\
+    for attempt in 1 2 3; do \\
+        echo "  Attempt $attempt of 3 (started $(date -u +%H:%M:%SZ))..." && \\
+        timeout 600 pnpm install --config.strict-dep-builds=false --frozen-lockfile \\
+            --reporter=append-only \\
+            --config.fetch-retries=5 && break; \\
+        rc=$?; \\
+        if [ $rc -eq 124 ]; then echo "  ⏱️ Attempt $attempt stalled and was killed after 600s"; fi; \\
+        if [ $attempt -lt 3 ]; then \\
+            echo "  ⚠️ Attempt $attempt failed (rc=$rc), retrying in 5 seconds..." && sleep 5; \\
+        else \\
+            echo "  ❌ All attempts failed (rc=$rc)" && exit 1; \\
+        fi; \\
+    done && \\
+    echo "✅ Frontend dependencies installed"
+"""
+
+#: The core-owned Dockerfile frontend-build-output region body, verbatim.
+_DOCKERFILE_FRONTEND_BUILD_OUTPUT_BODY = """\
+# Copy the whole frontend build output to static/frontend/ (where STATICFILES_DIRS
+# finds it), so every file Vite copies from frontend/public/ (images, icons, fonts,
+# manifests) reaches collectstatic without a per-folder list. collectstatic will
+# then copy it to staticfiles/ for WhiteNoise in production. The Vite manifest at
+# /app/static/frontend/.vite/manifest.json rides along in the same copy: django-vite
+# reads it at startup to resolve each page's island entry to its built filename.
+RUN echo "📦 Copying frontend assets..."
+COPY --from=frontend-builder --chown=django:django /app/static/frontend /app/static/frontend
+RUN echo "✅ Frontend assets copied"
+"""
+#: The core-owned Compose frontend-install region body, verbatim.
+_COMPOSE_FRONTEND_INSTALL_BODY = """\
+# Use corepack without `enable` because this container runs as non-root.
+# `corepack enable` writes to /usr/local/bin and fails with EACCES.
+#
+# Raise pnpm's fetch retry budget for the same network resilience the
+# Dockerfile's frontend-builder stage documents: a single stalled registry
+# request otherwise aborts the entire install, leaving `quickscale up`
+# with a failed-to-start frontend on constrained links.
+command: sh -c "corepack pnpm install --no-frozen-lockfile --config.fetch-retries=5 && corepack pnpm run build && corepack pnpm run dev --host 0.0.0.0"
+"""
 
 #: The project-context tokens a declared text block may carry.
 PROJECT_BLOCK_TOKENS = frozenset(
@@ -111,6 +180,9 @@ class ProjectBlockContent:
     ci_steps: str = ""
     ci_jobs: str = ""
     compose_environment: str = ""
+    compose_frontend_install: str = ""
+    dockerfile_frontend_install: str = ""
+    dockerfile_frontend_build_output: str = ""
 
 
 @dataclass(frozen=True)
@@ -139,6 +211,21 @@ REGIONS: tuple[ManagedRegion, ...] = (
     ManagedRegion(CI_WORKFLOW_RELATIVE_PATH, CI_STEPS_REGION_TITLE, "ci_steps"),
     ManagedRegion(CI_WORKFLOW_RELATIVE_PATH, CI_JOBS_REGION_TITLE, "ci_jobs"),
     ManagedRegion(COMPOSE_RELATIVE_PATH, COMPOSE_REGION_TITLE, "compose_environment"),
+    ManagedRegion(
+        COMPOSE_RELATIVE_PATH,
+        COMPOSE_FRONTEND_INSTALL_REGION_TITLE,
+        "compose_frontend_install",
+    ),
+    ManagedRegion(
+        DOCKERFILE_RELATIVE_PATH,
+        DOCKERFILE_FRONTEND_INSTALL_REGION_TITLE,
+        "dockerfile_frontend_install",
+    ),
+    ManagedRegion(
+        DOCKERFILE_RELATIVE_PATH,
+        DOCKERFILE_FRONTEND_BUILD_OUTPUT_REGION_TITLE,
+        "dockerfile_frontend_build_output",
+    ),
 )
 
 #: A region-bearing file is absent from the project.
@@ -215,8 +302,10 @@ def strip_managed_region_content(text: str) -> str:
 def restore_managed_region_content(current: str, baseline: str) -> str:
     """Return *current* with each managed region body replaced by *baseline*'s.
 
-    Outside-region content in *current* is preserved.  The two texts must
-    carry the same complete marker pair for every region; a missing or
+    Outside-region content in *current* is preserved, and the restored
+    body lines take the current marker line's ending, so a CRLF file whose
+    baseline blob is LF-normalized never gains mixed endings.  The two texts
+    must carry the same complete marker pair for every region; a missing or
     malformed region in either side raises instead of guessing, so a caller
     can validate before mutating anything.
 
@@ -268,9 +357,20 @@ def restore_managed_region_content(current: str, baseline: str) -> str:
                 "current or baseline file"
             )
         baseline_body = baseline_lines[baseline_starts[0] + 1 : baseline_ends[0]]
+        ending = (
+            _line_ending(current_lines[current_starts[0]])
+            or _line_ending(baseline_lines[baseline_starts[0]])
+            or "\n"
+        )
+        restored_body = [
+            f"{line[: len(line) - len(_line_ending(line))]}{ending}"
+            if _line_ending(line)
+            else f"{line}{ending}"
+            for line in baseline_body
+        ]
         updated = "".join(
             current_lines[: current_starts[0] + 1]
-            + baseline_body
+            + restored_body
             + current_lines[current_ends[0] :]
         )
     return updated
@@ -496,6 +596,9 @@ def render_project_block_content(
         ci_steps=_render_text_blocks(names, "ci_steps", "module CI steps", tokens),
         ci_jobs=_render_text_blocks(names, "ci_jobs", "module CI jobs", tokens),
         compose_environment=_render_compose(names, resolved_options),
+        compose_frontend_install=_COMPOSE_FRONTEND_INSTALL_BODY,
+        dockerfile_frontend_install=_DOCKERFILE_FRONTEND_INSTALL_BODY,
+        dockerfile_frontend_build_output=_DOCKERFILE_FRONTEND_BUILD_OUTPUT_BODY,
     )
 
 
@@ -603,28 +706,38 @@ def region_body_from_text(text: str, region: ManagedRegion) -> str | None:
     return "\n".join(lines[pair[0] + 1 : pair[1]])
 
 
+def _line_ending(line: str) -> str:
+    """Return the line ending terminating *line*, or ``""`` when it has none."""
+    if line.endswith("\r\n"):
+        return "\r\n"
+    if line.endswith(("\n", "\r")):
+        return line[-1]
+    return ""
+
+
 def _splice_one_region(
     content: str,
     region: ManagedRegion,
     rendered: str,
     relative_path: str,
 ) -> tuple[str, bool]:
-    """Splice one region into *content*, returning the new text and change flag."""
-    lines = content.splitlines()
+    """Splice one region into *content*, returning the new text and change flag.
+
+    Lines are kept with their original terminators, so unchanged lines
+    outside the markers keep their exact bytes (a CRLF file stays CRLF
+    outside the region); the inserted body and marker lines take the start
+    marker line's ending.
+    """
+    lines = content.splitlines(keepends=True)
     pair = _locate_region_pair(lines, region, relative_path)
     if pair is None:
         return content, False
     start_index, end_index = pair
     start_line = lines[start_index]
     indent = start_line[: len(start_line) - len(start_line.lstrip())]
-    replacement = [
-        f"{indent}{region.start_marker}",
-        *_indent_region(rendered, indent),
-        f"{indent}{region.end_marker}",
-    ]
-    updated = "\n".join([*lines[:start_index], *replacement, *lines[end_index + 1 :]])
-    if content.endswith("\n"):
-        updated += "\n"
+    ending = _line_ending(start_line) or _line_ending(lines[end_index]) or "\n"
+    body = [f"{line}{ending}" for line in _indent_region(rendered, indent)]
+    updated = "".join([*lines[:start_index], start_line, *body, *lines[end_index:]])
     return updated, updated != content
 
 
@@ -660,7 +773,9 @@ def sync_project_block_regions(
         path = base / region.relative_path
         if not path.is_file():
             continue
-        original = path.read_text(encoding="utf-8")
+        # Decode the raw bytes so CRLF terminators survive the splice;
+        # ``read_text`` would normalize them to LF before we could keep them.
+        original = path.read_bytes().decode("utf-8")
         rendered = getattr(content, region.content_attribute)
         pair = _locate_region_pair(original.splitlines(), region, region.relative_path)
         if pair is None:
@@ -675,7 +790,7 @@ def sync_project_block_regions(
             original, region, rendered, region.relative_path
         )
         if did_change:
-            path.write_text(updated, encoding="utf-8")
+            path.write_bytes(updated.encode("utf-8"))
             changed.add(region.relative_path)
     return ProjectBlockSyncResult(
         changed=tuple(sorted(changed)),

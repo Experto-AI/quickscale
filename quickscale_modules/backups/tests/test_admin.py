@@ -2135,13 +2135,13 @@ class TestBackupPolicyAdmin:
         backup_policy: BackupPolicy,
         postgresql_backup_artifact: BackupArtifact,
     ) -> None:
-        """Recorded-artifact atomic claim fallback
-        (lines 577-581).
+        """Recorded-artifact atomic claim fallback.
 
         When _atomic_claim_restore fails and the artifact's post-claim
-        status does not map to a known blocking reason (Status.READY
-        passes all _get_admin_restore_ineligible_reason checks, returning
-        None), the code falls back to a generic message.
+        status is still claimable (Status.READY passes all
+        _get_admin_restore_ineligible_reason checks, returning None), the
+        claim lost a race against a state change rather than another
+        restore, so the code reports a retryable conflict.
         """
         del backup_policy
 
@@ -2171,10 +2171,9 @@ class TestBackupPolicyAdmin:
 
         assert response.status_code == 200
         mocked_popen.assert_not_called()
-        assert (
-            "This backup artifact is currently being restored."
-            in response.content.decode("utf-8")
-        )
+        content = response.content.decode("utf-8")
+        assert "retry the restore" in content
+        assert "currently being restored" not in content
 
     def test_restore_uploaded_file_atomic_claim_failure_with_deleted_status(
         self,
@@ -2253,12 +2252,12 @@ class TestBackupPolicyAdmin:
         postgresql_backup_artifact: BackupArtifact,
         postgresql_artifact_file: Path,
     ) -> None:
-        """Uploaded-file atomic claim fallback
-        (lines 751-755).
+        """Uploaded-file atomic claim fallback.
 
         When _atomic_claim_restore fails and the artifact's post-claim
-        status is not Status.DELETED, the code falls back to a generic
-        message.
+        status is claimable rather than DELETED or RESTORING, the claim
+        lost a race against a state change, so the code reports a
+        retryable conflict.
         """
         del backup_policy
         content = postgresql_artifact_file.read_bytes()
@@ -2311,10 +2310,9 @@ class TestBackupPolicyAdmin:
 
         assert response.status_code == 200
         mocked_popen.assert_not_called()
-        assert (
-            "This backup artifact is currently being restored."
-            in response.content.decode("utf-8")
-        )
+        content = response.content.decode("utf-8")
+        assert "retry the restore" in content
+        assert "currently being restored" not in content
 
 
 @pytest.mark.django_db
@@ -2793,6 +2791,7 @@ class TestBackupArtifactAdmin:
         )
         mocked.assert_called_once()
 
+    @pytest.mark.django_db(transaction=True)
     def test_delete_model_removes_local_file(
         self,
         backup_artifact: BackupArtifact,
@@ -2978,6 +2977,7 @@ class TestBackupPolicyAdminStaleRestore:
     # the stale-aware refusal message must match the recorded-artifact
     # branch's recovery guidance instead of a permanent block.
 
+    @pytest.mark.django_db(transaction=True)
     def test_uploaded_restore_refuses_stale_artifact_with_recovery_guidance(
         self,
         admin_client: Client,

@@ -11,6 +11,9 @@
 #   make check                - Fast pre-commit gate (lint + typecheck + unit + gates)
 #   make check QUIET=1        - Same commands as `check`, output captured on success
 #   make check-fast           - Change-aware inner loop: touched sections + matching registry gates
+#   make check-change         - Change tier: check-fast plus an optional focused pytest node (T=)
+#   make check-task           - Task tier: detected per-section unit + per-module integration suites
+#   make check-release        - Release tier: hosted CI lanes locally plus VERSION parity, seal publish step excluded
 #   make ci                   - Full local-CI parity (adds integration)
 #   make test                 - Run all tests
 #   make test-unit            - Run unit tests only
@@ -44,14 +47,15 @@
 #   make typecheck            - Run type checking
 #   make format               - Format code with ruff
 #   make quality              - Run full code quality analysis
-#   make ci                   - Run primary local development checks (lint + typecheck + unit tests; integration when PostgreSQL available)
-#   make ci-e2e               - Run CI checks including E2E tests
-#   make ci-github            - make ci plus every other hosted CI step, E2E included (fix loop: make retry)
+#   make ci                   - Lower-level component: lint + typecheck + unit tests (integration when PostgreSQL available)
+#   make ci-e2e               - Lower-level component: CI checks including E2E tests
+#   make ci-github            - Lower-level diagnostic: make ci plus every other hosted CI step (fix loop: make retry)
 #   make docs                 - Mirror docs/contrib guides into .cursor/rules
 #   make install              - Install QuickScale globally
 #   make website-migrate-fresh DONOR=/abs/path RECIPIENT=/abs/path - Run fresh-first website migration on a throwaway recipient
 #   make website-migrate-iterate DONOR=/abs/path RECIPIENT=/abs/path - Regenerate the recipient from the donor's quickscale.yml, then run fresh-first
 #                             BASELINE=1 migrates an existing plan + apply recipient in place instead of regenerating it
+#   make website-migrate-continue DONOR=/abs/path RECIPIENT=/abs/path - Continue an interrupted migration by hand under the promotion lock
 #   make build                - Build every coordinated-release distribution (roster order)
 #   make build-core           - Build the quickscale_core wheel through the one shared core-build step
 #   make publish-build        - Build one release candidate (no publish)
@@ -65,23 +69,20 @@
 #   make seal-status          - Show seal status (VERSION=<version>)
 #   make check-module-seals   - Fail when a module changed after its split tag was sealed
 #   make release-tag-check    - Before pushing a release tag: run what only the tag run checks, on HEAD
-#   make legacy-mount         - Mount legacy quickscale symlink
-#   make legacy-unmount       - Unmount legacy quickscale symlink
-#   make legacy-status        - Show legacy symlink status
 #   make clean                - Remove build artifacts
 
 .PHONY: setup bootstrap install \
         test test-unit test-integration test-bypassrls test-cov test-cov-policy test-integration-worker-pool test-ci-local-parallel test-e2e test-postgres-provisioning \
         ui-snapshots-update \
         lint lint-fix lint-frontend lint-agent typecheck format \
-        fix check check-fast ci ci-e2e ci-github ci-handoff-retry release-gate check-module-seals release-tag-check retry retry-show \
+        fix check check-fast check-change check-task check-release ci ci-e2e ci-github ci-handoff-retry check-module-seals release-tag-check retry retry-show \
         docs \
         build build-core clean \
 		website-migrate-fresh \
 		website-migrate-iterate \
+		website-migrate-continue \
         publish-build publish-test publish-prod publish-full publish-module publish-modules \
         seal-module seal-modules seal-status \
-        legacy-mount legacy-unmount legacy-status \
         version-check version-update bump-version \
         check-gate-suites check-workspace-environments isolation-conformance \
         security-negative-probes refresh-action-pins \
@@ -94,7 +95,7 @@ MAKEFILE_ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 # Do not export caller-controlled Make syntax into subprocesses.  In
 # particular, GNU Make may expand command-line variable values while preparing
 # the environment even when the recipe uses ``value`` to preserve the text.
-unexport MODULE EXPECTED_REMOTE_SHA K ARGS ONLY FROM DONOR RECIPIENT REPORT DRY_RUN JOBS CI_PARALLEL
+unexport MODULE EXPECTED_REMOTE_SHA K ARGS ONLY FROM DONOR RECIPIENT REPORT DRY_RUN JOBS CI_PARALLEL T
 # Keep command-line data in one shell argument.  ``value`` prevents recursive
 # Make expansion of hostile input such as ``$(shell ...)`` before the shell
 # quoting is applied.
@@ -168,6 +169,9 @@ FOCUS_K := $(call transport_value,K)
 FOCUS_ARGS := $(call transport_value,ARGS)
 PYTEST_FOCUS_ARGS := $(strip $(if $(FOCUS_K),-k $(call shell_quote,$(FOCUS_K)),) $(FOCUS_ARGS))
 PYTEST_FOCUSED := $(strip $(FOCUS_K)$(FOCUS_ARGS))
+# `check-change` focused node transport: same literal-reading rule as K/ARGS,
+# so a path-or-node carrying Make syntax reaches pytest as data.
+T_TRANSPORT := $(call transport_value,T)
 # A focused single-module run must select at least one test, so a mistyped -k
 # fails instead of reporting green with no tests. A focused all-module run may
 # match none in some modules, but must match at least one across the selection.
@@ -192,7 +196,7 @@ CI_STAGE_ARGS := $(strip \
 JOBS_TRANSPORT := $(call transport_value,JOBS)
 CI_PARALLEL_TRANSPORT := $(call transport_value,CI_PARALLEL)
 # `make check` runs the registry gates concurrently with lint, typecheck and
-# the unit lane unless CHECK_PARALLEL=0 (SA604).  Only the literal opt-out
+# the unit lane unless CHECK_PARALLEL=0.  Only the literal opt-out
 # words are recognised, so the value never reaches a shell.
 CHECK_GATES_SERIAL := $(filter 0 off serial none,$(CHECK_PARALLEL))
 
@@ -300,6 +304,15 @@ TEST_DIRS := $(WS_TESTS_core) $(WS_TESTS_cli)
 help:
 	@echo "QuickScale Development Commands"
 	@echo ""
+	@echo "Validation tiers:"
+	@echo "  make check-change [T=<path-or-node>] - Change tier: make check-fast, plus the focused pytest node when T= is given"
+	@echo "  make check-task [SECTIONS=...] [MODULE=...] - Task tier: per-section unit runs and per-module integration detected from the change (explicit values replace detection)"
+	@echo "  make check-release            - Release tier: every hosted verify.yml lane locally plus VERSION parity, except the publish-only seal lane; a green hosted run finishes it"
+	@echo ""
+	@echo "Release steps (publish steps, not validation tiers):"
+	@echo "  make release-check-module-seals - Publish step: fail when a module changed after its split tag was sealed"
+	@echo "  make release-tag-check    - Before pushing a release tag: run what only the tag run checks, on HEAD"
+	@echo ""
 	@echo "Setup:"
 	@echo "  make setup                - Install Poetry dependencies only"
 	@echo "  make bootstrap            - Full bootstrap (Python check + poetry install)"
@@ -310,6 +323,8 @@ help:
 	@echo "  make website-migrate-iterate DONOR=/abs/path RECIPIENT=/abs/path - Regenerate the recipient from the donor's quickscale.yml, then run fresh-first"
 	@echo "                             Accepts the same DRY_RUN/REPORT options as website-migrate-fresh"
 	@echo "                             BASELINE=1 migrates an existing plan + apply recipient in place (keeps .git)"
+	@echo "  make website-migrate-continue DONOR=/abs/path RECIPIENT=/abs/path - Continue an interrupted migration by hand under the promotion lock"
+	@echo "                             Accepts the same DRY_RUN/REPORT options as website-migrate-fresh"
 	@echo ""
 	@echo "Inner loop (fast, while coding):"
 	@echo "  make fix                  - Auto-format + auto-fix lint (write mode)"
@@ -323,9 +338,10 @@ help:
 	@echo "  make check                - Fast gate: lint + typecheck + unit tests, repo gates in parallel"
 	@echo "                             (every failing gate is reported; CHECK_PARALLEL=0 runs them serially)"
 	@echo "  make check QUIET=1        - Same commands as check, output captured on success"
-	@echo "  make ci                   - Full local-CI parity (adds integration when PostgreSQL available)"
-	@echo "  make ci-e2e               - Full local CI including E2E (slow — Docker + Playwright)"
-	@echo "  make ci-github            - make ci plus every other hosted verify.yml step (E2E included); then make retry until green"
+	@echo "  make check-release        - Release-tier pre-push filter: VERSION parity plus hosted lanes; hosted run finishes it"
+	@echo "  make ci                   - Lower-level component: local-CI parity (adds integration when PostgreSQL available)"
+	@echo "  make ci-e2e               - Lower-level component: full local CI including E2E (slow — Docker + Playwright)"
+	@echo "  make ci-github            - Lower-level diagnostic: every hosted verify.yml step; use make check-release for release pre-push"
 	@echo ""
 	@echo "Iterating on a failure (fast reruns):"
 	@echo "  make retry                - Re-run only the tests that failed last time"
@@ -348,7 +364,6 @@ help:
 	@echo "  make test-cov             - Tests with coverage report (aggregates backups DR-engine coverage when PostgreSQL is available)"
 	@echo "  make test-e2e             - E2E tests (needs Docker + Playwright)"
 	@echo "  make ui-snapshots-update  - Regenerate kit and generated-page PNG references in the pinned Playwright image"
-	@echo "  make release-gate         - Post-ci-e2e closeout lanes (seal freshness + migration topology + generated-project proof + integration/typecheck/e2e/quality; SKIP_STEPS_COVERED_BY_CI_E2E=1 skips lanes ci-e2e already ran)"
 	@echo "  make quality              - Full quality analysis (dead code, complexity, duplication)"
 	@echo "  make lint-frontend        - Lint React theme templates (ESLint + TypeScript)"
 	@echo "  make check-workspace-environments - Fail on stale nested Poetry environments (CI uses this)"
@@ -392,12 +407,7 @@ help:
 	@echo "  make seal-status          - Show seal status (VERSION=<version>)"
 	@echo "  make clean                - Remove build artifacts"
 	@echo ""
-	@echo "Legacy:"
-	@echo "  make legacy-mount         - Create symlink to ../quickscale-legacy"
-	@echo "  make legacy-unmount       - Remove legacy symlink"
-	@echo "  make legacy-status        - Show legacy symlink status"
-	@echo ""
-	@echo "Repository gates (auto-run by \`make check\` — run solo only to debug drift):"
+	@echo "Repository gates (run solo only to debug drift):"
 	@# BEGIN GENERATED: makefile-gate-help
 	@echo "  make check-core-compat            - Module core imports resolve, and the lockstep pin matches VERSION"
 	@echo "  make check-module-core-imports    - Module code imports only from quickscale_core.runtime"
@@ -508,6 +518,36 @@ website-migrate-iterate:
 			--donor "$$donor" \
 			--recipient "$$recipient" \
 			$$iterate_args; \
+	fi
+
+# Continue an interrupted website migration by hand: the promotion lock is
+# held from the completeness proof through delta completion, makemigrations
+# --check, and the verification stack's migrate command.
+website-migrate-continue:
+	@set -e; \
+	donor=$(call shell_quote,$(call transport_value,DONOR)); \
+	recipient=$(call shell_quote,$(call transport_value,RECIPIENT)); \
+	report=$(call shell_quote,$(call transport_value,REPORT)); \
+	dry_run=$(call shell_quote,$(call transport_value,DRY_RUN)); \
+	if [ -z "$$donor" ] || [ -z "$$recipient" ]; then \
+		echo "Error: DONOR and RECIPIENT are required absolute paths (optional: DRY_RUN=1 REPORT=/abs/path/report.json)."; \
+		exit 1; \
+	fi; \
+	dry_run_args=""; \
+	if [ "$$dry_run" = "1" ] || [ "$$dry_run" = "true" ] || [ "$$dry_run" = "yes" ]; then \
+		dry_run_args="--dry-run"; \
+	fi; \
+	if [ -n "$$report" ]; then \
+		poetry run python scripts/website_migrate.py manual-continuation \
+			--donor "$$donor" \
+			--recipient "$$recipient" \
+			$$dry_run_args \
+			--report-path "$$report"; \
+	else \
+		poetry run python scripts/website_migrate.py manual-continuation \
+			--donor "$$donor" \
+			--recipient "$$recipient" \
+			$$dry_run_args; \
 	fi
 
 # --- Testing ---
@@ -1280,6 +1320,27 @@ fix: format lint-fix
 check-fast:
 	@MAKE="$(MAKE)" QUIET="$(QUIET)" $(PYTHON) "$(MAKEFILE_ROOT)scripts/check_fast.py" --registry "$(GATE_REGISTRY)"
 
+# Change tier: the check-fast selection, then (with T=) exactly one focused
+# pytest run over the named path-or-node with coverage off.  Nothing else runs.
+check-change:
+	@$(MAKE) check-fast QUIET=1
+	@if [ -n $(call shell_quote,$(T_TRANSPORT)) ]; then \
+		case $(call shell_quote,$(T_TRANSPORT)) in \
+			-*) echo "ERROR: make check-change T=<path-or-node> must not be a flag." >&2; exit 2;; \
+		esac; \
+		$(PYTHON) -m pytest --tb=short -m "not e2e" -o addopts= --no-cov $(call shell_quote,$(T_TRANSPORT)); \
+	fi
+
+# Task tier: scripts/check_fast.py --task detects the touched sections and
+# modules like check-fast and runs one full unit run per unit section plus
+# one integration run per module; a shared gate path, an unplaced path, a
+# detached HEAD or a gate-trigger match runs `make check` instead (scoped to
+# the detected sections on a trigger match).  SECTIONS=/MODULE= replace
+# detection; they travel as quoted planner arguments, never through the
+# environment the nested makes would inherit.
+check-task:
+	@MAKE="$(MAKE)" QUIET="$(QUIET)" $(PYTHON) "$(MAKEFILE_ROOT)scripts/check_fast.py" --task --registry "$(GATE_REGISTRY)" --sections $(call shell_quote,$(call transport_value,SECTIONS)) --module $(call shell_quote,$(call transport_value,MODULE))
+
 # Fast pre-commit gate: lint + typecheck + UNIT tests + repository gates.
 # (Integration/E2E live in `make ci` / `make ci-e2e`.)
 #
@@ -1408,37 +1469,6 @@ check:
 		echo "🎉 All checks passed!"; \
 	fi
 
-# Release closeout gate (docs/technical/publish_procedure.md Part 1.2).
-#
-# These are the lanes a release closeout must pass on the exact bytes being
-# published.  They live here as one target so the command literals -- notably
-# `-o addopts= --no-cov`, which defeats the package-default full-core coverage
-# addopts -- are written once instead of being retyped out of publish_procedure.md
-# and validation_policy.md, where the two copies could silently drift apart.
-#
-# The generated-project proof is non-skippable: acceptance is one pass, zero
-# skips.  Each line is its own shell, so GNU Make aborts the target at the first
-# failing lane rather than reporting a late lane's success as the verdict.
-#
-# SKIP_STEPS_COVERED_BY_CI_E2E=1 skips the lanes an unscoped `make ci-e2e`
-# already ran (test-integration, typecheck, test-e2e, quality).  Use it only
-# when that ci-e2e run was green on the exact bytes being gated; any edit since
-# then voids the shortcut.
-release-gate:
-	@$(MAKE) release-check-module-seals
-	$(PYTHON) -m pytest quickscale_core/tests/test_module_migration_topology.py -q --tb=short -o addopts= --no-cov
-	$(PYTHON) -m pytest quickscale_core/tests/test_generated_project_runtime.py::TestGeneratedProjectRuntimeSmoke::test_all_module_initial_migrations_apply_from_embedded_sources -q --tb=short -o addopts= --no-cov
-ifeq ($(SKIP_STEPS_COVERED_BY_CI_E2E),1)
-	@echo "ℹ️ SKIP_STEPS_COVERED_BY_CI_E2E=1: skipping test-integration, typecheck, test-e2e and quality (valid only after a green unscoped make ci-e2e on these same bytes)"
-	@$(MAKE) ui-snapshots
-else
-	@$(MAKE) test-integration
-	@$(MAKE) typecheck
-	@$(MAKE) ui-snapshots
-	@$(MAKE) test-e2e
-	@$(MAKE) quality
-endif
-
 # Run primary local development checks with an owned PostgreSQL lifecycle.
 # The static stage's check-gate-suites runs the scripts harness suites once, so
 # ci carries no separate harness prerequisite (ci-e2e stays prerequisite-free).
@@ -1457,7 +1487,7 @@ endif
 
 # Run everything hosted CI (.github/workflows/verify.yml) checks as
 # independent lanes: make ci's stages split in two (install and the static
-# fan-out with the local-only vintage and quality gates, without PostgreSQL;
+# fan-out with the vintage and local-only quality gates, without PostgreSQL;
 # then coverage and integration under it), then every other hosted step, E2E
 # and BYPASSRLS included.  It keeps going after a failure and records one
 # retry record per failed lane, so `make retry` re-runs only what failed.
@@ -1476,6 +1506,18 @@ ifneq ($(strip $(CI_GITHUB_SCOPED) $(SECTION_FLAG_ARGS)),)
 	exit 2
 endif
 	@_QS_CI_PARALLEL=$(call shell_quote,$(CI_PARALLEL_TRANSPORT)) scripts/ci_github.sh
+
+# Release tier: the version-parity preflight plus the ci-github lane set minus
+# the module-seals lane (seal freshness is a publish step, so this verdict is
+# the same whether or not HEAD is a tag).  Like ci-github it refuses every
+# scoping variable.
+check-release:
+ifneq ($(strip $(CI_GITHUB_SCOPED) $(SECTION_FLAG_ARGS)),)
+	@echo "ERROR: make check-release is always a full run; it refuses $(strip $(CI_GITHUB_SCOPED) $(SECTION_FLAG_ARGS))." >&2; \
+	echo "       Re-run one failed part with 'make retry', or use make ci ONLY=<stage>." >&2; \
+	exit 2
+endif
+	@_QS_CI_PARALLEL=$(call shell_quote,$(CI_PARALLEL_TRANSPORT)) scripts/ci_github.sh --release
 
 # Re-run the overlapped coverage/integration pair and report only the
 # integration stage's status.  The recorded integration-stage fallback invokes
@@ -1725,20 +1767,6 @@ clean:
 	rm -rf htmlcov/ htmlcov_*/ .coverage coverage.json
 	find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
 	@echo "✅ Cleaned!"
-
-# --- Legacy Symlink ---
-
-# Mount symlink pointing to ../quickscale-legacy
-legacy-mount:
-	@scripts/quickscale_legacy_symlink.sh mount
-
-# Remove legacy symlink
-legacy-unmount:
-	@scripts/quickscale_legacy_symlink.sh unmount
-
-# Show legacy symlink status
-legacy-status:
-	@scripts/quickscale_legacy_symlink.sh status
 
 # --- Version Management ---
 # Single source of truth: VERSION file

@@ -20,6 +20,10 @@ from quickscale_core.utils.regular_file import (
     read_regular_bytes,
 )
 
+from quickscale_cli.commands._contract_vintage_support import (
+    clear_poetry_lock_skipped,
+)
+
 import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.utils._railway_project as _railway_project
 import quickscale_cli.utils._railway_cli as _railway_cli
@@ -41,9 +45,13 @@ def _check_uncommitted_changes_step() -> None:
         click.secho("✅ No uncommitted changes", fg="green")
 
 
-def _verify_railway_files_step() -> None:
+def _verify_railway_files_step(
+    app_service: str | None = None, retry_flags: str = ""
+) -> None:
     """Refuse a legacy Railway config file and verify the Dockerfile exists."""
-    is_valid, error_msg = _railway_project.verify_no_railway_config_file()
+    is_valid, error_msg = _railway_project.verify_no_railway_config_file(
+        app_service, retry_flags
+    )
     if not is_valid:
         click.secho(f"❌ Error: {error_msg}", fg="red", err=True)
         click.echo(
@@ -149,6 +157,7 @@ def _check_poetry_lock_step(
                         raise click.ClickException(
                             "The approved Poetry repair left no poetry.lock file."
                         )
+                    clear_poetry_lock_skipped(Path.cwd())
                 else:
                     click.secho(f"❌ Error: {fix_message}", fg="red", err=True)
                     click.echo("💡 Try running manually: poetry lock", err=True)
@@ -208,7 +217,7 @@ def _ensure_railway_cli_step() -> None:
 def _check_and_upgrade_railway_cli() -> None:
     """Check Railway CLI version, upgrade if needed, and refuse an unsupported CLI.
 
-    The deploy's settings step needs ``railway api``, so an unverifiable or
+    The deploy's settings step needs ``railway config`` IaC, so an unverifiable or
     older CLI is refused before any remote setup rather than continuing with a
     confirmation prompt.  The version is rechecked after an install or upgrade.
     """
@@ -459,8 +468,18 @@ def _link_database_step(
     app_service: str,
     postgres_service: str,
     verify: Callable[[], None] | None = None,
+    *,
+    project_id: str | None = None,
+    environment_id: str | None = None,
+    service_id: str | None = None,
+    retry_flags: str = "",
 ) -> bool:
-    """Link DATABASE_URL from PostgreSQL to app service."""
+    """Link DATABASE_URL from PostgreSQL to app service.
+
+    When the proved link IDs are supplied, the manual recovery command is
+    pinned to them so a shell carrying inherited Railway selectors cannot
+    write the variable on another environment's same-named service.
+    """
     try:
         if verify is not None:
             verify()
@@ -477,22 +496,43 @@ def _link_database_step(
     else:
         click.secho(f"⚠️  Warning: {link_message}", fg="yellow")
         click.echo("💡 You may need to link DATABASE_URL manually:")
+        if (
+            project_id is not None
+            and environment_id is not None
+            and service_id is not None
+        ):
+            target = (
+                f"--project {project_id} --environment {environment_id} "
+                f"--service {service_id}"
+            )
+        else:
+            target = f"--service {app_service}"
         click.echo(
             f"   railway variable set "
             f"'DATABASE_URL=${{{{{postgres_service}.DATABASE_URL}}}}' "
-            f"--service {app_service}"
+            f"{target} --skip-deploys"
         )
         click.echo("   Use single quotes to prevent shell expansion errors")
         click.echo(
-            "   Or link via Railway dashboard > Variables > New Variable > Reference"
+            f"   Then re-run: quickscale deploy railway --project-name {app_service}"
+            f"{retry_flags}"
         )
         return False
 
 
 def _generate_domain_step(
-    app_service: str, verify: Callable[[], None] | None = None
+    app_service: str,
+    verify: Callable[[], None] | None = None,
+    target_selector: str | None = None,
 ) -> str | None:
-    """Generate public domain and return the domain name."""
+    """Generate public domain and return the domain name.
+
+    *target_selector* names the proved project/environment/service for
+    the manual follow-up guidance (the caller proved those IDs before
+    this step); without it the guidance selects the app service by name,
+    never a bare command that could act on a differently linked default
+    service.
+    """
     try:
         if verify is not None:
             verify()
@@ -505,7 +545,19 @@ def _generate_domain_step(
         click.secho(f"✅ Domain generated: {domain_url}", fg="green")
         return domain_url.replace("https://", "").replace("http://", "")
     else:
+        # No confirmed URL is not proof no domain exists (generation may
+        # have timed out after creating one): check the proved service
+        # first, and bind every follow-up write to that same target.
+        selector = target_selector or f"--service {app_service}"
         click.secho("⚠️  Warning: Could not auto-generate domain", fg="yellow")
-        click.echo("💡 Generate manually: railway domain")
-        click.echo("💡 Then set: railway variable set ALLOWED_HOSTS=<your-domain>")
+        click.echo(f"💡 Check the proved service first: railway domain list {selector}")
+        click.echo(
+            f"💡 Only if no domain is listed, generate manually: "
+            f"railway domain {selector}"
+        )
+        click.echo(
+            "💡 Only then set ALLOWED_HOSTS on the same target: "
+            f"printf '%s' '<your-domain>' | railway variable set "
+            f"ALLOWED_HOSTS --stdin {selector} --skip-deploys"
+        )
         return None

@@ -129,7 +129,8 @@ Seals are provisional while a release is being cut: module content keeps changin
 until the release is resealed, so a per-pull-request station would be red by
 design rather than by a defect. Its verify step therefore runs only on tag runs
 (`github.ref_type == 'tag'`) on the exact bytes being published, and `make
-check-module-seals` (or `make release-gate`) remains the manual release entry.
+release-check-module-seals` (alias `make check-module-seals`) remains the manual
+publish-step entry.
 
 ---
 
@@ -138,24 +139,27 @@ check-module-seals` (or `make release-gate`) remains the manual release entry.
 **Rule:** Hosted CI **is** triggered on `vNN` integration branches.
 `.github/workflows/ci.yml` calls the shared `verify.yml` workflow on pushes to
 `main`, `develop` and `v[0-9]*` release branches and on pull requests into
-`main` and `develop`, cancelling superseded runs. A red gate on an integration
-branch therefore fails hosted within the push that introduced it, not at the
-next join.
+`main` and `develop`, cancelling superseded runs. Release branches are not
+pushed: the maintainer pushes only `develop` and `main`
+([publish procedure](publish_procedure.md#part-2--release-procedure)), so release
+branch work fails hosted at its next `develop` push.
 
-**Why:** branch-first verification catches every issue on the release branch;
-the tag then adds only publication (user decision 2026-12-10).
+**Why:** branch-first verification catches every issue before the tag, which then
+adds only publication (user decision 2026-12-10); the hosted run moved to the
+`develop` push (user decision 2026-12-23).
 
-**The local step.** `make ci` runs the registered gate set locally with its own
-PostgreSQL lifecycle; `make ci-e2e` adds the E2E and privileged lanes. Each context's gate
+**The local step.** `make check-release` runs the registered gate set locally, E2E and
+privileged lanes included, with its own PostgreSQL lifecycle; the lower-level `make ci`
+and `make ci-e2e` components remain available. Each context's gate
 set is generated or derived from `scripts/gate_registry.json` and checked for currency, so no
 context runs a hand-picked subset — the registry records per-gate context
 membership, including the local-only quality thresholds gate and the hosted-only commit-testimony gate. A
 partial run announces itself as `PARTIAL CI — NOT a full pass` and does not count.
 A local green run is the pre-push filter; the hosted `verify.yml` run on the
-branch is the authoritative release evidence.
+`develop` push is the authoritative release evidence.
 
 **Where coverage is mandatory rather than discretionary.** The publish quality check requires
-`_QS_E2E_INTEGRATION_REF=<integration-branch> make ci-e2e` on the exact bytes being published
+`_QS_E2E_INTEGRATION_REF=<integration-branch> make check-release` on the exact bytes being published
 ([publish_procedure.md §1.2](publish_procedure.md#12-release-tier-validation)), and the tag push
 re-runs the full set hosted by calling the same `verify.yml` under the
 [publish-path full-coverage rule](#publish-path-gate-coverage).
@@ -186,6 +190,12 @@ retiring a gate. Each closes a distinct technical-audit gap — scanner
 fail-closed proof, generated-workflow syntax, migration-manifest currency, and
 seal freshness — and none duplicates an existing station. The completed roadmap
 ticket no longer carries its body, so the reason is recorded here.
+
+**Recorded non-registration.** The AI hydration budget check (`scripts/check_ai_hydration.py`) is
+not a gate: it needs the `adaptive` binary, which the hosted runner does not install, and it guards
+agent context rather than product behavior. It runs as a script test under `make check-gate-suites` where the
+binary exists and as a once-per-release step in
+[ai_hydration_topology.md § Release check](ai_hydration_topology.md#release-check).
 
 ---
 

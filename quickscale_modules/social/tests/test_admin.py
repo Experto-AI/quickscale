@@ -1029,9 +1029,14 @@ class TestSocialAdminBulkDeleteCacheInvalidation:
 
         set_current_org_id(org_b.id)
         try:
-            assert [record.title for record in list_published_social_links()] == [
-                "Org B Link"
-            ]
+
+            def fail_query(*args: object, **kwargs: object) -> object:
+                raise AssertionError("cached org B read must not query SocialLink")
+
+            with patch.object(SocialLink.objects, "filter", fail_query):
+                assert [record.title for record in list_published_social_links()] == [
+                    "Org B Link"
+                ]
         finally:
             set_current_org_id(None)
 
@@ -1080,7 +1085,9 @@ class TestSocialAdminBulkDeleteCacheInvalidation:
 class TestSocialAdminBulkDeleteRollback:
     """A rolled-back bulk delete leaves the warm cache and rows untouched."""
 
-    def test_rolled_back_bulk_delete_keeps_cache_and_rows(self, rf, org_a) -> None:
+    def test_rolled_back_bulk_delete_keeps_cache_and_rows(
+        self, rf, org_a, org_b
+    ) -> None:
         """The purge is commit-aware, not an immediate write-time effect."""
         from quickscale_modules_social.admin import SocialLinkAdmin
 
@@ -1094,11 +1101,27 @@ class TestSocialAdminBulkDeleteRollback:
             assert [record.title for record in list_published_social_links()] == [
                 "Rolled Back Link"
             ]
+            org_a_cached = cache.get(_org_cache_key(SOCIAL_LINKS_CACHE_KEY, org_a.id))
+        finally:
+            set_current_org_id(None)
+        set_current_org_id(org_b.id)
+        try:
+            SocialLink.objects.create(
+                title="Org B Link",
+                url="https://www.linkedin.com/company/org-b/",
+                organization=org_b,
+            )
+            assert [record.title for record in list_published_social_links()] == [
+                "Org B Link"
+            ]
+            org_b_key = _org_cache_key(SOCIAL_LINKS_CACHE_KEY, org_b.id)
+            org_b_cached = cache.get(org_b_key)
         finally:
             set_current_org_id(None)
 
         cache_key = _org_cache_key(SOCIAL_LINKS_CACHE_KEY, org_a.id)
-        assert cache.get(cache_key) is not None
+        assert org_a_cached is not None
+        assert org_b_cached is not None
 
         admin_instance = SocialLinkAdmin(SocialLink, AdminSite())
         request = _request_with_session(rf)
@@ -1117,12 +1140,20 @@ class TestSocialAdminBulkDeleteRollback:
         finally:
             set_current_org_id(None)
 
-        assert cache.get(cache_key) is not None
+        assert cache.get(cache_key) == org_a_cached
+        assert cache.get(org_b_key) == org_b_cached
         set_current_org_id(org_a.id)
         try:
             assert SocialLink.objects.filter(pk=link.pk).exists()
             assert [record.title for record in list_published_social_links()] == [
                 "Rolled Back Link"
+            ]
+        finally:
+            set_current_org_id(None)
+        set_current_org_id(org_b.id)
+        try:
+            assert [record.title for record in list_published_social_links()] == [
+                "Org B Link"
             ]
         finally:
             set_current_org_id(None)

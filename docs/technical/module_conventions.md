@@ -134,7 +134,7 @@ Each interaction uses the mechanism that fits it:
 - ❌ Reading another module's settings.
 - ✅ Capability names are a closed set: core's `CAPABILITIES` lists every name with its
   declaration shape, and `collect_capabilities` accepts only a listed name and is the only
-  collector of them.
+  collector of them. `non_tenant_paths` is the middleware-facing name: a module declares its site-wide page prefixes there and orgs' tenant middleware passes them without org resolution.
 - ❌ A capability collector other than `collect_capabilities`, or a `collect_capabilities`
   call naming a capability outside `CAPABILITIES`.
 - ✅ Every cross-app hook lookup goes through `collect_capabilities`: a module that needs a hook
@@ -165,7 +165,7 @@ not by a manifest key: a layer-defining key would have no runtime consumer and w
 - ✅ Within a layer, imports go one way only; no cycles. `orgs` does not import `auth`: auth owns the
   single allauth adapter and collects post-login redirects that orgs declares as a capability.
 - ✅ Upward needs use a capability (rule 4): billing declares account-deletion handlers that auth
-  collects; social declares org-scoped cache keys that orgs' purge collects.
+  collects; social declares its organization-cache invalidation hook that orgs' purge collects.
 - ✅ Core never names a module's settings: backups reads its own settings and passes a policy to
   the `dr_engine` call.
 - ✅ The layer order covers references by name as well as imports (rule 34).
@@ -176,7 +176,7 @@ carry their renamed forms (`QS_ORGS_MODE`, `quickscale_backups_create`,
 `quickscale_<module>` app labels).
 - ❌ Aliases, `LegacyKeyAlias` entries, or fallback reads for a renamed option or setting.
 - ✅ `apply` refuses a retired option key — in `quickscale.yml` and in `.quickscale/state.yml` — and
-  the startup check refuses a retired setting, each naming its replacement.
+  the startup check refuses a retired setting, each naming its replacement (one recorded exception: the analytics host env-var key, dropped at state load for the required-host cutover; desired-state refusal is unchanged).
 - ✅ A retired setting name lives in the module's `module.yml` as `retired_settings`, beside
   `retired_options`, and the generic startup check reads it from the shipped manifest: a project
   setting that still carries the name is refused before the project is re-applied, naming its
@@ -246,7 +246,7 @@ carry their renamed forms (`QS_ORGS_MODE`, `quickscale_backups_create`,
   setting in `page_size_setting`, so every list has one page-size source and the response stays
   the bare list; a page past the end answers the empty list, so following pages terminates any
   list. Generated project code that serves JSON follows this rule like module code.
-  A mounted JSON API route is a first-class collection when it is a DRF list view/viewset list route, or when its GET answers a bare list or a one-list-key document; it must declare its paginator, and a detail route, a composite document, a POST-only action or an upload endpoint is not a collection. A collection that omits its paginator fails even when it defines no declaration to validate (gap 37).
+  A mounted JSON API route is a first-class collection when it is a DRF list view/viewset list route, or when its GET answers a bare list or a one-list-key document; it must declare its paginator, and a detail route, a composite document, a POST-only action or an upload endpoint is not a collection. A collection that omits its paginator fails even when it defines no declaration to validate (gap 37). A router GET action on a mounted view is a first-class collection under the same shapes when it answers a bare list or a one-list-key document; it answers a bare list built from a paginator call in the action itself, and a one-list-key envelope in an action fails even when its data is paged, because a paged list answers a bare list; the host view's paginator declaration pages its list route and does not page the action, and ordering its queryset does not page it (gap 77).
   Every paged collection's effective ordering ends on a key unique in its result scope: a view that
   accepts `?ordering=` uses core's `StableOrderingFilter` (it reuses DRF's `ordering_fields`
   validation and appends `pk`), a direct `paginate_queryset` call passes an explicit `order_by`,
@@ -268,7 +268,7 @@ carry their renamed forms (`QS_ORGS_MODE`, `quickscale_backups_create`,
   so every process refuses to start, including the WSGI server, which does not run Django system
   checks — and also registers them as system checks tagged with the module label, so
   `manage.py check` reports them. orgs' always-on RLS boot guard
-  (§[Multi-tenant SaaS Architecture](decisions.md#multitenant-saas-architecture), RLS enforcement rule) is one such check and keeps its
+  (§[Multi-tenant SaaS Architecture](decisions-tenancy.md#multitenant-saas-architecture), RLS enforcement rule) is one such check and keeps its
   exemptions.
 - ✅ Invalid configuration fails startup; an unreachable vendor (PostHog, Resend, Stripe) does not —
   it is logged and handled when the module is used.
@@ -350,8 +350,9 @@ carry their renamed forms (`QS_ORGS_MODE`, `quickscale_backups_create`,
     listed values; `when` optional — social's embed-capable providers).
   - Condition grammar, shared by `required_when`, `excludes.when`, and `intersects.when`: a mapping
     whose entries must **all** hold; each entry's value is a literal, a list of literals (the
-    condition holds on any of them), or `{not_empty: true}` (the option is set). Existing
-    single-entry literal/list conditions keep their meaning.
+    condition holds on any of them), or `{not_empty: true}` (the option is set). A condition may
+    also name `debug` (Django `DEBUG` at startup, false where unknown), keeping plan-time
+    strictness without binding a DEBUG-excluded runtime. Existing conditions keep their meaning.
 - ✅ A validation key applies only to the option types it can check: `pattern` to a `string`,
   `min`/`max` to an `integer`, `not_empty` to a `string` or `list`, `subset_of`/`intersects` to a
   `list`, and `excludes` to a scalar; `choices`, `required_when`, and `any_of` apply to every type.
@@ -510,8 +511,7 @@ public surface is `services.py` (rule 4).
   the empty lists rule 26 requires for a signature-verified webhook — or with a
   `get_permissions()` override that returns a static permission list (an override the harness
   cannot classify is refused), or with `min_org_role` beside its enforcing
-  base (`OrgApiBaseView` for an API view); a page declares it with `LoginRequiredMixin`, orgs'
-  `OrgRoleMixin` (which reads `min_org_role`), or a named public-read mixin
+  base (`OrgApiBaseView` for an API view); a page declares it with `LoginRequiredMixin` (the analytics dashboard, a site-wide non-tenant page, adds a staff test, below), orgs' `OrgRoleMixin` (which reads `min_org_role`), or a named public-read mixin
   (`PublicSystemOrgReadMixin`, or a module-owned `*PublicReadMixin` that inherits it or declares `PublicReadPresentationMixin` for a page that reads no tenant-scoped row).
 - ✅ A module public page that is cache-safe carries the kit's public-cache marker
   (`quickscale_ui.cache.public_cache` or `PublicCacheMixin`) beside its public-read declaration;
@@ -524,9 +524,7 @@ public surface is `services.py` (rule 4).
   Public surface (rule 38). This extends the [organizations.md](organizations.md) rule that no tenant ever has
   `is_staff` (org administration happens through org roles) to module back offices.
 - ✅ "Logged in" is `LoginRequiredMixin`, `login_required`, or DRF `IsAuthenticated`.
-- ✅ `is_staff` / `is_superuser` gate only Django admin and `operator_access` paths; forms' "every
-  organization" branch moves under `operator_access`. analytics' `EXCLUDE_STAFF` reads `is_staff`
-  to filter traffic, not to authorize, and is a listed exception.
+- ✅ `is_staff` / `is_superuser` gate only Django admin and `operator_access` paths; forms' "every organization" branch moves under `operator_access`. analytics' `EXCLUDE_STAFF` reads `is_staff` to filter traffic, not to authorize, and is a listed exception, as is its dashboard view: a site-wide page reading no tenant row, `LoginRequiredMixin` beside an `is_staff` test, so staff reach it with or without orgs installed.
 - ❌ `AllowAny` on a view whose code (inherited handlers included), or a module-owned helper
   its methods call, reads `request.user.is_authenticated` by hand.
 - ❌ A module page with no guard and no public-read declaration, or a `*PublicReadMixin` that neither inherits `PublicSystemOrgReadMixin` nor declares `PublicReadPresentationMixin`.
@@ -601,7 +599,7 @@ public surface is `services.py` (rule 4).
   passing `request.body` and signature headers to one `services.py` function; the signature is its authentication, narrowing the §[JSON API Endpoint Base Contract](decisions.md#json-api-endpoint-base-contract) exemption to it.
 - ✅ The service verifies the signature before parsing (the vendor SDK, else `hmac.compare_digest` with a timestamp window) and records each tracked provider event under a unique database key, so a replay is a no-op; write effects follow rule 21.
 - ✅ Responses: `200` `{"status": "accepted", "duplicate": <bool>}` for a tracked event; `400` with rule 9's
-  error shape (`webhook_signature_invalid`, `webhook_payload_invalid`) for a bad signature, malformed payload, or required field missing from a tracked event; `404` when off (rule 1); a missing secret fails startup in `checks.py` (rule 10).
+  error shape (`webhook_signature_invalid`, `webhook_payload_invalid`) for a bad signature, malformed payload, or required field missing from a tracked event; a verified event whose required provider read fails transiently answers a server error (the module's base error class with status `500`) and leaves its recorded receipt unprocessed; a later delivery of the same event resumes processing; `404` when off (rule 1); a missing secret fails startup in `checks.py` (rule 10).
 - ✅ A verified event the module does not track — an unmatched delivery or a non-`email.*` type — is acknowledged
   with `2xx` and a stable ignored/accepted body; it must not answer `400` merely because no local record matches,
   and must not invent a delivery or other business state (it may record the ignored receipt; coherence proposal 16,
@@ -614,7 +612,7 @@ public surface is `services.py` (rule 4).
   (with `null=True`): the row stays with its organization and
   loses only the link. `CASCADE` only on rows that mean nothing without that user:
   `OrganizationMembership.user`, `OrganizationInvitation.invited_by` (reason in
-  § [Multi-tenant SaaS Architecture](decisions.md#multitenant-saas-architecture)), and blog's `AuthorProfile.user`;
+  § [Multi-tenant SaaS Architecture](decisions-tenancy.md#multitenant-saas-architecture)), and blog's `AuthorProfile.user`;
   adding one is a decision edit and an edit of the gate's allowlist.
 - ❌ `PROTECT` on `User`: it makes account deletion fail because of one module. A module that must
   keep a record past its user handles it in its module removal obligation, visibly.
@@ -710,7 +708,7 @@ obligation remains.
    label prefixes come from those modules' own declarations; orgs'
    `checks.py` boundary table is declared by each boundary's owner (auth declares
    the anonymize boundary); `TENANT_TABLE_REGISTRY`, a CI parity oracle only
-  (§[Multi-tenant SaaS Architecture](decisions.md#multitenant-saas-architecture)), is test-owned and absent
+  (§[Multi-tenant SaaS Architecture](decisions-tenancy.md#multitenant-saas-architecture)), is test-owned and absent
   from shipped source; blog
   reaches storage through its `services.py` and lists `storage` in `required_modules`.
 - ❌ A higher-layer module's app label, package name, or model name in a module's source, or a
@@ -773,7 +771,8 @@ obligation remains.
   `import_module` and `is_installed` are such constants. Discovery supplies the module set, so a
   new module joins the scan without an edit. The remaining sites are recorded with their reason,
   revisit trigger and conforming fix: storage's `dr_engine` imports; backups' connection
-  environment names (`dr_engine/_connection.py` and `dr_engine/_cross_database.py`), its ENV
+  environment names (`dr_engine/_connection.py`, `dr_engine/_cross_database.py` and
+  `dr_engine/_source_history.py`), its ENV
   rename-map replacement (`runtime/_env_retirement.py`) and its restore-gate classifier;
   the orgs tombstone probe (`dr_engine/_purge_barrier.py`); social's generated views
   (`manifest/social_manifest.py`, pending `core-holds-module-vocabulary`); and the kit shell's
@@ -787,11 +786,11 @@ obligation remains.
   module name in core or the CLI outside the listed exceptions.
 - ❌ A single-name module branch or module-prefixed constant in a generator template; the module declares it in `project_blocks`, its own template, or a managed region, except the generated isolation test gate.
 - ❌ A literal list of module names outside a module. Allowed: rule 5's layer table, rule 40's
-  test-owned mapping, the runtime URLconf's template-URL table
-  (`runtime/urls.py`) included, core's declared release inventory above, and the
-  `.env.example` managed-block catalog (`apply/steps/env_sync.ENV_EXAMPLE_MODULE_SPECS`), whose
-  per-module prose and block order are presentation data pinned by the env-example conformance
-  suite.
+  test-owned mapping, the runtime URLconf's template-URL table (`runtime/urls.py`) included,
+  core's declared release inventory above, the `.env.example` managed-block catalog
+  (`apply/steps/env_sync.ENV_EXAMPLE_MODULE_SPECS`), whose per-module prose and block order are
+  presentation data pinned by the env-example conformance suite, and the CLI's Forms-only
+  sealed-delivery proof pilot, which retires when finalization selects proved modules.
 **38. README content.** Rule 11's Configuration heading names every manifest option key, and its
 Management commands heading every command the module ships and every flag those commands declare;
 the test checks all three, besides the headings. The Extending section answers the five standard
@@ -815,7 +814,7 @@ action in its README's Public surface (rule 19).
   package spec in the module `pyproject.toml`.
 
 **40. Enforcement.** A conformance test over every `module.yml`, every module's source, and core's
-and the CLI's option handling fails on each of rules 1–30, 32–39, 42–48, and 50–52 (rule 21 stays a review rule
+and the CLI's option handling fails on each of rules 1–30, 32–39, 42–48, and 50–53 (rule 21 stays a review rule
 with each module's write-effect rollback test; rule 27 through the user-FK conformance gate; rule 30
 in `apply` itself; rules 41 and 46 through the covered rules that carry their clauses; rule 49
 through the closed-world inventory test and orgs' `W006` check): names, suffixes and types, `_ENABLED`
@@ -842,7 +841,7 @@ outside the modules, string-form module names in core and the kit, option keys a
 in READMEs, and `required_modules` specifiers
 and `implies`, settings snapshots outside `_settings.py` or in `__all__` and cross-module settings
 objects, `OrganizationMembership` queries outside orgs that filter by a string `role=`, and
-`except Exception` around another module's service call, identity redaction matchers and replacement-value sentinels, a hand-stamped notification person-link key, a missing or unsupported `ui_contract`, a kit class in a module template, and an unlisted module stylesheet — with a control case proving each rule rejects a violation. The layer table,
+`except Exception` around another module's service call, identity redaction matchers and replacement-value sentinels, a hand-stamped notification person-link key, direct renders after a successful HTML POST, a missing or unsupported `ui_contract`, a kit class in a module template, and an unlisted module stylesheet — with a control case proving each rule rejects a violation. The layer table,
 each foundation's published extension bases, and every listed exception live in one test-owned mapping that mirrors this section.
 
 **41. Module UI paths.**
@@ -858,10 +857,13 @@ each foundation's published extension bases, and every listed exception live in 
 - ✅ A URL prefix belongs to one module. The identical `(prefix, target)` pair from two modules
   merges as rule 30 does for settings, one module may chain several targets under one prefix, and
   two different targets for one prefix fail `apply`'s `collect_url_wiring`, naming both modules.
-  A shared third-party URLconf is mounted once, by the lowest-layer module that needs it —
+  A shared third-party URLconf is mounted once by the lowest-layer module needing it —
   `markdownx/`'s staff-guarded URLconf and its `MARKDOWNX_*` settings are storage's, the media
-  layer every editor-owning consumer depends on — and its global settings are written by that
-  module only.
+  layer every editor-owning consumer depends on — and its global settings are written only by
+  that module. Each effective route path has one owner: the conformance check expands nested
+  module URLconfs, discovers routes and names, and rejects duplicate paths or repeated target
+  mounts while accepting distinct shared-prefix routes (direct allauth owns account routes; the
+  Auth URLconf owns only QuickScale profile routes).
 - ✅ Project-namespace route names for module pages served by the module's own URLconf are
   `quickscale_<module>:<name>` (rule 2).
 - ✅ `TenantMiddleware`'s orgs path guards read their prefixes from orgs' URL names rather than
@@ -869,22 +871,26 @@ each foundation's published extension bases, and every listed exception live in 
 - ❌ A module path written as a literal in generator or theme templates, or in another module's
   code. ❌ Two routes that resolve the same path. ❌ Two modules mounting one prefix. ❌ A
   `/<mount>/api` literal in the theme's source, its test files excepted.
-- **Exceptions.** orgs mounts `/orgs*` before the post-home modules in solo mode and after them
-  in saas mode, because the tenancy mode decides which side owns the path; its Django pages are
-  the whole UI. Forms serves its own server-rendered page at `/forms/` and `/forms/<slug>/`.
-  Social's public pages are the theme's host templates, served by the module's page views through
-  its `pre_home_url_includes` mount while installed and enabled; the inactive fallback stays for
-  an absent or switched-off module, and the flat `social-link-tree`/`social-embeds` names remain
-  the fallback routes; the manifest also declares the `_quickscale/social/` transport.
-  `TenantMiddleware`'s exempt prefixes (`/accounts/`, `/admin/`, `/healthcheck/`, `/ready/`) are
-  not orgs paths; the 404 hint's path tests are diagnostics, not route declarations; and the
-  generated performance-budget suite's and Lighthouse page list's step-5 public-page requests are
-  test targets, not route declarations.
+- **Exceptions.** orgs mounts `/orgs*` before the post-home modules in solo mode and after them in
+  saas mode, because the tenancy mode decides which side owns the path; its Django pages are the
+  whole UI. Forms serves its own page at `/forms/` and `/forms/<slug>/`. Social's public pages are
+  the theme's host templates, served through its `pre_home_url_includes` mount while installed and
+  enabled; the inactive fallback keeps the flat `social-link-tree`/`social-embeds` names, and the
+  manifest also declares the `_quickscale/social/` transport. `TenantMiddleware`'s exempt prefixes
+  (`/accounts/`, `/admin/`, `/healthcheck/`, `/ready/`, plus module-declared `non_tenant_paths`), the 404 hint's path tests and the generated
+  performance-budget/Lighthouse step-5 requests are diagnostics or test targets, not route declarations.
 **42. Settings snapshots.**
 - ✅ A module that needs one consistent view of several of its own settings builds it in its private
   `_settings.py` as a frozen dataclass with a `from_settings()` classmethod, reading each setting
   directly, with no default and no coercion. It stays private; callers outside the module ask
-  `is_enabled()` or a `services.py` function.
+  `is_enabled()` or a `services.py` function. Explicit scope: an immutable `tuple` copy of a
+  validated list setting into the snapshot's annotated `tuple` field is a sequence copy, not a
+  scalar coercion, and stays allowed (the detector also recognizes a `list` sequence shape without
+  checking the annotated field type, so a `list` field gains no immutability from this exception);
+  scalar `bool`/`int`/`str`/`float` wrapping of a manifest-declared setting read in a snapshot
+  factory is refused. A setting the manifest does not declare carries no validated-type guarantee
+  (for example Django's own `EMAIL_BACKEND`, whose existing `str()` normalization notifications
+  keeps at its snapshot boundary); rule 3 governs whether reading it is allowed at all.
 - ❌ A settings snapshot defined outside `_settings.py`, named in `__all__`, or read by another
   module; a snapshot that defaults, coerces, or reads another module's settings.
 
@@ -948,24 +954,11 @@ each foundation's published extension bases, and every listed exception live in 
 - Exception: wholesale-replaced provider prose keeps `REDACTED`.
 
 **49. Personal-data declarations.**
-- ✅ A module declares the treatment of each of its own user-linked fields on its own
-  `AppConfig`, through the `personal_data_declarations` capability beside the module's
-  anonymization handler where it has one. The entries are `PersonalDataField` /
-  `PersonalDataExclusion` records from `quickscale_core.runtime`, so every layer declares them by
-  importing only core. `orgs`' own module keeps only the rows no installed module declares for
-  itself: orgs', Django contrib's, and the third-party rows.
-- ✅ A module that declares a personal-data field the candidate walk cannot see pins it in its
-  own tests.
-- ✅ The inventory test pins only orgs', contrib, and third-party rows.
-- ✅ The closed-world inventory test collects the declarations, and orgs' system check
-  (`quickscale_orgs.W006`) reports both kinds of gap where the project's models are installed:
-  a candidate field on a project-owned model with no declared treatment or reasoned exclusion,
-  and a declared treatment whose app contributes no executor.
-- ✅ A declared treatment other than `KEEP_LINK` is executed by the declaring app's own
-  `anonymize_handlers` capability.
-- ❌ One module's source or test listing another module's fields; a pinned key in orgs' tests
-  whose `app_label` is another installed module; a field declared with a treatment whose
-  declaring app provides no handler.
+- ✅ A module declares each own user-linked field's treatment on its `AppConfig` via the `personal_data_declarations` capability (beside its anonymization handler where it has one), as `PersonalDataField`/`PersonalDataExclusion` records from `quickscale_core.runtime` — importing only core, every layer can declare. Orgs' own module keeps only rows no installed module declares: orgs', contrib's, third-party.
+- ✅ A field the candidate walk cannot see is pinned in its own module's tests; the inventory test pins only orgs'/contrib/third-party rows.
+- ✅ The closed-world inventory test collects declarations; orgs' `W006` check reports both gap kinds where the project's models are installed (undeclared/unreasoned candidate field; declared treatment with no executor).
+- ✅ A treatment other than `KEEP_LINK` runs through the declaring app's `anonymize_handlers` capability.
+- ❌ Another module's fields listed in a module's source/tests; an orgs-test pinned key whose `app_label` is another module's; a declared treatment whose app provides no handler.
 
 **50. Notification person links.**
 - ✅ A sender declares the persons a notification message is about through `send_notification`'s
@@ -997,3 +990,9 @@ extension mechanisms the module supports:
   rule 38's five `## Extending` headings stay fixed, so no subsection is added.
 - ❌ An unknown value, a missing `settings`, a declaration that disagrees with the README, or a
   shipped `extension.py`, `signals.py`, or module template folder that is not declared.
+
+**53. Post-redirect-get.**
+- ✅ A successful HTML POST answers with a redirect, never a direct page render, so a browser refresh cannot resubmit the command. Eligible handlers: class-based Django views' `post` and `form_valid` — auth's profile update (form save) and account deletion (anonymizing transaction); orgs' organization creation, invitation, member role change and removal, invitation revocation and settings (form/service saves), and VIEW-AS activate/exit (session mutation); forms' public page submit (service submission); billing's portal creation and subscription cancellation (provider call, persisted session/snapshot). Success is persisting first, then returning the redirect (a same-module helper is allowed).
+- ✅ Deliberate errors stay direct: a render carrying a literal 4xx/5xx status (forms field-error 422, billing cancellation-confirmation 400, orgs member-error 400), a `form_invalid` return, and raised/plain error-status responses (throttle 429, not-found) are retained; only a success-shaped render is refused.
+- ❌ A `post`/`form_valid` returning a direct render (`render`, `render_to_response`, `TemplateResponse`, or a same-module helper returning one) without a literal error status. The detector resolves same-module helpers (through import bindings) and an assigned-then-returned render; cross-module helpers, function-based views, package-alias paths into a submodule, and call-site import shadows are outside it.
+- Not eligible: DRF APIs (rule 9), signature-verified webhooks (rule 26), storage's MarkdownX editor endpoints (XHR client), Django admin, allauth's own account routes (auth's handlers above are eligible), and GET handlers (orgs' GET mutations already redirect).

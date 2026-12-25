@@ -33,7 +33,7 @@ catch-all.
 ## The one-sentence architecture
 
 **A generated QuickScale project is a Django application that renders every page as a template
-on the `quickscale_ui` kit, builds the shared stylesheet, Alpine runtime and dormant analytics
+on the `quickscale_ui` kit, builds the shared stylesheet, Alpine runtime and analytics
 module with Vite, and mounts declared React islands only on the pages that request them.**
 
 ## Where the frontend lives
@@ -76,7 +76,9 @@ The generated project's own pages are Django views rendering theme templates:
 
 `base.html` is the shared shell: it applies the page metadata classification policy, renders the
 project-owned navigation, the `qs_ui` header, the main region, flash messages, the footer, the
-kit's widget runtime, the static analytics module and the enabled-module list as a `qs-modules`
+kit's widget runtime, the static analytics module (initialized from the server-rendered
+`quickscale-analytics` JSON config block the kit shell renders while analytics is
+installed) and the enabled-module list as a `qs-modules`
 meta value. The landing page is classified public and builds its `seo` object with `build_seo`;
 the profile and settings pages are explicitly noindex. A module page without usable metadata
 remains noindex until its own adoption; Blog and Listings already supply indexable SEO. Modules
@@ -126,12 +128,18 @@ Contract points, all of which must move together:
   so Django templates can hard-reference them. Do not enable content hashing without first
   switching the templates to a manifest-driven tag.
 - Vite inputs are the stylesheet (`src/index.css` → `assets/index.css`), the Alpine runtime
-  (`src/alpine.ts` → `assets/alpine.js`), the dormant analytics module
-  (`src/analytics.ts` → `assets/analytics.js`), and one entry per declared module or project
-  island. There is no `index.html` input.
+  (`src/alpine.ts` → `assets/alpine.js`), and the analytics shim
+  (`src/analytics.ts` → `assets/analytics.js`, re-exporting the managed reader in
+  `src/quickscaleAnalytics.ts` with the user-owned `src/analyticsOverrides.ts` options,
+  initialized from the server-rendered config block in `base.html`, with no build-time
+  PostHog variables), and one entry per declared module or project island. There is no
+  `index.html` input.
 - `manifest: true` is consumed by django-vite for island entries: a page's `{% vite_asset %}`
   resolves its built filename, and the production Dockerfile copies
   `static/frontend/.vite/manifest.json` beside the assets.
+- Vite copies `frontend/public/` into the build output root, and the production Dockerfile
+  copies that whole output directory in one step, so public files (for example under
+  `frontend/public/images/`) reach `collectstatic` without a per-folder COPY list.
 - There is no Node runtime in production. Only the Docker build stage runs pnpm.
 
 In development, Vite listens on `:5173`, serves the stylesheet entry at

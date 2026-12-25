@@ -1,9 +1,12 @@
 """Extended tests for deployment_commands.py - covering missing helper functions."""
 
+import json
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import quickscale_cli.utils._railway_project as _railway_project
 import quickscale_cli.utils._railway_cli as _railway_cli
+import quickscale_cli.commands._deploy_railway_plan as _deploy_railway_plan
 import quickscale_cli.commands._deploy_service_config as _deploy_service_config
 import quickscale_cli.commands._deploy_steps as _deploy_steps
 
@@ -143,15 +146,15 @@ class TestVerifyDependenciesStep:
 class TestCheckPoetryLockStep:
     """Tests for _check_poetry_lock_step"""
 
-    @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+    @patch("quickscale_cli.utils._railway_poetry.check_poetry_lock_consistency")
     def test_consistent(self, mock_check):
         """Test consistent lock file"""
         mock_check.return_value = (True, "consistent")
         _check_poetry_lock_step()
 
-    @patch("quickscale_cli.utils._railway_project.fix_poetry_lock")
+    @patch("quickscale_cli.utils._railway_poetry.fix_poetry_lock")
     @patch("click.confirm")
-    @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+    @patch("quickscale_cli.utils._railway_poetry.check_poetry_lock_consistency")
     def test_inconsistent_fix_success(
         self, mock_check, mock_confirm, mock_fix, tmp_path
     ):
@@ -170,9 +173,9 @@ class TestCheckPoetryLockStep:
             repaired = _check_poetry_lock_step()
         assert repaired == b"fixed"
 
-    @patch("quickscale_cli.utils._railway_project.fix_poetry_lock")
+    @patch("quickscale_cli.utils._railway_poetry.fix_poetry_lock")
     @patch("click.confirm")
-    @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+    @patch("quickscale_cli.utils._railway_poetry.check_poetry_lock_consistency")
     def test_inconsistent_fix_fails(self, mock_check, mock_confirm, mock_fix):
         """Test inconsistent lock, fix fails, user continues"""
         mock_check.return_value = (False, "outdated")
@@ -181,7 +184,7 @@ class TestCheckPoetryLockStep:
         _check_poetry_lock_step()
 
     @patch("click.confirm")
-    @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+    @patch("quickscale_cli.utils._railway_poetry.check_poetry_lock_consistency")
     def test_inconsistent_user_declines_fix(self, mock_check, mock_confirm):
         """Test inconsistent lock, user declines fix, continues"""
         mock_check.return_value = (False, "outdated")
@@ -189,16 +192,16 @@ class TestCheckPoetryLockStep:
         _check_poetry_lock_step()
 
     @patch("click.confirm")
-    @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+    @patch("quickscale_cli.utils._railway_poetry.check_poetry_lock_consistency")
     def test_lock_not_found(self, mock_check, mock_confirm):
         """Test when lock file not found"""
         mock_check.return_value = (False, "lock not found")
         mock_confirm.return_value = True  # continue anyway
         _check_poetry_lock_step()
 
-    @patch("quickscale_cli.utils._railway_project.fix_poetry_lock")
+    @patch("quickscale_cli.utils._railway_poetry.fix_poetry_lock")
     @patch("click.confirm")
-    @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+    @patch("quickscale_cli.utils._railway_poetry.check_poetry_lock_consistency")
     def test_fix_failure_user_aborts(self, mock_check, mock_confirm, mock_fix, capsys):
         """A failed lock refresh followed by a decline is terminal."""
         mock_check.return_value = (False, "outdated")
@@ -209,7 +212,7 @@ class TestCheckPoetryLockStep:
         assert "Deployment cancelled" in capsys.readouterr().out
 
     @patch("click.confirm")
-    @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+    @patch("quickscale_cli.utils._railway_poetry.check_poetry_lock_consistency")
     def test_declined_fix_then_abort(self, mock_check, mock_confirm, capsys):
         """Declining the fix and then continuing without it is terminal."""
         mock_check.return_value = (False, "outdated")
@@ -219,7 +222,7 @@ class TestCheckPoetryLockStep:
         assert "Deployment cancelled" in capsys.readouterr().out
 
     @patch("click.confirm")
-    @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+    @patch("quickscale_cli.utils._railway_poetry.check_poetry_lock_consistency")
     def test_missing_lock_user_aborts(self, mock_check, mock_confirm, capsys):
         """Declining after a missing lock file is terminal."""
         mock_check.return_value = (False, "lock not found")
@@ -550,9 +553,14 @@ class TestDeployAppStep:
             service_name="myapp",
         )
 
+    @staticmethod
+    def _marker(tmp_path: Path) -> Path:
+        return tmp_path / ".quickscale" / "deploy-railway-submission.lock"
+
     @patch("quickscale_cli.utils._railway_cli.deploy_railway_service")
-    def test_success(self, mock_deploy):
+    def test_success(self, mock_deploy, tmp_path, monkeypatch):
         """Test successful deployment passes the verified IDs."""
+        monkeypatch.chdir(tmp_path)
         mock_deploy.return_value = Mock(returncode=0, stderr="")
         _deploy_app_step("myapp", self._link())
 
@@ -561,19 +569,212 @@ class TestDeployAppStep:
         assert kwargs["project_id"] == "project-id"
         assert kwargs["environment_id"] == "environment-id"
         assert kwargs["service_id"] == "service-id"
+        # The step alone does not clear its evidence: the deploy command
+        # clears it only after readback and the final summary complete,
+        # so an interruption in between still refuses a blind rerun.
+        assert self._marker(tmp_path).exists()
 
     @patch("quickscale_cli.utils._railway_cli.deploy_railway_service")
-    def test_failure(self, mock_deploy):
-        """Test deployment failure"""
+    def test_failure(self, mock_deploy, tmp_path, monkeypatch):
+        """Test deployment failure keeps its submission evidence."""
+        monkeypatch.chdir(tmp_path)
         mock_deploy.return_value = Mock(returncode=1, stderr="build failed")
         with pytest.raises(SystemExit):
             _deploy_app_step("myapp", self._link())
+        assert self._marker(tmp_path).exists()
 
     @patch("quickscale_cli.utils._railway_cli.deploy_railway_service")
-    def test_timeout(self, mock_deploy):
-        """Test deployment timeout"""
+    def test_timeout(self, mock_deploy, tmp_path, monkeypatch):
+        """A lost submission acknowledgement is unknown outcome, exit 1."""
+        monkeypatch.chdir(tmp_path)
         mock_deploy.side_effect = TimeoutError("timeout")
-        _deploy_app_step("myapp", self._link())
+        with pytest.raises(click.ClickException) as exc_info:
+            _deploy_app_step("myapp", self._link())
+        message = exc_info.value.format_message()
+        assert "unknown" in message
+        assert "deployment history in the Railway dashboard" in message
+        assert "proves no deployment was created by this submission" in message
+        assert "Nothing was retried automatically" in message
+        mock_deploy.assert_called_once()
+        assert self._marker(tmp_path).exists()
+
+    @patch("quickscale_cli.utils._railway_cli.deploy_railway_service")
+    def test_signalled_child_is_unknown_outcome(
+        self, mock_deploy, tmp_path, monkeypatch
+    ):
+        """A signal-killed submission CLI leaves the outcome unknown."""
+        monkeypatch.chdir(tmp_path)
+        mock_deploy.return_value = Mock(returncode=-15, stderr="terminated")
+        with pytest.raises(click.ClickException, match="unknown"):
+            _deploy_app_step("myapp", self._link())
+        mock_deploy.assert_called_once()
+        assert self._marker(tmp_path).exists()
+
+    @patch("quickscale_cli.utils._railway_cli.deploy_railway_service")
+    def test_interruption_is_unknown_outcome(self, mock_deploy, tmp_path, monkeypatch):
+        """An interrupted submission leaves evidence refusing a blind rerun."""
+        monkeypatch.chdir(tmp_path)
+        mock_deploy.side_effect = KeyboardInterrupt
+        with pytest.raises(click.ClickException, match="unknown"):
+            _deploy_app_step("myapp", self._link())
+        mock_deploy.assert_called_once()
+        assert self._marker(tmp_path).exists()
+
+    @patch("quickscale_cli.utils._railway_cli.deploy_railway_service")
+    def test_child_reported_timeout_is_unknown_outcome(
+        self, mock_deploy, tmp_path, monkeypatch
+    ):
+        """A child-reported timeout keeps evidence and names the dashboard."""
+        monkeypatch.chdir(tmp_path)
+        mock_deploy.return_value = Mock(
+            returncode=1, stderr="upload timed out", stdout=""
+        )
+        with pytest.raises(click.ClickException, match="unknown"):
+            _deploy_app_step("myapp", self._link())
+        mock_deploy.assert_called_once()
+        assert self._marker(tmp_path).exists()
+
+    @patch("quickscale_cli.utils._railway_cli.deploy_railway_service")
+    def test_interrupt_after_acknowledgement_keeps_evidence(
+        self, mock_deploy, tmp_path, monkeypatch
+    ):
+        """Interrupting the acknowledgement report leaves the record."""
+        monkeypatch.chdir(tmp_path)
+        mock_deploy.return_value = Mock(returncode=0, stderr="")
+
+        def _interrupt_on_started(message, **_kwargs):
+            if "Deployment started" in message:
+                raise KeyboardInterrupt
+
+        with (
+            patch(
+                "quickscale_cli.commands._deploy_service_config.click.secho",
+                side_effect=_interrupt_on_started,
+            ),
+            pytest.raises(KeyboardInterrupt),
+        ):
+            _deploy_app_step("myapp", self._link())
+        assert self._marker(tmp_path).exists()
+
+    def test_unreconciled_refusal_reuses_the_original_invocation(self, tmp_path):
+        """The emitted retry pins the original service override and flags."""
+        marker = self._marker(tmp_path)
+        marker.parent.mkdir(parents=True)
+        marker.write_text(
+            json.dumps(
+                {
+                    "submitted_at": "2026-12-19T00:00:00+00:00",
+                    "service": "myapp",
+                    "project_id": "project-id",
+                    "environment_id": "environment-id",
+                    "service_id": "service-id",
+                    "retry_args": [
+                        "--project-name",
+                        "myapp",
+                        "--acknowledge-contract-vintage",
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        with pytest.raises(click.ClickException) as exc_info:
+            _deploy_service_config._refuse_unreconciled_deploy_submission(tmp_path)
+        message = exc_info.value.format_message()
+        assert (
+            "re-run 'quickscale deploy railway --project-name myapp "
+            "--acknowledge-contract-vintage'" in message
+        )
+        # Marker presence after a reported acknowledgement still refuses,
+        # but never claims the acknowledgement was lost.
+        assert "is unreconciled" in message
+        assert "never acknowledged" not in message
+        assert "cannot prove whether the earlier command completed" in message
+        assert "future deploys can proceed" in message
+
+    def test_malformed_record_shape_never_guesses_a_retry(self, tmp_path):
+        """An incomplete record refuses closed without inventing options."""
+        marker = self._marker(tmp_path)
+        marker.parent.mkdir(parents=True)
+        marker.write_text(json.dumps({"service": "myapp"}), encoding="utf-8")
+        with pytest.raises(click.ClickException) as exc_info:
+            _deploy_service_config._refuse_unreconciled_deploy_submission(tmp_path)
+        message = exc_info.value.format_message()
+        assert "unreadable" in message
+        assert "future deploys can proceed" in message
+        assert "--project-name" not in message
+
+    def test_truncated_retry_args_never_render_a_command(self, tmp_path):
+        """A retry list missing its service operand is malformed evidence."""
+        marker = self._marker(tmp_path)
+        marker.parent.mkdir(parents=True)
+        marker.write_text(
+            json.dumps(
+                {
+                    "submitted_at": "2026-12-19T00:00:00+00:00",
+                    "service": "myapp",
+                    "project_id": "project-id",
+                    "environment_id": "environment-id",
+                    "service_id": "service-id",
+                    "retry_args": ["--project-name"],
+                }
+            ),
+            encoding="utf-8",
+        )
+        with pytest.raises(click.ClickException) as exc_info:
+            _deploy_service_config._refuse_unreconciled_deploy_submission(tmp_path)
+        message = exc_info.value.format_message()
+        assert "unreadable" in message
+        assert "--project-name" not in message
+
+    def test_unsupported_retry_suffix_is_malformed(self, tmp_path):
+        """A suffix the writer cannot emit never renders an exact retry."""
+        marker = self._marker(tmp_path)
+        marker.parent.mkdir(parents=True)
+        marker.write_text(
+            json.dumps(
+                {
+                    "submitted_at": "2026-12-19T00:00:00+00:00",
+                    "service": "myapp",
+                    "project_id": "project-id",
+                    "environment_id": "environment-id",
+                    "service_id": "service-id",
+                    "retry_args": ["--project-name", "myapp", "--help"],
+                }
+            ),
+            encoding="utf-8",
+        )
+        with pytest.raises(click.ClickException) as exc_info:
+            _deploy_service_config._refuse_unreconciled_deploy_submission(tmp_path)
+        message = exc_info.value.format_message()
+        assert "unreadable" in message
+        assert "--help" not in message
+
+    def test_cleanup_failure_refusal_infers_no_completion(self, tmp_path, capsys):
+        """A failed clear leaves a refusal that claims no completion state."""
+        marker = self._marker(tmp_path)
+        marker.parent.mkdir(parents=True)
+        marker.write_text(
+            json.dumps(
+                {
+                    "submitted_at": "2026-12-19T00:00:00+00:00",
+                    "service": "myapp",
+                    "project_id": "project-id",
+                    "environment_id": "environment-id",
+                    "service_id": "service-id",
+                    "retry_args": ["--project-name", "myapp"],
+                }
+            ),
+            encoding="utf-8",
+        )
+        with patch.object(Path, "unlink", side_effect=PermissionError("denied")):
+            _deploy_service_config._clear_deploy_submission(tmp_path)
+        assert marker.exists()
+        assert "Could not remove" in capsys.readouterr().err
+        with pytest.raises(click.ClickException) as exc_info:
+            _deploy_service_config._refuse_unreconciled_deploy_submission(tmp_path)
+        message = exc_info.value.format_message()
+        assert "cannot prove whether the earlier command completed" in message
+        assert "did not complete" not in message
 
 
 # ============================================================================
@@ -672,12 +873,126 @@ class TestRemainingHelpers:
         assert "${{primary-db.DATABASE_URL}}" in output
         assert "${{Postgres.DATABASE_URL}}" not in output
 
+    @pytest.mark.parametrize(
+        ("domain_url", "database_linked"),
+        [
+            ("https://myapp.up.railway.app", True),
+            ("https://myapp.up.railway.app", False),
+            (None, True),
+            (None, False),
+        ],
+    )
+    def test_display_summary_bullets_follow_their_own_results(
+        self, domain_url, database_linked, capsys
+    ):
+        """Each optional bullet renders only from its own returned result."""
+        _display_summary("myapp", domain_url, database_linked, "Postgres")
+        output = capsys.readouterr().out
+        if domain_url:
+            assert "• Public domain generated" in output
+            assert "Public domain not confirmed" not in output
+            assert f"🌐 URL: {domain_url}" in output
+            assert "<custom-hostname>" in output
+        else:
+            assert "• Public domain generated" not in output
+            assert "• Public domain not confirmed (manual action required)" in output
+            assert "domain-list command above" in output
+            assert "railway domain" not in output
+            assert "🌐 URL: Not confirmed" in output
+            assert "railway logs --latest --service myapp" in output
+            assert "railway status" not in output
+            assert "<custom-hostname>" not in output
+        if database_linked:
+            assert "• DATABASE_URL linked" in output
+            assert "DATABASE_URL not linked" not in output
+        else:
+            assert "• DATABASE_URL linked" not in output
+            assert "• DATABASE_URL not linked (manual action required)" in output
+
+    def test_display_summary_log_commands_use_the_proved_target(self, capsys):
+        """Every summary log lookup binds to the proved project and service."""
+        link = RailwayLink(
+            project_id="project-id",
+            environment_id="environment-id",
+            environment_name="production",
+            environment_is_fork=False,
+            service_id="service-id",
+            service_name="myapp",
+        )
+        _display_summary("myapp", None, True, "Postgres", link=link)
+        output = capsys.readouterr().out
+        assert (
+            "railway logs --latest --project project-id --environment "
+            "environment-id --service service-id" in output
+        )
+        # The summary repeats no domain-creation command.
+        assert "railway domain --project" not in output
+
+    @patch("quickscale_cli.utils._railway_project.generate_railway_domain")
+    def test_no_domain_transcript_has_one_list_first_path(self, mock_gen, capsys):
+        """The full no-domain transcript lists first, on the proved target."""
+        mock_gen.return_value = None
+        link = RailwayLink(
+            project_id="project-id",
+            environment_id="environment-id",
+            environment_name="production",
+            environment_is_fork=False,
+            service_id="service-id",
+            service_name="myapp",
+        )
+        selector = (
+            "--project project-id --environment environment-id --service service-id"
+        )
+        _generate_domain_step("myapp", target_selector=selector)
+        _display_summary("myapp", None, False, "Postgres", link=link)
+        output = capsys.readouterr().out
+
+        assert f"railway domain list {selector}" in output
+        assert output.count("railway domain list") == 1
+        # Exactly one creation instruction in the whole transcript,
+        # after the single list-first lookup.
+        assert output.count(f"railway domain {selector}") == 1
+        assert output.index("railway domain list") < output.index(
+            f"generate manually: railway domain {selector}"
+        )
+        assert f"railway logs --latest {selector}" in output
+        assert output.index("Verify this submission is the latest") < output.index(
+            "railway logs --latest"
+        )
+        assert "railway status" not in output
+        assert "<custom-hostname>" not in output
+
     @patch("quickscale_cli.utils._railway_project.link_database_to_service")
     def test_link_database_success(self, mock_link):
         """Test successful database link"""
         mock_link.return_value = (True, "Linked")
         _link_database_step("myapp", "Postgres")
         assert mock_link.call_args.args == ("myapp", "Postgres")
+
+    @patch("quickscale_cli.utils._railway_project.link_database_to_service")
+    def test_link_database_failure_command_skips_deploys(self, mock_link, capsys):
+        """The manual recovery command must not start a deployment."""
+        mock_link.return_value = (False, "failed")
+
+        assert (
+            _link_database_step(
+                "myapp",
+                "Postgres",
+                project_id="project-id",
+                environment_id="environment-id",
+                service_id="service-id",
+            )
+            is False
+        )
+
+        output = capsys.readouterr().out
+        assert (
+            "railway variable set 'DATABASE_URL=${{Postgres.DATABASE_URL}}' "
+            "--project project-id --environment environment-id "
+            "--service service-id --skip-deploys" in output
+        )
+        assert "--project-name myapp" in output
+        assert "dashboard" not in output.lower()
 
     @patch("quickscale_cli.utils._railway_project.link_database_to_service")
     def test_link_database_failure(self, mock_link):
@@ -694,11 +1009,39 @@ class TestRemainingHelpers:
         assert result is not None
 
     @patch("quickscale_cli.utils._railway_project.generate_railway_domain")
-    def test_generate_domain_failure(self, mock_gen):
-        """Test domain generation failure"""
+    def test_generate_domain_failure(self, mock_gen, capsys):
+        """Domain failure guidance binds to the service, never bare."""
         mock_gen.return_value = None
         result = _generate_domain_step("myapp")
         assert result is None
+        output = capsys.readouterr().out
+        assert "railway domain list --service myapp" in output
+        assert (
+            "Only if no domain is listed, generate manually: "
+            "railway domain --service myapp" in output
+        )
+        assert "ALLOWED_HOSTS --stdin --service myapp --skip-deploys" in output
+
+    @patch("quickscale_cli.utils._railway_project.generate_railway_domain")
+    def test_generate_domain_failure_uses_the_proved_target(self, mock_gen, capsys):
+        """Domain follow-up writes bind to the proved target IDs."""
+        mock_gen.return_value = None
+        result = _generate_domain_step(
+            "myapp",
+            target_selector=(
+                "--project project-id --environment environment-id --service service-id"
+            ),
+        )
+        assert result is None
+        output = capsys.readouterr().out
+        assert (
+            "railway domain list --project project-id --environment "
+            "environment-id --service service-id" in output
+        )
+        assert (
+            "Only if no domain is listed, generate manually: railway domain "
+            "--project project-id" in output
+        )
 
     @patch("quickscale_cli.utils._railway_cli.set_railway_variables_batch")
     @patch("quickscale_cli.utils._railway_project.generate_django_secret_key")
@@ -892,6 +1235,123 @@ class TestRemainingHelpers:
 
         mock_batch.assert_not_called()
 
+    @patch("quickscale_cli.utils._railway_cli.set_railway_variables_batch")
+    @patch("quickscale_cli.utils._railway_project.generate_django_secret_key")
+    def test_configure_env_vars_refuses_retired_beside_replacement_with_gate(
+        self, mock_secret, mock_batch
+    ):
+        """A retired name beside its replacement refuses with the removal gate."""
+        with pytest.raises(
+            click.ClickException,
+            match="STOP before deleting retired Railway variables",
+        ):
+            _configure_env_vars_step(
+                "myapp",
+                None,
+                "Postgres",
+                {
+                    "QS_RUNTIME_DB_URL": "postgresql://new",
+                    "RUNTIME_DATABASE_URL": "postgresql://old",
+                },
+            )
+
+        mock_batch.assert_not_called()
+
+    @patch("quickscale_cli.utils._railway_cli.set_railway_variables_batch")
+    @patch("quickscale_cli.utils._railway_project.generate_django_secret_key")
+    def test_configure_env_vars_refuses_sealed_settings_module(
+        self, mock_secret, mock_batch
+    ):
+        """A sealed settings module cannot be preserved, so nothing writes."""
+        mock_secret.return_value = "secret-key"
+        with pytest.raises(click.ClickException, match="sealed"):
+            _configure_env_vars_step(
+                "myapp", None, "Postgres", {"DJANGO_SETTINGS_MODULE": None}
+            )
+        mock_batch.assert_not_called()
+
+    @patch("quickscale_cli.utils._railway_cli.set_railway_variables_batch")
+    @patch("quickscale_cli.utils._railway_project.generate_django_secret_key")
+    def test_configure_env_vars_refuses_sealed_secret_key(
+        self, mock_secret, mock_batch
+    ):
+        """A sealed secret is never silently replaced by a generated one."""
+        mock_secret.return_value = "secret-key"
+        with pytest.raises(click.ClickException, match="SECRET_KEY is set.*sealed"):
+            _configure_env_vars_step("myapp", None, "Postgres", {"SECRET_KEY": None})
+        mock_batch.assert_not_called()
+        mock_secret.assert_not_called()
+
+    @patch("quickscale_cli.utils._railway_cli.set_railway_variables_batch")
+    @patch("quickscale_cli.utils._railway_project.generate_django_secret_key")
+    def test_configure_env_vars_refuses_sealed_runtime_password(
+        self, mock_secret, mock_batch
+    ):
+        """A sealed runtime password is never rotated underneath the live role."""
+        mock_secret.return_value = "secret-key"
+        with pytest.raises(
+            click.ClickException, match="QS_RUNTIME_DB_PASSWORD.*sealed"
+        ):
+            _configure_env_vars_step(
+                "myapp", None, "Postgres", {"QS_RUNTIME_DB_PASSWORD": None}
+            )
+        mock_batch.assert_not_called()
+
+    @patch("quickscale_cli.utils._railway_cli.set_railway_variables_batch")
+    @patch("quickscale_cli.utils._railway_project.generate_django_secret_key")
+    def test_configure_env_vars_refuses_sealed_runtime_url(
+        self, mock_secret, mock_batch
+    ):
+        """A sealed runtime URL is never overwritten by the derived one."""
+        mock_secret.return_value = "secret-key"
+        with pytest.raises(click.ClickException, match="QS_RUNTIME_DB_URL.*sealed"):
+            _configure_env_vars_step(
+                "myapp",
+                None,
+                "Postgres",
+                {
+                    "QS_RUNTIME_DB_URL": None,
+                    "QS_RUNTIME_DB_PASSWORD": "f" * 48,
+                },
+            )
+        mock_batch.assert_not_called()
+
+    @patch("quickscale_cli.utils._railway_project.get_railway_variables")
+    def test_verify_deployment_counts_sealed_values_as_present(self, mock_vars, capsys):
+        """Sealed required values prove presence on the service."""
+        mock_vars.return_value = {
+            "DATABASE_URL": None,
+            "SECRET_KEY": None,
+            "DEBUG": None,
+            "DJANGO_SETTINGS_MODULE": None,
+            "ALLOWED_HOSTS": None,
+        }
+        assert _verify_deployment_step("myapp") is True
+        output = capsys.readouterr().out
+        assert "Environment variables verified" in output
+        assert "DEBUG=<sealed>" in output
+
+    def test_bootability_refusal_retry_preserves_the_acknowledge_flag(self):
+        """The bootability refusal's retry carries the invocation's adoption flag."""
+        link = SimpleNamespace(
+            project_id="project-id",
+            environment_id="environment-id",
+            service_id="service-id",
+        )
+        with pytest.raises(click.ClickException) as exc_info:
+            _deploy_service_config._refuse_unbootable_service_configuration(
+                "myapp",
+                {"analytics": {}},
+                {},
+                link=link,
+                retry_flags=" --acknowledge-contract-vintage",
+            )
+
+        assert (
+            "quickscale deploy railway --project-name myapp "
+            "--acknowledge-contract-vintage" in exc_info.value.format_message()
+        )
+
 
 class TestFacadePatchTargets:
     """The facade keeps patch targets effective across the split modules."""
@@ -937,25 +1397,106 @@ class TestFacadePatchTargets:
 
 
 class TestApplyServiceSettingsStep:
-    """Tests for _apply_service_settings_step"""
+    """Tests for _apply_service_settings_step (Railway IaC plan/apply)."""
 
-    @patch(
-        "quickscale_cli.commands._deploy_service_config._railway_api.ensure_service_instance_settings"
+    _LINK = RailwayLink(
+        project_id="project-id",
+        environment_id="environment-id",
+        environment_name="production",
+        environment_is_fork=False,
+        service_id="service-id",
+        service_name="myapp",
     )
-    @patch(
-        "quickscale_cli.commands._deploy_service_config._railway_api.resolve_railway_link"
-    )
-    @patch(
-        "quickscale_cli.commands._deploy_service_config.load_project_contract_vintage"
-    )
-    def test_prints_the_build_readback(
-        self, mock_load, mock_resolve, mock_ensure, capsys
-    ):
-        """The operator sees the observed builder and Dockerfile path."""
-        from quickscale_cli.utils._railway_api import ServiceInstanceSettings
+
+    @staticmethod
+    def _structured_plan(changes, diagnostics=()) -> str:
+        return json.dumps(
+            {
+                "ok": True,
+                "diagnostics": list(diagnostics),
+                "changeSet": {"changes": changes},
+            }
+        )
+
+    @staticmethod
+    def _safe_update() -> dict:
+        return {
+            "kind": "resource.update",
+            "severity": "safe",
+            "summary": "Update service myapp",
+            "details": ['deploy.startCommand ("./old-start.sh" \u2192 "./start.sh")'],
+        }
+
+    def _run_step(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        plan_output: str,
+        *,
+        with_iac_file: bool = True,
+        declared_name: str = "myapp",
+        readback_start: str = "./start.sh",
+        retry_flags: str = "",
+        readback_unreadable: bool = False,
+    ) -> tuple[object, Mock, Mock]:
+        """Run the step with the link proof and config runner faked."""
+        if with_iac_file:
+            iac_dir = tmp_path / ".railway"
+            iac_dir.mkdir(parents=True)
+            (iac_dir / "railway.py").write_text(
+                f'service("{declared_name}", start="./start.sh")\n',
+                encoding="utf-8",
+            )
+            # A TypeScript authoring file beside the Python one must never
+            # be selected implicitly: the step passes --file explicitly.
+            (iac_dir / "railway.ts").write_text(
+                "export default {};\n", encoding="utf-8"
+            )
+        monkeypatch.chdir(tmp_path)
+
+        calls: list[list[str]] = []
+        selector = [
+            "--file",
+            str(tmp_path / ".railway" / "railway.py"),
+            "--environment",
+            "environment-id",
+        ]
+
+        def fake_run(args, timeout=60, **kwargs):
+            calls.append(list(args))
+            if args == ["config", "plan", "--json", *selector]:
+                return Mock(returncode=0, stdout=plan_output, stderr="")
+            if args == ["config", "apply", "--yes", *selector]:
+                return Mock(returncode=0, stdout="Applied.", stderr="")
+            if args[0] == "api":
+                if readback_unreadable:
+                    return Mock(returncode=1, stdout="", stderr="readback unavailable")
+                instance = {
+                    "id": "instance-id",
+                    "serviceId": "service-id",
+                    "environmentId": "environment-id",
+                    "serviceName": "myapp",
+                    "startCommand": readback_start,
+                    "preDeployCommand": ["./predeploy.sh"],
+                    "healthcheckPath": "/ready/",
+                    "healthcheckTimeout": 100,
+                    "healthcheckType": "HTTP",
+                    "restartPolicyType": "ON_FAILURE",
+                    "restartPolicyMaxRetries": 10,
+                    "railwayConfigFile": None,
+                    "builder": "RAILPACK",
+                    "dockerfilePath": None,
+                }
+                return Mock(
+                    returncode=0,
+                    stdout=json.dumps({"data": {"serviceInstance": instance}}),
+                    stderr="",
+                )
+            raise AssertionError(f"unexpected Railway command: {args}")
+
         from quickscale_core.manifest import RailwayServiceSettings
 
-        settings = RailwayServiceSettings(
+        contract_settings = RailwayServiceSettings(
             start_command="./start.sh",
             pre_deploy_command=("./predeploy.sh",),
             healthcheck_path="/ready/",
@@ -963,111 +1504,276 @@ class TestApplyServiceSettingsStep:
             restart_policy_type="ON_FAILURE",
             restart_policy_max_retries=10,
         )
-        instance = ServiceInstanceSettings(
-            service_instance_id="instance-id",
-            service_id="service-id",
-            environment_id="environment-id",
-            service_name="myapp",
-            start_command="./start.sh",
-            pre_deploy_command=("./predeploy.sh",),
-            healthcheck_path="/ready/",
-            healthcheck_timeout=100,
-            healthcheck_type="HTTP",
-            restart_policy_type="ON_FAILURE",
-            restart_policy_max_retries=10,
-            railway_config_file=None,
-            builder="RAILPACK",
-            dockerfile_path=None,
-        )
-        from dataclasses import replace
-
-        pre_clear = replace(instance, railway_config_file="old.toml")
-
-        def _ensure(_link, _settings, *, announce_clear=None):
-            if announce_clear is not None:
-                announce_clear(pre_clear)
-            return ("updated", instance)
-
-        mock_load.return_value = Mock(railway=settings)
-        mock_resolve.return_value = RailwayLink(
-            project_id="project-id",
-            environment_id="environment-id",
-            environment_name="production",
-            environment_is_fork=False,
-            service_id="service-id",
-            service_name="myapp",
-        )
-        mock_ensure.side_effect = _ensure
-
-        with patch(
-            "quickscale_cli.commands._deploy_service_config._interaction.confirm",
-            return_value=True,
+        verify = Mock()
+        with (
+            patch.object(
+                _deploy_railway_plan,
+                "load_project_contract_vintage",
+                return_value=Mock(railway=contract_settings),
+            ),
+            patch.object(
+                _deploy_service_config._railway_api,
+                "resolve_railway_link",
+                return_value=self._LINK,
+            ),
+            patch.object(
+                _deploy_service_config._railway_cli,
+                "run_railway_command",
+                side_effect=fake_run,
+            ),
         ):
-            _deploy_service_config._apply_service_settings_step("myapp")
+            result = _deploy_service_config._apply_service_settings_step(
+                "myapp", verify=verify, retry_flags=retry_flags
+            )
+        return result, calls, verify
 
+    def test_applies_the_safe_plan_and_returns_the_link(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+    ) -> None:
+        plan = self._structured_plan([self._safe_update()])
+        link, calls, verify = self._run_step(tmp_path, monkeypatch, plan)
+
+        selector = [
+            "--file",
+            str(tmp_path / ".railway" / "railway.py"),
+            "--environment",
+            "environment-id",
+        ]
+        assert link is self._LINK
+        assert calls[:2] == [
+            ["config", "plan", "--json", *selector],
+            ["config", "apply", "--yes", *selector],
+        ]
+        assert calls[2][:2] == ["api", "--variables"]
+        assert verify.call_count >= 2
         output = capsys.readouterr().out
-        assert "builder=RAILPACK" in output
-        assert "dockerfilePath=root Dockerfile detection" in output
-        assert "Pre-clear evidence" in output
-        assert "ConfigFile='old.toml'" in output
-        assert "Instance=instance-id" in output
-        assert "Final readback: Instance=instance-id" in output
-        assert "ConfigFile=None" in output
+        assert "Plan: 0 to add, 1 to change, 0 to destroy" in output
+        assert "applied and verified from .railway/railway.py" in output
+        # The readback evidence is printed separately from plan/apply output so
+        # an operator can record the observed live settings for the proved IDs.
+        assert "Project: project-id" in output
+        assert (
+            "Verified live settings on the proved project/environment/service:"
+            in output
+        )
         assert "startCommand='./start.sh'" in output
         assert "preDeployCommand=['./predeploy.sh']" in output
         assert "healthcheckPath='/ready/'" in output
+        assert "healthcheckTimeout=100" in output
         assert "restartPolicyType='ON_FAILURE'" in output
         assert "restartPolicyMaxRetries=10" in output
+        assert "healthcheckType='HTTP'" in output
+        assert "railwayConfigFile=None" in output
 
-    @patch(
-        "quickscale_cli.commands._deploy_service_config._interaction.confirm",
-        return_value=False,
-    )
-    @patch(
-        "quickscale_cli.commands._deploy_service_config._railway_api.resolve_railway_link",
-        return_value=RailwayLink(
-            project_id="project-id",
-            environment_id="environment-id",
-            environment_name="production",
-            environment_is_fork=False,
-            service_id="service-id",
-            service_name="myapp",
-        ),
-    )
-    def test_declining_the_clear_authorization_keeps_the_path(
-        self, mock_resolve, mock_confirm
-    ):
-        """Withholding authorization leaves the Config File path unchanged."""
-        instance = {
-            "id": "instance-id",
-            "serviceId": "service-id",
-            "environmentId": "environment-id",
-            "serviceName": "myapp",
-            "startCommand": "./start.sh",
-            "preDeployCommand": ["./predeploy.sh"],
-            "healthcheckPath": "/ready/",
-            "healthcheckTimeout": 100,
-            "healthcheckType": "HTTP",
-            "restartPolicyType": "ON_FAILURE",
-            "restartPolicyMaxRetries": 10,
-            "railwayConfigFile": "old.toml",
-            "builder": "RAILPACK",
-            "dockerfilePath": None,
-        }
-        mutations: list[dict[str, object]] = []
+    def test_up_to_date_plan_still_applies(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        link, calls, _verify = self._run_step(
+            tmp_path,
+            monkeypatch,
+            self._structured_plan([]),
+        )
 
-        def fake_api(query, variables, operation):
-            if "query ServiceInstanceSettings" in query:
-                return {"serviceInstance": dict(instance)}
-            mutations.append(variables["input"])
-            return {"serviceInstanceUpdate": True}
+        selector = [
+            "--file",
+            str(tmp_path / ".railway" / "railway.py"),
+            "--environment",
+            "environment-id",
+        ]
+        assert link is self._LINK
+        assert calls[:2] == [
+            ["config", "plan", "--json", *selector],
+            ["config", "apply", "--yes", *selector],
+        ]
+        assert calls[2][:2] == ["api", "--variables"]
 
-        with patch(
-            "quickscale_cli.commands._deploy_service_config._railway_api._api_data",
-            side_effect=fake_api,
-        ):
-            with pytest.raises(click.ClickException, match="not authorized"):
-                _deploy_service_config._apply_service_settings_step("myapp")
+    def test_refuses_a_declared_service_mismatch_before_any_config_run(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        with pytest.raises(click.ClickException, match="declares the service"):
+            self._run_step(
+                tmp_path,
+                monkeypatch,
+                self._structured_plan([]),
+                declared_name="other-app",
+            )
 
-        assert all("railwayConfigFile" not in mutation for mutation in mutations)
-        assert instance["railwayConfigFile"] == "old.toml"
+    def test_refuses_a_case_only_service_mismatch(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        with pytest.raises(click.ClickException, match="declares the service"):
+            self._run_step(
+                tmp_path,
+                monkeypatch,
+                self._structured_plan([]),
+                declared_name="MyApp",
+            )
+
+    def test_refuses_a_plan_deleting_an_undeclared_variable(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        plan = self._structured_plan(
+            [
+                {
+                    "kind": "variable.delete",
+                    "severity": "destructive",
+                    "summary": "Delete variable myapp.SECRET_KEY",
+                    "details": [],
+                }
+            ]
+        )
+        with pytest.raises(click.ClickException, match="would delete") as exc_info:
+            self._run_step(tmp_path, monkeypatch, plan)
+
+        assert (
+            "quickscale deploy railway --project-name myapp"
+            in exc_info.value.format_message()
+        )
+
+    def test_refuses_a_plan_with_a_destroy_count(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        plan = self._structured_plan(
+            [
+                {
+                    "kind": "resource.delete",
+                    "severity": "destructive",
+                    "summary": "Delete service other-a",
+                    "details": [],
+                },
+                {
+                    "kind": "resource.delete",
+                    "severity": "destructive",
+                    "summary": "Delete service other-b",
+                    "details": [],
+                },
+            ]
+        )
+        with pytest.raises(click.ClickException, match="would destroy 2"):
+            self._run_step(tmp_path, monkeypatch, plan)
+
+    def test_refuses_an_unrecognised_plan_output(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        with pytest.raises(click.ClickException, match="cannot prove safe"):
+            self._run_step(tmp_path, monkeypatch, "some other output\n")
+
+    def test_refuses_when_readback_shows_settings_not_live(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A staged apply exits 0; the live readback still shows old values."""
+        with pytest.raises(click.ClickException, match="staged a patch") as exc_info:
+            self._run_step(
+                tmp_path,
+                monkeypatch,
+                self._structured_plan([self._safe_update()]),
+                readback_start="./old-start.sh",
+                retry_flags=" --acknowledge-contract-vintage",
+            )
+
+        assert (
+            "quickscale deploy railway --project-name myapp "
+            "--acknowledge-contract-vintage" in exc_info.value.format_message()
+        )
+
+    def test_unreadable_readback_retry_preserves_the_acknowledge_flag(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An unreadable readback prints the flag-preserving retry too."""
+        with pytest.raises(click.ClickException, match="Unable to verify") as exc_info:
+            self._run_step(
+                tmp_path,
+                monkeypatch,
+                self._structured_plan([self._safe_update()]),
+                retry_flags=" --acknowledge-contract-vintage",
+                readback_unreadable=True,
+            )
+
+        assert (
+            "quickscale deploy railway --project-name myapp "
+            "--acknowledge-contract-vintage" in exc_info.value.format_message()
+        )
+
+    def test_volume_preservation_warning_is_not_a_deletion(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        plan = self._structured_plan(
+            [self._safe_update()],
+            diagnostics=[
+                {
+                    "severity": "warning",
+                    "path": "resources.service.myapp.volumeAttachments",
+                    "message": "Volume data exists on Railway but is not declared in the config. Volumes are never deleted by config apply; delete it from the dashboard if that is intended.",
+                }
+            ],
+        )
+        link, _calls, _verify = self._run_step(tmp_path, monkeypatch, plan)
+
+        assert link is self._LINK
+
+    def test_refuses_a_plan_clearing_the_service_source(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A GitHub-backed service keeps its source: clearing it refuses.
+
+        The generated file declares no ``source``, so Railway diffs a live
+        GitHub source against null as a safe update.  That change is
+        outside the contract's settings and must refuse before apply.
+        """
+        plan = self._structured_plan(
+            [
+                {
+                    "kind": "resource.update",
+                    "severity": "safe",
+                    "summary": "Update myapp source.repo, source.type",
+                    "details": [
+                        'source.repo ("owner/repo" \u2192 null)',
+                        'source.type ("github" \u2192 null)',
+                    ],
+                }
+            ]
+        )
+        with pytest.raises(
+            click.ClickException, match="outside the project contract"
+        ) as exc_info:
+            self._run_step(
+                tmp_path,
+                monkeypatch,
+                plan,
+                retry_flags=" --acknowledge-contract-vintage",
+            )
+
+        assert "source.repo" in exc_info.value.format_message()
+        assert "Detach the GitHub source" in exc_info.value.format_message()
+        assert (
+            "quickscale deploy railway --project-name myapp "
+            "--acknowledge-contract-vintage" in exc_info.value.format_message()
+        )
+
+    def test_safe_update_for_a_remove_named_service_passes(self) -> None:
+        """Resource names containing deletion words are not deletions."""
+        plan = self._structured_plan(
+            [
+                {
+                    "kind": "resource.update",
+                    "severity": "safe",
+                    "summary": "Update remove-service deploy",
+                    "details": [
+                        'deploy.startCommand ("./old-start.sh" \u2192 "./start.sh")'
+                    ],
+                }
+            ]
+        )
+
+        lines = _deploy_service_config._render_and_refuse_railway_plan(
+            plan, "remove-service"
+        )
+
+        assert "Plan: 0 to add, 1 to change, 0 to destroy" in lines
+        assert any("Update remove-service deploy" in line for line in lines)
+
+    def test_missing_iac_file_refuses_before_any_config_run(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        with pytest.raises(click.ClickException, match="missing"):
+            self._run_step(tmp_path, monkeypatch, "unused\n", with_iac_file=False)

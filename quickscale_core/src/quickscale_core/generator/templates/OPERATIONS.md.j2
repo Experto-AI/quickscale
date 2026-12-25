@@ -57,11 +57,12 @@ privileged migrate command and clears the runtime URL, so the superuser
 
 ### Production (Railway / Manual Deploy)
 
-On Railway, the platform auto-injects `DATABASE_URL` with a superuser connection.
+On Railway, `DATABASE_URL` is the reference linked from the PostgreSQL service (the CLI deploy links it; a manual deployment sets and verifies it as in the deploy guide — Railway does not provide it automatically).
 
 **With `quickscale deploy railway` (automatic):** the deploy sets `QS_RUNTIME_DB_ROLE`
-(`{{ runtime_db_role }}`), a generated `QS_RUNTIME_DB_PASSWORD`, and `QS_RUNTIME_DB_URL`. It applies
-`./predeploy.sh` as the service's pre-deploy command through the Railway API before the new deployment
+(`{{ runtime_db_role }}`), a generated `QS_RUNTIME_DB_PASSWORD`, and `QS_RUNTIME_DB_URL`. It declares
+`./predeploy.sh` as the service's pre-deploy command in `.railway/railway.py` and applies it with
+`railway config plan`/`apply` before the new deployment
 starts: it creates or updates that `NOSUPERUSER`/`NOBYPASSRLS` runtime role from
 `QS_RUNTIME_DB_PASSWORD`, applies migrations and creates the database cache table under the
 superuser `DATABASE_URL`. When the deployment boots, `start.sh` strips `DATABASE_URL`,
@@ -76,33 +77,70 @@ must remain backward-compatible until the new deployment is accepted.
 and enable RLS enforcement yourself. Run `./predeploy.sh` once against the target database before
 the serving container starts, because the serving container never applies migrations.
 
-1. Connect to your Railway PostgreSQL database:
+1. Generate a URL-safe runtime-role password, store it in its secured source (for example
+   your password manager's entry for this service), and load it into your shell with a
+   silent read, so the value never appears in process arguments or SQL text. The check
+   stops here when it is absent, before the role password is set or any URL is written:
    ```bash
-   railway connect
+   IFS= read -rsp 'Runtime role password from its secured source: ' QS_RUNTIME_DB_PASSWORD
+   echo
+   : "${QS_RUNTIME_DB_PASSWORD:?STOP: QS_RUNTIME_DB_PASSWORD is unset; load it from its secured source and re-run before setting the role password or writing QS_RUNTIME_DB_URL}"
+   case "$QS_RUNTIME_DB_PASSWORD" in
+     *[!A-Za-z0-9._~-]*|'') echo "STOP: QS_RUNTIME_DB_PASSWORD is not URL-safe; load a URL-safe value (letters, digits, and - . _ ~ only) from its secured source and re-run" >&2; exit 1 ;;
+   esac
    ```
-   Or use the Railway dashboard's "Connect" tab to get the `psql` connection string.
 
-2. Create the runtime role (one-time setup):
-   Replace `<password>` with a strong, unique password and `<database>` with the
-   database name from `DATABASE_URL` before running the block.
+2. Prove the target before any database mutation: link the intended environment
+   (`railway environment <name>`), prove the `isLinked: true` entry of
+   `railway environment list --json` is that environment, and record the project,
+   environment and app service IDs and the exact PostgreSQL service name from
+   `railway service list`. Stop if the declared service differs. Then connect to your
+   Railway PostgreSQL database on that proved target:
+   ```bash
+   railway connect <postgres-service> --project <project-id> --environment <environment-id>
+   ```
+   Or use the Railway dashboard's "Connect" tab on that proved PostgreSQL service to get
+   the `psql` connection string.
+
+3. Create the runtime role (one-time setup): create it with no password literal, set its
+   password with `\password` (the prompt does not echo; enter the same secured-source
+   value), then run the grants. Replace `<database>` with the
+   database name from `DATABASE_URL` before running the grant block.
    ```sql
    CREATE ROLE "{{ runtime_db_role }}" WITH
 {% for attribute in runtime_db_role_attributes %}
      {{ attribute }}
 {% endfor %}
-     PASSWORD '<password>';
+   ;
+   \password {{ runtime_db_role }}
 
 {% for statement in runtime_db_manual_grant_statements %}
    {{ statement }};
 {% endfor %}
    ```
 
-3. Set `QS_RUNTIME_DB_URL` in your Railway environment:
-   ```
-   QS_RUNTIME_DB_URL=postgresql://{{ runtime_db_role }}:<password>@<host>:<port>/<database>
+4. Link `DATABASE_URL` from the PostgreSQL service on the proved project, environment and
+   app service target, and verify in the Railway dashboard (app service -> Variables) that
+   its stored value is exactly `{% raw %}${{<postgres-service>.DATABASE_URL}}{% endraw %}` — listings that print
+   resolved values display secret values and never serve as this verification:
+   ```bash
+   printf '%s' '{% raw %}${{<postgres-service>.DATABASE_URL}}{% endraw %}' | railway variable set DATABASE_URL --stdin --project <project-id> --environment <environment-id> --service <app-service-id> --skip-deploys
    ```
 
-4. The app's `predeploy.sh` automatically uses `DATABASE_URL` (superuser) for migrations (by selecting the one-shot privileged command mode and clearing the runtime URL), and the app uses `QS_RUNTIME_DB_URL` for runtime requests.
+5. Set `QS_RUNTIME_DB_URL` on the same proved target through stdin, never a process
+   argument, in a guarded subshell (a missing credential stops it before the write):
+   ```bash
+   (
+   set -eu
+   : "${QS_RUNTIME_DB_PASSWORD:?STOP: QS_RUNTIME_DB_PASSWORD is unset; load it from its secured source and re-run this step}"
+   case "$QS_RUNTIME_DB_PASSWORD" in
+     *[!A-Za-z0-9._~-]*|'') echo "STOP: QS_RUNTIME_DB_PASSWORD is not URL-safe; load a URL-safe value (letters, digits, and - . _ ~ only) from its secured source and re-run" >&2; exit 1 ;;
+   esac
+   printf '%s' "postgresql://{{ runtime_db_role }}:${QS_RUNTIME_DB_PASSWORD}"'@{% raw %}${{<postgres-service>.PGHOST}}:${{<postgres-service>.PGPORT}}/${{<postgres-service>.PGDATABASE}}{% endraw %}' | railway variable set QS_RUNTIME_DB_URL --stdin --project <project-id> --environment <environment-id> --service <app-service-id> --skip-deploys
+   )
+   ```
+
+6. The app's `predeploy.sh` automatically uses `DATABASE_URL` (superuser) for migrations (by selecting the one-shot privileged command mode and clearing the runtime URL), and the app uses `QS_RUNTIME_DB_URL` for runtime requests.
 
 ## Probes
 
@@ -112,8 +150,10 @@ The generated project serves two separate probes:
   that is alive but waiting for its database is not restarted.
 - `/ready/` — **readiness**. Returns `200 OK` only while the database is reachable, every
   migration is applied, and — when the database-backed cache is selected — its cache table
-  exists. It returns `503 NOT READY` for an unreachable database, a pending migration or a
-  missing selected cache table; an unimportable cache backend or a database-cache entry without a
+  exists. It returns `503 NOT READY` for an unreachable database, a pending migration, or a
+  missing selected cache table; while a database restore's replay marker remains set the
+  application instead answers `503` with a maintenance page rather than serving (liveness
+  stays independent); an unimportable cache backend or a database-cache entry without a
   usable `LOCATION` fails the request instead. Railway uses it as the deployment healthcheck, so
   a deployment that reaches it without the database, schema or selected cache table in place is
   not promoted to serve traffic.
@@ -199,9 +239,15 @@ loss.
 
 ### "/ready/ returns 503"
 
-The database is unreachable, at least one migration is unapplied, or the database-backed cache's
-table is missing. Run `./predeploy.sh` against the target database, then restart the deployment.
-A liveness failure is separate: `/healthcheck/` touches no database.
+The database is unreachable, at least one migration is unapplied, the database-backed cache's
+table is missing, or the application is holding serving while a database restore finishes
+replaying its recorded deletions. For the first three, run `./predeploy.sh` against the target
+database, then restart the deployment. For the restore case, do not rerun `./predeploy.sh` or
+restart as a fix: the migration check refuses while replay is pending, and a restart does not
+clear it. Follow the restore runbook and reconciliation guidance for your deployment instead —
+the read-only reconciliation report names the blocked attempt and its next step — and serving
+resumes on its own once replay completes. A liveness failure is separate: `/healthcheck/`
+touches no database.
 
 ### Migrations fail with "permission denied"
 

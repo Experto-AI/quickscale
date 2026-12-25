@@ -32,30 +32,35 @@ Complete User Journey (requires running Docker)
 Pick the command from the validation tier the current work owns —
 [Validation Tiers](../technical/validation_policy.md#validation-tiers) is
 authoritative for tier selection and for what each tier owes. In short:
-`change` runs lint, typecheck, and focused tests over the changed behavior;
-`task` runs the owning section suite; `release` runs the full CI lanes. Each
-tier's command subsumes the narrower ones, so run one command per tier rather
-than a narrow target followed by a wider one repeating it — and do not reach for
-a wider command to establish a baseline.
+`make check-change` runs the change-aware lint, typecheck, unit selection plus
+the focused pytest node; `make check-task` runs the detected section unit and
+module integration suites — a repository gate match runs a scoped `make check`
+instead of the standalone unit dispatch while touched-module integration still
+runs, a full-set, unplaced-path or suite-less fallback runs plain `make check`,
+and lint and typecheck are omitted only when the task plan dispatches no `make
+check`, so run `make lint` and `make typecheck` alongside it; both remain
+required for a task-owned delta, and `make check-change` does not replace the
+task-tier suites. `make check-release` runs VERSION parity and the full CI
+lanes, and the hosted `verify.yml` run on the `develop` push finishes the
+release tier. Run one tier command rather than stacking a narrower target before
+a wider one that repeats it — and do not reach for a wider command to establish
+a baseline.
 
 ```bash
-# change tier: focused run over the changed behavior
-make test-unit K=<test-name-or-expression>
-make test-unit SECTIONS=core K=<expr>        # narrow to one package too
-# equivalent direct form:
-poetry run pytest quickscale_core/tests/test_<area>.py --tb=short -m "not e2e" -o addopts= --no-cov
+# change tier: the change-aware selection plus one focused pytest node (T= optional)
+make check-change T=quickscale_core/tests/test_<area>.py::test_<case>
+# the focused node is the same direct form:
+# poetry run pytest quickscale_core/tests/test_<area>.py --tb=short -m "not e2e" -o addopts= --no-cov
 
-# task tier: the owning section suite
-make test-unit -- --core
-make test-integration MODULE=<name>
+# task tier: the detected section unit suites and touched module integration suites
+make check-task
+# module-focused check: keyword expression through the owned PostgreSQL profile (never direct pytest)
+make test-integration MODULE=<name> K=<test-name-or-keyword-expression>
 
-# release tier: full CI parity (make ci-e2e instead when an E2E trigger applies)
-make ci
-make release-gate                                  # closeout lanes
-# after a green unscoped make ci-e2e on the same bytes, skip the lanes it already ran:
-make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1
+# release tier: every hosted verify.yml lane locally; the hosted run finishes it
+make check-release
 
-# Unit + integration tests for all packages (excludes e2e); task-tier breadth
+# Lower-level: unit + integration tests for all packages (excludes e2e)
 make test
 
 # Unit tests only (no integration tests)
@@ -108,6 +113,14 @@ on tests that passed. `ONLY=`/`FROM=`/`SKIP_INSTALL=` mark the run
 `PARTIAL CI — NOT a full pass`. Both print a warning saying so: neither is a
 substitute for the tier command that owns the change. See
 [Scoping and Rerun Variables](../technical/validation_policy.md#scoping-and-rerun-variables).
+
+## Tests That Run Make
+
+A test that starts `make` inherits the outer gate's variables. Remove Make's
+control variables (`MAKEFLAGS`, `MFLAGS`, `GNUMAKEFLAGS`, `MAKELEVEL`,
+`MAKEOVERRIDES`) and every selection variable the target reads (such as
+`SECTIONS`, `SECTION` and `MODULE`) from the child environment, then pass the
+values under test explicitly.
 
 ## Database-Backed Test Setup
 

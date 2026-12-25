@@ -76,6 +76,7 @@ def _embed_modules_step(
     no_modules: bool,
     existing_state: QuickScaleState | None,
     split_ref_overrides: Mapping[str, str] | None = None,
+    operation_token: str | None = None,
 ) -> EmbedModulesResult:
     """Thin wrapper delegating to core step body (AF6 Phase 2)."""
     if no_modules or not modules_to_embed:
@@ -117,12 +118,27 @@ def _embed_modules_step(
             **embed_kwargs,
         )
 
+    def _commit_changes(
+        path: Path,
+        message: str,
+        *,
+        module_name: str | None = None,
+    ) -> bool:
+        if operation_token is None:
+            return _git_ops._git_commit(path, message, module_name=module_name)
+        return _git_ops._git_commit(
+            path,
+            message,
+            module_name=module_name,
+            operation_token=operation_token,
+        )
+
     outcome = _steps.step_embed_modules(
         step_ctx,
         modules_to_embed=modules_to_embed,
         no_modules=no_modules,
         embed_one_module=_embed_one_module,
-        commit_changes=_git_ops._git_commit,
+        commit_changes=_commit_changes,
         is_working_directory_clean_fn=_git_repo.is_working_directory_clean,
     )
 

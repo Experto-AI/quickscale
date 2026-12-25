@@ -31,6 +31,18 @@ import quickscale_core.dr_engine._primitives as _primitives
 import quickscale_core.dr_engine.persistence as _persistence
 import quickscale_core.dr_engine._prune as _prune
 import quickscale_core.dr_engine._lock as _lock
+import quickscale_core.dr_engine._verification_publication as _verification_publication
+from quickscale_core.dr_engine._capture_outcome import (
+    _RETAINED_METADATA_FAILURE_NOTE,
+    _attach_capture_dump_details,
+    _attach_capture_failure_stage,
+    _capture_refusal_with_snapshot,
+    _capture_snapshot_error_context,
+    _create_pending_capture_snapshot,
+    _get_resume_media_issue,
+    _mark_capture_dump_unusable,
+    _metadata_failure_with_retained_dump,
+)
 from quickscale_core.dr_engine.recovery import _collect_local_backup_validation_issues
 import django
 import shutil
@@ -40,16 +52,6 @@ _SAFE_CAPTURE_EXCEPTIONS = (
     _primitives.BackupConfigurationError,
     _primitives.BackupLookupError,
 )
-
-
-def _capture_refusal_with_snapshot(
-    snapshot: Any,
-    exc: BaseException,
-    *,
-    stage: str,
-) -> BaseException:
-    """Return the same safe refusal class with the snapshot identity added."""
-    return type(exc)(f"{stage} for snapshot '{snapshot.snapshot_id}': {exc}")
 
 
 def _complete_capture_after_dump(
@@ -69,6 +71,10 @@ def _complete_capture_after_dump(
     Handles remote upload, sidecar capture, success/failure persistence,
     and cleanup prune in one flow.
     """
+    verification_baseline = _verification_publication._snapshot_sidecar_descriptor(
+        snapshot,
+        _primitives._PROMOTION_VERIFICATION_FILENAME,
+    )
     # Remote upload for private_remote targets
     if resolved_policy.target_mode == "private_remote" and not artifact.remote_key:
         uploader = remote_uploader or _remote._upload_to_private_remote
@@ -86,10 +92,11 @@ def _complete_capture_after_dump(
             )
             child_descriptors_json["database"]["status"] = "failed"
             child_descriptors_json["database"]["error"] = str(exc)
-            _state._mark_snapshot_failed(
+            _verification_publication._mark_snapshot_failed_preserving_verification(
                 snapshot,
-                failure_note=f"database dump remote upload failed: {exc}",
-                child_descriptors_json=child_descriptors_json,
+                child_descriptors_json,
+                verification_baseline,
+                f"database dump remote upload failed: {exc}",
             )
             raise _primitives.BackupError(
                 f"Snapshot capture failed for snapshot '{snapshot.snapshot_id}': {exc}"
@@ -107,10 +114,11 @@ def _complete_capture_after_dump(
             )
             child_descriptors_json["database"]["status"] = "failed"
             child_descriptors_json["database"]["error"] = str(upload_error)
-            _state._mark_snapshot_failed(
+            _verification_publication._mark_snapshot_failed_preserving_verification(
                 snapshot,
-                failure_note=(f"database dump remote upload failed: {upload_error}"),
-                child_descriptors_json=child_descriptors_json,
+                child_descriptors_json,
+                verification_baseline,
+                f"database dump remote upload failed: {upload_error}",
             )
             raise upload_error from exc
 
@@ -126,6 +134,7 @@ def _complete_capture_after_dump(
                 policy=resolved_policy,
                 remote_deleter=remote_deleter,
             )
+            artifact.remote_key = ""
             message = (
                 "Snapshot capture failed for snapshot "
                 f"'{snapshot.snapshot_id}': Private remote metadata "
@@ -141,20 +150,27 @@ def _complete_capture_after_dump(
                     f"'{remote_key}'."
                 )
             child_descriptors_json["database"]["status"] = "failed"
-            child_descriptors_json["database"]["remote_key"] = remote_key
+            child_descriptors_json["database"].pop("remote_key", None)
             child_descriptors_json["database"]["error"] = message
-            _state._mark_snapshot_failed(
+            _verification_publication._mark_snapshot_failed_preserving_verification(
                 snapshot,
-                failure_note=message,
-                child_descriptors_json=child_descriptors_json,
+                child_descriptors_json,
+                verification_baseline,
+                message,
             )
-            raise _primitives.BackupError(message) from exc
+            raise _attach_capture_failure_stage(
+                _primitives.BackupError(message),
+                "database dump catalog write failed",
+            ) from exc
 
         child_descriptors_json["database"]["remote_key"] = remote_key
         child_descriptors_json["database"].pop("error", None)
-        snapshot.child_descriptors_json = child_descriptors_json
-        _persistence.save_snapshot(
-            snapshot, update_fields=["child_descriptors_json", "updated_at"]
+        _verification_publication._save_snapshot_preserving_verification_descriptor(
+            snapshot,
+            child_descriptors_json,
+            verification_baseline,
+            ["child_descriptors_json", "updated_at"],
+            verify_live=False,
         )
 
     # Capture sidecars
@@ -164,49 +180,14 @@ def _complete_capture_after_dump(
         captured_at=now,
         remote_uploader=remote_uploader,
     )
-    snapshot.child_descriptors_json = child_descriptors_json
-    if sidecar_failures:
-        failure_note = "snapshot sidecar capture failed: " + "; ".join(sidecar_failures)
-        snapshot.status = "failed"
-        snapshot.failure_note = failure_note
-        _persistence.save_snapshot(
-            snapshot,
-            update_fields=[
-                "child_descriptors_json",
-                "status",
-                "failure_note",
-                "updated_at",
-            ],
-        )
-        _state._persist_snapshot_metadata_on_artifact(
-            artifact,
-            snapshot,
-            note=failure_note,
-        )
-    else:
-        snapshot.status = "ready"
-        if artifact.status != "ready":
-            artifact.status = "ready"
-            _persistence.save_artifact(artifact, update_fields=["status", "updated_at"])
-        snapshot.failure_note = ""
-        _persistence.save_snapshot(
-            snapshot,
-            update_fields=[
-                "child_descriptors_json",
-                "status",
-                "failure_note",
-                "updated_at",
-            ],
-        )
-        cleared_previous_note = _state._clear_appended_artifact_note(
-            artifact,
-            previous_failure_note,
-        )
-        _state._persist_snapshot_metadata_on_artifact(artifact, snapshot)
-        if cleared_previous_note:
-            _persistence.save_artifact(
-                artifact, update_fields=["validation_notes", "updated_at"]
-            )
+    _verification_publication._commit_capture_outcome(
+        artifact,
+        snapshot,
+        child_descriptors_json,
+        verification_baseline,
+        sidecar_failures,
+        previous_failure_note,
+    )
 
     # Post-capture prune
     try:
@@ -215,66 +196,6 @@ def _complete_capture_after_dump(
         _state._record_prune_failure_without_masking_success(artifact, error=exc)
 
     return artifact
-
-
-def _get_resume_media_issue(snapshot: Any) -> str | None:
-    """Return why a recorded media capture forbids a live recapture on resume.
-
-    A snapshot that never recorded a completed capture can still be captured
-    again.  A snapshot that already froze media must not replace that set with
-    whatever happens to be live when an operator resumes it.
-    """
-    from quickscale_core.dr_engine import _media as _media
-
-    try:
-        manifest = _media._load_snapshot_media_manifest(snapshot)
-    except _primitives.BackupError:
-        descriptors = (
-            snapshot.child_descriptors_json
-            if isinstance(snapshot.child_descriptors_json, dict)
-            else {}
-        )
-        media_descriptor = descriptors.get("media")
-        metadata = (
-            media_descriptor.get("metadata")
-            if isinstance(media_descriptor, dict)
-            else None
-        )
-        capture_status = (
-            str(metadata.get("capture_status", "")).strip()
-            if isinstance(metadata, dict)
-            else ""
-        )
-        if capture_status == _media._MEDIA_CAPTURE_STATUS_CAPTURED:
-            return "its captured media manifest is missing"
-        if capture_status == _media._MEDIA_CAPTURE_STATUS_EMPTY:
-            return "its recorded empty media manifest is missing"
-        # No media manifest yet; a failed sidecar capture remains resumable.
-        return None
-
-    manifest_version = manifest.get("manifest_version")
-    if isinstance(manifest_version, bool) or not isinstance(manifest_version, int):
-        manifest_version = None
-    capture = manifest.get("capture")
-    if not isinstance(capture, dict):
-        if (
-            manifest_version is not None
-            and manifest_version >= _primitives._BACKUP_MANIFEST_VERSION_WITH_MEDIA
-        ):
-            return "its version 2 media manifest records no captured set"
-        return None
-
-    capture_status = str(capture.get("status", "")).strip()
-    if capture_status != _media._MEDIA_CAPTURE_STATUS_CAPTURED:
-        return None
-
-    issues = _media._collect_snapshot_media_capture_issues(
-        snapshot,
-        verify_checksums=True,
-    )
-    if issues:
-        return "its captured media set is incomplete (" + "; ".join(issues) + ")"
-    return None
 
 
 def _validate_resume_preconditions(
@@ -358,15 +279,23 @@ def _resume_new_artifact(
         path for path in database_directory.iterdir() if path.is_file()
     )
     if len(candidate_dump_files) > 1:
-        raise _primitives.BackupError(
-            f"Cannot resume snapshot '{snapshot.snapshot_id}' because multiple database dump candidates were found."
+        raise _attach_capture_failure_stage(
+            _primitives.BackupError(
+                f"Cannot resume snapshot '{snapshot.snapshot_id}' because multiple database dump candidates were found; capture a new snapshot instead."
+            ),
+            "multiple database dump candidates were found; capture a new "
+            "snapshot instead",
         )
 
     if candidate_dump_files:
-        raise _primitives.BackupError(
-            f"Cannot resume snapshot '{snapshot.snapshot_id}' because its existing "
-            "database dump was created before its migration identity was recorded; "
-            "capture a new snapshot instead."
+        raise _attach_capture_failure_stage(
+            _primitives.BackupError(
+                f"Cannot resume snapshot '{snapshot.snapshot_id}' because its existing "
+                "database dump was created before its migration identity was recorded; "
+                "capture a new snapshot instead."
+            ),
+            "existing database dump was created before its migration "
+            "identity was recorded; capture a new snapshot instead",
         )
 
     source_database_identity = _metadata._source_database_identity(
@@ -402,45 +331,72 @@ def _resume_new_artifact(
 
     checksum = _primitives._compute_sha256(local_path)
     size_bytes = local_path.stat().st_size
-    metadata = _metadata._build_backup_metadata(
-        created_at=now,
-        backup_format=backup_format,
-        database_engine=engine,
-        database_name=database_name,
-        target_mode=resolved_policy.target_mode,
-        database_server_version=database_server_version,
-        database_server_major=database_server_major,
-        dump_client_version=dump_client_version,
-        dump_client_major=dump_client_major,
-        source_database_identity=source_database_identity,
-        source_purge_history=source_purge_history,
-    )
+    try:
+        metadata = _metadata._build_backup_metadata(
+            created_at=now,
+            backup_format=backup_format,
+            database_engine=engine,
+            database_name=database_name,
+            target_mode=resolved_policy.target_mode,
+            database_server_version=database_server_version,
+            database_server_major=database_server_major,
+            dump_client_version=dump_client_version,
+            dump_client_major=dump_client_major,
+            source_database_identity=source_database_identity,
+            source_purge_history=source_purge_history,
+        )
+    except Exception as exc:
+        # The dump bytes are readable and already hashed; retain them as an
+        # uncataloged dump. Persist an authored stage only: the stored note
+        # is printed by later snapshot reports, so it carries no raw text.
+        _state._mark_snapshot_failed(
+            snapshot,
+            failure_note=_RETAINED_METADATA_FAILURE_NOTE,
+        )
+        raise _metadata_failure_with_retained_dump(
+            snapshot_id=snapshot.snapshot_id,
+            filename=local_path.name,
+            local_path=local_path,
+            backup_format=backup_format,
+            size_bytes=size_bytes,
+            checksum_sha256=checksum,
+        ) from exc
     metadata["snapshot_id"] = snapshot.snapshot_id
     if snapshot.remote_root_key:
         metadata["snapshot_remote_root_key"] = snapshot.remote_root_key
 
-    artifact = _persistence.create_artifact(
-        filename=local_path.name,
-        storage_target=(
-            "private_remote"
-            if resolved_policy.target_mode == "private_remote"
-            else "local"
-        ),
-        local_path=str(local_path),
-        remote_bucket_name=resolved_policy.remote_bucket_name,
-        remote_endpoint_url=resolved_policy.remote_endpoint_url,
-        remote_region_name=resolved_policy.remote_region_name,
-        checksum_sha256=checksum,
-        size_bytes=size_bytes,
-        backup_format=backup_format,
-        database_engine=engine,
-        database_name=database_name,
-        database_server_major=database_server_major,
-        dump_client_major=dump_client_major,
-        metadata_json=metadata,
-        initiated_by=initiated_by,
-        trigger=trigger,
-    )
+    try:
+        artifact = _persistence.create_artifact(
+            filename=local_path.name,
+            storage_target=(
+                "private_remote"
+                if resolved_policy.target_mode == "private_remote"
+                else "local"
+            ),
+            local_path=str(local_path),
+            remote_bucket_name=resolved_policy.remote_bucket_name,
+            remote_endpoint_url=resolved_policy.remote_endpoint_url,
+            remote_region_name=resolved_policy.remote_region_name,
+            checksum_sha256=checksum,
+            size_bytes=size_bytes,
+            backup_format=backup_format,
+            database_engine=engine,
+            database_name=database_name,
+            database_server_major=database_server_major,
+            dump_client_major=dump_client_major,
+            metadata_json=metadata,
+            initiated_by=initiated_by,
+            trigger=trigger,
+        )
+    except Exception as exc:
+        raise _attach_capture_dump_details(
+            _attach_capture_failure_stage(exc, "database dump catalog write failed"),
+            filename=local_path.name,
+            local_path=str(local_path),
+            backup_format=backup_format,
+            size_bytes=size_bytes,
+            checksum_sha256=checksum,
+        )
     return artifact, local_path
 
 
@@ -465,16 +421,25 @@ def _resume_existing_artifact(
             f"Cannot resume snapshot '{snapshot.snapshot_id}' because the original authoritative dump file is missing."
         )
 
-    validation_issues = _collect_local_backup_validation_issues(
-        local_path,
-        backup_format=artifact.backup_format,
-        expected_checksum=artifact.checksum_sha256,
-        expected_size=artifact.size_bytes,
-    )
+    try:
+        validation_issues = _collect_local_backup_validation_issues(
+            local_path,
+            backup_format=artifact.backup_format,
+            expected_checksum=artifact.checksum_sha256,
+            expected_size=artifact.size_bytes,
+        )
+    except Exception as exc:
+        raise _mark_capture_dump_unusable(
+            _primitives.BackupError(
+                f"Cannot resume snapshot '{snapshot.snapshot_id}' because the original authoritative dump file could not be read."
+            )
+        ) from exc
     if validation_issues:
-        raise _primitives.BackupError(
-            f"Cannot resume snapshot '{snapshot.snapshot_id}' because the original authoritative dump file is not valid: "
-            + "; ".join(validation_issues)
+        raise _mark_capture_dump_unusable(
+            _primitives.BackupError(
+                f"Cannot resume snapshot '{snapshot.snapshot_id}' because the original authoritative dump file is not valid: "
+                + "; ".join(validation_issues)
+            )
         )
 
     update_fields: list[str] = []
@@ -547,61 +512,69 @@ def _resume_backup_capture(
     _primitives._ensure_private_directory(snapshot_lock_directory)
 
     with _lock._backup_creation_lock(snapshot_lock_directory, now=now):
-        _persistence.refresh_snapshot(snapshot)
-        previous_failure_note = snapshot.failure_note.strip()
-        snapshot_root = Path(snapshot.local_root_path)
-        _primitives._ensure_private_directory(snapshot_root.parent)
-        _primitives._ensure_private_directory(snapshot_root)
-        database_directory = snapshot_root / _primitives._SNAPSHOT_DB_DIRECTORY_NAME
-        _primitives._ensure_private_directory(database_directory)
+        with _capture_snapshot_error_context(snapshot):
+            _persistence.refresh_snapshot(snapshot)
+            previous_failure_note = snapshot.failure_note.strip()
+            snapshot_root = Path(snapshot.local_root_path)
+            _primitives._ensure_private_directory(snapshot_root.parent)
+            _primitives._ensure_private_directory(snapshot_root)
+            database_directory = snapshot_root / _primitives._SNAPSHOT_DB_DIRECTORY_NAME
+            _primitives._ensure_private_directory(database_directory)
 
-        artifact = snapshot.authoritative_dump
+            artifact = snapshot.authoritative_dump
 
-        if artifact is None:
-            backup_connection = _connection.resolve_guarded_backup_connection(
-                django.db.connections["default"].settings_dict,
-                operation="capture",
-            )
-            engine = str(backup_connection.settings.get("ENGINE", ""))
-            database_name = str(backup_connection.settings.get("NAME", ""))
-            artifact, local_path = _resume_new_artifact(
+            if artifact is None:
+                backup_connection = _connection.resolve_guarded_backup_connection(
+                    django.db.connections["default"].settings_dict,
+                    operation="capture",
+                )
+                engine = str(backup_connection.settings.get("ENGINE", ""))
+                database_name = str(backup_connection.settings.get("NAME", ""))
+                artifact, local_path = _resume_new_artifact(
+                    snapshot,
+                    database_directory,
+                    engine=engine,
+                    database_name=database_name,
+                    resolved_policy=resolved_policy,
+                    shell_runner=shell_runner,
+                    initiated_by=initiated_by,
+                    trigger=trigger,
+                    now=now,
+                    backup_connection=backup_connection,
+                )
+                snapshot.authoritative_dump = artifact
+            else:
+                local_path = _resume_existing_artifact(
+                    artifact, snapshot, resolved_policy
+                )
+
+            child_descriptors_json = _resume_child_descriptors(snapshot, artifact)
+            _verification_publication._save_snapshot_preserving_verification_descriptor(
                 snapshot,
-                database_directory,
-                engine=engine,
-                database_name=database_name,
-                resolved_policy=resolved_policy,
-                shell_runner=shell_runner,
-                initiated_by=initiated_by,
-                trigger=trigger,
-                now=now,
-                backup_connection=backup_connection,
+                child_descriptors_json,
+                _verification_publication._snapshot_sidecar_descriptor(
+                    snapshot,
+                    _primitives._PROMOTION_VERIFICATION_FILENAME,
+                ),
+                [
+                    "authoritative_dump",
+                    "child_descriptors_json",
+                    "updated_at",
+                ],
+                verify_live=False,
             )
-            snapshot.authoritative_dump = artifact
-        else:
-            local_path = _resume_existing_artifact(artifact, snapshot, resolved_policy)
 
-        child_descriptors_json = _resume_child_descriptors(snapshot, artifact)
-        snapshot.child_descriptors_json = child_descriptors_json
-        _persistence.save_snapshot(
-            snapshot,
-            update_fields=[
-                "authoritative_dump",
-                "child_descriptors_json",
-                "updated_at",
-            ],
-        )
-
-        return _complete_capture_after_dump(
-            artifact,
-            snapshot,
-            resolved_policy=resolved_policy,
-            local_path=local_path,
-            remote_uploader=remote_uploader,
-            remote_deleter=remote_deleter,
-            child_descriptors_json=child_descriptors_json,
-            previous_failure_note=previous_failure_note,
-            now=now,
-        )
+            return _complete_capture_after_dump(
+                artifact,
+                snapshot,
+                resolved_policy=resolved_policy,
+                local_path=local_path,
+                remote_uploader=remote_uploader,
+                remote_deleter=remote_deleter,
+                child_descriptors_json=child_descriptors_json,
+                previous_failure_note=previous_failure_note,
+                now=now,
+            )
 
 
 def create_backup(
@@ -653,147 +626,166 @@ def create_backup(
         _primitives._ensure_private_directory(snapshot_root)
         database_directory = snapshot_root / _primitives._SNAPSHOT_DB_DIRECTORY_NAME
         _primitives._ensure_private_directory(database_directory)
-        snapshot = _persistence.create_snapshot(
+        snapshot = _create_pending_capture_snapshot(
             snapshot_id=snapshot_id,
-            status="pending",
-            source_environment=_metadata._get_source_environment(),
-            local_root_path=str(snapshot_root),
-            remote_root_key=(
-                _paths._build_snapshot_remote_root(resolved_policy, snapshot_id)
-                if resolved_policy.target_mode == "private_remote"
-                else ""
-            ),
-            child_descriptors_json={"sidecars": {}},
-        )
-
-        try:
-            source_database_identity = _metadata._source_database_identity(
-                default_connection_settings
-            )
-            source_purge_history = _metadata._collect_source_purge_history()
-            (
-                local_path,
-                backup_format,
-                filename,
-                database_server_version,
-                database_server_major,
-                dump_client_version,
-                dump_client_major,
-            ) = _metadata._create_database_dump(
-                engine,
-                resolved_policy,
-                shell_runner=shell_runner,
-                now=backup_started_at,
-                database_directory=database_directory,
-                operation="backup creation",
-                backup_connection=backup_connection,
-            )
-        except Exception as exc:
-            if snapshot_root.exists():
-                shutil.rmtree(snapshot_root)
-            _state._mark_snapshot_failed(
-                snapshot,
-                failure_note=f"snapshot preparation failed: {exc}",
-            )
-            if isinstance(exc, _SAFE_CAPTURE_EXCEPTIONS):
-                # Keep the classified stage/exit and add the snapshot identity.
-                raise _capture_refusal_with_snapshot(
-                    snapshot, exc, stage="Snapshot capture failed"
-                ) from exc
-            raise _primitives.BackupError(
-                f"Snapshot capture failed for snapshot '{snapshot.snapshot_id}': {exc}"
-            ) from exc
-
-        try:
-            checksum = _primitives._compute_sha256(local_path)
-            size_bytes = local_path.stat().st_size
-        except Exception as exc:
-            cleanup_error = _lock._cleanup_local_backup_file(local_path)
-            failure_note = f"snapshot dump creation failed: {exc}"
-            if cleanup_error is not None:
-                failure_note += f"; cleanup failed: {cleanup_error}"
-            _state._mark_snapshot_failed(snapshot, failure_note=failure_note)
-            if cleanup_error is not None:
-                exc.add_note(
-                    f"Failed to clean up partial backup file '{local_path}': {cleanup_error}"
-                )
-            raise _primitives.BackupError(
-                f"Snapshot capture failed for snapshot '{snapshot.snapshot_id}': {exc}"
-            ) from exc
-
-        try:
-            metadata = _metadata._build_backup_metadata(
-                created_at=backup_started_at,
-                backup_format=backup_format,
-                database_engine=engine,
-                database_name=database_name,
-                target_mode=resolved_policy.target_mode,
-                database_server_version=database_server_version,
-                database_server_major=database_server_major,
-                dump_client_version=dump_client_version,
-                dump_client_major=dump_client_major,
-                source_database_identity=source_database_identity,
-                source_purge_history=source_purge_history,
-            )
-            metadata["snapshot_id"] = snapshot.snapshot_id
-            if snapshot.remote_root_key:
-                metadata["snapshot_remote_root_key"] = snapshot.remote_root_key
-        except Exception as exc:
-            if snapshot_root.exists():
-                shutil.rmtree(snapshot_root)
-            _state._mark_snapshot_failed(
-                snapshot,
-                failure_note=f"snapshot preparation failed: {exc}",
-            )
-            raise _primitives.BackupError(
-                f"Snapshot capture failed for snapshot '{snapshot.snapshot_id}': {exc}"
-            ) from exc
-
-        artifact = _persistence.create_artifact(
-            filename=filename,
-            storage_target=(
-                "private_remote"
-                if resolved_policy.target_mode == "private_remote"
-                else "local"
-            ),
-            local_path=str(local_path),
-            remote_bucket_name=resolved_policy.remote_bucket_name,
-            remote_endpoint_url=resolved_policy.remote_endpoint_url,
-            remote_region_name=resolved_policy.remote_region_name,
-            checksum_sha256=checksum,
-            size_bytes=size_bytes,
-            backup_format=backup_format,
-            database_engine=engine,
-            database_name=database_name,
-            database_server_major=database_server_major,
-            dump_client_major=dump_client_major,
-            metadata_json=metadata,
-            initiated_by=initiated_by,
-            trigger=trigger,
-        )
-        child_descriptors_json: dict[str, Any] = {
-            "database": _paths._build_snapshot_database_descriptor(snapshot, artifact),
-            "sidecars": {},
-        }
-        snapshot.authoritative_dump = artifact
-        snapshot.child_descriptors_json = child_descriptors_json
-        _persistence.save_snapshot(
-            snapshot,
-            update_fields=[
-                "authoritative_dump",
-                "child_descriptors_json",
-                "updated_at",
-            ],
-        )
-
-        return _complete_capture_after_dump(
-            artifact,
-            snapshot,
+            snapshot_root=snapshot_root,
             resolved_policy=resolved_policy,
-            local_path=local_path,
-            remote_uploader=remote_uploader,
-            remote_deleter=remote_deleter,
-            child_descriptors_json=child_descriptors_json,
-            previous_failure_note=previous_failure_note,
-            now=backup_started_at,
         )
+        with _capture_snapshot_error_context(snapshot):
+            try:
+                source_database_identity = _metadata._source_database_identity(
+                    default_connection_settings
+                )
+                source_purge_history = _metadata._collect_source_purge_history()
+                (
+                    local_path,
+                    backup_format,
+                    filename,
+                    database_server_version,
+                    database_server_major,
+                    dump_client_version,
+                    dump_client_major,
+                ) = _metadata._create_database_dump(
+                    engine,
+                    resolved_policy,
+                    shell_runner=shell_runner,
+                    now=backup_started_at,
+                    database_directory=database_directory,
+                    operation="backup creation",
+                    backup_connection=backup_connection,
+                )
+            except Exception as exc:
+                if snapshot_root.exists():
+                    shutil.rmtree(snapshot_root)
+                _state._mark_snapshot_failed(
+                    snapshot,
+                    failure_note=f"snapshot preparation failed: {exc}",
+                )
+                if isinstance(exc, _SAFE_CAPTURE_EXCEPTIONS):
+                    # Keep the classified stage/exit and add the snapshot identity.
+                    raise _capture_refusal_with_snapshot(
+                        snapshot, exc, stage="Snapshot capture failed"
+                    ) from exc
+                raise _primitives.BackupError(
+                    f"Snapshot capture failed for snapshot '{snapshot.snapshot_id}': {exc}"
+                ) from exc
+
+            try:
+                checksum = _primitives._compute_sha256(local_path)
+                size_bytes = local_path.stat().st_size
+            except Exception as exc:
+                cleanup_failure = _lock._cleanup_local_backup_file(local_path)
+                failure_note = f"snapshot dump creation failed: {exc}"
+                if cleanup_failure is not None:
+                    failure_note += f"; cleanup failed: {cleanup_failure}"
+                _state._mark_snapshot_failed(snapshot, failure_note=failure_note)
+                if cleanup_failure is not None:
+                    exc.add_note(
+                        f"Failed to clean up partial backup file '{local_path}': {cleanup_failure}"
+                    )
+                raise _primitives.BackupError(
+                    f"Snapshot capture failed for snapshot '{snapshot.snapshot_id}': {exc}"
+                ) from exc
+
+            try:
+                metadata = _metadata._build_backup_metadata(
+                    created_at=backup_started_at,
+                    backup_format=backup_format,
+                    database_engine=engine,
+                    database_name=database_name,
+                    target_mode=resolved_policy.target_mode,
+                    database_server_version=database_server_version,
+                    database_server_major=database_server_major,
+                    dump_client_version=dump_client_version,
+                    dump_client_major=dump_client_major,
+                    source_database_identity=source_database_identity,
+                    source_purge_history=source_purge_history,
+                )
+                metadata["snapshot_id"] = snapshot.snapshot_id
+                if snapshot.remote_root_key:
+                    metadata["snapshot_remote_root_key"] = snapshot.remote_root_key
+            except Exception as exc:
+                # The dump bytes are readable and already hashed; retain them
+                # as an uncataloged dump instead of deleting the snapshot root.
+                # Persist an authored stage only: later snapshot reports
+                # print the stored note, so it carries no raw diagnostics.
+                _state._mark_snapshot_failed(
+                    snapshot,
+                    failure_note=_RETAINED_METADATA_FAILURE_NOTE,
+                )
+                raise _metadata_failure_with_retained_dump(
+                    snapshot_id=snapshot.snapshot_id,
+                    filename=filename,
+                    local_path=local_path,
+                    backup_format=backup_format,
+                    size_bytes=size_bytes,
+                    checksum_sha256=checksum,
+                ) from exc
+
+            try:
+                artifact = _persistence.create_artifact(
+                    filename=filename,
+                    storage_target=(
+                        "private_remote"
+                        if resolved_policy.target_mode == "private_remote"
+                        else "local"
+                    ),
+                    local_path=str(local_path),
+                    remote_bucket_name=resolved_policy.remote_bucket_name,
+                    remote_endpoint_url=resolved_policy.remote_endpoint_url,
+                    remote_region_name=resolved_policy.remote_region_name,
+                    checksum_sha256=checksum,
+                    size_bytes=size_bytes,
+                    backup_format=backup_format,
+                    database_engine=engine,
+                    database_name=database_name,
+                    database_server_major=database_server_major,
+                    dump_client_major=dump_client_major,
+                    metadata_json=metadata,
+                    initiated_by=initiated_by,
+                    trigger=trigger,
+                )
+            except Exception as exc:
+                raise _attach_capture_dump_details(
+                    _attach_capture_failure_stage(
+                        exc, "database dump catalog write failed"
+                    ),
+                    filename=filename,
+                    local_path=str(local_path),
+                    backup_format=backup_format,
+                    size_bytes=size_bytes,
+                    checksum_sha256=checksum,
+                )
+            child_descriptors_json: dict[str, Any] = {
+                "database": _paths._build_snapshot_database_descriptor(
+                    snapshot, artifact
+                ),
+                "sidecars": {},
+            }
+            snapshot.authoritative_dump = artifact
+            _verification_publication._save_snapshot_preserving_verification_descriptor(
+                snapshot,
+                child_descriptors_json,
+                _verification_publication._snapshot_sidecar_descriptor(
+                    snapshot,
+                    _primitives._PROMOTION_VERIFICATION_FILENAME,
+                ),
+                [
+                    "authoritative_dump",
+                    "child_descriptors_json",
+                    "updated_at",
+                ],
+                verify_live=False,
+            )
+
+            return _complete_capture_after_dump(
+                artifact,
+                snapshot,
+                resolved_policy=resolved_policy,
+                local_path=local_path,
+                remote_uploader=remote_uploader,
+                remote_deleter=remote_deleter,
+                child_descriptors_json=child_descriptors_json,
+                previous_failure_note=previous_failure_note,
+                now=backup_started_at,
+            )

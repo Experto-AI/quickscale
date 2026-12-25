@@ -43,12 +43,15 @@ class EmbedCheckpointState:
     prefix may then be carried into applied state without re-adding it.
     ``AMBIGUOUS`` means an existing module path cannot be proved a completed
     QuickScale embed, so a retry must refuse instead of guessing.
+    ``checkpoint_commit_sha`` names the local ``Add module`` commit that
+    proves the embed when ``COMPLETED``.
     """
 
     module: str
     status: EmbedCheckpointStatus
     commit_sha: str | None = None
     reason: str | None = None
+    checkpoint_commit_sha: str | None = None
 
 
 @dataclass(frozen=True)
@@ -348,6 +351,7 @@ def classify_embed_checkpoint(
         module=module_name,
         status=EmbedCheckpointStatus.COMPLETED,
         commit_sha=commit_sha,
+        checkpoint_commit_sha=checkpoint_commit,
     )
 
 

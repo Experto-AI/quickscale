@@ -213,10 +213,6 @@ htmlcov_*/
 # Ignore AI prompts but keep workflows tracked
 .github/prompts/
 
-# LEGACY
-# symlink, not directory
-quickscale-legacy
-
 # Test artifacts (should NEVER be in codebase - use isolated_filesystem() in tests)
 # These patterns catch common test project names to prevent accidental commits
 quickscale_cli/testproject*/

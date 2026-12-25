@@ -7,6 +7,7 @@ the modules recorded in ``.quickscale/state.yml`` still regenerate.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -19,6 +20,10 @@ from quickscale_cli.commands._context import (
     _regenerate_managed_wiring_for_apply,
 )
 from quickscale_cli.commands._steps import _run_managed_artifact_steps
+from quickscale_cli.commands._steps_docker import (
+    _run_docker_startup_step,
+    _run_migration_step,
+)
 from quickscale_cli.commands.apply_command import apply
 from quickscale_core.generator import ProjectGenerator
 from quickscale_core.schema.config_schema import validate_config
@@ -163,11 +168,161 @@ def test_step_three_wires_the_post_embed_applied_set(tmp_path: Path) -> None:
             ctx,
             post_embed_state=post_embed_state,
             checkpoint_tree_id="a" * 40,
-            should_run=lambda order: order == 3,
+            should_run=lambda step_id: step_id == "managed module wiring generation",
             checkpoint_step=Mock(),
         )
 
     regenerate.assert_called_once_with(ctx, ["notifications"])
+
+
+def test_apply_stages_gate_and_checkpoint_by_step_name() -> None:
+    """Every apply command source gates and checkpoints by step name.
+
+    A literal integer order gate or registry subscript in ``commands/`` would
+    silently reintroduce positional dispatch that a registry reorder could
+    break, so the guard rejects the literal-integer spellings it detects,
+    signed ones included.
+    """
+    commands_dir = _REPO_ROOT / "quickscale_cli/src/quickscale_cli/commands"
+    offenders: list[str] = []
+    for path in sorted(commands_dir.glob("*.py")):
+        text = path.read_text()
+        for pattern in (r"should_run\(\s*-?\d", r"APPLY_STEPS\[\s*-?\d+\s*\]"):
+            for match in re.finditer(pattern, text):
+                line = text.count("\n", 0, match.start()) + 1
+                offenders.append(f"{path.name}:{line}")
+    assert offenders == []
+
+
+def test_docker_startup_step_gates_and_checkpoints_by_step_name(
+    tmp_path: Path,
+) -> None:
+    """The startup adapter asks for its named step and checkpoints it by name."""
+    seen: list[str] = []
+
+    def should_run(step_id: str) -> bool:
+        seen.append(step_id)
+        return True
+
+    checkpoint = Mock()
+    result, _preflight = _run_docker_startup_step(
+        Mock(output_path=tmp_path / "myapp"),
+        post_embed_state=None,
+        checkpoint_tree_id="a" * 40,
+        should_auto_start_docker=False,
+        verbose_docker=False,
+        should_run=should_run,
+        checkpoint_step=checkpoint,
+    )
+
+    assert seen == ["docker startup"]
+    assert result is None
+    checkpoint.assert_called_once()
+    assert checkpoint.call_args.args[0].step_id == "docker startup"
+
+
+def test_docker_tail_steps_skip_without_checkpoint_when_gate_closed(
+    tmp_path: Path,
+) -> None:
+    """A closed named gate skips startup and migration with no checkpoint."""
+
+    def should_run(step_id: str) -> bool:
+        return False
+
+    checkpoint = Mock()
+    ctx = Mock(output_path=tmp_path / "myapp")
+    result, _preflight = _run_docker_startup_step(
+        ctx,
+        post_embed_state=None,
+        checkpoint_tree_id="a" * 40,
+        should_auto_start_docker=True,
+        verbose_docker=False,
+        should_run=should_run,
+        checkpoint_step=checkpoint,
+    )
+    assert result is None
+
+    with patch(
+        "quickscale_cli.commands._runtime._run_local_migrations",
+        return_value=True,
+    ) as local_migrations:
+        _run_migration_step(
+            ctx,
+            post_embed_state=None,
+            checkpoint_tree_id="a" * 40,
+            should_auto_start_docker=False,
+            docker_started=None,
+            should_run_local_migrations=True,
+            should_run=should_run,
+            checkpoint_step=checkpoint,
+        )
+    local_migrations.assert_not_called()
+    checkpoint.assert_not_called()
+
+
+def test_migration_step_native_path_checkpoints_by_step_name(
+    tmp_path: Path,
+) -> None:
+    """The native migration path runs locally and checkpoints by step name."""
+    seen: list[str] = []
+
+    def should_run(step_id: str) -> bool:
+        seen.append(step_id)
+        return True
+
+    checkpoint = Mock()
+    ctx = Mock(output_path=tmp_path / "myapp")
+    with patch(
+        "quickscale_cli.commands._runtime._run_local_migrations",
+        return_value=True,
+    ) as local_migrations:
+        _run_migration_step(
+            ctx,
+            post_embed_state=None,
+            checkpoint_tree_id="a" * 40,
+            should_auto_start_docker=False,
+            docker_started=None,
+            should_run_local_migrations=True,
+            should_run=should_run,
+            checkpoint_step=checkpoint,
+        )
+
+    assert seen == ["database migrations"]
+    local_migrations.assert_called_once_with(tmp_path / "myapp")
+    checkpoint.assert_called_once()
+    assert checkpoint.call_args.args[0].step_id == "database migrations"
+
+
+def test_migration_step_native_failure_aborts_without_checkpoint(
+    tmp_path: Path,
+) -> None:
+    """A failed native migration aborts instead of checkpointing the step."""
+    checkpoint = Mock()
+    ctx = Mock(output_path=tmp_path / "myapp")
+    with (
+        patch(
+            "quickscale_cli.commands._runtime._run_local_migrations",
+            return_value=False,
+        ),
+        patch(
+            "quickscale_cli.commands._finalize._abort_after_post_embed_failure",
+            side_effect=click.Abort,
+        ) as abort,
+        pytest.raises(click.Abort),
+    ):
+        _run_migration_step(
+            ctx,
+            post_embed_state=None,
+            checkpoint_tree_id="a" * 40,
+            should_auto_start_docker=False,
+            docker_started=None,
+            should_run_local_migrations=True,
+            should_run=lambda step_id: True,
+            checkpoint_step=checkpoint,
+        )
+
+    abort.assert_called_once()
+    checkpoint.assert_not_called()
 
 
 def test_fresh_apply_with_no_modules_writes_empty_wiring_and_stays_pending(

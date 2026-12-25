@@ -284,7 +284,7 @@ class TestDockerfileContent:
     ) -> None:
         """Dockerfile CMD must run start.sh, not gunicorn directly.
 
-        A service can start before its API-applied settings land; a direct
+        A service can start before its IaC-applied settings land; a direct
         gunicorn CMD skips runtime-role provisioning, and
         the app fails password auth as the runtime role. Schema work stays in
         the pre-deploy step, which the readiness endpoint enforces.
@@ -334,6 +334,36 @@ class TestDockerfileContent:
         assert "POETRY_HTTP_TIMEOUT" not in dockerfile, (
             "Emitted Dockerfile must not contain the legacy POETRY_HTTP_TIMEOUT"
         )
+
+    def test_frontend_build_output_is_copied_whole(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Every frontend/public file must reach the production image.
+
+        Vite copies frontend/public/ into the build output root, so the
+        runtime stage copies that whole directory in one step instead of
+        naming folders: a file added under a new public folder must not
+        404 in production for lack of a COPY line.
+        """
+        output = _render_template(
+            jinja_env, "Dockerfile.j2", {**test_context, "theme": "showcase_react"}
+        )
+
+        whole_output = (
+            "COPY --from=frontend-builder --chown=django:django "
+            "/app/static/frontend /app/static/frontend"
+        )
+        assert whole_output in output
+        assert output.count("COPY --from=frontend-builder") == 1
+        assert "/app/static/frontend/assets /app/static/frontend/assets" not in output
+        assert (
+            "/app/static/frontend/favicon.svg /app/static/frontend/favicon.svg"
+            not in output
+        )
+        assert "/app/static/frontend/.vite /app/static/frontend/.vite" not in output
+        # The island steps' Dockerfile witness names the manifest path; the
+        # whole-output copy carries it, and the comment keeps that witness.
+        assert "/app/static/frontend/.vite/manifest.json" in output
 
 
 class TestDockerComposeContent:

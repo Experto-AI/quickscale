@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -13,6 +14,9 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
+from test_contract_vintage_enforcement import _prove_fixture_seals
+
+import quickscale_cli.commands._apply_evidence as _apply_evidence
 from quickscale_cli.commands._apply_intent import (
     enforce_pending_recovery_before_regeneration,
 )
@@ -23,6 +27,7 @@ from quickscale_cli.commands._module_embed import _record_embed_provenance
 from quickscale_cli.commands._module_shared import ModuleEmbedProvenance
 from quickscale_cli.commands._state import _save_project_state
 from quickscale_cli.commands._steps import _embed_modules_for_apply
+from quickscale_cli.commands._steps_lock import _run_locked_apply_gates
 from quickscale_cli.commands._types import ApplyContext
 from quickscale_cli.commands.apply_command import apply
 import quickscale_cli.utils.module_checkpoints as _module_checkpoints
@@ -36,6 +41,7 @@ from quickscale_core.schema.config_schema import (
     generate_yaml,
 )
 from quickscale_core.schema.delta import compute_delta
+from quickscale_core.project_state_manager import ProjectStateManager
 from quickscale_core.schema.state_schema import StateManager
 from quickscale_core.utils.git_subtree import run_git_subtree_add
 
@@ -111,6 +117,8 @@ def _embed_completed_module(
     source: Path,
     module_name: str,
     commit_sha: str,
+    *,
+    operation_token: str | None = None,
 ) -> None:
     """Perform a real subtree add and its QuickScale checkpoints."""
     run_git_subtree_add(
@@ -139,7 +147,12 @@ def _embed_completed_module(
         )
     )
     assert (
-        _git_commit(project, f"Add module: {module_name}", module_name=module_name)
+        _git_commit(
+            project,
+            f"Add module: {module_name}",
+            module_name=module_name,
+            operation_token=operation_token,
+        )
         is True
     )
 
@@ -212,6 +225,309 @@ def _fake_embedder(
     return _fake_embed
 
 
+def _seed_real_module(tmp_path: Path, module_name: str) -> tuple[Path, str]:
+    """Seed a split-style source carrying the shipped module manifest."""
+    source = tmp_path / f"source-{module_name}"
+    source.mkdir()
+    _git(source, "init")
+    _git(source, "config", "user.email", "quickscale-tests@example.com")
+    _git(source, "config", "user.name", "QuickScale Tests")
+    real_manifest = (
+        Path(__file__).parents[2] / "quickscale_modules" / module_name / "module.yml"
+    )
+    (source / "module.yml").write_text(real_manifest.read_text(encoding="utf-8"))
+    _git(source, "add", "-A")
+    _git(source, "commit", "-qm", "module content")
+    return source, _git(source, "rev-parse", "HEAD")
+
+
+def _orgs_vintage_id() -> str:
+    from quickscale_cli.commands._contract_vintage_support import (
+        load_shipped_contract_manifests,
+    )
+
+    vintage = load_shipped_contract_manifests(("orgs",))["orgs"].contract_vintage
+    assert vintage is not None and vintage.id
+    return vintage.id
+
+
+def _orgs_vintage_key() -> str:
+    from quickscale_cli.commands._contract_vintage_tokens import (
+        module_vintage_version_key,
+    )
+    from quickscale_cli.commands._contract_vintage_support import (
+        load_shipped_contract_manifests,
+    )
+
+    vintage = load_shipped_contract_manifests(("orgs",))["orgs"].contract_vintage
+    assert vintage is not None and vintage.id
+    return module_vintage_version_key("orgs", vintage)
+
+
+def _read_through_retry_project(
+    tmp_path: Path,
+    *,
+    first_install: bool,
+):
+    """Seed an unconsolidated project whose orgs embed a pending ledger owns.
+
+    The ledger binds first; the orgs checkpoint carries its intent digest
+    trailer only when *first_install*.  Legacy read-through supplies orgs
+    to the merged state while the raw persisted state holds only auth.
+    """
+    config = _config("auth", "orgs")
+    project = tmp_path / "myapp"
+    _init_project(project, config, with_state=False)
+    (project / ".quickscale").mkdir(exist_ok=True)
+    (project / ".quickscale" / "state.yml").write_text(
+        'version: "1"\n'
+        "project:\n"
+        '  slug: "myapp"\n'
+        '  package: "myapp"\n'
+        '  theme: "showcase_react"\n'
+        '  project_contract: "0.90.0"\n'
+        '  created_at: "2026-11-28T00:00:00"\n'
+        '  last_applied: "2026-11-28T00:00:00"\n'
+        "modules:\n"
+        "  auth:\n"
+        '    name: "auth"\n'
+        '    version: "0.90.0"\n',
+        encoding="utf-8",
+    )
+    loaded = _load_and_validate_config(
+        project / "quickscale.yml", write_normalized=False
+    )
+    intent_record = build_apply_intent(
+        loaded,
+        modules_enabled=True,
+        docker_enabled=False,
+        split_refs={},
+        deploy_requested=False,
+    ).to_record()
+    LedgerManager(project).save(
+        RecoveryLedger(
+            git_index_checkpoint=_git(project, "write-tree"),
+            intent=intent_record,
+            first_provision=False,
+            operation_token="op-token-test",
+        )
+    )
+    source, commit_sha = _seed_source_module(tmp_path, "orgs")
+    _embed_completed_module(
+        project,
+        source,
+        "orgs",
+        commit_sha,
+        operation_token="op-token-test" if first_install else "op-token-historical",
+    )
+    merged = ProjectStateManager(project).load_state()
+    assert merged is not None
+    assert "orgs" in merged.modules  # supplied only by legacy read-through
+    raw = StateManager(project).load()
+    assert raw is not None
+    assert "orgs" not in raw.modules
+    return project, config, merged
+
+
+def _read_through_cli_project(
+    tmp_path: Path,
+    *,
+    orgs_token: str,
+    ledger_token: str,
+) -> tuple[Path, str]:
+    """Seed a read-through orgs project with a pending matching ledger.
+
+    Orgs is absent from raw persisted state but present via legacy
+    read-through, with a completed checkpoint carrying *orgs_token*
+    while the pending ledger carries *ledger_token*.
+    """
+    from test_contract_vintage_enforcement import (
+        _ACTIVE_STEP_IDS,
+        _write_declared_content_checks,
+    )
+
+    config = _config("auth", "orgs", "notifications")
+    project = tmp_path / "myapp"
+    _init_project(project, config, with_state=False)
+    _write_declared_content_checks(
+        project, package="myapp", modules=("auth", "orgs", "notifications")
+    )
+
+    def _seed_from_written(module_name: str) -> tuple[Path, str]:
+        written_manifest = project / "modules" / module_name / "module.yml"
+        if not written_manifest.exists():
+            written_manifest.parent.mkdir(parents=True, exist_ok=True)
+            shipped = (
+                Path(__file__).parents[2]
+                / "quickscale_modules"
+                / module_name
+                / "module.yml"
+            )
+            written_manifest.write_text(shipped.read_text(encoding="utf-8"))
+        source = tmp_path / f"source-{module_name}"
+        shutil.copytree(project / "modules" / module_name, source)
+        _git(source, "init")
+        _git(source, "config", "user.email", "quickscale-tests@example.com")
+        _git(source, "config", "user.name", "QuickScale Tests")
+        _git(source, "add", "-A")
+        _git(source, "commit", "-qm", "module content")
+        return source, _git(source, "rev-parse", "HEAD")
+
+    def _embed_written(module_name: str, *, token: str | None) -> str:
+        source, sha = _seed_from_written(module_name)
+        shutil.rmtree(project / "modules" / module_name)
+        _embed_completed_module(
+            project, source, module_name, sha, operation_token=token
+        )
+        return sha
+
+    _embed_written("auth", token=None)
+    _embed_written("notifications", token=None)
+    orgs_source, orgs_sha = _seed_from_written("orgs")
+    (project / ".quickscale").mkdir(exist_ok=True)
+    (project / ".quickscale" / "state.yml").write_text(
+        yaml.safe_dump(
+            {
+                "version": "1",
+                "project": {
+                    "slug": "myapp",
+                    "package": "myapp",
+                    "theme": "showcase_react",
+                    "project_contract": "0.90.0",
+                    "adopted_contract_steps": list(_ACTIVE_STEP_IDS),
+                    "created_at": "2026-11-28T00:00:00",
+                    "last_applied": "2026-11-28T00:00:00",
+                },
+                "modules": {"auth": {"name": "auth", "version": "0.90.0"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    loaded = _load_and_validate_config(
+        project / "quickscale.yml", write_normalized=False
+    )
+    LedgerManager(project).save(
+        RecoveryLedger(
+            git_index_checkpoint=_git(project, "write-tree"),
+            intent=build_apply_intent(
+                loaded,
+                modules_enabled=True,
+                docker_enabled=False,
+                split_refs={"orgs": orgs_sha},
+                deploy_requested=False,
+            ).to_record(),
+            first_provision=False,
+            operation_token=ledger_token,
+            railway_deploy_tracking_format=1,
+        )
+    )
+    shutil.rmtree(project / "modules" / "orgs")
+    _embed_completed_module(
+        project,
+        orgs_source,
+        "orgs",
+        orgs_sha,
+        operation_token=orgs_token,
+    )
+    from quickscale_core.config import add_module
+
+    for restored in ("auth", "notifications"):
+        add_module(
+            restored,
+            prefix=f"modules/{restored}",
+            branch=f"splits/{restored}-module",
+            version="0.90.0",
+            project_path=project,
+        )
+    return project, orgs_sha
+
+
+def _first_apply_project(tmp_path: Path) -> tuple[Path, Path, str]:
+    """Seed a project whose orgs first embed the public apply will perform.
+
+    Auth and notifications are historical completed embeds; orgs exists
+    only as a written source tree ready for the embedder.  No ledger is
+    bound yet: the public apply mints the operation token itself.
+    """
+    from test_contract_vintage_enforcement import (
+        _ACTIVE_STEP_IDS,
+        _write_declared_content_checks,
+    )
+
+    config = _config("auth", "orgs", "notifications")
+    project = tmp_path / "myapp"
+    _init_project(project, config, with_state=False)
+    _write_declared_content_checks(
+        project, package="myapp", modules=("auth", "orgs", "notifications")
+    )
+
+    def _seed_from_written(module_name: str) -> tuple[Path, str]:
+        written_manifest = project / "modules" / module_name / "module.yml"
+        if not written_manifest.exists():
+            written_manifest.parent.mkdir(parents=True, exist_ok=True)
+            shipped = (
+                Path(__file__).parents[2]
+                / "quickscale_modules"
+                / module_name
+                / "module.yml"
+            )
+            written_manifest.write_text(shipped.read_text(encoding="utf-8"))
+        source = tmp_path / f"source-{module_name}"
+        shutil.copytree(project / "modules" / module_name, source)
+        _git(source, "init")
+        _git(source, "config", "user.email", "quickscale-tests@example.com")
+        _git(source, "config", "user.name", "QuickScale Tests")
+        _git(source, "add", "-A")
+        _git(source, "commit", "-qm", "module content")
+        return source, _git(source, "rev-parse", "HEAD")
+
+    def _embed_written(module_name: str) -> None:
+        source, sha = _seed_from_written(module_name)
+        shutil.rmtree(project / "modules" / module_name)
+        _embed_completed_module(project, source, module_name, sha)
+
+    _embed_written("auth")
+    _embed_written("notifications")
+    orgs_source, orgs_sha = _seed_from_written("orgs")
+    shutil.rmtree(project / "modules" / "orgs")
+    (project / ".quickscale").mkdir(exist_ok=True)
+    (project / ".quickscale" / "state.yml").write_text(
+        yaml.safe_dump(
+            {
+                "version": "1",
+                "project": {
+                    "slug": "myapp",
+                    "package": "myapp",
+                    "theme": "showcase_react",
+                    "project_contract": "0.90.0",
+                    "adopted_contract_steps": list(_ACTIVE_STEP_IDS),
+                    "created_at": "2026-11-28T00:00:00",
+                    "last_applied": "2026-11-28T00:00:00",
+                },
+                "modules": {"auth": {"name": "auth", "version": "0.90.0"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    from quickscale_core.config import add_module
+
+    for restored in ("auth", "notifications"):
+        add_module(
+            restored,
+            prefix=f"modules/{restored}",
+            branch=f"splits/{restored}-module",
+            version="0.90.0",
+            project_path=project,
+        )
+    gitignore = project / ".gitignore"
+    gitignore.write_text(
+        gitignore.read_text(encoding="utf-8") + ".quickscale/state.lock\n"
+    )
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "Seed interrupted project")
+    return project, orgs_source, orgs_sha
+
+
 class TestScheduledEmbedClassification:
     """A retry carries completed embeds instead of re-adding them."""
 
@@ -258,6 +574,497 @@ class TestScheduledEmbedClassification:
         assert saved.modules["blog"].commit_sha == next_sha
         assert calls == ["blog"]
         assert _git(project, "log", "-1", "--format=%s", "HEAD") == "Add module: blog"
+
+    def test_read_through_first_embed_stamps_vintage_id_on_retry(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """A carried first embed records its release-keyed token in saved state.
+
+        The interrupted first embed wrote legacy tracking and its
+        checkpoint after binding its intent but never reached the state
+        snapshot, so legacy read-through supplies orgs to the merged
+        state while the raw persisted state lacks it.  Scheduling
+        against the merged state excludes orgs; the locked capture
+        stamps its module vintage version key so the saved state carries it.
+        """
+        project, config, merged = _read_through_retry_project(
+            tmp_path, first_install=True
+        )
+        ctx = _context(project, config, merged)
+        ctx.has_pending_post_embed_recovery = True
+        assert _apply_evidence.capture_first_install_modules(ctx) == {"orgs"}
+
+        result = _embed_modules_for_apply(
+            ctx, no_modules=False, split_ref_overrides=None
+        )
+        assert result.embedded_modules == []
+
+        assert _save_project_state(
+            project,
+            config,
+            merged,
+            result.embedded_modules,
+            ctx.delta,
+            verified_commit_shas=result.verified_commit_shas,
+        )
+        saved = StateManager(project).load()
+        assert saved is not None
+        assert "orgs" in saved.modules
+        assert _orgs_vintage_key() in (saved.project.adopted_contract_steps or ())
+
+    def test_read_through_historical_checkpoint_is_not_first_install(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """A checkpoint predating the bind grants no first-install stamp."""
+        project, config, merged = _read_through_retry_project(
+            tmp_path, first_install=False
+        )
+        ctx = _context(project, config, merged)
+        ctx.has_pending_post_embed_recovery = True
+        assert _apply_evidence.capture_first_install_modules(ctx) == frozenset()
+
+        result = _embed_modules_for_apply(
+            ctx, no_modules=False, split_ref_overrides=None
+        )
+        assert _save_project_state(
+            project,
+            config,
+            merged,
+            result.embedded_modules,
+            ctx.delta,
+            verified_commit_shas=result.verified_commit_shas,
+        )
+        saved = StateManager(project).load()
+        assert saved is not None
+        assert _orgs_vintage_key() not in (saved.project.adopted_contract_steps or ())
+        assert _orgs_vintage_id() not in (saved.project.adopted_contract_steps or ())
+
+    def test_locked_gates_stamp_first_install_at_repair_write(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """The first authoritative write (repair) carries the vintage version key.
+
+        An interrupted first orgs embed left legacy tracking and a
+        completed checkpoint carrying the pending intent's trailer but
+        no snapshot.  Driving the locked gates must capture the verified
+        first install before provenance repair consolidates the
+        read-through state, so the repair write itself records the id.
+        """
+        config = _config("auth", "orgs", "notifications")
+        project = tmp_path / "myapp"
+        _init_project(project, config, with_state=False)
+        auth_source, auth_sha = _seed_real_module(tmp_path, "auth")
+        _embed_completed_module(project, auth_source, "auth", auth_sha)
+        notes_source, notes_sha = _seed_real_module(tmp_path, "notifications")
+        _embed_completed_module(project, notes_source, "notifications", notes_sha)
+        (project / ".quickscale").mkdir(exist_ok=True)
+        (project / ".quickscale" / "state.yml").write_text(
+            'version: "1"\n'
+            "project:\n"
+            '  slug: "myapp"\n'
+            '  package: "myapp"\n'
+            '  theme: "showcase_react"\n'
+            '  project_contract: "0.90.0"\n'
+            '  created_at: "2026-11-28T00:00:00"\n'
+            '  last_applied: "2026-11-28T00:00:00"\n'
+            "modules:\n"
+            "  auth:\n"
+            '    name: "auth"\n'
+            '    version: "0.90.0"\n',
+            encoding="utf-8",
+        )
+        loaded = _load_and_validate_config(
+            project / "quickscale.yml", write_normalized=False
+        )
+        tree_id = _git(project, "write-tree")
+        intent_record = build_apply_intent(
+            loaded,
+            modules_enabled=True,
+            docker_enabled=False,
+            split_refs={},
+            deploy_requested=False,
+        ).to_record()
+        LedgerManager(project).save(
+            RecoveryLedger(
+                git_index_checkpoint=tree_id,
+                intent=intent_record,
+                first_provision=False,
+                operation_token="op-token-locked",
+            )
+        )
+        orgs_source, orgs_sha = _seed_real_module(tmp_path, "orgs")
+        _embed_completed_module(
+            project,
+            orgs_source,
+            "orgs",
+            orgs_sha,
+            operation_token="op-token-locked",
+        )
+        # The embed helper rewrites legacy tracking per module; restore the
+        # historical notifications entry the production embedder merges.
+        from quickscale_core.config import add_module
+
+        add_module(
+            "notifications",
+            prefix="modules/notifications",
+            branch="splits/notifications-module",
+            version="0.90.0",
+            project_path=project,
+        )
+        merged = ProjectStateManager(project).load_state()
+        assert merged is not None
+        assert "orgs" in merged.modules  # supplied only by legacy read-through
+        ctx = _context(project, loaded, merged)
+        # The locked retry re-runs the vintage gate on the refreshed state;
+        # this minimal fixture carries no adopted evidence, so the retry is
+        # arranged as a confirming invocation (the posture the public
+        # command would need to reach these gates at all).
+        ctx.confirm_contract_adoption = True
+
+        proceed, _, _ = _run_locked_apply_gates(
+            ctx,
+            no_modules=False,
+            no_docker=True,
+            split_ref_overrides=None,
+            split_refs_from_branches=False,
+            non_interactive=True,
+        )
+
+        assert proceed is True
+        assert "orgs" in ctx.first_install_modules
+        saved = StateManager(project).load()
+        assert saved is not None
+        assert saved.modules["orgs"].commit_sha is not None
+        assert _orgs_vintage_key() in (saved.project.adopted_contract_steps or ())
+
+    def test_changed_ref_discard_refuses_read_through_first_install(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A read-through first embed is unresolved evidence for discard.
+
+        Orgs is present in merged state (legacy read-through) and absent
+        from raw persisted state, with a completed checkpoint carrying
+        the pending operation's token.  A ``--discard-recovery`` retry
+        naming a different orgs ref must refuse at intent admission
+        with state and ledger byte-identical, before capture or repair
+        can stamp the old embed under the new selection.
+        """
+        _prove_fixture_seals(monkeypatch)
+        project, orgs_sha = _read_through_cli_project(
+            tmp_path, orgs_token="op-token-discard", ledger_token="op-token-discard"
+        )
+        state_bytes = (project / ".quickscale" / "state.yml").read_bytes()
+        ledger_bytes = (project / ".quickscale" / "apply-recovery.yml").read_bytes()
+        monkeypatch.chdir(tmp_path)
+
+        with (
+            patch(
+                "quickscale_cli.commands._generation._generate_new_project",
+                side_effect=AssertionError("generation must be skipped"),
+            ),
+            patch("quickscale_cli.commands._steps._run_managed_artifact_steps"),
+            patch("quickscale_cli.commands._steps._run_env_example_sync_steps"),
+            patch("quickscale_cli.commands._steps._run_module_dependency_steps"),
+            patch("quickscale_cli.commands._steps._run_dependency_setup_step"),
+            patch("quickscale_cli.commands._steps._run_mutable_config_step"),
+        ):
+            result = CliRunner().invoke(
+                apply,
+                [
+                    "myapp/quickscale.yml",
+                    "--no-docker",
+                    "--yes",
+                    "--discard-recovery",
+                    "--split-ref",
+                    f"orgs={'b' * 40}",
+                ],
+            )
+
+        assert result.exit_code != 0
+        assert "Cannot change the apply intent" in result.output
+        assert (project / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        assert (
+            project / ".quickscale" / "apply-recovery.yml"
+        ).read_bytes() == ledger_bytes
+
+        # The original intent still resumes and persists the vintage version
+        # key with no adoption flag.
+        with (
+            patch(
+                "quickscale_cli.commands._generation._generate_new_project",
+                side_effect=AssertionError("generation must be skipped"),
+            ),
+            patch("quickscale_cli.commands._steps._run_managed_artifact_steps"),
+            patch("quickscale_cli.commands._steps._run_env_example_sync_steps"),
+            patch("quickscale_cli.commands._steps._run_module_dependency_steps"),
+            patch("quickscale_cli.commands._steps._run_dependency_setup_step"),
+            patch("quickscale_cli.commands._steps._run_mutable_config_step"),
+            patch(
+                "quickscale_cli.commands._runtime._run_local_migrations",
+                return_value=True,
+            ),
+        ):
+            retry = CliRunner().invoke(
+                apply,
+                [
+                    "myapp/quickscale.yml",
+                    "--no-docker",
+                    "--yes",
+                    "--split-ref",
+                    f"orgs={orgs_sha}",
+                ],
+            )
+
+        assert retry.exit_code == 0, retry.output
+        saved = StateManager(project).load()
+        assert saved is not None
+        assert _orgs_vintage_key() in (saved.project.adopted_contract_steps or ())
+
+    def test_carried_checkpoint_with_operation_token_stamps_vintage_id(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """A carried embed stamps only with this operation's token proof."""
+        config = _config("orgs")
+        project = tmp_path / "myapp"
+        _init_project(project, config, with_state=False)
+        (project / ".quickscale").mkdir(exist_ok=True)
+        (project / ".quickscale" / "state.yml").write_text(
+            'version: "1"\n'
+            "project:\n"
+            '  slug: "myapp"\n'
+            '  package: "myapp"\n'
+            '  theme: "showcase_react"\n'
+            '  project_contract: "0.90.0"\n'
+            '  created_at: "2026-11-28T00:00:00"\n'
+            '  last_applied: "2026-11-28T00:00:00"\n'
+            "modules: {}\n",
+            encoding="utf-8",
+        )
+        loaded = _load_and_validate_config(
+            project / "quickscale.yml", write_normalized=False
+        )
+        LedgerManager(project).save(
+            RecoveryLedger(
+                git_index_checkpoint=_git(project, "write-tree"),
+                intent=build_apply_intent(
+                    loaded,
+                    modules_enabled=True,
+                    docker_enabled=False,
+                    split_refs={},
+                    deploy_requested=False,
+                ).to_record(),
+                first_provision=False,
+                operation_token="op-token-carried",
+            )
+        )
+        source, commit_sha = _seed_real_module(tmp_path, "orgs")
+        _embed_completed_module(
+            project,
+            source,
+            "orgs",
+            commit_sha,
+            operation_token="op-token-carried",
+        )
+        state = StateManager(project).load()
+        assert state is not None
+        ctx = _context(project, config, state)
+
+        assert _save_project_state(
+            project,
+            config,
+            state,
+            ["orgs"],
+            ctx.delta,
+            verified_commit_shas={"orgs": commit_sha},
+        )
+        saved = StateManager(project).load()
+        assert saved is not None
+        assert _orgs_vintage_key() in (saved.project.adopted_contract_steps or ())
+
+    def test_historical_checkpoint_same_intent_refuses_public_retry(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Another operation's checkpoint with the same intent still refuses."""
+        project, orgs_sha = _read_through_cli_project(
+            tmp_path,
+            orgs_token="op-token-historical",
+            ledger_token="op-token-discard",
+        )
+        state_bytes = (project / ".quickscale" / "state.yml").read_bytes()
+        ledger_bytes = (project / ".quickscale" / "apply-recovery.yml").read_bytes()
+        monkeypatch.chdir(tmp_path)
+
+        with (
+            patch(
+                "quickscale_cli.commands._generation._generate_new_project",
+                side_effect=AssertionError("generation must be skipped"),
+            ),
+            patch("quickscale_cli.commands._steps._run_managed_artifact_steps"),
+            patch("quickscale_cli.commands._steps._run_env_example_sync_steps"),
+            patch("quickscale_cli.commands._steps._run_module_dependency_steps"),
+            patch("quickscale_cli.commands._steps._run_dependency_setup_step"),
+            patch("quickscale_cli.commands._steps._run_mutable_config_step"),
+            patch(
+                "quickscale_cli.commands._runtime._run_local_migrations",
+                return_value=True,
+            ),
+        ):
+            result = CliRunner().invoke(
+                apply,
+                [
+                    "myapp/quickscale.yml",
+                    "--no-docker",
+                    "--yes",
+                    "--split-ref",
+                    f"orgs={orgs_sha}",
+                ],
+            )
+
+        assert result.exit_code != 0
+        assert _orgs_vintage_id() in result.output
+        assert (project / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        assert (
+            project / ".quickscale" / "apply-recovery.yml"
+        ).read_bytes() == ledger_bytes
+
+    def _public_apply_stack(
+        self,
+        orgs_source: Path,
+        orgs_sha: str,
+        calls: list[str],
+    ) -> ExitStack:
+        stack = ExitStack()
+        stack.enter_context(
+            patch(
+                "quickscale_cli.commands._generation._generate_new_project",
+                side_effect=AssertionError("generation must be skipped"),
+            )
+        )
+        stack.enter_context(
+            patch("quickscale_cli.commands._steps._run_managed_artifact_steps")
+        )
+        stack.enter_context(
+            patch("quickscale_cli.commands._steps._run_env_example_sync_steps")
+        )
+        stack.enter_context(
+            patch("quickscale_cli.commands._steps._run_module_dependency_steps")
+        )
+        stack.enter_context(
+            patch("quickscale_cli.commands._steps._run_dependency_setup_step")
+        )
+        stack.enter_context(
+            patch("quickscale_cli.commands._steps._run_mutable_config_step")
+        )
+        stack.enter_context(
+            patch(
+                "quickscale_cli.commands._runtime._run_local_migrations",
+                return_value=True,
+            )
+        )
+        stack.enter_context(
+            patch(
+                "quickscale_cli.commands._embedding._embed_module",
+                side_effect=_fake_embedder(orgs_source, orgs_sha, "orgs", calls),
+            )
+        )
+        return stack
+
+    def test_public_first_apply_interrupted_before_marker_retry_persists(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Real binder/writer: interruption before the marker, plain retry stamps."""
+        import quickscale_cli.commands._state_snapshot as _state_snapshot_module
+
+        _prove_fixture_seals(monkeypatch)
+        project, orgs_source, orgs_sha = _first_apply_project(tmp_path)
+        calls: list[str] = []
+        monkeypatch.chdir(tmp_path)
+        with (
+            self._public_apply_stack(orgs_source, orgs_sha, calls),
+            patch.object(
+                _state_snapshot_module,
+                "_build_project_state_snapshot",
+                side_effect=RuntimeError("interrupted before snapshot"),
+            ),
+        ):
+            first = CliRunner().invoke(
+                apply, ["myapp/quickscale.yml", "--no-docker", "--yes"]
+            )
+
+        assert first.exit_code != 0
+        assert calls == ["orgs"]
+        raw = StateManager(project).load()
+        assert raw is not None
+        assert "orgs" not in raw.modules
+        ledger = LedgerManager(project).load()
+        assert ledger is not None and ledger.operation_token
+        assert ledger.resume_checkpoint is None
+
+        with self._public_apply_stack(orgs_source, orgs_sha, calls):
+            retry = CliRunner().invoke(
+                apply, ["myapp/quickscale.yml", "--no-docker", "--yes"]
+            )
+
+        assert retry.exit_code == 0, retry.output
+        assert calls == ["orgs"]
+        saved = StateManager(project).load()
+        assert saved is not None
+        assert _orgs_vintage_key() in (saved.project.adopted_contract_steps or ())
+
+    def test_public_first_apply_interrupted_after_marker_retry_persists(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Real binder/writer: interruption after the marker, plain retry stamps."""
+        import quickscale_cli.commands._state as _state_module
+
+        _prove_fixture_seals(monkeypatch)
+        project, orgs_source, orgs_sha = _first_apply_project(tmp_path)
+        calls: list[str] = []
+        monkeypatch.chdir(tmp_path)
+        with (
+            self._public_apply_stack(orgs_source, orgs_sha, calls),
+            patch.object(
+                _state_module,
+                "_persist_state_snapshot",
+                return_value=False,
+            ),
+        ):
+            first = CliRunner().invoke(
+                apply, ["myapp/quickscale.yml", "--no-docker", "--yes"]
+            )
+
+        assert first.exit_code != 0
+        assert calls == ["orgs"]
+        raw = StateManager(project).load()
+        assert raw is not None
+        assert "orgs" not in raw.modules
+        ledger = LedgerManager(project).load()
+        assert ledger is not None and ledger.operation_token
+        assert ledger.resume_checkpoint is not None
+        assert ledger.resume_checkpoint.resume_step_id == "post-embed state snapshot"
+
+        with self._public_apply_stack(orgs_source, orgs_sha, calls):
+            retry = CliRunner().invoke(
+                apply, ["myapp/quickscale.yml", "--no-docker", "--yes"]
+            )
+
+        assert retry.exit_code == 0, retry.output
+        assert calls == ["orgs"]
+        saved = StateManager(project).load()
+        assert saved is not None
+        assert _orgs_vintage_key() in (saved.project.adopted_contract_steps or ())
 
     def test_retry_keeps_completed_sha_when_the_next_embed_fails(
         self,
@@ -483,6 +1290,17 @@ class TestFirstProvisionAdmission:
         """Seed a first-provision target with one completed embed."""
         project = tmp_path / "myapp"
         _init_project(project, _config(module_name), with_state=False)
+        # A generated project carries matching lockstep pins; the recorded
+        # kit lockstep proof rechecks them on acknowledged retries.
+        (project / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'quickscale-core = ">=0.91.0,<0.92.0"\n'
+            'quickscale-ui = ">=0.91.0,<0.92.0"\n',
+            encoding="utf-8",
+        )
+        _git(project, "add", "-A")
+        _git(project, "commit", "-qm", "Add pyproject")
         source, commit_sha = _seed_source_module(tmp_path, module_name)
         _embed_completed_module(project, source, module_name, commit_sha)
         return project, commit_sha
@@ -511,6 +1329,9 @@ class TestFirstProvisionAdmission:
                 git_index_checkpoint=_git(project, "write-tree"),
                 intent=intent,
                 first_provision=first_provision,
+                # A ledger written by a tracking CLI: no unresolved
+                # Railway submission ambiguity belongs to these embeds.
+                railway_deploy_tracking_format=1,
             )
         )
         return (project / ".quickscale" / "apply-recovery.yml").read_bytes()
@@ -659,6 +1480,7 @@ class TestFirstProvisionAdmission:
                 git_index_checkpoint=_git(project, "write-tree"),
                 intent=intent,
                 first_provision=True,
+                railway_deploy_tracking_format=1,
             )
         )
         ledger_path = project / ".quickscale" / "apply-recovery.yml"
@@ -882,7 +1704,7 @@ class TestFirstProvisionAdmission:
         (project / "quickscale.yml").write_text(generate_yaml(_config()))
 
         with patch(
-            "quickscale_cli.commands._context._attempt_provenance_repair_if_needed"
+            "quickscale_cli.commands._context_provenance._attempt_provenance_repair_if_needed"
         ) as repair:
             generation, result = self._invoke_retry(
                 tmp_path,
@@ -932,6 +1754,15 @@ class TestFirstProvisionAdmission:
         config = _config("storage")
         project = tmp_path / "myapp"
         _init_project(project, config, with_state=False)
+        (project / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'quickscale-core = ">=0.91.0,<0.92.0"\n'
+            'quickscale-ui = ">=0.91.0,<0.92.0"\n',
+            encoding="utf-8",
+        )
+        _git(project, "add", "-A")
+        _git(project, "commit", "-qm", "Add pyproject")
         source, commit_sha = _seed_source_module(tmp_path, "storage")
         _embed_completed_module(project, source, "storage", commit_sha)
         loaded = _load_and_validate_config(

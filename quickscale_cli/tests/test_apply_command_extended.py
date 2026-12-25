@@ -4,7 +4,10 @@
 import sys
 import quickscale_cli.commands._types as _types
 import quickscale_cli.commands._finalize as _finalize
+from quickscale_cli.utils._railway_api import RailwayLink
+from quickscale_cli.utils._railway_cli import RailwayLinkState
 from pathlib import Path
+from types import SimpleNamespace
 import subprocess
 import tomllib
 from unittest.mock import ANY, Mock, patch
@@ -131,6 +134,46 @@ from quickscale_core.schema.state_schema import (
 from quickscale_core.config import ConfigError
 from quickscale_core.generator import ProjectGenerator
 from quickscale_core.manifest.loader import ManifestError
+import quickscale_cli.commands._contract_vintage_support as _contract_vintage_support
+from quickscale_core.manifest import (
+    ContractContentCheck,
+    ContentCheckTarget,
+    ProjectContractStep,
+)
+
+
+import quickscale_core.utils.git_tags as _git_tags
+import quickscale_cli.commands._module_update_seal as _module_update_seal
+from quickscale_cli.commands._module_update_helpers import _MODULE_UPDATE_REMOTE
+
+# Captured at import, before the autouse fixtures stub tag resolution and
+# the update seal preflight, so a lifecycle control can restore the real
+# resolvers for its fixture bare.
+_REAL_RESOLVE_REMOTE_TAG = _git_tags.resolve_remote_tag
+_REAL_PREFLIGHT_UPDATE_SEALS = _module_update_seal._preflight_update_seals
+_REAL_REMOTE_TREES = _module_update_seal._remote_trees
+
+_PROVED_RAILWAY_TARGET = RailwayLink(
+    project_id="project-1",
+    environment_id="production",
+    environment_name="production",
+    environment_is_fork=False,
+    service_id="service-1",
+    service_name="myapp",
+)
+
+
+@pytest.fixture(autouse=True)
+def _unlinked_railway_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Simulate a confirmed-unlinked provider; Railway tests override it.
+
+    Non-Railway pipeline controls must not depend on the operator's installed
+    Railway CLI or connectivity (contributor rule 6.2).
+    """
+    monkeypatch.setattr(
+        "quickscale_cli.utils._railway_cli.get_railway_link_state",
+        lambda *args, **kwargs: RailwayLinkState.UNLINKED,
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -146,7 +189,7 @@ def _stub_default_split_tag_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-class TestSA136cSplitRefApplyContract:
+class TestSplitRefApplyContract:
     """Focused coverage for repeatable split-ref parsing and target coverage."""
 
     @pytest.mark.parametrize(
@@ -185,7 +228,7 @@ class TestSA136cSplitRefApplyContract:
             ),
             patch("quickscale_cli.commands._generation._display_config_summary"),
             patch(
-                "quickscale_cli.commands._context._provenance_repair_might_be_needed",
+                "quickscale_cli.commands._context_provenance._provenance_repair_might_be_needed",
                 return_value=False,
             ),
             patch("quickscale_cli.commands._context._handle_delta_and_existing_state"),
@@ -281,7 +324,7 @@ class TestSA136cSplitRefApplyContract:
             ),
             patch("quickscale_cli.commands._generation._display_config_summary"),
             patch(
-                "quickscale_cli.commands._context._provenance_repair_might_be_needed",
+                "quickscale_cli.commands._context_provenance._provenance_repair_might_be_needed",
                 return_value=False,
             ),
             patch("quickscale_cli.commands._context._handle_delta_and_existing_state"),
@@ -627,12 +670,12 @@ up.is_interactive = lambda: False
 
 
 # ============================================================================
-# SA65 — PYTHONPATH scoping to nested CLI calls only
+# PYTHONPATH scoping to nested CLI calls only
 # ============================================================================
 
 
-class TestSA65SubprocessEnvScoping:
-    """SA65: Dev-context PYTHONPATH must reach only nested quickscale_cli.main
+class TestSubprocessEnvScoping:
+    """Dev-context PYTHONPATH must reach only nested quickscale_cli.main
     subprocesses, not foreign subprocesses like poetry/git/docker.
 
     ``_run_command`` should pass ``env=None`` (inherit parent) by default.
@@ -1198,7 +1241,7 @@ class TestStartDocker:
         """Test Docker start without verbose"""
         mock_run.return_value = (True, "")
         assert _start_docker(Path("/tmp/proj"), build=True, verbose=False) is True
-        # SA65: _run_command now receives env= for nested CLI calls
+        # _run_command receives env= for nested CLI calls
         mock_run.assert_called_once_with(
             [sys.executable, "-m", "quickscale_cli.main", "up", "--build"],
             Path("/tmp/proj"),
@@ -1298,6 +1341,30 @@ class TestUpdateModuleConfigInState:
 
         _update_module_config_in_state(state, config, delta)
         assert state.modules["auth"].options["key"] == "new"
+
+    def test_removed_option_persists_absence_not_null(self):
+        """A removed host drops the key; a null marker would poison updates."""
+        state = Mock()
+        state.modules = {
+            "analytics": Mock(
+                options={
+                    "enabled": False,
+                    "posthog_host": "https://eu.i.posthog.com",
+                }
+            )
+        }
+        delta = Mock()
+        module_delta = Mock()
+        module_delta.has_mutable_changes = True
+        change = Mock()
+        change.option_name = "posthog_host"
+        change.new_value = None
+        module_delta.mutable_changes = [change]
+        delta.config_deltas = {"analytics": module_delta}
+
+        _update_module_config_in_state(state, Mock(), delta)
+
+        assert "posthog_host" not in state.modules["analytics"].options
 
     def test_no_mutable_changes(self):
         """Test no-op when no mutable changes"""
@@ -1765,7 +1832,6 @@ class TestLoadAndValidateConfig:
             "  analytics:\n"
             "    provider: PostHog\n"
             "    posthog_api_key_env_var: ' OPS_POSTHOG_API_KEY '\n"
-            "    posthog_host_env_var: ' OPS_POSTHOG_HOST '\n"
             "    posthog_host: eu.i.posthog.com/\n"
             "docker:\n"
             "  start: false\n"
@@ -1778,10 +1844,6 @@ class TestLoadAndValidateConfig:
         assert (
             result.modules["analytics"].options["posthog_api_key_env_var"]
             == "OPS_POSTHOG_API_KEY"
-        )
-        assert (
-            result.modules["analytics"].options["posthog_host_env_var"]
-            == "OPS_POSTHOG_HOST"
         )
         assert (
             result.modules["analytics"].options["posthog_host"]
@@ -1943,7 +2005,7 @@ class TestPrepareApplyContext:
     def test_pending_recovery_without_authoritative_state_uses_legacy_snapshot(
         self, tmp_path
     ):
-        """A pre-SA317 snapshot is migrated instead of being silently lost."""
+        """A legacy snapshot is migrated instead of being silently lost."""
         project_path = tmp_path / "myapp"
         project_path.mkdir()
         config_path = project_path / "quickscale.yml"
@@ -3327,7 +3389,7 @@ class TestSyncProjectModuleDependenciesForApply:
 
 
 class TestSyncProjectCoreDependency:
-    """Tests for the lockstep quickscale-core pin sync (SA206)."""
+    """Tests for the lockstep quickscale-core pin sync."""
 
     @staticmethod
     def _write_project(tmp_path, dependency_line: str) -> None:
@@ -3429,7 +3491,7 @@ class TestSyncProjectCoreDependency:
 
 
 class TestSyncProjectUiDependency:
-    """Tests for the lockstep quickscale-ui pin sync (SA388)."""
+    """Tests for the lockstep quickscale-ui pin sync."""
 
     @staticmethod
     def _write_project(tmp_path, dependency_line: str) -> None:
@@ -3486,6 +3548,1096 @@ class TestSyncProjectUiDependency:
 
 
 # ============================================================================
+# Fresh snapshot sealed-module token withholding
+# ============================================================================
+
+
+class TestFreshSealedTokenWithholding:
+    """Fresh ledgers withhold sealed tokens until adopted proof evaluates them."""
+
+    def _steps(
+        self,
+        *,
+        sealed_optional: bool = False,
+        with_plain_next: bool = True,
+        sealed_module: str = "forms",
+    ) -> tuple[ProjectContractStep, ...]:
+        plain = ProjectContractStep(
+            id="fixture-plain-step",
+            minimum="0.90.0",
+            title="Plain fixture step",
+            step_class="manual",
+            manual_adoption_steps=["Adopt the plain step."],
+            content_check=ContractContentCheck(
+                targets=(ContentCheckTarget(path="README.md", contains="plain"),)
+            ),
+        )
+        plain_next = ProjectContractStep(
+            id="fixture-plain-next-step",
+            minimum="0.91.0",
+            title="Plain next-release fixture step",
+            step_class="manual",
+            manual_adoption_steps=["Adopt the plain next-release step."],
+            content_check=ContractContentCheck(
+                targets=(ContentCheckTarget(path="README.md", contains="next"),)
+            ),
+        )
+        sealed = ProjectContractStep(
+            id="fixture-sealed-step",
+            minimum="0.91.0",
+            title="Sealed fixture step",
+            step_class="manual",
+            manual_adoption_steps=["Adopt the sealed step."],
+            content_check=ContractContentCheck(
+                targets=(
+                    ContentCheckTarget(
+                        path=f"modules/{sealed_module}/pyproject.toml",
+                        optional=sealed_optional,
+                    ),
+                ),
+                requires_modules=(sealed_module,),
+            ),
+        )
+        if with_plain_next:
+            return plain, plain_next, sealed
+        return plain, sealed
+
+    def _fresh_snapshot(
+        self,
+        tmp_path,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        embedded_modules: list[str],
+        sealed_optional: bool = False,
+        with_plain_next: bool = True,
+    ):
+        steps = self._steps(
+            sealed_optional=sealed_optional, with_plain_next=with_plain_next
+        )
+        declaration = SimpleNamespace(
+            steps=steps,
+            module_vintages=(),
+            direct_upgrade_floor="0.90.0",
+        )
+        # Both declaration loaders must serve the constructed declaration:
+        # the snapshot writer resolves its loader at call time, while
+        # active-step-id selection binds its own loader in its module.
+        monkeypatch.setattr(
+            "quickscale_core.manifest.load_project_contract_vintage",
+            lambda: declaration,
+        )
+        monkeypatch.setattr(
+            _contract_vintage_support,
+            "load_project_contract_vintage",
+            lambda: declaration,
+        )
+        config = Mock()
+        config.project.slug = "myapp"
+        config.project.package = "myapp"
+        config.project.theme = "showcase_react"
+        config.modules = {}
+        delta = Mock()
+        delta.config_deltas = {}
+        return _build_project_state_snapshot(
+            tmp_path, config, None, embedded_modules, delta
+        )
+
+    def test_fresh_snapshot_withholds_installed_sealed_token_and_holds_scalar(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """An embedded sealed step earns no fresh token or scalar credit."""
+        snapshot = self._fresh_snapshot(
+            tmp_path, monkeypatch, embedded_modules=["forms"]
+        )
+
+        assert snapshot.project.project_contract == CORE_VERSION
+        assert snapshot.project.adopted_contract_steps == [
+            "0.90.0/fixture-plain-step",
+            "0.91.0/fixture-plain-next-step",
+        ]
+        assert snapshot.project.contract_version == "0.90.0"
+
+    def test_fresh_snapshot_withholds_absent_sealed_token_without_holding_scalar(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """A sealed step for an absent module stays inapplicable on a fresh ledger."""
+        snapshot = self._fresh_snapshot(
+            tmp_path,
+            monkeypatch,
+            embedded_modules=[],
+            with_plain_next=False,
+        )
+
+        assert snapshot.project.project_contract == CORE_VERSION
+        assert snapshot.project.adopted_contract_steps == ["0.90.0/fixture-plain-step"]
+        assert snapshot.project.contract_version == CORE_VERSION
+
+    def test_fresh_snapshot_stamps_malformed_sealed_shape(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """An optional sealed-shaped target is not a well-formed sealed step."""
+        snapshot = self._fresh_snapshot(
+            tmp_path,
+            monkeypatch,
+            embedded_modules=["forms"],
+            sealed_optional=True,
+        )
+
+        assert snapshot.project.adopted_contract_steps == [
+            "0.90.0/fixture-plain-step",
+            "0.91.0/fixture-plain-next-step",
+            "0.91.0/fixture-sealed-step",
+        ]
+        assert snapshot.project.contract_version == CORE_VERSION
+
+    # -- Public apply lifecycle fixtures -------------------------------------
+    #
+    # The snapshot controls above prove the fresh writer in isolation.  The
+    # lifecycle fixtures below drive the public ``apply`` command with a
+    # synthetic sealed step for the storage module: generation and the
+    # subtree embed are faked at their module boundaries (the unproved
+    # embed fake writes the module tree but records no provenance, so the
+    # embed stays unproved; the proved embed fake records provenance
+    # against a fixture bare carrying the annotated seal), while snapshot
+    # assembly, state persistence, the post-write adoption gate, sealed
+    # proof, recording and the unfinished-apply ledger all run for real.
+    # One update fixture at the end of the class instead drives public
+    # ``update`` with a faked subtree pull.
+
+    def _install_declaration(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        steps: tuple[ProjectContractStep, ...],
+    ):
+        """Serve the synthetic declaration at every loader binding apply uses."""
+        declaration = SimpleNamespace(
+            steps=steps,
+            module_vintages=(),
+            direct_upgrade_floor="0.90.0",
+        )
+        monkeypatch.setattr(
+            "quickscale_core.manifest.load_project_contract_vintage",
+            lambda: declaration,
+        )
+        monkeypatch.setattr(
+            _contract_vintage_support,
+            "load_project_contract_vintage",
+            lambda: declaration,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands._contract_vintage_tokens"
+            ".load_project_contract_vintage",
+            lambda: declaration,
+        )
+        for target in (
+            "quickscale_cli.commands.contract_vintage.load_declared_project_steps",
+            "quickscale_cli.commands._context_contract.load_declared_project_steps",
+            "quickscale_cli.commands._contract_vintage_enforce"
+            ".load_declared_project_steps",
+        ):
+            monkeypatch.setattr(target, lambda: steps)
+        return declaration
+
+    @staticmethod
+    def _desired_config_text(module_names: tuple[str, ...]) -> str:
+        """Return the desired-state YAML for a project with *module_names*."""
+        lines = [
+            'version: "1"',
+            "project:",
+            "  slug: myapp",
+            "  package: myapp",
+            "  theme: showcase_react",
+        ]
+        if module_names:
+            lines.append("modules:")
+            lines.extend(f"  {name}: {{}}" for name in module_names)
+        lines.extend(["docker:", "  start: false", ""])
+        return "\n".join(lines)
+
+    def _fake_generation(self, config_text: str, calls: list):
+        """Return a generation stub writing the minimal generated surfaces."""
+
+        def _generate(qs_config, output_path, force, **_kwargs):
+            del qs_config, force, _kwargs
+            calls.append(output_path)
+            output_path.mkdir(parents=True, exist_ok=True)
+            (output_path / "quickscale.yml").write_text(config_text)
+            (output_path / "README.md").write_text("plain next\n")
+            (output_path / "pyproject.toml").write_text(
+                "[tool.poetry.dependencies]\n"
+                'python = ">=3.14,<3.15"\n'
+                'quickscale-core = ">=0.91.0,<0.92.0"\n'
+                'quickscale-ui = ">=0.91.0,<0.92.0"\n'
+            )
+            (output_path / "manage.py").write_text("# generated\n")
+            (output_path / ".gitignore").write_text(".venv/\n.quickscale/*.lock\n")
+            # Effective pin state the package proof reads: the resolved lock
+            # and a fake project interpreter at the declared pin floors.
+            (output_path / "poetry.lock").write_text(
+                '[[package]]\nname = "quickscale-core"\nversion = "0.91.0"\n\n'
+                '[[package]]\nname = "quickscale-ui"\nversion = "0.91.0"\n'
+            )
+            bin_dir = output_path / ".venv" / "bin"
+            bin_dir.mkdir(parents=True, exist_ok=True)
+            script = bin_dir / "python"
+            script.write_text(
+                "#!/bin/sh\n"
+                'printf "%s\\n" '
+                '\'{"quickscale-core": "0.91.0", "quickscale-ui": "0.91.0"}\'\n'
+            )
+            script.chmod(0o755)
+            return None
+
+        return _generate
+
+    @staticmethod
+    def _fake_embed(calls: list):
+        """Return an embed stub writing the module tree without provenance."""
+
+        def _embed(path, module_name, **kwargs):
+            calls.append((module_name, kwargs.get("split_ref")))
+            module_dir = path / "modules" / module_name
+            module_dir.mkdir(parents=True, exist_ok=True)
+            (module_dir / "module.yml").write_text(
+                f'name: {module_name}\nversion: "{CORE_VERSION}"\n'
+            )
+            (module_dir / "pyproject.toml").write_text(
+                '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+            )
+            return True
+
+        return _embed
+
+    @staticmethod
+    def _sealed_storage_remote(tmp_path: Path) -> tuple[Path, str, str]:
+        """Build a bare storage remote carrying an annotated 0.91.0 seal.
+
+        The sealed tree is exactly the tree ``_fake_proved_embed`` writes,
+        so the real seal proof (receipt version/commit/branch against the
+        tag tree) can pass on an intact embed.  A predecessor commit with
+        a stale remnant precedes it, for update-route fixtures.
+        Returns ``(bare, candidate sha, predecessor sha)``.
+        """
+        source = tmp_path / "sealed-storage-source"
+        source.mkdir()
+        _run_git(source, "init", "-q")
+        _run_git(source, "checkout", "-qb", "splits/storage-module")
+        _run_git(source, "config", "user.email", "quickscale-tests@example.com")
+        _run_git(source, "config", "user.name", "QuickScale Tests")
+        (source / "module.yml").write_text('name: storage\nversion: "0.88.0"\n')
+        (source / "pyproject.toml").write_text(
+            '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+        )
+        (source / "old.py").write_text("# stale local remnant\n")
+        _run_git(source, "add", "-A")
+        _run_git(source, "commit", "-qm", "pre-seal storage")
+        predecessor = _run_git(source, "rev-parse", "HEAD").stdout.strip()
+        (source / "module.yml").write_text(
+            f'name: storage\nversion: "{CORE_VERSION}"\n'
+        )
+        (source / "old.py").unlink()
+        _run_git(source, "add", "-A")
+        _run_git(source, "commit", "-qm", "sealed storage candidate")
+        candidate = _run_git(source, "rev-parse", "HEAD").stdout.strip()
+        bare = tmp_path / "storage-remote.git"
+        _run_git(tmp_path, "init", "--bare", "-q", str(bare))
+        _run_git(
+            source,
+            "tag",
+            "-a",
+            f"splits/storage-module/{CORE_VERSION}",
+            "-m",
+            "seal storage",
+            candidate,
+        )
+        _run_git(
+            source,
+            "push",
+            "-q",
+            str(bare),
+            f"{candidate}:refs/heads/splits/storage-module",
+            f"refs/tags/splits/storage-module/{CORE_VERSION}",
+        )
+        return bare, candidate, predecessor
+
+    @staticmethod
+    def _fake_proved_embed(calls: list, bare: Path, candidate: str):
+        """Return an embed stub delivering the sealed tree with provenance.
+
+        Unlike ``_fake_embed`` this records the embed provenance the real
+        embed step hands to snapshot assembly, routes the hardcoded module
+        remote at the fixture bare, and fetches the seal commit locally, so
+        the journal-independent proof can evaluate the installed tree.
+        """
+
+        def _embed(path, module_name, **kwargs):
+            calls.append((module_name, kwargs.get("split_ref")))
+            module_dir = path / "modules" / module_name
+            module_dir.mkdir(parents=True, exist_ok=True)
+            (module_dir / "module.yml").write_text(
+                f'name: {module_name}\nversion: "{CORE_VERSION}"\n'
+            )
+            (module_dir / "pyproject.toml").write_text(
+                '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+            )
+            sink = kwargs.get("provenance_sink")
+            if sink is not None:
+                sink.append(
+                    ModuleEmbedProvenance(
+                        module_name=module_name,
+                        prefix=f"modules/{module_name}",
+                        tracking_branch=f"splits/{module_name}-module",
+                        source_ref=candidate,
+                        installed_version=CORE_VERSION,
+                    )
+                )
+            if (path / ".git").exists():
+                _run_git(
+                    path,
+                    "config",
+                    f"url.{bare}.insteadOf",
+                    _MODULE_UPDATE_REMOTE,
+                )
+                _run_git(path, "fetch", "-q", str(bare), candidate)
+            return True
+
+        return _embed
+
+    def _invoke_apply(
+        self,
+        config_path: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        embed_calls: list,
+        generation_calls: list,
+        generation_text: str,
+        extra_args: tuple[str, ...] = (),
+        sealed_remote: tuple[Path, str] | None = None,
+    ):
+        """Run the public apply command with generation/embed boundaries faked."""
+        from click.testing import CliRunner
+
+        monkeypatch.chdir(tmp_path)
+        embed = (
+            self._fake_proved_embed(embed_calls, *sealed_remote)
+            if sealed_remote is not None
+            else self._fake_embed(embed_calls)
+        )
+        with (
+            patch(
+                "quickscale_cli.commands._generation._generate_new_project",
+                side_effect=self._fake_generation(generation_text, generation_calls),
+            ),
+            patch(
+                "quickscale_cli.commands._embedding._embed_module",
+                side_effect=embed,
+            ),
+            patch("quickscale_cli.commands._steps._run_managed_artifact_steps"),
+            patch("quickscale_cli.commands._steps._run_env_example_sync_steps"),
+            patch("quickscale_cli.commands._steps._run_module_dependency_steps"),
+            patch("quickscale_cli.commands._steps._run_dependency_setup_step"),
+            patch("quickscale_cli.commands._steps._run_mutable_config_step"),
+            patch("quickscale_cli.commands._steps._run_migration_step"),
+            patch(
+                "quickscale_cli.commands._context._regenerate_managed_wiring_for_apply",
+                return_value=True,
+            ),
+        ):
+            return CliRunner().invoke(
+                apply,
+                [str(config_path), "--no-docker", "--yes", *extra_args],
+            )
+
+    @staticmethod
+    def _read_state(project: Path):
+        """Load the persisted applied state for *project*."""
+        state = StateManager(project).load()
+        assert state is not None
+        return state
+
+    @staticmethod
+    def _pending_ids(state, steps: tuple[ProjectContractStep, ...]) -> list[str]:
+        """Return the pending step ids a fresh read derives for *state*."""
+        from quickscale_core.contracts.adoption_verification import (
+            pending_contract_steps,
+        )
+
+        pending = pending_contract_steps(
+            steps,
+            recorded_steps=state.project.adopted_contract_steps or (),
+            installed_modules=state.modules,
+            direct_upgrade_floor="0.90.0",
+            installed_version=CORE_VERSION,
+        )
+        return [step.id for step in pending]
+
+    @staticmethod
+    def _unfinished_resume_step(project: Path) -> str:
+        """Return the resume step of the unfinished-apply ledger for *project*."""
+        from quickscale_core.apply import LedgerManager
+
+        ledger = LedgerManager(project).load()
+        assert ledger is not None
+        assert ledger.resume_checkpoint is not None
+        return ledger.resume_checkpoint.resume_step_id
+
+    def test_later_unproved_embed_stays_pending_without_lowering_scalar(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Absent first, embedded unproved later: pending, scalar unchanged."""
+        steps = self._steps(sealed_module="storage")
+        self._install_declaration(monkeypatch, steps)
+        embed_calls: list = []
+        generation_calls: list = []
+        config_path = tmp_path / "quickscale.yml"
+        empty_text = self._desired_config_text(())
+        config_path.write_text(empty_text)
+        project = tmp_path / "myapp"
+
+        # Stage 1: a project generated without the storage module earns no
+        # sealed credit, and the absent sealed step does not hold the
+        # completion scalar below the successor release.
+        first = self._invoke_apply(
+            config_path,
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=empty_text,
+        )
+
+        assert first.exit_code == 0, first.output
+        assert embed_calls == []
+        state = self._read_state(project)
+        assert "storage" not in state.modules
+        assert state.project.adopted_contract_steps == [
+            "0.90.0/fixture-plain-step",
+            "0.91.0/fixture-plain-next-step",
+        ]
+        assert state.project.contract_version == "0.91.0"
+        assert state.project.project_contract == CORE_VERSION
+        assert self._pending_ids(state, steps) == []
+        assert not (project / ".quickscale" / "apply-recovery.yml").exists()
+
+        # Stage 2: embedding storage unproved on the normal apply path makes
+        # the sealed step pending; the refused post-write gate leaves the
+        # recorded scalar unchanged and the unfinished-apply ledger behind.
+        (project / "quickscale.yml").write_text(self._desired_config_text(("storage",)))
+        second = self._invoke_apply(
+            project / "quickscale.yml",
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=empty_text,
+        )
+
+        assert second.exit_code != 0, second.output
+        assert "fixture-sealed-step" in second.output
+        assert embed_calls == [("storage", None)]
+        assert len(generation_calls) == 1
+        state = self._read_state(project)
+        assert "storage" in state.modules
+        assert state.modules["storage"].commit_sha is None
+        adopted = state.project.adopted_contract_steps or []
+        assert "fixture-sealed-step" not in adopted
+        assert "0.91.0/fixture-sealed-step" not in adopted
+        assert "0.90.0/fixture-plain-step" in adopted
+        assert "0.91.0/fixture-plain-next-step" in adopted
+        assert state.project.contract_version == "0.91.0"
+        assert state.project.project_contract == CORE_VERSION
+        assert self._pending_ids(state, steps) == ["fixture-sealed-step"]
+        assert self._unfinished_resume_step(project)
+
+    def test_later_proved_embed_records_sealed_credit_through_apply(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Absent first, embedded proved later: apply records the sealed step."""
+        steps = self._steps(sealed_module="storage")
+        self._install_declaration(monkeypatch, steps)
+        bare, candidate, _predecessor = self._sealed_storage_remote(tmp_path)
+        monkeypatch.setattr(
+            "quickscale_core.utils.git_tags.resolve_remote_tag",
+            _REAL_RESOLVE_REMOTE_TAG,
+        )
+        monkeypatch.setattr(
+            "quickscale_core.manifest.loader_sections._RELEASE_MODULE_VINTAGES",
+            {},
+        )
+        embed_calls: list = []
+        generation_calls: list = []
+        config_path = tmp_path / "quickscale.yml"
+        empty_text = self._desired_config_text(())
+        config_path.write_text(empty_text)
+        project = tmp_path / "myapp"
+
+        first = self._invoke_apply(
+            config_path,
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=empty_text,
+        )
+        assert first.exit_code == 0, first.output
+        state = self._read_state(project)
+        assert "storage" not in state.modules
+        assert state.project.contract_version == "0.91.0"
+        assert self._pending_ids(state, steps) == []
+
+        (project / "quickscale.yml").write_text(self._desired_config_text(("storage",)))
+        second = self._invoke_apply(
+            project / "quickscale.yml",
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=empty_text,
+            sealed_remote=(bare, candidate),
+        )
+
+        assert second.exit_code == 0, second.output
+        assert embed_calls == [("storage", None)]
+        state = self._read_state(project)
+        assert state.modules["storage"].commit_sha == candidate
+        # The embed run persists the proved receipt; recording the sealed
+        # step is the retry transition below, once the receipt is in state.
+        assert self._pending_ids(state, steps) == ["fixture-sealed-step"]
+
+        third = self._invoke_apply(
+            project / "quickscale.yml",
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=empty_text,
+            sealed_remote=(bare, candidate),
+        )
+        assert third.exit_code == 0, third.output
+        assert embed_calls == [("storage", None)]
+        state = self._read_state(project)
+        assert "0.91.0/fixture-sealed-step" in (
+            state.project.adopted_contract_steps or []
+        )
+        assert state.project.contract_version == "0.91.0"
+        assert state.project.project_contract == CORE_VERSION
+        assert self._pending_ids(state, steps) == []
+        assert not (project / ".quickscale" / "apply-recovery.yml").exists()
+
+    def test_fresh_proved_split_ref_embed_records_sealed_credit(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """A fresh proved split-ref embed records sealed credit; scalar advances."""
+        steps = self._steps(sealed_module="storage")
+        self._install_declaration(monkeypatch, steps)
+        bare, candidate, _predecessor = self._sealed_storage_remote(tmp_path)
+        monkeypatch.setattr(
+            "quickscale_core.utils.git_tags.resolve_remote_tag",
+            _REAL_RESOLVE_REMOTE_TAG,
+        )
+        monkeypatch.setattr(
+            "quickscale_core.manifest.loader_sections._RELEASE_MODULE_VINTAGES",
+            {},
+        )
+        embed_calls: list = []
+        generation_calls: list = []
+        config_path = tmp_path / "quickscale.yml"
+        config_text = self._desired_config_text(("storage",))
+        config_path.write_text(config_text)
+        project = tmp_path / "myapp"
+
+        result = self._invoke_apply(
+            config_path,
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=config_text,
+            extra_args=("--split-ref", f"storage={candidate}"),
+            sealed_remote=(bare, candidate),
+        )
+
+        assert result.exit_code == 0, result.output
+        assert embed_calls == [("storage", candidate)]
+        assert generation_calls == [project]
+        state = self._read_state(project)
+        assert state.project.contract_version == "0.90.0"
+        assert self._pending_ids(state, steps) == ["fixture-sealed-step"]
+        retry = self._invoke_apply(
+            project / "quickscale.yml",
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=config_text,
+            sealed_remote=(bare, candidate),
+        )
+        assert retry.exit_code == 0, retry.output
+        state = self._read_state(project)
+        assert state.modules["storage"].commit_sha == candidate
+        assert state.project.project_contract == CORE_VERSION
+        assert state.project.adopted_contract_steps == [
+            "0.90.0/fixture-plain-step",
+            "0.91.0/fixture-plain-next-step",
+            "0.91.0/fixture-sealed-step",
+        ]
+        assert state.project.contract_version == "0.91.0"
+        assert self._pending_ids(state, steps) == []
+        assert not (project / ".quickscale" / "apply-recovery.yml").exists()
+
+    def test_refused_unproved_embed_completes_via_provenance_repair_retry(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """A refused unproved embed completes when provenance repair fills its receipt."""
+        steps = self._steps(sealed_module="storage")
+        self._install_declaration(monkeypatch, steps)
+        bare, candidate, _predecessor = self._sealed_storage_remote(tmp_path)
+        monkeypatch.setattr(
+            "quickscale_core.utils.git_tags.resolve_remote_tag",
+            _REAL_RESOLVE_REMOTE_TAG,
+        )
+        monkeypatch.setattr(
+            "quickscale_core.manifest.loader_sections._RELEASE_MODULE_VINTAGES",
+            {},
+        )
+        embed_calls: list = []
+        generation_calls: list = []
+        config_path = tmp_path / "quickscale.yml"
+        empty_text = self._desired_config_text(())
+        config_path.write_text(empty_text)
+        project = tmp_path / "myapp"
+
+        first = self._invoke_apply(
+            config_path,
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=empty_text,
+        )
+        assert first.exit_code == 0, first.output
+
+        (project / "quickscale.yml").write_text(self._desired_config_text(("storage",)))
+        refused = self._invoke_apply(
+            project / "quickscale.yml",
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=empty_text,
+        )
+        assert refused.exit_code != 0, refused.output
+        state = self._read_state(project)
+        assert state.modules["storage"].commit_sha is None
+        assert self._pending_ids(state, steps) == ["fixture-sealed-step"]
+        assert self._unfinished_resume_step(project)
+
+        # Explicit recovery: restore the subtree evidence for the sealed
+        # candidate (the tree itself already matches the seal), then a
+        # discard-recovery retry lets provenance repair fill the receipt
+        # and recording re-prove it.  No state file is edited by hand.
+        _run_git(
+            project,
+            "config",
+            f"url.{bare}.insteadOf",
+            _MODULE_UPDATE_REMOTE,
+        )
+        _run_git(project, "fetch", "-q", str(bare), candidate)
+        _run_git(
+            project,
+            "commit",
+            "--allow-empty",
+            "-qm",
+            f"Add module 'storage' from {candidate}\n\n"
+            "git-subtree-dir: modules/storage\n"
+            f"git-subtree-split: {candidate}",
+        )
+        retry = self._invoke_apply(
+            project / "quickscale.yml",
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=empty_text,
+            extra_args=("--discard-recovery",),
+        )
+        assert retry.exit_code == 0, retry.output
+        # The retry schedules no embed: provenance repair, not re-embedding,
+        # supplies the receipt the recording pass then re-proves.
+        assert embed_calls == [("storage", None)]
+        state = self._read_state(project)
+        assert state.modules["storage"].commit_sha == candidate
+        assert "0.91.0/fixture-sealed-step" in (
+            state.project.adopted_contract_steps or []
+        )
+        assert self._pending_ids(state, steps) == []
+        assert not (project / ".quickscale" / "apply-recovery.yml").exists()
+
+    def test_acknowledgement_never_proves_an_unproved_embed(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Acknowledged apply proceeds one run; the sealed step stays pending."""
+        steps = self._steps(sealed_module="storage")
+        self._install_declaration(monkeypatch, steps)
+        embed_calls: list = []
+        generation_calls: list = []
+        config_path = tmp_path / "quickscale.yml"
+        empty_text = self._desired_config_text(())
+        config_path.write_text(empty_text)
+        project = tmp_path / "myapp"
+
+        first = self._invoke_apply(
+            config_path,
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=empty_text,
+        )
+        assert first.exit_code == 0, first.output
+
+        (project / "quickscale.yml").write_text(self._desired_config_text(("storage",)))
+        refused = self._invoke_apply(
+            project / "quickscale.yml",
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=empty_text,
+        )
+        assert refused.exit_code != 0, refused.output
+        assert self._pending_ids(self._read_state(project), steps) == [
+            "fixture-sealed-step"
+        ]
+
+        acknowledged = self._invoke_apply(
+            project / "quickscale.yml",
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=empty_text,
+            extra_args=("--discard-recovery", "--acknowledge-contract-vintage"),
+        )
+
+        assert acknowledged.exit_code == 0, acknowledged.output
+        state = self._read_state(project)
+        assert state.modules["storage"].commit_sha is None
+        assert "0.91.0/fixture-sealed-step" not in (
+            state.project.adopted_contract_steps or []
+        )
+        assert state.project.contract_version == "0.91.0"
+        assert self._pending_ids(state, steps) == ["fixture-sealed-step"]
+
+    def test_fresh_split_ref_embed_earns_no_sealed_credit(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """A fresh split-ref embed stamps no sealed credit; the scalar waits."""
+        steps = self._steps(sealed_module="storage")
+        self._install_declaration(monkeypatch, steps)
+
+        # A pre-seal source commit stands in for the branch the operator
+        # names with --split-ref; its tree carries no seal to prove against.
+        source = tmp_path / "pre-seal-source"
+        source.mkdir()
+        _run_git(source, "init")
+        _run_git(source, "config", "user.email", "quickscale-tests@example.com")
+        _run_git(source, "config", "user.name", "QuickScale Tests")
+        (source / "module.yml").write_text(
+            f'name: storage\nversion: "{CORE_VERSION}"\n'
+        )
+        (source / "pyproject.toml").write_text(
+            '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+        )
+        _run_git(source, "add", "-A")
+        _run_git(source, "commit", "-qm", "pre-seal module content")
+        pre_seal_ref = _run_git(source, "rev-parse", "HEAD").stdout.strip()
+
+        embed_calls: list = []
+        generation_calls: list = []
+        config_path = tmp_path / "quickscale.yml"
+        config_text = self._desired_config_text(("storage",))
+        config_path.write_text(config_text)
+        project = tmp_path / "myapp"
+
+        result = self._invoke_apply(
+            config_path,
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=config_text,
+            extra_args=("--split-ref", f"storage={pre_seal_ref}"),
+        )
+
+        assert result.exit_code != 0, result.output
+        assert "fixture-sealed-step" in result.output
+        assert embed_calls == [("storage", pre_seal_ref)]
+        assert generation_calls == [project]
+
+        state = self._read_state(project)
+        assert "storage" in state.modules
+        assert state.modules["storage"].commit_sha is None
+        assert state.project.project_contract == CORE_VERSION
+        assert state.project.adopted_contract_steps == [
+            "0.90.0/fixture-plain-step",
+            "0.91.0/fixture-plain-next-step",
+        ]
+        assert state.project.contract_version == "0.90.0"
+        assert self._pending_ids(state, steps) == ["fixture-sealed-step"]
+        assert self._unfinished_resume_step(project)
+
+    def test_refused_fresh_split_ref_embed_completes_via_recovery_retry(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """The refused fresh split-ref state completes; the scalar advances."""
+        steps = self._steps(sealed_module="storage")
+        self._install_declaration(monkeypatch, steps)
+        bare, candidate, _predecessor = self._sealed_storage_remote(tmp_path)
+        monkeypatch.setattr(
+            "quickscale_core.utils.git_tags.resolve_remote_tag",
+            _REAL_RESOLVE_REMOTE_TAG,
+        )
+        monkeypatch.setattr(
+            "quickscale_core.manifest.loader_sections._RELEASE_MODULE_VINTAGES",
+            {},
+        )
+
+        source = tmp_path / "pre-seal-source"
+        source.mkdir()
+        _run_git(source, "init")
+        _run_git(source, "config", "user.email", "quickscale-tests@example.com")
+        _run_git(source, "config", "user.name", "QuickScale Tests")
+        (source / "module.yml").write_text(
+            f'name: storage\nversion: "{CORE_VERSION}"\n'
+        )
+        (source / "pyproject.toml").write_text(
+            '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+        )
+        _run_git(source, "add", "-A")
+        _run_git(source, "commit", "-qm", "pre-seal module content")
+        pre_seal_ref = _run_git(source, "rev-parse", "HEAD").stdout.strip()
+
+        embed_calls: list = []
+        generation_calls: list = []
+        config_path = tmp_path / "quickscale.yml"
+        config_text = self._desired_config_text(("storage",))
+        config_path.write_text(config_text)
+        project = tmp_path / "myapp"
+
+        refused = self._invoke_apply(
+            config_path,
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=config_text,
+            extra_args=("--split-ref", f"storage={pre_seal_ref}"),
+        )
+        assert refused.exit_code != 0, refused.output
+        state = self._read_state(project)
+        assert state.modules["storage"].commit_sha is None
+        assert state.project.contract_version == "0.90.0"
+        assert self._pending_ids(state, steps) == ["fixture-sealed-step"]
+        assert self._unfinished_resume_step(project)
+
+        # Explicit recovery, as in the later-embed continuation: restore the
+        # subtree evidence for the sealed candidate and route the module
+        # remote at the fixture bare, then retry on a fresh plan.
+        _run_git(
+            project,
+            "config",
+            f"url.{bare}.insteadOf",
+            _MODULE_UPDATE_REMOTE,
+        )
+        _run_git(project, "fetch", "-q", str(bare), candidate)
+        _run_git(
+            project,
+            "commit",
+            "--allow-empty",
+            "-qm",
+            f"Add module 'storage' from {candidate}\n\n"
+            "git-subtree-dir: modules/storage\n"
+            f"git-subtree-split: {candidate}",
+        )
+        retry = self._invoke_apply(
+            project / "quickscale.yml",
+            tmp_path,
+            monkeypatch,
+            embed_calls=embed_calls,
+            generation_calls=generation_calls,
+            generation_text=config_text,
+            extra_args=("--discard-recovery",),
+        )
+
+        assert retry.exit_code == 0, retry.output
+        assert embed_calls == [("storage", pre_seal_ref)]
+        state = self._read_state(project)
+        assert state.modules["storage"].commit_sha == candidate
+        assert state.project.adopted_contract_steps == [
+            "0.90.0/fixture-plain-step",
+            "0.91.0/fixture-plain-next-step",
+            "0.91.0/fixture-sealed-step",
+        ]
+        assert state.project.contract_version == "0.91.0"
+        assert self._pending_ids(state, steps) == []
+        assert not (project / ".quickscale" / "apply-recovery.yml").exists()
+
+    def test_update_records_sealed_step_from_unproved_embed(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Public update pulls the sealed candidate and records the step."""
+        steps = self._steps(sealed_module="storage")
+        self._install_declaration(monkeypatch, steps)
+        bare, candidate, predecessor = self._sealed_storage_remote(tmp_path)
+        monkeypatch.setattr(
+            "quickscale_core.utils.git_tags.resolve_remote_tag",
+            _REAL_RESOLVE_REMOTE_TAG,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands._module_update_seal._preflight_update_seals",
+            _REAL_PREFLIGHT_UPDATE_SEALS,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands._module_update_seal._remote_trees",
+            _REAL_REMOTE_TREES,
+        )
+        monkeypatch.setattr(
+            "quickscale_core.manifest.loader_sections._RELEASE_MODULE_VINTAGES",
+            {},
+        )
+
+        project = tmp_path / "update-project"
+        project.mkdir()
+        _run_git(project, "init", "-q")
+        _run_git(project, "config", "user.email", "quickscale-tests@example.com")
+        _run_git(project, "config", "user.name", "QuickScale Tests")
+        _run_git(
+            project,
+            "config",
+            f"url.{bare}.insteadOf",
+            _MODULE_UPDATE_REMOTE,
+        )
+        (project / "quickscale.yml").write_text(self._desired_config_text(("storage",)))
+        (project / "README.md").write_text("plain next\n")
+        (project / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'quickscale-core = ">=0.91.0,<0.92.0"\n'
+            'quickscale-ui = ">=0.91.0,<0.92.0"\n'
+        )
+        (project / "poetry.lock").write_text(
+            '[[package]]\nname = "quickscale-core"\nversion = "0.91.0"\n\n'
+            '[[package]]\nname = "quickscale-ui"\nversion = "0.91.0"\n'
+        )
+        bin_dir = project / ".venv" / "bin"
+        bin_dir.mkdir(parents=True)
+        script = bin_dir / "python"
+        script.write_text(
+            "#!/bin/sh\n"
+            'printf "%s\\n" '
+            '\'{"quickscale-core": "0.91.0", "quickscale-ui": "0.91.0"}\'\n'
+        )
+        script.chmod(0o755)
+        (project / ".gitignore").write_text(".venv/\n.quickscale/*.lock\n")
+        module_dir = project / "modules" / "storage"
+        module_dir.mkdir(parents=True)
+        (module_dir / "module.yml").write_text('name: storage\nversion: "0.88.0"\n')
+        (module_dir / "pyproject.toml").write_text(
+            '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+        )
+        (module_dir / "old.py").write_text("# stale local remnant\n")
+        StateManager(project).save(
+            QuickScaleState(
+                version="1",
+                project=ProjectState(
+                    slug="myapp",
+                    package="myapp",
+                    theme="showcase_react",
+                    created_at="2025-01-01T00:00:00",
+                    last_applied="2025-01-01T00:00:00",
+                    project_contract="0.90.0",
+                    contract_version="0.90.0",
+                    adopted_contract_steps=["0.90.0/fixture-plain-step"],
+                ),
+                modules={
+                    "storage": ModuleState(
+                        name="storage",
+                        version="0.88.0",
+                        commit_sha=predecessor,
+                        prefix="modules/storage",
+                        branch="splits/storage-module",
+                        installed_at="2025-01-01",
+                        options={},
+                    )
+                },
+            )
+        )
+        _run_git(project, "add", "-A")
+        _run_git(project, "commit", "-qm", "baseline unproved embed")
+
+        def _pull(prefix: str, remote: str, branch: str, squash: bool) -> str:
+            del remote, branch, squash
+            target = project / prefix
+            (target / "module.yml").write_text(
+                f'name: storage\nversion: "{CORE_VERSION}"\n'
+            )
+            (target / "pyproject.toml").write_text(
+                '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+            )
+            (target / "old.py").unlink(missing_ok=True)
+            _run_git(project, "add", "-A")
+            try:
+                _run_git(project, "commit", "-qm", "subtree pull storage")
+            except subprocess.CalledProcessError:
+                pass  # a repeat pull of the same candidate changes nothing
+            return "updated"
+
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands._module_update import update as update_command
+
+        monkeypatch.chdir(project)
+        with (
+            patch(
+                "quickscale_core.utils.git_subtree.run_git_subtree_pull",
+                side_effect=_pull,
+            ),
+            patch(
+                "quickscale_cli.commands._module_embed._sync_module_dependencies",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._module_update_io"
+                "._regenerate_and_record_managed_wiring",
+                return_value=(True, "regenerated"),
+            ),
+            patch(
+                "quickscale_cli.commands._module_update_guard"
+                "._collect_module_content_drift",
+                return_value=[],
+            ),
+        ):
+            result = CliRunner().invoke(update_command, ["--no-preview", "--yes"])
+
+        assert result.exit_code == 0, result.output
+        state = self._read_state(project)
+        assert state.modules["storage"].commit_sha == candidate
+        assert state.modules["storage"].version == CORE_VERSION
+        adopted = state.project.adopted_contract_steps or []
+        assert "0.91.0/fixture-plain-next-step" in adopted
+        assert "0.91.0/fixture-sealed-step" in adopted
+        assert state.project.contract_version == "0.91.0"
+        assert self._pending_ids(state, steps) == []
+        from quickscale_cli.commands._module_update_journal import (
+            _update_journal_path,
+        )
+
+        assert not _update_journal_path(project).exists()
+
+
+# ============================================================================
 # _save_project_state
 # ============================================================================
 
@@ -3506,7 +4658,7 @@ class TestSaveProjectState:
         assert _save_project_state(tmp_path, config, None, ["auth"], delta) is True
         assert (tmp_path / ".quickscale" / "state.yml").exists()
 
-        # SA10.1: new project state should include project_contract
+        # New project state should include project_contract
         state_data = yaml.safe_load(
             (tmp_path / ".quickscale" / "state.yml").read_text()
         )
@@ -3543,7 +4695,7 @@ class TestSaveProjectState:
             _save_project_state(tmp_path, config, existing_state, ["blog"], delta)
             is True
         )
-        # SA10.1: legacy-missing project_contract must remain None (unknown
+        # Legacy-missing project_contract must remain None (unknown
         # vintage) — the apply-state snapshot must not backfill it.
         state_data = yaml.safe_load(
             (tmp_path / ".quickscale" / "state.yml").read_text()
@@ -3583,6 +4735,318 @@ class TestSaveProjectState:
         )
         project_data = state_data.get("project", {})
         assert project_data.get("project_contract") == "0.87.0"
+
+    @pytest.mark.parametrize(
+        "successful_addition",
+        [False, True],
+        ids=["zero-successful-additions", "one-successful-addition"],
+    )
+    def test_partial_embed_failure_preserves_options_until_retry_wires(
+        self, tmp_path, successful_addition: bool
+    ):
+        """A failed addition records verified embeds only, never unwired options.
+
+        The fixture is an established Blog project (its installed dependency
+        closure is already applied).  Blog's posts_per_page change (10 -> 20)
+        stays at its previous applied value after the failure and, when CRM
+        embeds successfully first, its mutable companies_per_page option
+        stays unwired while its verified reference is recorded.  Removing
+        only the failed Listings request leaves a mutable retry delta under
+        real config normalization; retry wiring materialises the generated
+        settings at the new values, the successful save persists them, and
+        a further apply is a no-op at the delta gate.
+        """
+        from types import SimpleNamespace
+
+        from quickscale_cli.commands.interaction import NoChangesRequired
+        from quickscale_core.contracts.resolvers import (
+            load_module_manifest_with_fallback,
+        )
+        from quickscale_core.schema.delta import compute_delta
+
+        closure_modules = ["auth", "blog", "notifications", "orgs", "storage"]
+        source_root = Path(__file__).resolve().parents[2] / "quickscale_modules"
+        embedded_fixture_modules = list(closure_modules)
+        if successful_addition:
+            # CRM's directory exists only once its embed succeeds; the
+            # zero-success variant never creates it.
+            embedded_fixture_modules.append("crm")
+        for module_name in embedded_fixture_modules:
+            module_dir = tmp_path / "modules" / module_name
+            module_dir.mkdir(parents=True, exist_ok=True)
+            (module_dir / "module.yml").write_text(
+                (source_root / module_name / "module.yml").read_text()
+            )
+
+        def _load_desired(modules: dict) -> Mock:
+            (tmp_path / "quickscale.yml").write_text(
+                yaml.safe_dump(
+                    {
+                        "version": "1",
+                        "project": {
+                            "slug": "myapp",
+                            "package": "myapp",
+                            "theme": "showcase_react",
+                        },
+                        "docker": {"start": False},
+                        "modules": modules,
+                    }
+                )
+            )
+            return _load_and_validate_config(
+                tmp_path / "quickscale.yml", write_normalized=False
+            )
+
+        desired_phase1 = {"blog": {"posts_per_page": 20}, "listings": {}}
+        if successful_addition:
+            desired_phase1["crm"] = {"companies_per_page": 25}
+        config = _load_desired(desired_phase1)
+        manifests = {
+            name: load_module_manifest_with_fallback(name) for name in config.modules
+        }
+
+        blog_sha = "b" * 40
+        existing_state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="myapp",
+                package="myapp",
+                theme="showcase_react",
+                created_at="2025-01-01T00:00:00",
+                last_applied="2025-01-01T00:00:00",
+            ),
+            modules={
+                name: ModuleState(
+                    name=name,
+                    version="0.90.0",
+                    commit_sha=blog_sha if name == "blog" else "d" * 40,
+                    options=(
+                        {"posts_per_page": 10}
+                        if name == "blog"
+                        else dict(config.modules[name].options or {})
+                    ),
+                )
+                for name in closure_modules
+            },
+        )
+
+        crm_sha = "c" * 40
+        phase_delta = compute_delta(config, existing_state, manifests)
+        assert phase_delta.modules_to_add == (
+            ["crm", "listings"] if successful_addition else ["listings"]
+        )
+        assert phase_delta.config_deltas["blog"].has_mutable_changes
+        assert phase_delta.has_immutable_config_changes is False
+
+        ctx = SimpleNamespace(
+            output_path=tmp_path,
+            qs_config=config,
+            existing_state=existing_state,
+            delta=phase_delta,
+        )
+        embed_result = EmbedModulesResult(
+            success=False,
+            embedded_modules=["crm"] if successful_addition else [],
+            failed_module="listings",
+            provenance_payloads=(
+                {
+                    "crm": ModuleEmbedProvenance(
+                        module_name="crm",
+                        prefix="modules/crm",
+                        tracking_branch="splits/crm-module",
+                        source_ref=crm_sha,
+                        installed_version="0.91.0",
+                    )
+                }
+                if successful_addition
+                else None
+            ),
+        )
+        with (
+            patch(
+                "quickscale_cli.utils.module_checkpoints"
+                ".first_provision_retry_verification",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_cli.commands._steps._split_scheduled_embeds",
+                side_effect=lambda _path, modules: (list(modules), {}),
+            ),
+            patch(
+                "quickscale_cli.commands._git_ops._commit_pending_config_changes",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_cli.commands._embedding._embed_modules_step",
+                return_value=embed_result,
+            ),
+        ):
+            with pytest.raises(click.Abort):
+                _embed_modules_for_apply(
+                    ctx, no_modules=False, split_ref_overrides=None
+                )
+
+        saved = StateManager(tmp_path).load()
+        assert saved is not None
+        assert saved.modules["blog"].options["posts_per_page"] == 10
+        assert saved.modules["blog"].commit_sha == blog_sha
+        assert "listings" not in saved.modules
+        if successful_addition:
+            assert saved.modules["crm"].commit_sha == crm_sha
+            # CRM declares no immutable options and its mutable option is
+            # unwired, so no option value is recorded as applied yet.
+            assert saved.modules["crm"].options == {}
+        else:
+            assert "crm" not in saved.modules
+        if successful_addition:
+            # CRM's own unwired mutable option alone drives a retry: no
+            # unrelated Blog change is needed for the delta to compute.
+            crm_only_config = _load_desired(
+                {"blog": {"posts_per_page": 10}, "crm": {"companies_per_page": 25}}
+            )
+            crm_delta = compute_delta(crm_only_config, saved, manifests)
+            assert crm_delta.has_changes is True
+            assert crm_delta.config_deltas["crm"].has_mutable_changes
+            assert crm_delta.has_immutable_config_changes is False
+
+        # Remove only the failed request and retry under the same real
+        # normalization, so closure modules materialize identically.
+        desired_phase2 = {
+            name: options
+            for name, options in desired_phase1.items()
+            if name != "listings"
+        }
+        config_retry = _load_desired(desired_phase2)
+        manifests_retry = {
+            name: load_module_manifest_with_fallback(name)
+            for name in config_retry.modules
+        }
+        retry_delta = compute_delta(config_retry, saved, manifests_retry)
+        assert retry_delta.modules_to_add == []
+        assert retry_delta.has_changes is True
+        assert retry_delta.has_immutable_config_changes is False
+        assert retry_delta.config_deltas["blog"].has_mutable_changes
+        if successful_addition:
+            assert retry_delta.config_deltas["crm"].has_mutable_changes
+        _handle_delta_and_existing_state(retry_delta, saved)
+
+        # Retry wiring takes its module set from the post-embed snapshot,
+        # exactly as the locked apply sequence runs it.
+        post_embed_state = _build_project_state_snapshot(
+            tmp_path, config_retry, saved, [], retry_delta
+        )
+        effective_modules = sorted(post_embed_state.modules)
+        (tmp_path / "myapp" / "settings").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "myapp" / "settings" / "__init__.py").write_text("")
+        wiring_ctx = SimpleNamespace(
+            output_path=tmp_path,
+            existing_state=saved,
+            delta=retry_delta,
+            qs_config=config_retry,
+        )
+        assert (
+            _regenerate_managed_wiring_for_apply(wiring_ctx, effective_modules) is True
+        )
+        generated_settings = (
+            tmp_path / "myapp" / "settings" / "modules.py"
+        ).read_text()
+        assert "'QS_BLOG_POSTS_PER_PAGE': 20" in generated_settings
+        if successful_addition:
+            assert "'QS_CRM_COMPANIES_PER_PAGE': 25" in generated_settings
+
+        # The successful retry save persists the wired values...
+        assert (
+            _save_project_state(tmp_path, config_retry, saved, [], retry_delta) is True
+        )
+        converged = StateManager(tmp_path).load()
+        assert converged is not None
+        assert converged.modules["blog"].options["posts_per_page"] == 20
+        if successful_addition:
+            assert converged.modules["crm"].options == {"companies_per_page": 25}
+
+        # ...and a further apply is a no-op at the real delta gate.
+        converged_delta = compute_delta(config_retry, converged, manifests_retry)
+        assert converged_delta.has_changes is False
+        with pytest.raises(NoChangesRequired):
+            _handle_delta_and_existing_state(converged_delta, converged)
+
+    def test_partial_embed_save_records_immutable_options_for_new_embed(self, tmp_path):
+        """A brand-new verified embed records immutable options only.
+
+        Mutable options are wiring-time facts: recording them at partial
+        embed would make the retry delta report convergence over settings
+        wiring never wrote.  Immutable options are embed-time facts recorded
+        alongside the verified reference.
+        """
+        source_root = Path(__file__).resolve().parents[2] / "quickscale_modules"
+        for module_name in ("blog", "auth"):
+            module_dir = tmp_path / "modules" / module_name
+            module_dir.mkdir(parents=True)
+            (module_dir / "module.yml").write_text(
+                (source_root / module_name / "module.yml").read_text()
+            )
+
+        existing_state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="myapp",
+                package="myapp",
+                theme="showcase_react",
+                created_at="2025-01-01T00:00:00",
+                last_applied="2025-01-01T00:00:00",
+            ),
+            modules={
+                "blog": ModuleState(
+                    name="blog",
+                    version="0.90.0",
+                    commit_sha="b" * 40,
+                    options={"posts_per_page": 10},
+                ),
+            },
+        )
+        config = Mock()
+        config.project.slug = "myapp"
+        config.project.package = "myapp"
+        config.project.theme = "showcase_react"
+        config.modules = {
+            "blog": Mock(options={"posts_per_page": 10}),
+            "auth": Mock(
+                options={
+                    "registration_enabled": False,
+                    "authentication_method": "username",
+                }
+            ),
+        }
+        delta = Mock()
+        delta.config_deltas = {}
+
+        auth_sha = "a" * 40
+        assert (
+            _save_project_state(
+                tmp_path,
+                config,
+                existing_state,
+                ["auth"],
+                delta,
+                provenance_payloads={
+                    "auth": ModuleEmbedProvenance(
+                        module_name="auth",
+                        prefix="modules/auth",
+                        tracking_branch="splits/auth-module",
+                        source_ref=auth_sha,
+                        installed_version="0.91.0",
+                    )
+                },
+                preserve_existing_options=True,
+            )
+            is True
+        )
+
+        saved = StateManager(tmp_path).load()
+        assert saved is not None
+        assert saved.modules["auth"].commit_sha == auth_sha
+        assert saved.modules["auth"].options == {"authentication_method": "username"}
+        assert saved.modules["blog"].options == {"posts_per_page": 10}
 
     def test_save_state_error(self, tmp_path):
         """Test state save error handling"""
@@ -3786,7 +5250,7 @@ class TestDisplayNextSteps:
         assert "OPS_RESEND_API_KEY" in output
         assert "OPS_NOTIFICATIONS_WEBHOOK_SECRET" in output
 
-    def test_analytics_mentions_posthog_env_vars_and_manual_frontend_adoption(
+    def test_analytics_mentions_posthog_env_vars_and_server_rendered_browser_config(
         self,
         tmp_path,
         capsys,
@@ -3800,7 +5264,6 @@ class TestDisplayNextSteps:
                 options={
                     "enabled": True,
                     "posthog_api_key_env_var": "OPS_POSTHOG_API_KEY",
-                    "posthog_host_env_var": "OPS_POSTHOG_HOST",
                     "posthog_host": "https://eu.i.posthog.com",
                 }
             )
@@ -3809,12 +5272,37 @@ class TestDisplayNextSteps:
         _display_next_steps(tmp_path, config, False)
         output = capsys.readouterr().out
 
-        assert "PostHog dashboard" in output
+        assert "PostHog dashboard: https://eu.posthog.com" in output
+        assert "https://app.posthog.com" not in output
         assert "OPS_POSTHOG_API_KEY" in output
-        assert "OPS_POSTHOG_HOST" in output
-        assert "VITE_POSTHOG_KEY" in output
+        assert "PostHog host from quickscale.yml: https://eu.i.posthog.com" in output
+        assert "OPS_POSTHOG_HOST" not in output
+        assert "VITE_POSTHOG_KEY" not in output
+        assert "server-rendered analytics config" in output
         assert "Existing React and HTML theme files remain user-owned" in output
-        assert "CSP or referrer-policy restrictions" in output
+        assert "delete any hand-written PostHog origins" in output
+
+    def test_analytics_self_hosted_dashboard_link_keeps_the_port(
+        self, tmp_path, capsys
+    ):
+        """A self-hosted endpoint's port survives into its dashboard link."""
+        config = Mock()
+        config.project.slug = "myapp"
+        config.docker.start = False
+        config.modules = {
+            "analytics": Mock(
+                options={
+                    "enabled": True,
+                    "posthog_api_key_env_var": "OPS_POSTHOG_API_KEY",
+                    "posthog_host": "https://posthog.example.com:8443",
+                }
+            )
+        }
+
+        _display_next_steps(tmp_path, config, False)
+        output = capsys.readouterr().out
+
+        assert "PostHog dashboard: https://posthog.example.com:8443" in output
 
     def test_analytics_disabled_mentions_reenable_instruction(
         self,
@@ -3903,21 +5391,20 @@ class TestAnalyticsEnvExampleSync:
     """Tests for analytics `.env.example` synchronization."""
 
     def test_render_analytics_env_example_block_uses_custom_env_vars(self):
-        """The rendered analytics block should expose runtime and Vite env vars."""
+        """The rendered analytics block should expose only runtime env vars."""
         block = render_env_example_block(
             "analytics",
             {
                 "posthog_api_key_env_var": "OPS_POSTHOG_API_KEY",
-                "posthog_host_env_var": "OPS_POSTHOG_HOST",
                 "posthog_host": "https://eu.i.posthog.com",
             },
         )
 
         assert "# QuickScale Analytics (managed)" in block
         assert "OPS_POSTHOG_API_KEY=" in block
-        assert "OPS_POSTHOG_HOST=" in block
-        assert "VITE_POSTHOG_KEY=" in block
-        assert "VITE_POSTHOG_HOST=" in block
+        assert "OPS_POSTHOG_HOST=" not in block
+        assert "VITE_POSTHOG_KEY=" not in block
+        assert "VITE_POSTHOG_HOST=" not in block
         assert "https://eu.i.posthog.com" in block
 
     def test_sync_analytics_env_example_replaces_managed_block(self, tmp_path):
@@ -3935,7 +5422,6 @@ class TestAnalyticsEnvExampleSync:
                 options={
                     "enabled": True,
                     "posthog_api_key_env_var": "OPS_POSTHOG_API_KEY",
-                    "posthog_host_env_var": "OPS_POSTHOG_HOST",
                     "posthog_host": "https://eu.i.posthog.com",
                 }
             )
@@ -3948,15 +5434,15 @@ class TestAnalyticsEnvExampleSync:
         assert "OLD_POSTHOG_KEY" not in updated
         assert "OLD_POSTHOG_HOST" not in updated
         assert "OPS_POSTHOG_API_KEY=" in updated
-        assert "OPS_POSTHOG_HOST=" in updated
-        assert "VITE_POSTHOG_KEY=" in updated
-        assert "VITE_POSTHOG_HOST=" in updated
+        assert "OPS_POSTHOG_HOST=" not in updated
+        assert "VITE_POSTHOG_KEY=" not in updated
+        assert "VITE_POSTHOG_HOST=" not in updated
 
     def test_sync_analytics_env_example_keeps_managed_block_when_disabled(
         self,
         tmp_path,
     ):
-        """SA260: a switched-off module keeps its `.env.example` block (rule 1)."""
+        """A switched-off module keeps its `.env.example` block (rule 1)."""
         env_example = tmp_path / ".env.example"
         env_example.write_text(
             "SECRET_KEY=test\n"
@@ -4056,7 +5542,7 @@ class TestBillingEnvExampleSync:
 
 
 class TestStorageAndBackupsEnvExampleSync:
-    """Storage and backups blocks project from their declared options (SA193)."""
+    """Storage and backups blocks project from their declared options."""
 
     def test_any_env_example_station_syncs_the_declared_storage_and_backups_set(
         self,
@@ -4443,6 +5929,7 @@ class TestExecuteApplySteps:
             ctx.delta,
         )
         assert "state_snapshot" not in mock_save_state.call_args.kwargs
+        assert mock_save_state.call_args.kwargs["preserve_existing_options"] is True
         mock_save_recovery.assert_not_called()
         mock_regenerate_wiring.assert_not_called()
         mock_backups_gitignore.assert_not_called()
@@ -5646,12 +7133,16 @@ class TestExecuteApplySteps:
         railway_json = ctx.output_path / "railway.json"
         assert not railway_json.exists()
 
-        _execute_apply_steps(
-            ctx,
-            force=False,
-            no_docker=False,
-            no_modules=False,
-        )
+        with patch(
+            "quickscale_cli.utils._railway_cli.get_railway_link_state",
+            return_value=RailwayLinkState.UNLINKED,
+        ):
+            _execute_apply_steps(
+                ctx,
+                force=False,
+                no_docker=False,
+                no_modules=False,
+            )
 
         mock_save_state.assert_called_once()
         mock_display_next_steps.assert_called_once()
@@ -5686,7 +7177,7 @@ class TestExecuteApplySteps:
         mock_display_next_steps,
         tmp_path,
     ):
-        """Railway deploy must trigger when .railway directory exists at output_path."""
+        """Railway deploy triggers when the provider reports output_path linked."""
         mock_embed_modules_step.return_value = EmbedModulesResult(
             success=True,
             embedded_modules=[],
@@ -5701,7 +7192,7 @@ class TestExecuteApplySteps:
         mock_run_post.return_value = True
         mock_save_state.return_value = True
 
-        # Create .railway directory so deploy gate triggers
+        # A marker may be present beside the simulated live link; the provider state decides.
         (tmp_path / ".railway").mkdir(parents=True, exist_ok=True)
 
         ctx = Mock()
@@ -5718,9 +7209,19 @@ class TestExecuteApplySteps:
         ctx.qs_config.docker.start = False
         ctx.qs_config.docker.build = True
 
-        with patch(
-            "quickscale_cli.utils._railway_cli.deploy_railway_service",
-        ) as mock_deploy:
+        with (
+            patch(
+                "quickscale_cli.utils._railway_cli.get_railway_link_state",
+                return_value=RailwayLinkState.LINKED,
+            ),
+            patch(
+                "quickscale_cli.utils._railway_api.prove_railway_deploy_target",
+                return_value=_PROVED_RAILWAY_TARGET,
+            ),
+            patch(
+                "quickscale_cli.utils._railway_cli.deploy_railway_service",
+            ) as mock_deploy,
+        ):
             mock_deploy.return_value = Mock(
                 returncode=0, stderr="", stdout="Deploy started"
             )
@@ -5735,6 +7236,9 @@ class TestExecuteApplySteps:
         mock_deploy.assert_called_once_with(
             project_path=tmp_path,
             service_name="myapp",
+            project_id="project-1",
+            environment_id="production",
+            service_id="service-1",
         )
         mock_save_state.assert_called_once()
         mock_display_next_steps.assert_called_once()
@@ -5783,7 +7287,7 @@ class TestExecuteApplySteps:
         mock_sync_module_dependencies.return_value = True
         mock_run_post.return_value = True
 
-        # Create .railway directory so deploy gate triggers
+        # A marker may be present beside the simulated live link; the provider state decides.
         (tmp_path / ".railway").mkdir(parents=True, exist_ok=True)
 
         ctx = Mock()
@@ -5801,6 +7305,14 @@ class TestExecuteApplySteps:
         ctx.qs_config.docker.build = True
 
         with (
+            patch(
+                "quickscale_cli.utils._railway_cli.get_railway_link_state",
+                return_value=RailwayLinkState.LINKED,
+            ),
+            patch(
+                "quickscale_cli.utils._railway_api.prove_railway_deploy_target",
+                return_value=_PROVED_RAILWAY_TARGET,
+            ),
             patch(
                 "quickscale_cli.utils._railway_cli.deploy_railway_service",
             ) as mock_deploy,
@@ -5824,6 +7336,9 @@ class TestExecuteApplySteps:
         mock_deploy.assert_called_once_with(
             project_path=tmp_path,
             service_name="myapp",
+            project_id="project-1",
+            environment_id="production",
+            service_id="service-1",
         )
         mock_save_recovery.assert_called_once()
         mock_save_state.assert_not_called()
@@ -5873,7 +7388,7 @@ class TestExecuteApplySteps:
         mock_sync_module_dependencies.return_value = True
         mock_run_post.return_value = True
 
-        # Create .railway directory so deploy gate triggers
+        # A marker may be present beside the simulated live link; the provider state decides.
         (tmp_path / ".railway").mkdir(parents=True, exist_ok=True)
 
         ctx = Mock()
@@ -5891,6 +7406,14 @@ class TestExecuteApplySteps:
         ctx.qs_config.docker.build = True
 
         with (
+            patch(
+                "quickscale_cli.utils._railway_cli.get_railway_link_state",
+                return_value=RailwayLinkState.LINKED,
+            ),
+            patch(
+                "quickscale_cli.utils._railway_api.prove_railway_deploy_target",
+                return_value=_PROVED_RAILWAY_TARGET,
+            ),
             patch(
                 "quickscale_cli.utils._railway_cli.deploy_railway_service",
                 side_effect=FileNotFoundError("Railway CLI not found"),
@@ -5911,6 +7434,9 @@ class TestExecuteApplySteps:
         mock_deploy.assert_called_once_with(
             project_path=tmp_path,
             service_name="myapp",
+            project_id="project-1",
+            environment_id="production",
+            service_id="service-1",
         )
         mock_save_recovery.assert_called_once()
         mock_save_state.assert_not_called()
@@ -5965,7 +7491,7 @@ class TestExecuteApplySteps:
         mock_run_post.return_value = True
         mock_save_state.return_value = True
 
-        # Create .railway directory so deploy gate triggers
+        # A marker may be present beside the simulated live link; the provider state decides.
         (tmp_path / ".railway").mkdir(parents=True, exist_ok=True)
 
         ctx = Mock()
@@ -5982,9 +7508,19 @@ class TestExecuteApplySteps:
         ctx.qs_config.docker.start = True  # Docker-first project
         ctx.qs_config.docker.build = True
 
-        with patch(
-            "quickscale_cli.utils._railway_cli.deploy_railway_service",
-        ) as mock_deploy:
+        with (
+            patch(
+                "quickscale_cli.utils._railway_cli.get_railway_link_state",
+                return_value=RailwayLinkState.LINKED,
+            ),
+            patch(
+                "quickscale_cli.utils._railway_api.prove_railway_deploy_target",
+                return_value=_PROVED_RAILWAY_TARGET,
+            ),
+            patch(
+                "quickscale_cli.utils._railway_cli.deploy_railway_service",
+            ) as mock_deploy,
+        ):
             mock_deploy.return_value = Mock(
                 returncode=0, stderr="", stdout="Deploy started"
             )
@@ -5999,12 +7535,15 @@ class TestExecuteApplySteps:
         mock_deploy.assert_called_once_with(
             project_path=tmp_path,
             service_name="myapp",
+            project_id="project-1",
+            environment_id="production",
+            service_id="service-1",
         )
         mock_save_state.assert_called_once()
         mock_display_next_steps.assert_called_once()
 
     # ------------------------------------------------------------------
-    # SA18.9: Step 4 abort path regression
+    # Step 4 abort path regression
     # ------------------------------------------------------------------
 
     @patch("quickscale_cli.commands._state._save_apply_recovery_state")
@@ -6026,7 +7565,7 @@ class TestExecuteApplySteps:
         mock_capture_hashes,
         mock_save_recovery,
     ):
-        """SA18.9: Step 4 failure must abort apply with the correct
+        """Step 4 failure must abort apply with the correct
         failed_step label through the full CLI pipeline.
 
         Regression: _execute_apply_steps_locked -> _capture_managed_file_hashes_after_apply
@@ -6246,7 +7785,7 @@ class TestGenerateWithExistingConfig:
     def test_force_staging_failure_rollback(self, mock_gen, tmp_path):
         """Force mode must restore original files if staging-phase filesystem ops fail.
 
-        Proves CR-SA22-001 rollback: after the backup phase succeeds but a
+        Proves the staging rollback: after the backup phase succeeds but a
         filesystem operation during the staging swap fails, the function
         restores all original files from backup and raises click.Abort().
         """
@@ -6299,7 +7838,7 @@ class TestGenerateWithExistingConfig:
 
     def test_force_temp_dirs_on_same_filesystem(self, tmp_path):
         """Force mode must create staging and backup dirs under output_path.parent
-        to guarantee same-filesystem move semantics (CR-SA22-001)."""
+        to guarantee same-filesystem move semantics."""
         import tempfile as _real_tempfile
 
         # Save reference to real mkdtemp before any patches
@@ -6344,8 +7883,8 @@ class TestGenerateWithExistingConfig:
             )
 
 
-class TestSA317ForceStaging:
-    """SA317(b): apply --force stages and swaps a non-empty target."""
+class TestForceStaging:
+    """apply --force stages and swaps a non-empty target."""
 
     @patch("quickscale_cli.commands._generation._generate_project")
     def test_force_without_config_stages_and_swaps(self, mock_gen, tmp_path):
@@ -7335,7 +8874,7 @@ class TestManagedSocialApplyRegression:
         generator = ProjectGenerator(theme="showcase_react")
         generator.generate(project_name, output_path)
 
-        frontend_page = output_path / "frontend" / "src" / "analytics.ts"
+        frontend_page = output_path / "frontend" / "src" / "analyticsOverrides.ts"
         public_template = output_path / "templates" / "social" / "embeds.html"
 
         frontend_page.write_text(
@@ -7404,7 +8943,7 @@ class TestManagedAnalyticsApplyRegression:
         generator.generate(project_name, output_path)
 
         package_json = output_path / "frontend" / "package.json"
-        main_file = output_path / "frontend" / "src" / "analytics.ts"
+        main_file = output_path / "frontend" / "src" / "analyticsOverrides.ts"
         app_file = output_path / "frontend" / "src" / "index.css"
         index_template = output_path / "templates" / "dashboard.html"
 
@@ -7415,7 +8954,10 @@ class TestManagedAnalyticsApplyRegression:
             )
         )
         main_file.write_text(
-            "// user-owned analytics bootstrap customization\n" + main_file.read_text()
+            main_file.read_text().replace(
+                "= {}",
+                "= {\n  // user-owned analytics bootstrap customization\n}",
+            )
         )
         app_file.write_text(
             "// user-owned app routing customization\n" + app_file.read_text()
@@ -7442,7 +8984,6 @@ class TestManagedAnalyticsApplyRegression:
                 options={
                     "enabled": True,
                     "posthog_api_key_env_var": "POSTHOG_API_KEY",
-                    "posthog_host_env_var": "POSTHOG_HOST",
                     "posthog_host": "https://eu.i.posthog.com",
                     "exclude_debug": True,
                     "exclude_staff": False,
@@ -7465,6 +9006,21 @@ class TestManagedAnalyticsApplyRegression:
         assert app_file.read_text() == expected_app_file
         assert index_template.read_text() == expected_index_template
 
+        from quickscale_core.generator.analytics_assets import (
+            render_analytics_declaration,
+            render_analytics_implementation,
+            render_analytics_shim,
+        )
+
+        src_dir = output_path / "frontend" / "src"
+        assert (src_dir / "analytics.ts").read_text() == render_analytics_shim()
+        assert (
+            src_dir / "quickscaleAnalytics.ts"
+        ).read_text() == render_analytics_implementation()
+        assert (
+            src_dir / "posthog-js.d.ts"
+        ).read_text() == render_analytics_declaration()
+
         managed_settings = (
             output_path / project_name / "settings" / "modules.py"
         ).read_text()
@@ -7476,8 +9032,8 @@ class TestManagedAnalyticsApplyRegression:
 class TestManagedDesignLayerApplyRegression:
     """Existing-project apply must leave the project-owned design layer untouched.
 
-    SA214 slice (d): ``frontend/design/`` is the never-overwritten design
-    layer.  An upgrade regenerates managed backend wiring only, so every
+    The ``frontend/design/`` layer is never overwritten.  An upgrade
+    regenerates managed backend wiring only, so every
     design file — including user edits and added fonts or brand assets — must
     survive byte-for-byte.
     """
@@ -8134,6 +9690,9 @@ class TestCRF12_3B_002RecoveryRerunMigrationGate:
         ctx.qs_config.modules = {}
         ctx.qs_config.docker.start = False
         ctx.qs_config.docker.build = True
+        # The locked retry re-runs the vintage gate on refreshed state;
+        # arrange the confirming posture the public command would need.
+        ctx.confirm_contract_adoption = True
 
         _execute_apply_steps(
             ctx,
@@ -8149,8 +9708,8 @@ class TestCRF12_3B_002RecoveryRerunMigrationGate:
         mock_run_post.assert_called_once_with(ctx.output_path)
 
 
-class TestSA317SingleStateOwnerRecovery:
-    """SA317(a): a kill after step 4 resumes from state.yml, not the ledger."""
+class TestSingleStateOwnerRecovery:
+    """A kill after step 4 resumes from state.yml, not the ledger."""
 
     _MANAGED_RELATIVE = "myapp/settings/modules.py"
 
@@ -9640,7 +11199,7 @@ class TestApplyFailureSummaryParity:
                 ),
             ),
             patch(
-                "quickscale_cli.commands._state._build_project_state_snapshot",
+                "quickscale_cli.commands._state_snapshot._build_project_state_snapshot",
                 return_value=QuickScaleState(
                     version="1",
                     project=ProjectState(
@@ -9966,7 +11525,7 @@ class TestApplyFailureSummaryParity:
                 ),
             ),
             patch(
-                "quickscale_cli.commands._state._build_project_state_snapshot",
+                "quickscale_cli.commands._state_snapshot._build_project_state_snapshot",
                 side_effect=ValueError("oops"),
             ),
             patch(
@@ -10018,7 +11577,7 @@ class TestApplyFailureSummaryParity:
                 ),
             ),
             patch(
-                "quickscale_cli.commands._state._build_project_state_snapshot",
+                "quickscale_cli.commands._state_snapshot._build_project_state_snapshot",
                 return_value=QuickScaleState(
                     version="1",
                     project=ProjectState(
@@ -10088,7 +11647,7 @@ class TestApplyFailureSummaryParity:
                 ),
             ),
             patch(
-                "quickscale_cli.commands._state._build_project_state_snapshot",
+                "quickscale_cli.commands._state_snapshot._build_project_state_snapshot",
                 return_value=QuickScaleState(
                     version="1",
                     project=ProjectState(
@@ -10166,7 +11725,7 @@ class TestApplyFailureSummaryParity:
                 ),
             ),
             patch(
-                "quickscale_cli.commands._state._build_project_state_snapshot",
+                "quickscale_cli.commands._state_snapshot._build_project_state_snapshot",
                 return_value=QuickScaleState(
                     version="1",
                     project=ProjectState(
@@ -10248,7 +11807,7 @@ class TestApplyFailureSummaryParity:
                 ),
             ),
             patch(
-                "quickscale_cli.commands._state._build_project_state_snapshot",
+                "quickscale_cli.commands._state_snapshot._build_project_state_snapshot",
                 return_value=QuickScaleState(
                     version="1",
                     project=ProjectState(
@@ -10334,7 +11893,7 @@ class TestApplyFailureSummaryParity:
                 ),
             ),
             patch(
-                "quickscale_cli.commands._state._build_project_state_snapshot",
+                "quickscale_cli.commands._state_snapshot._build_project_state_snapshot",
                 return_value=QuickScaleState(
                     version="1",
                     project=ProjectState(
@@ -10423,7 +11982,7 @@ class TestApplyFailureSummaryParity:
                 ),
             ),
             patch(
-                "quickscale_cli.commands._state._build_project_state_snapshot",
+                "quickscale_cli.commands._state_snapshot._build_project_state_snapshot",
                 return_value=QuickScaleState(
                     version="1",
                     project=ProjectState(
@@ -10517,7 +12076,7 @@ class TestApplyFailureSummaryParity:
                 ),
             ),
             patch(
-                "quickscale_cli.commands._state._build_project_state_snapshot",
+                "quickscale_cli.commands._state_snapshot._build_project_state_snapshot",
                 return_value=QuickScaleState(
                     version="1",
                     project=ProjectState(
@@ -10615,7 +12174,7 @@ class TestApplyFailureSummaryParity:
                 ),
             ),
             patch(
-                "quickscale_cli.commands._state._build_project_state_snapshot",
+                "quickscale_cli.commands._state_snapshot._build_project_state_snapshot",
                 return_value=QuickScaleState(
                     version="1",
                     project=ProjectState(
@@ -10730,7 +12289,7 @@ class TestApplyFailureSummaryParity:
                 ),
             ),
             patch(
-                "quickscale_cli.commands._state._build_project_state_snapshot",
+                "quickscale_cli.commands._state_snapshot._build_project_state_snapshot",
                 return_value=QuickScaleState(
                     version="1",
                     project=ProjectState(
@@ -10992,7 +12551,7 @@ class TestPopulateConsolidatedTrackingFromLegacy:
 
 
 class TestConfirmDestructiveRemotePhase:
-    """SA140: direct tests for the extracted late destructive/remote gate."""
+    """Direct tests for the extracted late destructive/remote gate."""
 
     @staticmethod
     def _call(capsys, *, docker: bool, local: bool, bypass: bool = False):
@@ -11098,3 +12657,1807 @@ class TestModuleAdapterHookAccess:
             )
             is None
         )
+
+
+class TestAnalyticsManagedAssets:
+    """Managed analytics reader assets: refusal-safe sync and capture."""
+
+    def _state(self, managed_files=None):
+        return QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="myapp",
+                package="myapp",
+                theme="showcase_react",
+                created_at="2025-01-01T00:00:00",
+                last_applied="2025-01-01T00:00:00",
+            ),
+            modules={},
+            managed_files=managed_files or {},
+        )
+
+    def _project(self, tmp_path):
+        src = tmp_path / "frontend" / "src"
+        src.mkdir(parents=True)
+        return src
+
+    def test_sync_writes_candidate_pair_and_shim_and_creates_overrides_once(
+        self, tmp_path
+    ):
+        from quickscale_core.generator.analytics_assets import (
+            analytics_overrides_template,
+            candidate_analytics_bytes,
+            sync_analytics_assets,
+        )
+
+        self._project(tmp_path)
+        assert sync_analytics_assets(tmp_path) == ()
+
+        candidates = candidate_analytics_bytes()
+        for relative, payload in candidates.items():
+            assert (tmp_path / relative).read_bytes() == payload
+        overrides = tmp_path / "frontend" / "src" / "analyticsOverrides.ts"
+        assert overrides.read_text() == analytics_overrides_template()
+
+        overrides.write_text("// operator customization\n")
+        assert sync_analytics_assets(tmp_path) == ()
+        assert overrides.read_text() == "// operator customization\n"
+
+    def test_sync_refuses_unknown_shim_bytes_but_writes_pair(self, tmp_path):
+        from quickscale_core.generator.analytics_assets import (
+            candidate_analytics_bytes,
+            sync_analytics_assets,
+        )
+
+        src = self._project(tmp_path)
+        (src / "analytics.ts").write_text("// legacy full reader\n")
+        refused = sync_analytics_assets(tmp_path)
+        assert refused == ("frontend/src/analytics.ts",)
+        assert (src / "analytics.ts").read_text() == "// legacy full reader\n"
+        candidates = candidate_analytics_bytes()
+        assert (src / "quickscaleAnalytics.ts").read_bytes() == candidates[
+            "frontend/src/quickscaleAnalytics.ts"
+        ]
+
+    def test_sync_replaces_v090_declaration_but_refuses_unknown_declaration(
+        self, tmp_path
+    ):
+        from quickscale_core.generator.analytics_assets import (
+            candidate_analytics_bytes,
+            known_analytics_bytes,
+            sync_analytics_assets,
+        )
+
+        src = self._project(tmp_path)
+        declaration = src / "posthog-js.d.ts"
+        known = known_analytics_bytes("frontend/src/posthog-js.d.ts")
+        candidate = candidate_analytics_bytes()["frontend/src/posthog-js.d.ts"]
+        v090 = next(payload for payload in known if payload != candidate)
+
+        declaration.write_bytes(v090)
+        assert sync_analytics_assets(tmp_path) == ()
+        assert declaration.read_bytes() == candidate
+
+        declaration.write_text("// customised declaration\n")
+        assert sync_analytics_assets(tmp_path) == ("frontend/src/posthog-js.d.ts",)
+        assert declaration.read_text() == "// customised declaration\n"
+
+    def test_sync_refuses_unknown_implementation_bytes(self, tmp_path):
+        from quickscale_core.generator.analytics_assets import sync_analytics_assets
+
+        src = self._project(tmp_path)
+        (src / "quickscaleAnalytics.ts").write_text("// unknown implementation\n")
+        assert sync_analytics_assets(tmp_path) == (
+            "frontend/src/quickscaleAnalytics.ts",
+        )
+        assert (src / "quickscaleAnalytics.ts").read_text() == (
+            "// unknown implementation\n"
+        )
+
+    def test_capture_excludes_and_pops_refused_analytics_paths(self, tmp_path):
+        from quickscale_core.generator.analytics_assets import sync_analytics_assets
+        from quickscale_core.project_state_hashes import record_managed_file_hashes
+        from quickscale_core.schema.state_schema import ManagedFileRecord
+
+        src = self._project(tmp_path)
+        sync_analytics_assets(tmp_path)
+        (src / "analytics.ts").write_text("// refused bytes\n")
+        state = self._state(
+            managed_files={
+                "frontend/src/analytics.ts": ManagedFileRecord(
+                    path="frontend/src/analytics.ts",
+                    hash="0" * 64,
+                    applied_at="2025-01-01T00:00:00",
+                )
+            }
+        )
+        hashes = record_managed_file_hashes(state.managed_files, tmp_path, "myapp")
+        assert "frontend/src/analytics.ts" not in hashes
+        assert "frontend/src/analytics.ts" not in state.managed_files
+        assert "frontend/src/quickscaleAnalytics.ts" in state.managed_files
+        assert "frontend/src/posthog-js.d.ts" in state.managed_files
+
+    def test_unrecorded_analytics_trigger_fires_only_for_candidate_unrecorded(
+        self, tmp_path
+    ):
+        from quickscale_core.generator.analytics_assets import sync_analytics_assets
+        from quickscale_cli.commands._context import (
+            _context_has_unrecorded_analytics_assets,
+        )
+
+        self._project(tmp_path)
+        sync_analytics_assets(tmp_path)
+        ctx = Mock()
+        ctx.output_path = tmp_path
+        ctx.existing_state = self._state()
+        assert _context_has_unrecorded_analytics_assets(ctx) is True
+
+        ctx.existing_state = self._state(
+            managed_files={
+                path: Mock()
+                for path in (
+                    "frontend/src/quickscaleAnalytics.ts",
+                    "frontend/src/posthog-js.d.ts",
+                    "frontend/src/analytics.ts",
+                )
+            }
+        )
+        assert _context_has_unrecorded_analytics_assets(ctx) is False
+
+        (tmp_path / "frontend" / "src" / "analytics.ts").write_text("// refused\n")
+        ctx.existing_state = self._state(
+            managed_files={
+                "frontend/src/quickscaleAnalytics.ts": Mock(),
+                "frontend/src/posthog-js.d.ts": Mock(),
+            }
+        )
+        assert _context_has_unrecorded_analytics_assets(ctx) is False
+
+    def test_staged_currency_refresh_records_adopted_shim_before_gate(self, tmp_path):
+        from quickscale_core.generator.analytics_assets import sync_analytics_assets
+        from quickscale_cli.commands._steps import (
+            _refresh_analytics_currency_before_gate,
+        )
+
+        self._project(tmp_path)
+        sync_analytics_assets(tmp_path)
+        state = self._state()
+        StateManager(tmp_path).save(state)
+        ctx = Mock()
+        ctx.output_path = tmp_path
+        ctx.qs_config = Mock()
+        ctx.qs_config.project.package = "myapp"
+
+        _refresh_analytics_currency_before_gate(
+            ctx, post_embed_state=state, checkpoint_tree_id="a" * 40
+        )
+
+        assert "frontend/src/analytics.ts" in state.managed_files
+        persisted = StateManager(tmp_path).load()
+        assert persisted is not None
+        assert "frontend/src/analytics.ts" in persisted.managed_files
+        assert "frontend/src/quickscaleAnalytics.ts" in persisted.managed_files
+
+    def test_staged_shim_refusal_rolls_cursor_back_to_wiring(self, tmp_path):
+        from quickscale_core.apply import LedgerManager
+        from quickscale_core.generator.analytics_assets import sync_analytics_assets
+        from quickscale_cli.commands._steps import (
+            _refresh_analytics_currency_before_gate,
+        )
+
+        src = self._project(tmp_path)
+        sync_analytics_assets(tmp_path)
+        (src / "analytics.ts").write_text("// legacy full reader\n")
+        state = self._state()
+        ctx = Mock()
+        ctx.output_path = tmp_path
+        ctx.qs_config = Mock()
+        ctx.qs_config.project.package = "myapp"
+
+        _refresh_analytics_currency_before_gate(
+            ctx, post_embed_state=state, checkpoint_tree_id="a" * 40
+        )
+
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None
+        assert ledger.resume_checkpoint is not None
+        assert (
+            ledger.resume_checkpoint.resume_step_id
+            == "managed module wiring generation"
+        )
+        assert "frontend/src/analytics.ts" not in state.managed_files
+
+    def test_wiring_regeneration_refuses_unknown_shim_and_preserves_overrides(
+        self, tmp_path
+    ):
+        project_name = "analytics_refusal_project"
+        output_path = tmp_path / project_name
+        ProjectGenerator(theme="showcase_react").generate(project_name, output_path)
+        src = output_path / "frontend" / "src"
+        (src / "analytics.ts").write_text("// legacy full reader\n")
+        overrides = src / "analyticsOverrides.ts"
+        custom_overrides = overrides.read_text().replace(
+            "= {}", "= {\n  autocapture: false,\n}"
+        )
+        overrides.write_text(custom_overrides)
+
+        ctx = Mock()
+        ctx.output_path = output_path
+        ctx.existing_state = Mock()
+        ctx.delta = Mock()
+        ctx.delta.modules_unchanged = ["analytics"]
+        ctx.qs_config = Mock()
+        ctx.qs_config.project.package = project_name
+        ctx.qs_config.modules = {
+            "analytics": Mock(
+                options={
+                    "enabled": True,
+                    "posthog_api_key_env_var": "POSTHOG_API_KEY",
+                    "posthog_host": "https://eu.i.posthog.com",
+                }
+            )
+        }
+
+        assert (
+            _regenerate_managed_wiring_for_apply(
+                ctx, effective_modules=sorted(ctx.qs_config.modules)
+            )
+            is True
+        )
+        assert (src / "analytics.ts").read_text() == "// legacy full reader\n"
+        assert overrides.read_text() == custom_overrides
+        assert (src / "quickscaleAnalytics.ts").exists()
+
+
+class TestAnalyticsCommandRoutes:
+    """Command-level analytics controls: update, remove, and staged apply."""
+
+    _MANUAL_ID = "analytics-reader-shim-adoption"
+    _COMPANION_ID = "analytics-reader-managed-assets"
+
+    def _steps(self):
+        from quickscale_cli.commands._contract_vintage_support import (
+            load_project_contract_vintage,
+        )
+
+        wanted = {self._MANUAL_ID, self._COMPANION_ID}
+        return tuple(
+            step for step in load_project_contract_vintage().steps if step.id in wanted
+        )
+
+    def _adopted_keys(self, state):
+        return {
+            token.rsplit("/", 1)[-1] if "/" in token else token
+            for token in (state.project.adopted_contract_steps or ())
+        }
+
+    def test_update_wiring_publication_creates_overrides_in_live_project(
+        self, tmp_path
+    ):
+        from quickscale_cli.commands._module_update_io import (
+            _regenerate_and_record_managed_wiring,
+        )
+
+        project_name = "analytics_update_publication"
+        output_path = tmp_path / project_name
+        ProjectGenerator(theme="showcase_react").generate(project_name, output_path)
+        overrides = output_path / "frontend" / "src" / "analyticsOverrides.ts"
+        overrides.unlink()
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug=project_name,
+                package=project_name,
+                theme="showcase_react",
+                created_at="2025-01-01T00:00:00",
+                last_applied="2025-01-01T00:00:00",
+            ),
+            modules={},
+        )
+
+        success, _message = _regenerate_and_record_managed_wiring(
+            output_path, project_name, state
+        )
+
+        assert success is True
+        assert "export const analyticsInitOverrides" in overrides.read_text()
+
+    def test_remove_publishes_created_overrides_and_keeps_inert_pair(
+        self, tmp_path, monkeypatch
+    ):
+        import yaml as _yaml
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands.remove_command import remove as remove_cmd
+
+        project = tmp_path / "myproject"
+        project.mkdir()
+        (project / "modules" / "auth").mkdir(parents=True)
+        (project / "modules" / "auth" / "__init__.py").write_text("")
+        (project / "modules" / "auth" / "models.py").write_text("# Models\n")
+        (project / ".dockerignore").write_text(".quickscale/remove-recovery/\n")
+        package_dir = project / "myproject"
+        (package_dir / "settings").mkdir(parents=True)
+        (package_dir / "__init__.py").write_text("")
+        (package_dir / "settings" / "__init__.py").write_text("")
+        (package_dir / "settings" / "modules.py").write_text("# managed\n")
+        (package_dir / "urls_modules.py").write_text("# managed\n")
+        (package_dir / "quickscale_managed").mkdir()
+        (package_dir / "quickscale_managed" / "__init__.py").write_text("# managed\n")
+        (project / "frontend" / "src").mkdir(parents=True)
+        quickscale_dir = project / ".quickscale"
+        quickscale_dir.mkdir()
+        (quickscale_dir / "state.yml").write_text(
+            _yaml.safe_dump(
+                {
+                    "version": "1",
+                    "project": {
+                        "slug": "myproject",
+                        "package": "myproject",
+                        "theme": "showcase_react",
+                        "created_at": "2025-01-01T00:00:00",
+                        "last_applied": "2025-01-01T00:00:00",
+                    },
+                    "modules": {
+                        "auth": {
+                            "version": "0.71.0",
+                            "commit_sha": "abc123",
+                            "embedded_at": "2024-01-01T00:00:00",
+                            "options": {"registration_enabled": True},
+                        }
+                    },
+                },
+                sort_keys=False,
+            )
+        )
+        (quickscale_dir / "config.yml").write_text(
+            _yaml.safe_dump(
+                {
+                    "default_remote": "https://github.com/Experto-AI/quickscale.git",
+                    "modules": {
+                        "auth": {
+                            "prefix": "modules/auth",
+                            "branch": "splits/auth-module",
+                            "installed_version": "0.71.0",
+                            "installed_at": "2024-01-01",
+                        }
+                    },
+                },
+                sort_keys=False,
+            )
+        )
+        (project / "quickscale.yml").write_text(
+            _yaml.safe_dump(
+                {
+                    "version": "1",
+                    "project": {
+                        "slug": "myproject",
+                        "package": "myproject",
+                        "theme": "showcase_react",
+                    },
+                    "modules": {"auth": {"registration_enabled": True}},
+                    "docker": {
+                        "start": False,
+                        "build": False,
+                        "create_superuser": False,
+                    },
+                },
+                sort_keys=False,
+            )
+        )
+
+        monkeypatch.chdir(project)
+        result = CliRunner().invoke(remove_cmd, ["auth", "--force"])
+        assert result.exit_code == 0, result.output
+
+        src = project / "frontend" / "src"
+        assert (
+            "export const analyticsInitOverrides"
+            in (src / "analyticsOverrides.ts").read_text()
+        )
+        assert (src / "quickscaleAnalytics.ts").exists()
+        assert (src / "analytics.ts").exists()
+        final_state = StateManager(project).load()
+        assert final_state is not None
+        assert "frontend/src/quickscaleAnalytics.ts" in final_state.managed_files
+        assert "frontend/src/analytics.ts" in final_state.managed_files
+
+    def _seed_staged_project(
+        self,
+        tmp_path,
+        *,
+        shim: str = "candidate",
+        overrides: bool = True,
+        declaration: str = "candidate",
+    ):
+        from quickscale_core.generator.analytics_assets import (
+            analytics_overrides_template,
+            render_analytics_declaration,
+            render_analytics_shim,
+        )
+
+        src = tmp_path / "frontend" / "src"
+        src.mkdir(parents=True)
+        if shim == "candidate":
+            (src / "analytics.ts").write_text(render_analytics_shim())
+        else:
+            (src / "analytics.ts").write_text("// legacy full reader\n")
+        if overrides:
+            (src / "analyticsOverrides.ts").write_text(
+                analytics_overrides_template().replace(
+                    "= {}", "= {\n  autocapture: false,\n}"
+                )
+            )
+        if declaration == "candidate":
+            (src / "posthog-js.d.ts").write_text(render_analytics_declaration())
+        elif declaration == "custom":
+            (src / "posthog-js.d.ts").write_text("// customised declaration\n")
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="myapp",
+                package="myapp",
+                theme="showcase_react",
+                project_contract="0.91.0",
+                adopted_contract_steps=[],
+                created_at="2025-01-01T00:00:00",
+                last_applied="2025-01-01T00:00:00",
+            ),
+            modules={},
+        )
+        StateManager(tmp_path).save(state)
+        return state
+
+    def _staged_context(self, tmp_path, state):
+        from quickscale_cli.commands._state import _persist_state_snapshot  # noqa: F401
+
+        qs_config = Mock()
+        qs_config.project.slug = "myapp"
+        qs_config.project.package = "myapp"
+        qs_config.project.theme = "showcase_react"
+        qs_config.modules = {}
+        qs_config.docker.start = False
+        qs_config.docker.build = False
+        delta = Mock()
+        delta.modules_to_add = []
+        delta.has_mutable_config_changes = False
+        return ApplyContext(
+            config_path=tmp_path / "quickscale.yml",
+            qs_config=qs_config,
+            output_path=tmp_path,
+            state_manager=StateManager(tmp_path),
+            existing_state=state,
+            manifests={},
+            delta=delta,
+            has_pending_post_embed_recovery=False,
+            had_existing_state=True,
+        )
+
+    def _run_staged(
+        self,
+        tmp_path,
+        ctx,
+        state,
+        *,
+        pending: bool = False,
+        wiring_calls: list | None = None,
+        capture_side_effect=None,
+        gitignore_side_effect=None,
+    ):
+        from quickscale_core.generator.analytics_assets import sync_analytics_assets
+        from quickscale_cli.commands._steps import _execute_apply_steps_locked
+
+        def _wiring(wiring_ctx, effective_modules=None, **_kwargs):
+            if wiring_calls is not None:
+                wiring_calls.append(1)
+            sync_analytics_assets(wiring_ctx.output_path)
+            return True
+
+        steps = self._steps()
+        patches = [
+            patch(
+                "quickscale_cli.commands.contract_vintage.load_declared_project_steps",
+                return_value=steps,
+            ),
+            patch(
+                "quickscale_cli.commands._contract_vintage_support.load_declared_project_steps",
+                return_value=steps,
+            ),
+            patch(
+                "quickscale_cli.commands._embedding._embed_modules_step",
+                return_value=EmbedModulesResult(success=True, embedded_modules=[]),
+            ),
+            patch(
+                "quickscale_cli.commands._finalize._exec_step_post_embed_snapshot",
+                return_value=(state, "a" * 40),
+            ),
+            patch(
+                "quickscale_cli.commands._context._regenerate_managed_wiring_for_apply",
+                side_effect=_wiring,
+            ),
+            patch(
+                "quickscale_cli.commands._runtime._ensure_backups_gitignore_rules",
+                side_effect=gitignore_side_effect or (lambda _path, _cfg: True),
+            ),
+            patch(
+                "quickscale_cli.commands._runtime._sync_notifications_env_example",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._runtime._sync_analytics_env_example",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._runtime._sync_billing_env_example",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._runtime._sync_project_module_dependencies_for_apply",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._runtime._run_post_generation_steps",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._runtime._run_local_migrations",
+                return_value=True,
+            ),
+            patch("quickscale_cli.commands._finalize._display_next_steps"),
+        ]
+        if capture_side_effect is not None:
+            patches.append(
+                patch(
+                    "quickscale_cli.commands._state._capture_managed_file_hashes_after_apply",
+                    side_effect=capture_side_effect,
+                )
+            )
+        for _patcher in patches:
+            _patcher.start()
+        try:
+            return _execute_apply_steps_locked(
+                ctx,
+                force=False,
+                no_docker=False,
+                no_modules=False,
+                verbose_docker=False,
+                has_pending_post_embed_recovery=pending,
+            )
+        finally:
+            for _patcher in patches:
+                _patcher.stop()
+
+    def _record_automatic(self, tmp_path):
+        from quickscale_cli.commands.contract_vintage import (
+            record_automatic_contract_adoption,
+        )
+        from quickscale_core.project_state_manager import ProjectStateManager
+
+        steps = self._steps()
+        with patch(
+            "quickscale_cli.commands.contract_vintage.load_declared_project_steps",
+            return_value=steps,
+        ):
+            state = ProjectStateManager(tmp_path).load_state()
+            assert state is not None
+            record_automatic_contract_adoption(state, tmp_path)
+        persisted = StateManager(tmp_path).load()
+        assert persisted is not None
+        return persisted
+
+    def test_staged_positive_no_preseed_pair_records_hashes_and_tokens(self, tmp_path):
+        state = self._seed_staged_project(tmp_path, declaration="absent")
+        ctx = self._staged_context(tmp_path, state)
+
+        self._run_staged(tmp_path, ctx, state)
+
+        persisted = self._record_automatic(tmp_path)
+        assert "frontend/src/quickscaleAnalytics.ts" in persisted.managed_files
+        assert "frontend/src/posthog-js.d.ts" in persisted.managed_files
+        assert "frontend/src/analytics.ts" in persisted.managed_files
+        keys = self._adopted_keys(persisted)
+        assert self._MANUAL_ID in keys
+        assert self._COMPANION_ID in keys
+
+    def test_staged_shim_refusal_rolls_back_then_adoption_rerun_records(self, tmp_path):
+        from quickscale_core.apply import LedgerManager
+        from quickscale_core.generator.analytics_assets import render_analytics_shim
+
+        state = self._seed_staged_project(tmp_path, shim="legacy", declaration="absent")
+        ctx = self._staged_context(tmp_path, state)
+        wiring_calls: list = []
+        overrides_bytes = (
+            tmp_path / "frontend" / "src" / "analyticsOverrides.ts"
+        ).read_bytes()
+
+        with pytest.raises(click.ClickException):
+            self._run_staged(tmp_path, ctx, state, wiring_calls=wiring_calls)
+
+        assert (tmp_path / "frontend" / "src" / "analytics.ts").read_text() == (
+            "// legacy full reader\n"
+        )
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None and ledger.resume_checkpoint is not None
+        assert (
+            ledger.resume_checkpoint.resume_step_id
+            == "managed module wiring generation"
+        )
+        persisted = StateManager(tmp_path).load()
+        assert persisted is not None
+        assert "frontend/src/quickscaleAnalytics.ts" in persisted.managed_files
+        assert "frontend/src/analytics.ts" not in persisted.managed_files
+        assert self._MANUAL_ID not in self._adopted_keys(persisted)
+        assert (
+            tmp_path / "frontend" / "src" / "analyticsOverrides.ts"
+        ).read_bytes() == overrides_bytes
+
+        (tmp_path / "frontend" / "src" / "analytics.ts").write_text(
+            render_analytics_shim()
+        )
+        ctx.existing_state = persisted
+        self._run_staged(
+            tmp_path, ctx, persisted, pending=True, wiring_calls=wiring_calls
+        )
+
+        assert len(wiring_calls) == 2
+        persisted = self._record_automatic(tmp_path)
+        assert "frontend/src/analytics.ts" in persisted.managed_files
+        assert self._MANUAL_ID in self._adopted_keys(persisted)
+        assert (
+            tmp_path / "frontend" / "src" / "analyticsOverrides.ts"
+        ).read_bytes() == overrides_bytes
+
+    def test_staged_interrupt_after_wiring_retries_without_recording_refused_shim(
+        self, tmp_path
+    ):
+        from quickscale_core.apply import APPLY_STEPS, LedgerManager
+
+        state = self._seed_staged_project(tmp_path, shim="legacy", declaration="absent")
+        ctx = self._staged_context(tmp_path, state)
+        overrides_bytes = (
+            tmp_path / "frontend" / "src" / "analyticsOverrides.ts"
+        ).read_bytes()
+
+        def _kill_capture(_path, _cfg, _state):
+            raise RuntimeError("simulated kill after wiring")
+
+        with pytest.raises(RuntimeError, match="kill after wiring"):
+            self._run_staged(tmp_path, ctx, state, capture_side_effect=_kill_capture)
+
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None and ledger.resume_checkpoint is not None
+        assert ledger.resume_checkpoint.resume_step_id == APPLY_STEPS[3].step_id
+
+        persisted = StateManager(tmp_path).load()
+        assert persisted is not None
+        ctx.existing_state = persisted
+        with pytest.raises(click.ClickException):
+            self._run_staged(tmp_path, ctx, persisted, pending=True)
+
+        ledger = LedgerManager(tmp_path).load()
+        assert ledger is not None and ledger.resume_checkpoint is not None
+        assert (
+            ledger.resume_checkpoint.resume_step_id
+            == "managed module wiring generation"
+        )
+        persisted = StateManager(tmp_path).load()
+        assert persisted is not None
+        assert "frontend/src/analytics.ts" not in persisted.managed_files
+        assert (tmp_path / "frontend" / "src" / "analytics.ts").read_text() == (
+            "// legacy full reader\n"
+        )
+
+        from quickscale_core.generator.analytics_assets import render_analytics_shim
+
+        (tmp_path / "frontend" / "src" / "analytics.ts").write_text(
+            render_analytics_shim()
+        )
+        ctx.existing_state = persisted
+        wiring_calls: list = []
+        self._run_staged(
+            tmp_path, ctx, persisted, pending=True, wiring_calls=wiring_calls
+        )
+
+        assert wiring_calls
+        persisted = self._record_automatic(tmp_path)
+        assert "frontend/src/analytics.ts" in persisted.managed_files
+        assert self._MANUAL_ID in self._adopted_keys(persisted)
+        assert (
+            tmp_path / "frontend" / "src" / "analyticsOverrides.ts"
+        ).read_bytes() == overrides_bytes
+
+    def test_staged_interrupt_after_capture_adopted_shim_reaches_currency(
+        self, tmp_path
+    ):
+        from quickscale_core.generator.analytics_assets import render_analytics_shim
+
+        state = self._seed_staged_project(tmp_path, shim="legacy", declaration="absent")
+        ctx = self._staged_context(tmp_path, state)
+        overrides_bytes = (
+            tmp_path / "frontend" / "src" / "analyticsOverrides.ts"
+        ).read_bytes()
+
+        def _kill(_path, _cfg):
+            raise RuntimeError("simulated kill after capture")
+
+        with pytest.raises(RuntimeError, match="kill after capture"):
+            self._run_staged(tmp_path, ctx, state, gitignore_side_effect=_kill)
+
+        persisted = StateManager(tmp_path).load()
+        assert persisted is not None
+        assert "frontend/src/analytics.ts" not in persisted.managed_files
+        assert "frontend/src/quickscaleAnalytics.ts" in persisted.managed_files
+
+        (tmp_path / "frontend" / "src" / "analytics.ts").write_text(
+            render_analytics_shim()
+        )
+        ctx.existing_state = persisted
+        wiring_calls: list = []
+        self._run_staged(
+            tmp_path, ctx, persisted, pending=True, wiring_calls=wiring_calls
+        )
+
+        assert wiring_calls == []
+        persisted = self._record_automatic(tmp_path)
+        assert "frontend/src/analytics.ts" in persisted.managed_files
+        assert self._MANUAL_ID in self._adopted_keys(persisted)
+        assert (
+            tmp_path / "frontend" / "src" / "analyticsOverrides.ts"
+        ).read_bytes() == overrides_bytes
+
+    def test_staged_declaration_only_refusal_completes_then_adoption_records(
+        self, tmp_path
+    ):
+        from quickscale_core.generator.analytics_assets import (
+            render_analytics_declaration,
+        )
+
+        state = self._seed_staged_project(tmp_path, declaration="custom")
+        ctx = self._staged_context(tmp_path, state)
+
+        self._run_staged(tmp_path, ctx, state)
+
+        persisted = self._record_automatic(tmp_path)
+        keys = self._adopted_keys(persisted)
+        assert self._MANUAL_ID in keys
+        assert self._COMPANION_ID in keys
+        assert (tmp_path / "frontend" / "src" / "posthog-js.d.ts").read_text() == (
+            "// customised declaration\n"
+        )
+        assert "frontend/src/posthog-js.d.ts" not in persisted.managed_files
+
+        (tmp_path / "frontend" / "src" / "posthog-js.d.ts").write_text(
+            render_analytics_declaration()
+        )
+        ctx.existing_state = persisted
+        self._run_staged(tmp_path, ctx, persisted, pending=True)
+
+        final = StateManager(tmp_path).load()
+        assert final is not None
+        assert "frontend/src/posthog-js.d.ts" in final.managed_files
+        assert self._adopted_keys(final) == keys
+
+
+class TestAnalyticsApplyCommandRoutes:
+    """Plain `apply` CLI: module-free no-delta adoption and refusal routes."""
+
+    _MANUAL_ID = "analytics-reader-shim-adoption"
+    _COMPANION_ID = "analytics-reader-managed-assets"
+
+    def _narrowed_vintage(self, wanted_ids=None):
+        from dataclasses import replace as _replace
+
+        from quickscale_cli.commands._contract_vintage_support import (
+            load_project_contract_vintage,
+        )
+
+        real = load_project_contract_vintage()
+        wanted = wanted_ids or {
+            self._MANUAL_ID,
+            self._COMPANION_ID,
+            "posthog-personless-anonymous-captures",
+        }
+        steps = tuple(step for step in real.steps if step.id in wanted)
+        return steps, _replace(real, steps=steps)
+
+    def _legacy_project(
+        self, tmp_path, *, declaration="v090", contract="0.91.0", starter_files=False
+    ):
+        from quickscale_core.generator.analytics_assets import (
+            candidate_analytics_bytes,
+            known_analytics_bytes,
+        )
+
+        project = tmp_path / "myapp"
+        package = project / "myapp"
+        (package / "settings").mkdir(parents=True)
+        (package / "__init__.py").write_text("")
+        (package / "settings" / "__init__.py").write_text("")
+        (package / "settings" / "modules.py").write_text("# managed\n")
+        (package / "urls_modules.py").write_text("# managed\n")
+        src = project / "frontend" / "src"
+        src.mkdir(parents=True)
+        (src / "analytics.ts").write_text("// legacy full reader\n")
+        candidate = candidate_analytics_bytes()["frontend/src/posthog-js.d.ts"]
+        if declaration == "v090":
+            v090 = next(
+                payload
+                for payload in known_analytics_bytes("frontend/src/posthog-js.d.ts")
+                if payload != candidate
+            )
+            (src / "posthog-js.d.ts").write_bytes(v090)
+        elif declaration == "custom":
+            (src / "posthog-js.d.ts").write_text("// customised declaration\n")
+        (project / "quickscale.yml").write_text(
+            'version: "1"\n'
+            "project:\n"
+            "  slug: myapp\n"
+            "  package: myapp\n"
+            "  theme: showcase_react\n"
+            "modules: {}\n"
+            "docker:\n"
+            "  start: false\n"
+            "  build: false\n"
+        )
+        if starter_files:
+            import shutil as _shutil
+
+            starter = tmp_path / "starter-project"
+            ProjectGenerator(theme="showcase_react", selected_modules=[]).generate(
+                "starter", starter
+            )
+            for relative in (
+                "Dockerfile",
+                "docker-compose.yml",
+                "pyproject.toml",
+                ".railway/railway.py",
+            ):
+                target = project / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                _shutil.copy2(starter / relative, target)
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="myapp",
+                package="myapp",
+                theme="showcase_react",
+                project_contract=contract,
+                contract_version=contract,
+                adopted_contract_steps=[],
+                created_at="2025-01-01T00:00:00",
+                last_applied="2025-01-01T00:00:00",
+            ),
+            modules={},
+        )
+        StateManager(project).save(state)
+        for args in (
+            ["init", "-q"],
+            ["config", "user.name", "Test User"],
+            ["config", "user.email", "test@example.invalid"],
+            ["add", "-A"],
+            ["commit", "-qm", "legacy baseline"],
+        ):
+            subprocess.run(["git", *args], cwd=project, check=True, capture_output=True)
+        return project
+
+    def _commit(self, project: Path, message: str) -> None:
+        subprocess.run(
+            ["git", "add", "-A"], cwd=project, check=True, capture_output=True
+        )
+        subprocess.run(
+            ["git", "commit", "-qm", message],
+            cwd=project,
+            check=True,
+            capture_output=True,
+        )
+
+    def _adopt_shim_and_overrides(self, project: Path, *, adopt_shim: bool = True):
+        from quickscale_core.generator.analytics_assets import (
+            analytics_overrides_template,
+            render_analytics_shim,
+        )
+
+        src = project / "frontend" / "src"
+        overrides = analytics_overrides_template().replace(
+            "= {}", "= {\n  autocapture: false,\n}"
+        )
+        (src / "analyticsOverrides.ts").write_text(overrides)
+        if adopt_shim:
+            (src / "analytics.ts").write_text(render_analytics_shim())
+        self._commit(project, "pre-run commit")
+
+    def _invoke_apply(self, tmp_path, monkeypatch, step_ids=None):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands.apply_command import apply as apply_cmd
+
+        steps, vintage = self._narrowed_vintage(step_ids)
+        monkeypatch.chdir(tmp_path)
+        patches = [
+            patch(
+                "quickscale_cli.commands.contract_vintage.load_declared_project_steps",
+                return_value=steps,
+            ),
+            patch(
+                "quickscale_cli.commands._contract_vintage_support.load_declared_project_steps",
+                return_value=steps,
+            ),
+            patch(
+                "quickscale_cli.commands._contract_vintage_support.load_project_contract_vintage",
+                return_value=vintage,
+            ),
+            patch(
+                "quickscale_cli.commands._context_contract.load_declared_project_steps",
+                return_value=steps,
+            ),
+            patch(
+                "quickscale_cli.commands._generation._generate_new_project",
+                side_effect=AssertionError("generation must be skipped"),
+            ),
+            patch("quickscale_cli.commands._steps._run_env_example_sync_steps"),
+            patch("quickscale_cli.commands._steps._run_module_dependency_steps"),
+            patch("quickscale_cli.commands._steps._run_dependency_setup_step"),
+            patch("quickscale_cli.commands._steps._run_mutable_config_step"),
+            patch(
+                "quickscale_cli.commands._runtime._run_local_migrations",
+                return_value=True,
+            ),
+            patch("quickscale_cli.commands._finalize._display_next_steps"),
+        ]
+        for _patcher in patches:
+            _patcher.start()
+        try:
+            return CliRunner().invoke(
+                apply_cmd, ["myapp/quickscale.yml", "--no-docker", "--yes"]
+            )
+        finally:
+            for _patcher in patches:
+                _patcher.stop()
+
+    def _keys(self, state) -> set[str]:
+        return {
+            token.rsplit("/", 1)[-1] if "/" in token else token
+            for token in (state.project.adopted_contract_steps or ())
+        }
+
+    def test_module_free_no_delta_apply_records_pair_and_manual(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_core.generator.analytics_assets import (
+            render_analytics_declaration,
+            render_analytics_implementation,
+        )
+
+        project = self._legacy_project(tmp_path)
+        self._adopt_shim_and_overrides(project)
+
+        result = self._invoke_apply(tmp_path, monkeypatch)
+
+        assert result.exit_code == 0, result.output
+        src = project / "frontend" / "src"
+        assert (src / "quickscaleAnalytics.ts").read_text() == (
+            render_analytics_implementation()
+        )
+        assert (src / "posthog-js.d.ts").read_text() == render_analytics_declaration()
+        assert "autocapture: false" in (src / "analyticsOverrides.ts").read_text()
+        state = StateManager(project).load()
+        assert state is not None
+        assert "frontend/src/quickscaleAnalytics.ts" in state.managed_files
+        assert "frontend/src/posthog-js.d.ts" in state.managed_files
+        assert "frontend/src/analytics.ts" in state.managed_files
+        keys = self._keys(state)
+        assert self._MANUAL_ID in keys
+        assert self._COMPANION_ID in keys
+
+    def test_shim_only_refusal_apply_nonzero_companion_persisted_then_rerun(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_core.generator.analytics_assets import render_analytics_shim
+
+        project = self._legacy_project(tmp_path)
+        self._adopt_shim_and_overrides(project, adopt_shim=False)
+        overrides_bytes = (
+            project / "frontend" / "src" / "analyticsOverrides.ts"
+        ).read_bytes()
+
+        result = self._invoke_apply(tmp_path, monkeypatch)
+
+        assert result.exit_code != 0
+        src = project / "frontend" / "src"
+        assert (src / "analytics.ts").read_text() == "// legacy full reader\n"
+        assert (src / "quickscaleAnalytics.ts").exists()
+        state = StateManager(project).load()
+        assert state is not None
+        assert "frontend/src/quickscaleAnalytics.ts" in state.managed_files
+        assert "frontend/src/analytics.ts" not in state.managed_files
+        keys = self._keys(state)
+        assert self._COMPANION_ID in keys
+        assert self._MANUAL_ID not in keys
+        assert (
+            project / "frontend" / "src" / "analyticsOverrides.ts"
+        ).read_bytes() == overrides_bytes
+
+        (src / "analytics.ts").write_text(render_analytics_shim())
+        self._commit(project, "adopt shipped shim")
+        rerun = self._invoke_apply(tmp_path, monkeypatch)
+
+        assert rerun.exit_code == 0, rerun.output
+        state = StateManager(project).load()
+        assert state is not None
+        assert "frontend/src/analytics.ts" in state.managed_files
+        assert self._MANUAL_ID in self._keys(state)
+        assert (
+            project / "frontend" / "src" / "analyticsOverrides.ts"
+        ).read_bytes() == overrides_bytes
+
+    def test_declaration_only_apply_then_adoption_rerun_records_hash(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_core.generator.analytics_assets import (
+            render_analytics_declaration,
+        )
+
+        project = self._legacy_project(tmp_path, declaration="custom")
+        self._adopt_shim_and_overrides(project)
+        custom_overrides = (
+            project / "frontend" / "src" / "analyticsOverrides.ts"
+        ).read_text()
+
+        result = self._invoke_apply(tmp_path, monkeypatch)
+
+        assert result.exit_code == 0, result.output
+        src = project / "frontend" / "src"
+        assert (src / "posthog-js.d.ts").read_text() == "// customised declaration\n"
+        state = StateManager(project).load()
+        assert state is not None
+        keys_before = self._keys(state)
+        assert self._MANUAL_ID in keys_before
+        assert self._COMPANION_ID in keys_before
+        assert "frontend/src/posthog-js.d.ts" not in state.managed_files
+        assert (src / "analyticsOverrides.ts").read_text() == custom_overrides
+
+        (src / "posthog-js.d.ts").write_text(render_analytics_declaration())
+        self._commit(project, "adopt shipped declaration")
+        rerun = self._invoke_apply(tmp_path, monkeypatch)
+
+        assert rerun.exit_code == 0, rerun.output
+        state = StateManager(project).load()
+        assert state is not None
+        assert "frontend/src/posthog-js.d.ts" in state.managed_files
+        assert self._keys(state) == keys_before
+        assert (src / "analyticsOverrides.ts").read_text() == custom_overrides
+
+    def test_custom_shim_importing_only_overrides_cannot_record_manual(
+        self, tmp_path, monkeypatch
+    ):
+        project = self._legacy_project(tmp_path)
+        self._adopt_shim_and_overrides(project)
+        src = project / "frontend" / "src"
+        custom = (
+            "import { analyticsInitOverrides } from './analyticsOverrides'\n"
+            "// customised reader that never reaches the managed implementation\n"
+        )
+        (src / "analytics.ts").write_text(custom)
+        self._commit(project, "customised reader importing overrides only")
+
+        result = self._invoke_apply(tmp_path, monkeypatch)
+
+        assert result.exit_code != 0
+        assert (src / "analytics.ts").read_text() == custom
+        state = StateManager(project).load()
+        assert state is not None
+        assert "frontend/src/analytics.ts" not in state.managed_files
+        assert self._MANUAL_ID not in self._keys(state)
+
+    def test_missing_overrides_refuses_plain_apply_before_writing(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_core.generator.analytics_assets import render_analytics_shim
+
+        project = self._legacy_project(tmp_path)
+        src = project / "frontend" / "src"
+        (src / "analytics.ts").write_text(render_analytics_shim())
+        self._commit(project, "adopt shim without overrides")
+
+        result = self._invoke_apply(tmp_path, monkeypatch)
+
+        assert result.exit_code != 0
+        assert not (src / "analyticsOverrides.ts").exists()
+        assert not (src / "quickscaleAnalytics.ts").exists()
+        state = StateManager(project).load()
+        assert state is not None
+        assert self._MANUAL_ID not in self._keys(state)
+
+    def test_custom_shim_importing_implementation_with_inline_options_refused(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_core.generator.analytics_assets import render_analytics_shim
+
+        project = self._legacy_project(tmp_path)
+        self._adopt_shim_and_overrides(project)
+        src = project / "frontend" / "src"
+        custom = (
+            "import { initializeAnalytics } from './quickscaleAnalytics'\n"
+            "initializeAnalytics({ capture_pageview: false })\n"
+        )
+        (src / "analytics.ts").write_text(custom)
+        self._commit(project, "custom shim with inline options")
+
+        result = self._invoke_apply(tmp_path, monkeypatch)
+
+        assert result.exit_code != 0
+        assert (src / "analytics.ts").read_text() == custom
+        state = StateManager(project).load()
+        assert state is not None
+        assert "frontend/src/analytics.ts" not in state.managed_files
+        assert self._MANUAL_ID not in self._keys(state)
+
+        (src / "analytics.ts").write_text(render_analytics_shim())
+        self._commit(project, "adopt shipped shim")
+        rerun = self._invoke_apply(tmp_path, monkeypatch)
+
+        assert rerun.exit_code == 0, rerun.output
+        state = StateManager(project).load()
+        assert state is not None
+        assert "frontend/src/analytics.ts" in state.managed_files
+        assert self._MANUAL_ID in self._keys(state)
+
+    def test_implementation_only_refusal_then_adoption_rerun_records_hash(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_core.generator.analytics_assets import (
+            render_analytics_implementation,
+        )
+
+        project = self._legacy_project(tmp_path)
+        self._adopt_shim_and_overrides(project)
+        src = project / "frontend" / "src"
+        (src / "quickscaleAnalytics.ts").write_text("// customised implementation\n")
+        self._commit(project, "customised implementation")
+
+        result = self._invoke_apply(tmp_path, monkeypatch)
+
+        assert result.exit_code == 0, result.output
+        state = StateManager(project).load()
+        assert state is not None
+        keys_before = self._keys(state)
+        assert self._MANUAL_ID in keys_before
+        assert self._COMPANION_ID in keys_before
+        assert (src / "quickscaleAnalytics.ts").read_text() == (
+            "// customised implementation\n"
+        )
+        assert "frontend/src/quickscaleAnalytics.ts" not in state.managed_files
+
+        (src / "quickscaleAnalytics.ts").write_text(render_analytics_implementation())
+        self._commit(project, "adopt shipped implementation")
+        rerun = self._invoke_apply(tmp_path, monkeypatch)
+
+        assert rerun.exit_code == 0, rerun.output
+        state = StateManager(project).load()
+        assert state is not None
+        assert "frontend/src/quickscaleAnalytics.ts" in state.managed_files
+        assert self._keys(state) == keys_before
+
+    def test_module_free_v090_window_apply_records_prerequisites(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_core.generator.analytics_assets import (
+            render_analytics_declaration,
+        )
+
+        project = self._legacy_project(tmp_path, contract="0.90.0", starter_files=True)
+        (project / ".dockerignore").write_text(
+            "\nnode_modules/\n**/node_modules\n\n.quickscale/remove-recovery/\n"
+        )
+        frontend = project / "frontend"
+        (frontend / "package.json").write_text(
+            '{\n  "dependencies": {\n    "posthog-js": "^1.458.9"\n  }\n}\n'
+        )
+        (frontend / "pnpm-lock.yaml").write_text(
+            "dependencies:\n  posthog-js:\n    specifier: ^1.458.9\n"
+        )
+        self._commit(project, "window prerequisites at baseline")
+        self._adopt_shim_and_overrides(project)
+
+        result = self._invoke_apply(
+            tmp_path,
+            monkeypatch,
+            step_ids={
+                "merged-ignore-and-redaction-resolution",
+                "posthog-frontend-sdk-refresh-2026-12",
+                "railway-python-service-settings",
+                "frontend-whole-output-region",
+                "dockerfile-frontend-install-region",
+                "compose-frontend-install-region",
+                self._MANUAL_ID,
+                self._COMPANION_ID,
+            },
+        )
+
+        assert result.exit_code == 0, result.output
+        src = project / "frontend" / "src"
+        assert (src / "posthog-js.d.ts").read_text() == render_analytics_declaration()
+        assert (src / "quickscaleAnalytics.ts").exists()
+        state = StateManager(project).load()
+        assert state is not None
+        keys = self._keys(state)
+        assert "merged-ignore-and-redaction-resolution" in keys
+        assert "posthog-frontend-sdk-refresh-2026-12" in keys
+        assert "railway-python-service-settings" in keys
+        assert "frontend-whole-output-region" in keys
+        assert "dockerfile-frontend-install-region" in keys
+        assert "compose-frontend-install-region" in keys
+        assert self._MANUAL_ID in keys
+        assert self._COMPANION_ID in keys
+        assert "frontend/src/quickscaleAnalytics.ts" in state.managed_files
+        assert "frontend/src/posthog-js.d.ts" in state.managed_files
+
+
+class TestAnalyticsWindowFixture:
+    """Literal no-preseed window: analytics-enabled v0.90 project, real wiring."""
+
+    def _generated_analytics_project(self, tmp_path, *, declaration="v090"):
+        import shutil
+
+        from quickscale_core.generator.analytics_assets import (
+            candidate_analytics_bytes,
+            known_analytics_bytes,
+        )
+
+        project = tmp_path / "myapp"
+        ProjectGenerator(
+            theme="showcase_react", selected_modules=["analytics"]
+        ).generate("myapp", project)
+        repo_root = Path(__file__).resolve().parents[2]
+        shutil.copytree(
+            repo_root / "quickscale_modules" / "analytics",
+            project / "modules" / "analytics",
+        )
+        src = project / "frontend" / "src"
+        (src / "quickscaleAnalytics.ts").unlink()
+        (src / "analyticsOverrides.ts").unlink()
+        (src / "analytics.ts").write_text("// legacy full reader\n")
+        candidate = candidate_analytics_bytes()["frontend/src/posthog-js.d.ts"]
+        if declaration == "v090":
+            v090 = next(
+                payload
+                for payload in known_analytics_bytes("frontend/src/posthog-js.d.ts")
+                if payload != candidate
+            )
+            (src / "posthog-js.d.ts").write_bytes(v090)
+        elif declaration == "custom":
+            (src / "posthog-js.d.ts").write_text("// customised declaration\n")
+        elif declaration == "absent":
+            (src / "posthog-js.d.ts").unlink()
+        (project / "quickscale.yml").write_text(
+            'version: "1"\n'
+            "project:\n"
+            "  slug: myapp\n"
+            "  package: myapp\n"
+            "  theme: showcase_react\n"
+            "modules:\n"
+            "  analytics:\n"
+            "    enabled: true\n"
+            "    posthog_host: https://eu.i.posthog.com\n"
+            "docker:\n"
+            "  start: false\n"
+            "  build: false\n"
+        )
+        import yaml as _yaml
+
+        manifest = _yaml.safe_load(
+            (project / "modules" / "analytics" / "module.yml").read_text()
+        )
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="myapp",
+                package="myapp",
+                theme="showcase_react",
+                project_contract="0.90.0",
+                contract_version="0.90.0",
+                adopted_contract_steps=[],
+                created_at="2025-01-01T00:00:00",
+                last_applied="2025-01-01T00:00:00",
+            ),
+            modules={
+                "analytics": ModuleState(
+                    name="analytics",
+                    version=str(manifest["version"]),
+                    commit_sha="c" * 40,
+                    prefix="modules/analytics",
+                    branch="splits/analytics-module",
+                    installed_at="2025-01-01",
+                    options={
+                        "enabled": True,
+                        "posthog_host": "https://eu.i.posthog.com",
+                    },
+                )
+            },
+        )
+        (project / ".quickscale").mkdir(exist_ok=True)
+        StateManager(project).save(state)
+        for args in (
+            ["init", "-q"],
+            ["config", "user.name", "Test User"],
+            ["config", "user.email", "test@example.invalid"],
+            ["add", "-A"],
+            ["commit", "-qm", "v0.90 analytics baseline"],
+        ):
+            subprocess.run(["git", *args], cwd=project, check=True, capture_output=True)
+        # Record a real module-content commit so update drift verification
+        # can compare the embedded tree against its recorded commit.
+        readme = project / "modules" / "analytics" / "README.md"
+        readme.write_text(readme.read_text() + "\n")
+        self._commit_all(project, "module content")
+        module_sha = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=project,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        state.modules["analytics"].commit_sha = module_sha
+        StateManager(project).save(state)
+        self._commit_all(project, "record module commit")
+        return project
+
+    def _commit_all(self, project: Path, message: str) -> None:
+        subprocess.run(
+            ["git", "add", "-A"], cwd=project, check=True, capture_output=True
+        )
+        subprocess.run(
+            ["git", "commit", "-qm", message],
+            cwd=project,
+            check=True,
+            capture_output=True,
+        )
+
+    def _pre_run_commit(
+        self, project: Path, *, adopt_shim: bool = True, adopt_declaration: bool = False
+    ):
+        from quickscale_core.generator.analytics_assets import (
+            analytics_overrides_template,
+            render_analytics_declaration,
+            render_analytics_shim,
+        )
+
+        src = project / "frontend" / "src"
+        (src / "analyticsOverrides.ts").write_text(
+            analytics_overrides_template().replace(
+                "= {}", "= {\n  autocapture: false,\n}"
+            )
+        )
+        if adopt_shim:
+            (src / "analytics.ts").write_text(render_analytics_shim())
+        if adopt_declaration:
+            (src / "posthog-js.d.ts").write_text(render_analytics_declaration())
+        self._commit_all(project, "complete pre-run commit")
+        return src
+
+    def _run_window_update(self, project: Path, monkeypatch):
+        from dataclasses import replace as _replace
+
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands import _module_update
+        from quickscale_cli.commands._contract_vintage_support import (
+            load_project_contract_vintage,
+        )
+        from quickscale_cli.commands._module_update import update
+
+        real = load_project_contract_vintage()
+        wanted = {
+            "merged-ignore-and-redaction-resolution",
+            "posthog-frontend-sdk-refresh-2026-12",
+            "posthog-csp-from-configured-host",
+            "analytics-reader-shim-adoption",
+            "analytics-reader-managed-assets",
+        }
+        steps = tuple(step for step in real.steps if step.id in wanted)
+        vintage = _replace(real, steps=steps)
+
+        def _pull(prefix, remote, branch, squash):
+            del remote, branch, squash
+            target = project / prefix / "README.md"
+            target.write_text(target.read_text() + "\n<!-- subtree update -->\n")
+            subprocess.run(
+                ["git", "add", "-A"], cwd=project, check=True, capture_output=True
+            )
+            subprocess.run(
+                ["git", "commit", "-qm", f"subtree pull {prefix}"],
+                cwd=project,
+                check=True,
+                capture_output=True,
+            )
+            return "updated"
+
+        monkeypatch.chdir(project)
+        with (
+            patch(
+                "quickscale_cli.commands.contract_vintage.load_declared_project_steps",
+                return_value=steps,
+            ),
+            patch(
+                "quickscale_cli.commands._contract_vintage_support.load_declared_project_steps",
+                return_value=steps,
+            ),
+            patch(
+                "quickscale_cli.commands._contract_vintage_support.load_project_contract_vintage",
+                return_value=vintage,
+            ),
+            patch(
+                "quickscale_cli.commands._context_contract.load_declared_project_steps",
+                return_value=steps,
+            ),
+            patch(
+                "quickscale_core.utils.git_repo.resolve_remote_ref",
+                return_value="a" * 40,
+            ),
+            patch(
+                "quickscale_core.utils.git_subtree.run_git_subtree_pull",
+                side_effect=_pull,
+            ),
+            patch(
+                "quickscale_cli.commands._module_embed._sync_module_dependencies",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._module_update_io._refresh_update_lockfile",
+                return_value=True,
+            ),
+            patch.object(
+                _module_update, "_missing_required_module_error", return_value=None
+            ),
+            patch(
+                "quickscale_cli.commands._module_update_guard._collect_module_content_drift",
+                return_value=[],
+            ),
+        ):
+            return CliRunner().invoke(update, ["--no-preview", "--yes"])
+
+    def _keys(self, state) -> set[str]:
+        return {
+            token.rsplit("/", 1)[-1] if "/" in token else token
+            for token in (state.project.adopted_contract_steps or ())
+        }
+
+    def _load_state(self, project):
+        state = StateManager(project).load()
+        assert state is not None
+        return state
+
+    def test_window_positive_records_244_companion_and_manual(
+        self, tmp_path, monkeypatch
+    ):
+        project = self._generated_analytics_project(tmp_path)
+        src = self._pre_run_commit(project)
+        custom_overrides = (src / "analyticsOverrides.ts").read_text()
+
+        result = self._run_window_update(project, monkeypatch)
+
+        assert result.exit_code == 0, result.output
+        state = self._load_state(project)
+        keys = self._keys(state)
+        for step_id in (
+            "merged-ignore-and-redaction-resolution",
+            "posthog-frontend-sdk-refresh-2026-12",
+            "posthog-csp-from-configured-host",
+            "analytics-reader-shim-adoption",
+            "analytics-reader-managed-assets",
+        ):
+            assert step_id in keys, step_id
+        assert (src / "analyticsOverrides.ts").read_text() == custom_overrides
+        assert "frontend/src/quickscaleAnalytics.ts" in state.managed_files
+        assert "frontend/src/posthog-js.d.ts" in state.managed_files
+        assert "frontend/src/analytics.ts" in state.managed_files
+
+    def test_window_shim_only_refusal_then_adoption_rerun(self, tmp_path, monkeypatch):
+        from quickscale_core.generator.analytics_assets import render_analytics_shim
+
+        project = self._generated_analytics_project(tmp_path)
+        src = self._pre_run_commit(project, adopt_shim=False)
+        custom_overrides = (src / "analyticsOverrides.ts").read_text()
+
+        result = self._run_window_update(project, monkeypatch)
+
+        assert result.exit_code == 0, result.output
+        state = self._load_state(project)
+        keys = self._keys(state)
+        assert "posthog-csp-from-configured-host" in keys
+        assert "analytics-reader-managed-assets" in keys
+        assert "analytics-reader-shim-adoption" not in keys
+        assert (src / "analytics.ts").read_text() == "// legacy full reader\n"
+        assert "frontend/src/analytics.ts" not in state.managed_files
+        assert "frontend/src/posthog-js.d.ts" in state.managed_files
+        assert (src / "analyticsOverrides.ts").read_text() == custom_overrides
+
+        (src / "analytics.ts").write_text(render_analytics_shim())
+        self._commit_all(project, "adopt shipped shim")
+        rerun = self._run_window_update(project, monkeypatch)
+
+        assert rerun.exit_code == 0, rerun.output
+        state = self._load_state(project)
+        assert "analytics-reader-shim-adoption" in self._keys(state)
+        assert "frontend/src/analytics.ts" in state.managed_files
+        assert (src / "analyticsOverrides.ts").read_text() == custom_overrides
+
+    def test_window_declaration_only_refusal_then_adoption_rerun(
+        self, tmp_path, monkeypatch
+    ):
+        from quickscale_core.generator.analytics_assets import (
+            render_analytics_declaration,
+        )
+
+        project = self._generated_analytics_project(tmp_path, declaration="custom")
+        src = self._pre_run_commit(project)
+        custom_overrides = (src / "analyticsOverrides.ts").read_text()
+
+        result = self._run_window_update(project, monkeypatch)
+
+        assert result.exit_code == 0, result.output
+        state = self._load_state(project)
+        keys = self._keys(state)
+        assert "analytics-reader-shim-adoption" in keys
+        assert "analytics-reader-managed-assets" in keys
+        assert (src / "posthog-js.d.ts").read_text() == "// customised declaration\n"
+        assert "frontend/src/posthog-js.d.ts" not in state.managed_files
+        assert (src / "analyticsOverrides.ts").read_text() == custom_overrides
+
+        (src / "posthog-js.d.ts").write_text(render_analytics_declaration())
+        self._commit_all(project, "adopt shipped declaration")
+        rerun = self._run_window_update(project, monkeypatch)
+
+        assert rerun.exit_code == 0, rerun.output
+        state = self._load_state(project)
+        assert "frontend/src/posthog-js.d.ts" in state.managed_files
+        assert self._keys(state) == keys
+        assert (src / "analyticsOverrides.ts").read_text() == custom_overrides
+
+    def test_window_both_refuse_then_adoption_rerun(self, tmp_path, monkeypatch):
+        from quickscale_core.generator.analytics_assets import (
+            render_analytics_declaration,
+            render_analytics_shim,
+        )
+
+        project = self._generated_analytics_project(tmp_path, declaration="custom")
+        src = self._pre_run_commit(project, adopt_shim=False)
+        custom_overrides = (src / "analyticsOverrides.ts").read_text()
+
+        result = self._run_window_update(project, monkeypatch)
+
+        assert result.exit_code == 0, result.output
+        state = self._load_state(project)
+        keys = self._keys(state)
+        assert "posthog-csp-from-configured-host" in keys
+        assert "analytics-reader-managed-assets" in keys
+        assert "analytics-reader-shim-adoption" not in keys
+        assert "frontend/src/analytics.ts" not in state.managed_files
+        assert "frontend/src/posthog-js.d.ts" not in state.managed_files
+        assert "frontend/src/quickscaleAnalytics.ts" in state.managed_files
+        assert (src / "analyticsOverrides.ts").read_text() == custom_overrides
+
+        (src / "analytics.ts").write_text(render_analytics_shim())
+        (src / "posthog-js.d.ts").write_text(render_analytics_declaration())
+        self._commit_all(project, "adopt shipped shim and declaration")
+        rerun = self._run_window_update(project, monkeypatch)
+
+        assert rerun.exit_code == 0, rerun.output
+        state = self._load_state(project)
+        assert "analytics-reader-shim-adoption" in self._keys(state)
+        assert "frontend/src/analytics.ts" in state.managed_files
+        assert "frontend/src/posthog-js.d.ts" in state.managed_files
+        assert (src / "analyticsOverrides.ts").read_text() == custom_overrides
+
+    @pytest.mark.e2e
+    def test_adopted_tree_builds_analytics_bundle(self, tmp_path):
+        project = self._generated_analytics_project(tmp_path)
+        src = self._pre_run_commit(project)
+
+        from quickscale_core.generator.analytics_assets import sync_analytics_assets
+
+        assert sync_analytics_assets(project) == ()
+        self._pnpm_build(project)
+        assert (src / "analyticsOverrides.ts").exists()
+
+    def test_analytics_removal_keeps_adopted_pair_tracked(self, tmp_path, monkeypatch):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands.remove_command import remove as remove_cmd
+
+        project = self._generated_analytics_project(tmp_path)
+        src = self._pre_run_commit(project)
+        custom_overrides = (src / "analyticsOverrides.ts").read_text()
+        result = self._run_window_update(project, monkeypatch)
+        assert result.exit_code == 0, result.output
+
+        monkeypatch.chdir(project)
+        removed = CliRunner().invoke(remove_cmd, ["analytics", "--force"])
+
+        assert removed.exit_code == 0, removed.output
+        assert not (project / "modules" / "analytics").exists()
+        assert (src / "analyticsOverrides.ts").read_text() == custom_overrides
+        state = self._load_state(project)
+        assert "frontend/src/quickscaleAnalytics.ts" in state.managed_files
+        assert "frontend/src/posthog-js.d.ts" in state.managed_files
+        assert "frontend/src/analytics.ts" in state.managed_files
+
+    def test_analytics_removal_refuses_unknown_bytes(self, tmp_path, monkeypatch):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands.remove_command import remove as remove_cmd
+
+        project = self._generated_analytics_project(tmp_path, declaration="custom")
+        src = project / "frontend" / "src"
+        (src / "quickscaleAnalytics.ts").write_text("// customised implementation\n")
+        (src / "analyticsOverrides.ts").write_text(
+            "// custom overrides\nexport const analyticsInitOverrides = {}\n"
+        )
+        self._commit_all(project, "custom analytics bytes")
+        before = {
+            name: (src / name).read_text()
+            for name in (
+                "analytics.ts",
+                "posthog-js.d.ts",
+                "quickscaleAnalytics.ts",
+                "analyticsOverrides.ts",
+            )
+        }
+
+        monkeypatch.chdir(project)
+        removed = CliRunner().invoke(remove_cmd, ["analytics", "--force"])
+
+        assert removed.exit_code == 0, removed.output
+        assert not (project / "modules" / "analytics").exists()
+        for name, payload in before.items():
+            assert (src / name).read_text() == payload, name
+        state = self._load_state(project)
+        assert "frontend/src/analytics.ts" not in state.managed_files
+        assert "frontend/src/posthog-js.d.ts" not in state.managed_files
+        assert "frontend/src/quickscaleAnalytics.ts" not in state.managed_files
+
+    def _pnpm_build(self, project: Path) -> None:
+        import shutil as _shutil
+
+        if _shutil.which("pnpm") is None:
+            pytest.skip("pnpm is required for the frontend build control")
+        frontend = project / "frontend"
+        install = subprocess.run(
+            ["pnpm", "install"],
+            cwd=frontend,
+            capture_output=True,
+            text=True,
+            timeout=900,
+        )
+        assert install.returncode == 0, install.stdout[-2000:] + install.stderr[-2000:]
+        build = subprocess.run(
+            ["pnpm", "build"], cwd=frontend, capture_output=True, text=True, timeout=900
+        )
+        assert build.returncode == 0, build.stdout[-2000:] + build.stderr[-2000:]
+        assert (project / "static" / "frontend" / "assets" / "analytics.js").exists()
+
+    @pytest.mark.e2e
+    def test_window_positive_tree_builds(self, tmp_path, monkeypatch):
+        project = self._generated_analytics_project(tmp_path)
+        src = self._pre_run_commit(project)
+        custom_overrides = (src / "analyticsOverrides.ts").read_text()
+
+        result = self._run_window_update(project, monkeypatch)
+
+        assert result.exit_code == 0, result.output
+        self._pnpm_build(project)
+        assert (src / "analyticsOverrides.ts").read_text() == custom_overrides
+
+    @pytest.mark.e2e
+    def test_analytics_removal_builds_inert_pair(self, tmp_path, monkeypatch):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands.remove_command import remove as remove_cmd
+
+        project = self._generated_analytics_project(tmp_path)
+        self._pre_run_commit(project)
+        result = self._run_window_update(project, monkeypatch)
+        assert result.exit_code == 0, result.output
+
+        monkeypatch.chdir(project)
+        removed = CliRunner().invoke(remove_cmd, ["analytics", "--force"])
+
+        assert removed.exit_code == 0, removed.output
+        self._pnpm_build(project)
+
+    def test_analytics_removal_preserves_symlinked_custom_inputs(
+        self, tmp_path, monkeypatch
+    ):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands.remove_command import remove as remove_cmd
+
+        project = self._generated_analytics_project(tmp_path, declaration="custom")
+        src = project / "frontend" / "src"
+        (src / "local-shim.ts").write_text("// legacy full reader\n")
+        (src / "analytics.ts").unlink()
+        (src / "analytics.ts").symlink_to("local-shim.ts")
+        (src / "custom-overrides.ts").write_text(
+            "export const analyticsInitOverrides = { autocapture: false }\n"
+        )
+        (src / "analyticsOverrides.ts").symlink_to("custom-overrides.ts")
+        (src / "quickscaleAnalytics.ts").write_text("// customised implementation\n")
+        self._commit_all(project, "symlinked custom analytics inputs")
+
+        monkeypatch.chdir(project)
+        removed = CliRunner().invoke(remove_cmd, ["analytics", "--force"])
+
+        assert removed.exit_code == 0, removed.output
+        assert not (project / "modules" / "analytics").exists()
+        assert (src / "analytics.ts").is_symlink()
+        assert (src / "analyticsOverrides.ts").is_symlink()
+        assert (src / "local-shim.ts").read_text() == "// legacy full reader\n"
+        assert "autocapture: false" in (src / "custom-overrides.ts").read_text()
+        assert (src / "quickscaleAnalytics.ts").read_text() == (
+            "// customised implementation\n"
+        )
+        assert (src / "posthog-js.d.ts").read_text() == "// customised declaration\n"
+        state = self._load_state(project)
+        assert "frontend/src/analytics.ts" not in state.managed_files
+        assert "frontend/src/posthog-js.d.ts" not in state.managed_files
+        assert "frontend/src/quickscaleAnalytics.ts" not in state.managed_files
+
+    def test_analytics_removal_publishes_dangling_implementation_referent(
+        self, tmp_path, monkeypatch
+    ):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands.remove_command import remove as remove_cmd
+        from quickscale_core.generator.analytics_assets import (
+            render_analytics_implementation,
+        )
+
+        project = self._generated_analytics_project(tmp_path)
+        self._pre_run_commit(project)
+        result = self._run_window_update(project, monkeypatch)
+        assert result.exit_code == 0, result.output
+
+        src = project / "frontend" / "src"
+        impl = src / "quickscaleAnalytics.ts"
+        impl.unlink()
+        impl.symlink_to("local-reader.ts")
+        self._commit_all(project, "dangling implementation link")
+
+        monkeypatch.chdir(project)
+        removed = CliRunner().invoke(remove_cmd, ["analytics", "--force"])
+
+        assert removed.exit_code == 0, removed.output
+        assert impl.is_symlink()
+        assert (src / "local-reader.ts").read_text() == (
+            render_analytics_implementation()
+        )
+        state = self._load_state(project)
+        assert "frontend/src/quickscaleAnalytics.ts" in state.managed_files
+
+    def test_analytics_removal_refuses_untraversable_dangling_link(
+        self, tmp_path, monkeypatch
+    ):
+        from click.testing import CliRunner
+
+        from quickscale_cli.commands.remove_command import remove as remove_cmd
+
+        project = self._generated_analytics_project(tmp_path)
+        self._pre_run_commit(project)
+        result = self._run_window_update(project, monkeypatch)
+        assert result.exit_code == 0, result.output
+
+        src = project / "frontend" / "src"
+        impl = src / "quickscaleAnalytics.ts"
+        impl.unlink()
+        impl.symlink_to("missing/../local-reader.ts")
+        self._commit_all(project, "untraversable implementation link")
+
+        monkeypatch.chdir(project)
+        removed = CliRunner().invoke(remove_cmd, ["analytics", "--force"])
+
+        assert removed.exit_code != 0
+        assert impl.is_symlink()
+        assert not (src / "local-reader.ts").exists()
+        assert (project / "modules" / "analytics").exists()
+        state = self._load_state(project)
+        assert "frontend/src/quickscaleAnalytics.ts" in state.managed_files

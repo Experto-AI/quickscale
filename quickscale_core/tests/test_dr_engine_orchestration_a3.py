@@ -6,6 +6,7 @@ import quickscale_core.dr_engine._primitives as _primitives
 import quickscale_core.dr_engine._state as _state
 import quickscale_core.dr_engine._metadata as _metadata
 
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,6 +14,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from quickscale_core.dr_engine._errors import BackupSidecarNotFoundError
 from quickscale_core.dr_engine.primitives import BackupConfigurationError, BackupError
 
 
@@ -54,10 +56,22 @@ def _snapshot(**overrides: object) -> SimpleNamespace:
 
 
 class TestVerificationAndPins:
+    @pytest.fixture(autouse=True)
+    def _inject_catalog_boundary(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Inject the shared catalog boundary into pure-mock pin tests."""
+        from quickscale_core.dr_engine import _lock
+
+        @contextmanager
+        def lease(*_args: object, **_kwargs: object) -> object:
+            yield object()
+
+        monkeypatch.setattr(_lock, "catalog_maintenance_lease", lease)
+
     def test_record_verification_normalizes_inputs_loads_existing_reports_and_persists_in_order(
-        self,
+        self, tmp_path: Path
     ) -> None:
         snapshot = _snapshot(
+            local_root_path=str(tmp_path),
             created_at=_NOW - timedelta(days=1),
             rollback_pin_expires_at=_NOW + timedelta(hours=2),
             rollback_pin_reason="window",
@@ -127,9 +141,9 @@ class TestVerificationAndPins:
         assert [item[0] for item in ordered.mock_calls] == ["persist", "report"]
 
     def test_record_verification_uses_empty_payload_when_sidecar_is_missing(
-        self,
+        self, tmp_path: Path
     ) -> None:
-        snapshot = _snapshot()
+        snapshot = _snapshot(local_root_path=str(tmp_path))
         with (
             patch(
                 "quickscale_core.dr_engine._state.get_backup_snapshot",
@@ -141,7 +155,7 @@ class TestVerificationAndPins:
             ),
             patch(
                 "quickscale_core.dr_engine._sidecar._load_snapshot_sidecar_payload",
-                side_effect=BackupError("missing"),
+                side_effect=BackupSidecarNotFoundError("missing"),
             ),
             patch(
                 "quickscale_core.dr_engine._metadata._get_project_slug",
@@ -168,6 +182,288 @@ class TestVerificationAndPins:
             "Reserved for route-specific plan and execute reports."
         )
 
+    def test_record_verification_builds_contract_from_refreshed_snapshot(
+        self, tmp_path: Path
+    ) -> None:
+        stale = _snapshot(local_root_path=str(tmp_path))
+        refreshed = _snapshot(local_root_path=str(tmp_path))
+        contract_snapshots: list[object] = []
+
+        def fake_contract(snapshot: object, now: object = None) -> dict[str, str]:
+            contract_snapshots.append(snapshot)
+            return {"status": "complete"}
+
+        with (
+            patch(
+                "quickscale_core.dr_engine._state.get_backup_snapshot",
+                side_effect=[stale, refreshed],
+            ),
+            patch(
+                "quickscale_core.dr_engine._report._build_snapshot_full_backup_contract",
+                side_effect=fake_contract,
+            ),
+            patch(
+                "quickscale_core.dr_engine._sidecar._load_snapshot_sidecar_payload",
+                return_value={"reports": []},
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._get_project_slug",
+                return_value="project",
+            ),
+            patch(
+                "quickscale_core.dr_engine._sidecar._persist_snapshot_sidecar_payload"
+            ),
+            patch(
+                "quickscale_core.dr_engine._report.build_backup_snapshot_report",
+                return_value={},
+            ),
+        ):
+            _report.record_backup_snapshot_verification(
+                "snap-b2",
+                route="route",
+                phase="plan",
+                status="ready",
+                payload={},
+                now=_NOW,
+            )
+        assert contract_snapshots == [refreshed]
+
+    def test_record_verification_refuses_snapshot_without_dump(
+        self, tmp_path: Path
+    ) -> None:
+        snapshot = _snapshot(
+            local_root_path=str(tmp_path),
+            authoritative_dump=None,
+        )
+        with (
+            patch(
+                "quickscale_core.dr_engine._state.get_backup_snapshot",
+                return_value=snapshot,
+            ),
+            patch(
+                "quickscale_core.dr_engine._report._build_snapshot_full_backup_contract",
+                return_value={},
+            ),
+            patch(
+                "quickscale_core.dr_engine._sidecar._persist_snapshot_sidecar_payload"
+            ) as persist,
+        ):
+            with pytest.raises(BackupError, match="has not produced a database dump"):
+                _report.record_backup_snapshot_verification(
+                    "snap-b2",
+                    route="route",
+                    phase="execute",
+                    status="failed",
+                    payload={},
+                    now=_NOW,
+                )
+        persist.assert_not_called()
+
+    def test_record_verification_refuses_remote_only_existing_sidecar(
+        self, tmp_path: Path
+    ) -> None:
+        snapshot = _snapshot(
+            local_root_path=str(tmp_path),
+            child_descriptors_json={
+                "sidecars": {
+                    "promotion-verification.json": {
+                        "remote_key": "snapshots/snap-b2/promotion-verification.json"
+                    }
+                }
+            },
+        )
+        with (
+            patch(
+                "quickscale_core.dr_engine._state.get_backup_snapshot",
+                return_value=snapshot,
+            ),
+            patch(
+                "quickscale_core.dr_engine._report._build_snapshot_full_backup_contract",
+                return_value={},
+            ),
+            patch(
+                "quickscale_core.dr_engine._sidecar._load_snapshot_sidecar_payload",
+                side_effect=BackupSidecarNotFoundError("missing locally"),
+            ),
+            patch(
+                "quickscale_core.dr_engine._sidecar._persist_snapshot_sidecar_payload"
+            ) as persist,
+        ):
+            with pytest.raises(BackupError, match="private-remote copy is recorded"):
+                _report.record_backup_snapshot_verification(
+                    "snap-b2",
+                    route="route",
+                    phase="execute",
+                    status="failed",
+                    payload={},
+                    now=_NOW,
+                )
+        persist.assert_not_called()
+
+    def test_record_verification_refuses_missing_sidecar_with_recorded_generation(
+        self, tmp_path: Path
+    ) -> None:
+        snapshot = _snapshot(
+            local_root_path=str(tmp_path),
+            child_descriptors_json={
+                "sidecars": {
+                    "promotion-verification.json": {
+                        "status": "ready",
+                        "checksum_sha256": "recorded-checksum",
+                    }
+                }
+            },
+        )
+        with (
+            patch(
+                "quickscale_core.dr_engine._state.get_backup_snapshot",
+                return_value=snapshot,
+            ),
+            patch(
+                "quickscale_core.dr_engine._report._build_snapshot_full_backup_contract",
+                return_value={},
+            ),
+            patch(
+                "quickscale_core.dr_engine._sidecar._load_snapshot_sidecar_payload",
+                side_effect=BackupSidecarNotFoundError("missing locally"),
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._get_project_slug",
+                return_value="project",
+            ),
+            patch(
+                "quickscale_core.dr_engine._sidecar._persist_snapshot_sidecar_payload"
+            ) as persist,
+            patch(
+                "quickscale_core.dr_engine._report.build_backup_snapshot_report",
+                return_value={},
+            ),
+        ):
+            with pytest.raises(BackupError, match="recorded local generation"):
+                _report.record_backup_snapshot_verification(
+                    "snap-b2",
+                    route="route",
+                    phase="execute",
+                    status="failed",
+                    payload={},
+                    now=_NOW,
+                )
+        persist.assert_not_called()
+
+    def test_record_verification_refuses_unreadable_existing_sidecar(
+        self, tmp_path: Path
+    ) -> None:
+        snapshot = _snapshot(local_root_path=str(tmp_path))
+        with (
+            patch(
+                "quickscale_core.dr_engine._state.get_backup_snapshot",
+                return_value=snapshot,
+            ),
+            patch(
+                "quickscale_core.dr_engine._report._build_snapshot_full_backup_contract",
+                return_value={},
+            ),
+            patch(
+                "quickscale_core.dr_engine._sidecar._load_snapshot_sidecar_payload",
+                side_effect=BackupError("not valid JSON"),
+            ),
+            patch(
+                "quickscale_core.dr_engine._sidecar._persist_snapshot_sidecar_payload"
+            ) as persist,
+        ):
+            with pytest.raises(BackupError, match="not valid JSON"):
+                _report.record_backup_snapshot_verification(
+                    "snap-b2",
+                    route="route",
+                    phase="execute",
+                    status="failed",
+                    payload={},
+                    now=_NOW,
+                )
+        persist.assert_not_called()
+
+    def test_record_verification_refuses_malformed_reports_evidence(
+        self, tmp_path: Path
+    ) -> None:
+        snapshot = _snapshot(local_root_path=str(tmp_path))
+        with (
+            patch(
+                "quickscale_core.dr_engine._state.get_backup_snapshot",
+                return_value=snapshot,
+            ),
+            patch(
+                "quickscale_core.dr_engine._report._build_snapshot_full_backup_contract",
+                return_value={},
+            ),
+            patch(
+                "quickscale_core.dr_engine._sidecar._load_snapshot_sidecar_payload",
+                return_value={"reports": "not-a-list"},
+            ),
+            patch(
+                "quickscale_core.dr_engine._sidecar._persist_snapshot_sidecar_payload"
+            ) as persist,
+        ):
+            with pytest.raises(BackupError, match="malformed"):
+                _report.record_backup_snapshot_verification(
+                    "snap-b2",
+                    route="route",
+                    phase="execute",
+                    status="failed",
+                    payload={},
+                    now=_NOW,
+                )
+        persist.assert_not_called()
+
+    def test_record_verification_refuses_sidecar_without_reports_history(
+        self, tmp_path: Path
+    ) -> None:
+        snapshot = _snapshot(
+            local_root_path=str(tmp_path),
+            child_descriptors_json={
+                "sidecars": {
+                    "promotion-verification.json": {
+                        "status": "ready",
+                        "remote_key": "snapshots/snap-b2/promotion-verification.json",
+                    }
+                }
+            },
+        )
+        with (
+            patch(
+                "quickscale_core.dr_engine._state.get_backup_snapshot",
+                return_value=snapshot,
+            ),
+            patch(
+                "quickscale_core.dr_engine._report._build_snapshot_full_backup_contract",
+                return_value={},
+            ),
+            patch(
+                "quickscale_core.dr_engine._sidecar._load_snapshot_sidecar_payload",
+                return_value={"status": "ready"},
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._get_project_slug",
+                return_value="project",
+            ),
+            patch(
+                "quickscale_core.dr_engine._sidecar._persist_snapshot_sidecar_payload"
+            ) as persist,
+            patch(
+                "quickscale_core.dr_engine._report.build_backup_snapshot_report",
+                return_value={},
+            ),
+        ):
+            with pytest.raises(BackupError, match="malformed 'reports'"):
+                _report.record_backup_snapshot_verification(
+                    "snap-b2",
+                    route="route",
+                    phase="execute",
+                    status="failed",
+                    payload={},
+                    now=_NOW,
+                )
+        persist.assert_not_called()
+
     def test_record_verification_rejects_blank_inputs_before_snapshot_lookup(
         self,
     ) -> None:
@@ -193,15 +489,43 @@ class TestVerificationAndPins:
         )
         with (
             patch("django.utils.timezone.now", return_value=_NOW),
-            patch("quickscale_core.dr_engine.persistence.save_artifact") as save,
+            patch(
+                "quickscale_core.dr_engine.persistence.record_artifact_validation"
+            ) as record,
         ):
             assert _report.validate_backup_artifact(artifact) == []
         assert artifact.status == "validated"
         assert artifact.validation_notes == ""
-        save.assert_called_once_with(
+        record.assert_called_once_with(
             artifact,
-            update_fields=["validated_at", "validation_notes", "status", "updated_at"],
+            status="validated",
+            validated_at=_NOW,
+            validation_notes="",
+            expected_status="validated",
+            expected_restore_started_at=None,
         )
+
+    def test_validate_backup_artifact_propagates_checked_write_refusal(
+        self, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "backup.json"
+        path.write_text("{}")
+        artifact = _artifact(
+            local_path=str(path),
+            backup_format="json",
+            checksum_sha256=None,
+            size_bytes=None,
+        )
+        with (
+            patch("django.utils.timezone.now", return_value=_NOW),
+            patch(
+                "quickscale_core.dr_engine.persistence.record_artifact_validation",
+                side_effect=BackupError("status changed during validation"),
+            ) as record,
+        ):
+            with pytest.raises(BackupError, match="status changed during validation"):
+                _report.validate_backup_artifact(artifact)
+        record.assert_called_once()
 
     @pytest.mark.parametrize(
         ("status", "message"),
@@ -224,11 +548,13 @@ class TestVerificationAndPins:
         )
         with (
             patch("django.utils.timezone.now", return_value=_NOW),
-            patch("quickscale_core.dr_engine.persistence.save_artifact") as save,
+            patch(
+                "quickscale_core.dr_engine.persistence.record_artifact_validation"
+            ) as record,
         ):
             with pytest.raises(BackupError, match=message):
                 _report.validate_backup_artifact(artifact)
-        save.assert_not_called()
+        record.assert_not_called()
 
     def test_validate_backup_artifact_marks_integrity_failure(
         self, tmp_path: Path
@@ -243,12 +569,22 @@ class TestVerificationAndPins:
         )
         with (
             patch("django.utils.timezone.now", return_value=_NOW),
-            patch("quickscale_core.dr_engine.persistence.save_artifact"),
+            patch(
+                "quickscale_core.dr_engine.persistence.record_artifact_validation"
+            ) as record,
         ):
             issues = _report.validate_backup_artifact(artifact)
         assert issues == ["json backup payload is not valid JSON"]
         assert artifact.status == "failed"
         assert artifact.validation_notes == issues[0]
+        record.assert_called_once_with(
+            artifact,
+            status="failed",
+            validated_at=_NOW,
+            validation_notes=issues[0],
+            expected_status="validated",
+            expected_restore_started_at=None,
+        )
 
     @pytest.mark.parametrize(
         ("snapshot", "message"),
@@ -344,6 +680,73 @@ class TestVerificationAndPins:
             "updated_at",
         ]
         report.assert_called_once_with(snapshot, now=_NOW)
+
+    def test_set_and_clear_pin_refuse_when_the_catalog_boundary_is_held(
+        self,
+    ) -> None:
+        from quickscale_core.dr_engine import _lock
+        from quickscale_core.dr_engine._lock import BackupLockError
+
+        snapshot = _snapshot()
+        with (
+            patch(
+                "quickscale_core.dr_engine._state.get_backup_snapshot",
+                return_value=snapshot,
+            ) as get_snapshot,
+            patch("quickscale_core.dr_engine.persistence.save_snapshot") as save,
+            patch.object(
+                _lock,
+                "catalog_maintenance_lease",
+                side_effect=BackupLockError("backup maintenance is busy"),
+            ),
+        ):
+            with pytest.raises(BackupLockError, match="backup maintenance is busy"):
+                _report.set_backup_snapshot_rollback_pin(
+                    "snap-b2", ttl_hours=2, reason="window", now=_NOW
+                )
+            with pytest.raises(BackupLockError, match="backup maintenance is busy"):
+                _report.clear_backup_snapshot_rollback_pin("snap-b2", now=_NOW)
+
+        get_snapshot.assert_not_called()
+        save.assert_not_called()
+
+    def test_set_and_clear_pin_refuse_foreign_owned_snapshot(self) -> None:
+        foreign_artifact = _artifact(
+            metadata_json={
+                "source_database_identity": {
+                    "engine": "django.db.backends.postgresql",
+                    "host": "source.example",
+                    "port": "5432",
+                    "name": "other_source_db",
+                },
+                "source_purge_history": [],
+            }
+        )
+        snapshot = _snapshot(authoritative_dump=foreign_artifact)
+        with (
+            patch(
+                "quickscale_core.dr_engine._state.get_backup_snapshot",
+                return_value=snapshot,
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore_boundary."
+                "_default_catalog_connection_settings",
+                return_value={
+                    "ENGINE": "django.db.backends.postgresql",
+                    "HOST": "target.example",
+                    "PORT": "5432",
+                    "NAME": "target_db",
+                },
+            ),
+            patch("quickscale_core.dr_engine.persistence.save_snapshot") as save,
+        ):
+            with pytest.raises(BackupError, match="owned by another catalog; pin it"):
+                _report.set_backup_snapshot_rollback_pin(
+                    "snap-b2", ttl_hours=2, reason="window", now=_NOW
+                )
+            with pytest.raises(BackupError, match="owned by another catalog; unpin it"):
+                _report.clear_backup_snapshot_rollback_pin("snap-b2", now=_NOW)
+        save.assert_not_called()
 
 
 class TestArtifactSnapshotMetadataHelpers:

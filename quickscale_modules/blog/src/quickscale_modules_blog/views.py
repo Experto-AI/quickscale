@@ -3,8 +3,10 @@
 import logging
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from html import unescape
 from typing import Any
 from urllib.parse import urlparse
+from xml.etree.ElementTree import Element
 
 from django.conf import settings
 from django.db import IntegrityError
@@ -12,9 +14,10 @@ from django.db.models import Q
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseGone
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.cache import patch_vary_headers
-from django.utils.html import escape
 from django.views.generic import DetailView, ListView
-from markdownx.utils import markdownify
+from markdown import Markdown  # type: ignore[import-untyped]
+from markdown.treeprocessors import Treeprocessor  # type: ignore[import-untyped]
+from markdown.util import HTML_PLACEHOLDER_RE  # type: ignore[import-untyped]
 from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
@@ -23,24 +26,24 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from quickscale_core.runtime import QuickscaleSessionAuthentication, Seo, build_seo
-from quickscale_modules_orgs.models import OrgRole
-from quickscale_modules_orgs.permissions import HasOrgRole
-from quickscale_modules_orgs.public_context import PublicSystemOrgReadMixin
-from quickscale_modules_orgs.sanitization import sanitize_rendered_html
-from quickscale_ui.cache import PublicCacheMixin  # type: ignore[import-untyped]
-from quickscale_ui.htmx import (  # type: ignore[import-untyped]
-    HX_REQUEST,
-    fragment_response,
-    is_htmx_request,
+from quickscale_modules_orgs.models import OrgRole, Organization, OrganizationMembership
+from quickscale_modules_orgs.permissions import HasOrgRole, user_has_org_role
+from quickscale_modules_orgs.public_context import (
+    PublicSystemOrgReadMixin,
+    is_saas_mode,
 )
+from quickscale_modules_orgs.sanitization import sanitize_href
+from quickscale_ui.cache import PublicCacheMixin  # type: ignore[import-untyped]
+from quickscale_ui.htmx import HX_REQUEST  # type: ignore[import-untyped]
 
 from . import _storage
+from ._import import import_post
 from .exceptions import (
     BlogMediaUploadValidationError,
     BlogPublishError,
     BlogPublishValidationError,
 )
-from .models import Category, Post, Tag
+from .models import _ROUTABLE_SLUG_PATTERN, Category, Post, Tag
 from .services import (
     create_blog_media_asset_from_request,
     create_published_post_from_payload,
@@ -54,44 +57,25 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
-def _resolve_api_org(request: Request | HttpRequest, author: Any) -> Any:
+def _resolve_api_org(request: Request | HttpRequest, author: Any) -> Organization:
     """Return the organization for authenticated API write operations.
 
-    Requests authenticated by the session use ``request.org`` from
-    middleware.  A request without a middleware org context resolves the
-    user's personal org, falling back to the System org.
-
-    .. caution::
-       As a side effect this function calls
-       ``set_current_org_id(org.pk)`` so that tenant-scoped managers
-       and the GUC priming wrapper see the correct org for subsequent
-       ORM operations.  Callers **must** enter
-       ``quickscale_modules_orgs.current_org.org_scope_restored()``
-       beforehand: its exit restores the prior ContextVar and, on
-       PostgreSQL inside an active ``transaction.atomic()`` block, the
-       prior DB GUC and the per-transaction priming memo.
+    Solo writes target the System org. In SaaS, use the middleware org,
+    falling back to the user's personal org or the System org.
     """
-    from quickscale_modules_orgs.current_org import set_current_org_id
-
-    org = getattr(request, "org", None)
-    if org is None:
-        # No middleware org context — resolve the user's personal org.
-        from quickscale_modules_orgs.models import (
-            Organization,
-            OrganizationMembership,
-        )
-
-        membership = OrganizationMembership.objects.filter(
-            user=author, organization__is_personal=True
-        ).first()
-        org = (
-            membership.organization
-            if membership is not None
-            else Organization.objects.get_system_org()
-        )
-
-    set_current_org_id(org.pk)
-    return org
+    if not is_saas_mode():
+        return Organization.objects.get_system_org()
+    org: Organization | None = getattr(request, "org", None)
+    if org is not None:
+        return org
+    membership = OrganizationMembership.objects.filter(
+        user=author, organization__is_personal=True
+    ).first()
+    return (
+        membership.organization
+        if membership is not None
+        else Organization.objects.get_system_org()
+    )
 
 
 def _build_media_response_url(
@@ -141,11 +125,29 @@ def _blog_org_scope(request: Request | HttpRequest, author: Any) -> Iterator[Any
     ``transaction.atomic()`` block, the ``app.current_org_id`` GUC and the
     per-transaction priming memo on exit.
     """
-    from quickscale_modules_orgs.current_org import org_scope_restored
+    from quickscale_modules_orgs.current_org import (
+        org_scope_restored,
+        set_current_org_id,
+    )
 
     with org_scope_restored():
         organization = _resolve_api_org(request, author)
+        set_current_org_id(organization.pk)
         yield organization
+
+
+class _HasBlogWriteRole(HasOrgRole):
+    """Keep the SaaS guard and check the actual write destination in Solo."""
+
+    def has_permission(self, request: Request, view: APIView) -> bool:
+        """Authorize a member of the destination org or a platform operator."""
+        if is_saas_mode():
+            return super().has_permission(request, view)
+        if not request.user.is_authenticated:
+            return False
+        return user_has_org_role(
+            request.user, _resolve_api_org(request, request.user), self.min_role
+        )
 
 
 class BlogApiBaseView(APIView):
@@ -153,9 +155,8 @@ class BlogApiBaseView(APIView):
 
     Session authentication only, through core's one session authentication
     class (Module Conventions rule 9): DRF enforces CSRF on unsafe methods.
-    Both endpoints write the active organization's data, so they authorize by
-    org role through orgs' ``HasOrgRole`` (rule 19): any member may write
-    today's automation flow, while a viewer is refused.  The throttle is
+    The endpoints require member role in the destination (System in Solo,
+    active org in SaaS) or platform operator access. The throttle is
     attached by ``throttle_scope`` only, through the default scoped throttle
     core's class provides (rule 32): its rate is the module's
     ``api_rate_limit`` option, and the bucket follows the authenticated user.
@@ -165,7 +166,7 @@ class BlogApiBaseView(APIView):
     """
 
     authentication_classes = [QuickscaleSessionAuthentication]
-    permission_classes = [IsAuthenticated, HasOrgRole(OrgRole.MEMBER)]
+    permission_classes = [IsAuthenticated, _HasBlogWriteRole(OrgRole.MEMBER)]
     throttle_scope = "quickscale_blog_api"
     http_method_names = ["post"]
 
@@ -173,8 +174,8 @@ class BlogApiBaseView(APIView):
 class MediaUploadAPIView(BlogApiBaseView):
     """Upload a blog image for later use in Markdown or as a featured image.
 
-    The media asset is stamped with the active organization from
-    ``request.org``, resolved through :func:`_blog_org_scope`, which also
+    The media asset is stamped with the write organization (System in Solo),
+    resolved through :func:`_blog_org_scope`, which also
     restores the prior org context on exit.
     """
 
@@ -210,7 +211,7 @@ class MediaUploadAPIView(BlogApiBaseView):
 class PostPublishAPIView(BlogApiBaseView):
     """Create and publish a blog post from a JSON payload.
 
-    The post is stamped with the active organization from ``request.org``.
+    The post is stamped with the write organization (System in Solo).
     Referenced resources (category, tags, media asset) are validated to
     belong to the same organization.  The prior org context is restored on
     exit through :func:`_blog_org_scope`.
@@ -245,11 +246,27 @@ class PostPublishAPIView(BlogApiBaseView):
         )
 
 
+class PostImportAPIView(BlogApiBaseView):
+    """Preview or upsert a Markdown post by its organization and source identity."""
+
+    def post(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        del args, kwargs
+        payload = request.data
+        if not isinstance(payload, Mapping):
+            raise ValidationError("JSON object payload expected")
+
+        with _blog_org_scope(request, request.user) as organization:
+            result, status = import_post(
+                payload, author=request.user, organization=organization
+            )
+        return Response(result, status=status)
+
+
 class BlogPublicReadMixin(PublicSystemOrgReadMixin):
     """Mixin for blog public read views that resolves org context.
 
-    Anonymous/public readers see System-org content (D2).
-    Authenticated readers see their active org via ``request.org``.
+    Anonymous readers and signed-in Solo readers see System-org content.
+    Signed-in SaaS readers see their active org via ``request.org``.
 
     Wraps ``dispatch()`` in ``org_scope()`` to prime both the Python
     ContextVar and the PostgreSQL GUC ``app.current_org_id``, so that
@@ -260,14 +277,9 @@ class BlogPublicReadMixin(PublicSystemOrgReadMixin):
     request: HttpRequest
 
     def get_public_org(self) -> Any | None:  # type: ignore[override]
-        """Return the organization for this request.
-
-        Authenticated readers are scoped to their active org via
-        ``request.org``.  Anonymous/public readers default to the
-        System org singleton.
-        """
+        """Use System for Solo and anonymous readers, active org for SaaS sessions."""
         user = getattr(self.request, "user", None)
-        if user is not None and user.is_authenticated:
+        if user is not None and user.is_authenticated and is_saas_mode():
             return getattr(self.request, "org", None)
         return super().get_public_org()
 
@@ -318,32 +330,19 @@ def _list_seo(
     )
 
 
-#: The template partial an htmx list request receives instead of the page.
-RESULTS_PARTIAL = "results"
+class BlogListCacheVaryMixin:
+    """Vary list responses on ``HX-Request`` for the public-cache boundary.
 
-
-class BlogResultsFragmentMixin:
-    """Answer the blog's list, category and tag pages with an htmx fragment.
-
-    The design-system htmx rulebook serves a same-page fragment from the page
-    URL: an htmx GET gets the ``results`` partial (the page's content region),
-    while a plain GET or a history restore gets the full page so every list
-    URL stays directly loadable.  Both branches vary on ``HX-Request``, so a
-    fragment response is never served from the page cache.
+    ``PublicCacheMixin`` answers an htmx request privately while an otherwise
+    identical plain request may be publicly cached, so the two responses must
+    never share an HTTP cache entry.  Every list response therefore varies
+    on ``HX-Request``, even though all of them render the complete page.
     """
 
     request: HttpRequest
-    template_name: str
 
     def render_to_response(self, context: Any, **response_kwargs: Any) -> HttpResponse:
-        """Answer htmx with the results partial, every request with the page."""
-        if is_htmx_request(self.request):
-            return fragment_response(
-                self.request,
-                self.template_name,
-                partial=RESULTS_PARTIAL,
-                context=context,
-            )
+        """Render the complete page and mark the HX cache boundary."""
         response: HttpResponse = super().render_to_response(  # type: ignore[misc]
             context, **response_kwargs
         )
@@ -352,7 +351,7 @@ class BlogResultsFragmentMixin:
 
 
 class PostListView(
-    PublicCacheMixin, BlogResultsFragmentMixin, BlogPublicReadMixin, ListView
+    PublicCacheMixin, BlogListCacheVaryMixin, BlogPublicReadMixin, ListView
 ):
     """Display paginated list of published blog posts"""
 
@@ -366,9 +365,9 @@ class PostListView(
         return settings.QS_BLOG_POSTS_PER_PAGE
 
     def get_queryset(self):  # type: ignore[no-untyped-def]
-        """Return only published posts, ordered by publish date"""
+        """Return published posts with a routable slug, by publish date"""
         return (
-            Post.objects.filter(status="published")
+            Post.objects.filter(status="published", slug__regex=_ROUTABLE_SLUG_PATTERN)
             .select_related("author", "category")
             .prefetch_related("tags")
         )
@@ -382,6 +381,42 @@ class PostListView(
             noindex=_page_number(context) > 1,
         )
         return context
+
+
+_URL_LEADING_CONTROLS = "".join(map(chr, range(33)))
+
+
+class _PostMarkdownAttributes(Treeprocessor):  # type: ignore[misc]
+    """Keep Markdown's fenced-code HTML out of attributes and check destinations."""
+
+    def run(self, root: Element) -> None:
+        """Check URL schemes on decoded values without re-encoding safe URLs."""
+        for element in root.iter():
+            for name, value in tuple(element.attrib.items()):
+                # Fenced code is stored as HTML and expanded after serialization.
+                value = HTML_PLACEHOLDER_RE.sub("", value)
+                element.set(name, value)
+                if name in {"href", "src"} and not sanitize_href(
+                    unescape(value).lstrip(_URL_LEADING_CONTROLS)
+                ):
+                    if name == "src":
+                        del element.attrib[name]
+                    else:
+                        element.set(name, "")
+
+
+def _render_post_markdown(content: str) -> str:
+    """Render public Blog Markdown without accepting authored HTML."""
+    # Keep arbitrary editor extensions out of the public rendering boundary.
+    parser = Markdown(extensions=["fenced_code", "tables", "toc"])
+    parser.preprocessors.deregister("html_block")
+    parser.inlinePatterns.deregister("html")
+    parser.treeprocessors.register(
+        _PostMarkdownAttributes(parser), "post_attributes", -1
+    )
+    # Preserve the detail page's existing apostrophe encoding. The stock
+    # serializers above use double quotes for attribute delimiters.
+    return str(parser.convert(content)).replace("'", "&#x27;")
 
 
 class PostDetailView(PublicCacheMixin, BlogPublicReadMixin, DetailView):
@@ -415,29 +450,30 @@ class PostDetailView(PublicCacheMixin, BlogPublicReadMixin, DetailView):
 
     def _hidden_or_renamed_response(self, slug: str) -> HttpResponse | None:
         """Return 410 for hidden content and 301 for a renamed slug, else ``None``."""
+        publication_evidence = Q(ever_published=True) | Q(
+            source_id__isnull=True, published_at__isnull=False
+        )
         hidden = (
             Post.objects.filter(slug=slug)
-            .only("pk", "ever_published", "published_at")
+            .annotate(was_published=publication_evidence)
+            .values_list("was_published", flat=True)
             .first()
         )
         if hidden is not None:
-            was_published = hidden.ever_published or hidden.published_at is not None
-            return HttpResponseGone() if was_published else None
+            return HttpResponseGone() if hidden else None
 
         renamed = Post.objects.filter(slug_history__contains=[slug])
         published = (
-            renamed.filter(status=Post.Status.PUBLISHED)
+            renamed.filter(
+                status=Post.Status.PUBLISHED, slug__regex=_ROUTABLE_SLUG_PATTERN
+            )
             .only("pk", "slug")
             .order_by("-updated_at", "-pk")
             .first()
         )
         if published is not None:
             return redirect(published.get_absolute_url(), permanent=True)
-        withdrawn = (
-            renamed.filter(Q(ever_published=True) | Q(published_at__isnull=False))
-            .only("pk")
-            .first()
-        )
+        withdrawn = renamed.filter(publication_evidence).only("pk").first()
         if withdrawn is not None:
             return HttpResponseGone()
         return None
@@ -445,8 +481,7 @@ class PostDetailView(PublicCacheMixin, BlogPublicReadMixin, DetailView):
     def get_context_data(self, **kwargs):  # type: ignore[no-untyped-def]
         """Add rendered markdown content and the post SEO context."""
         context = super().get_context_data(**kwargs)
-        rendered = markdownify(escape(self.object.content))
-        context["rendered_content"] = sanitize_rendered_html(rendered)
+        context["rendered_content"] = _render_post_markdown(self.object.content)
         seo = self.object.get_seo()
         seo["canonical"] = self.request.build_absolute_uri(seo["canonical"])
         if seo["image"]:
@@ -457,7 +492,7 @@ class PostDetailView(PublicCacheMixin, BlogPublicReadMixin, DetailView):
 
 
 class CategoryListView(
-    PublicCacheMixin, BlogResultsFragmentMixin, BlogPublicReadMixin, ListView
+    PublicCacheMixin, BlogListCacheVaryMixin, BlogPublicReadMixin, ListView
 ):
     """Display posts filtered by category"""
 
@@ -477,7 +512,11 @@ class CategoryListView(
             slug=self.kwargs["slug"],
         )
         return (
-            Post.objects.filter(status="published", category=self.category)
+            Post.objects.filter(
+                status="published",
+                category=self.category,
+                slug__regex=_ROUTABLE_SLUG_PATTERN,
+            )
             .select_related("author", "category")
             .prefetch_related("tags")
         )
@@ -494,7 +533,7 @@ class CategoryListView(
 
 
 class TagListView(
-    PublicCacheMixin, BlogResultsFragmentMixin, BlogPublicReadMixin, ListView
+    PublicCacheMixin, BlogListCacheVaryMixin, BlogPublicReadMixin, ListView
 ):
     """Display posts filtered by tag"""
 
@@ -514,7 +553,11 @@ class TagListView(
             slug=self.kwargs["slug"],
         )
         return (
-            Post.objects.filter(status="published", tags=self.tag)
+            Post.objects.filter(
+                status="published",
+                tags=self.tag,
+                slug__regex=_ROUTABLE_SLUG_PATTERN,
+            )
             .select_related("author", "category")
             .prefetch_related("tags")
         )

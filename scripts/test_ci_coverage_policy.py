@@ -702,7 +702,7 @@ class TestMakefileGateTargetDerivation:
             "MAKE=true",
             # The serial opt-out keeps the literal `$(MAKE) $(CHECK_GATE_TARGETS)`
             # line; the default concurrent lane passes the same list to
-            # scripts/run_check_gates.sh (SA604).
+            # scripts/run_check_gates.sh.
             "CHECK_PARALLEL=0",
         ]
         if registry is not None:

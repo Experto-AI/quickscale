@@ -19,6 +19,7 @@ import quickscale_core.dr_engine._paths as _paths
 import quickscale_core.dr_engine._state as _state
 import quickscale_core.dr_engine.verification as _verification
 import quickscale_core.dr_engine._sidecar as _sidecar
+import quickscale_core.dr_engine._verification_publication as _verification_publication
 from quickscale_core.dr_engine._recovery_compatibility import (
     _collect_artifact_manifest_version,
     _collect_artifact_migration_hashes,
@@ -31,48 +32,15 @@ from quickscale_core.dr_engine.recovery import (
 import quickscale_core.dr_engine.persistence as _persistence
 import django.utils.timezone as _django_timezone
 import quickscale_core.dr_engine._metadata as _metadata
-
-
-def _collect_artifact_module_versions(artifact: Any) -> dict[str, str] | None:
-    """Return the module versions recorded in the artifact's metadata, if any."""
-    metadata = getattr(artifact, "metadata_json", None)
-    if not isinstance(metadata, dict):
-        return None
-    recorded_versions = metadata.get("module_versions")
-    if not isinstance(recorded_versions, dict) or not recorded_versions:
-        return None
-    return {str(name): str(version) for name, version in recorded_versions.items()}
-
-
-def _collect_artifact_source_database_identity(
-    artifact: Any,
-) -> dict[str, str] | None:
-    """Return the non-secret source database identity recorded at capture."""
-    metadata = getattr(artifact, "metadata_json", None)
-    if not isinstance(metadata, dict):
-        return None
-    identity = metadata.get(_metadata.SOURCE_DATABASE_IDENTITY_KEY)
-    if not isinstance(identity, dict) or not identity:
-        return None
-    return {str(name): str(value) for name, value in identity.items()}
-
-
-def _collect_artifact_source_purge_history(
-    artifact: Any,
-) -> list[dict[str, str]] | None:
-    """Return the source purge history recorded at capture, when present."""
-    metadata = getattr(artifact, "metadata_json", None)
-    if not isinstance(metadata, dict):
-        return None
-    history = metadata.get(_metadata.SOURCE_PURGE_HISTORY_KEY)
-    if not isinstance(history, list):
-        return None
-    collected: list[dict[str, str]] = []
-    for record in history:
-        if not isinstance(record, dict):
-            return None
-        collected.append({str(name): str(value) for name, value in record.items()})
-    return collected
+from quickscale_core.dr_engine._metadata import (
+    _collect_artifact_module_versions,
+    _collect_artifact_source_database_identity,
+    _collect_artifact_source_purge_history,
+)
+from quickscale_core.dr_engine._report_pins import (
+    clear_backup_snapshot_rollback_pin,  # noqa: F401 - re-exported for orchestration/runtime callers
+    set_backup_snapshot_rollback_pin,  # noqa: F401 - re-exported for orchestration/runtime callers
+)
 
 
 def collect_retained_report_metadata() -> tuple[tuple[str, dict[str, Any]], ...]:
@@ -348,6 +316,13 @@ def _snapshot_release_summary(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_EXPECTED_SIDECAR_MANIFEST_STATUSES: dict[str, str] = {
+    _primitives._MEDIA_SYNC_MANIFEST_FILENAME: "ready",
+    _primitives._ENV_VAR_MANIFEST_FILENAME: "ready",
+    _primitives._RELEASE_METADATA_FILENAME: "ready",
+}
+
+
 def _build_snapshot_full_backup_contract(
     snapshot: Any,
     *,
@@ -370,11 +345,7 @@ def _build_snapshot_full_backup_contract(
 
     required_sidecars: dict[str, dict[str, Any]] = {}
     loaded_sidecar_payloads: dict[str, dict[str, Any]] = {}
-    expected_manifest_statuses = {
-        _primitives._MEDIA_SYNC_MANIFEST_FILENAME: "ready",
-        _primitives._ENV_VAR_MANIFEST_FILENAME: "ready",
-        _primitives._RELEASE_METADATA_FILENAME: "ready",
-    }
+    expected_manifest_statuses = _EXPECTED_SIDECAR_MANIFEST_STATUSES
 
     for filename in _primitives._REQUIRED_SNAPSHOT_SIDECAR_FILENAMES:
         raw_descriptor = sidecars.get(filename)
@@ -472,21 +443,8 @@ def _build_snapshot_full_backup_contract(
     }
 
 
-def build_backup_snapshot_report(
-    snapshot: Any,
-    *,
-    now: datetime | None = None,
-    sidecar_payloads: Sequence[str] | None = None,
-) -> dict[str, Any]:
-    """Build a structured report for one stored snapshot."""
-    report_time = now or _django_timezone.now()
-    _, database_descriptor, sidecars = _paths._get_snapshot_report_children(snapshot)
-    full_backup_contract = _build_snapshot_full_backup_contract(
-        snapshot,
-        now=report_time,
-    )
-
-    authoritative_dump = snapshot.authoritative_dump
+def _authoritative_dump_payload(authoritative_dump: Any) -> dict[str, Any] | None:
+    """Report the authoritative artifact and its recorded capture metadata."""
     authoritative_dump_payload: dict[str, Any] | None = None
     if authoritative_dump is not None:
         capture_started_at = _metadata._recorded_capture_time(
@@ -526,7 +484,31 @@ def build_backup_snapshot_report(
             "created_at": authoritative_dump.created_at.astimezone(
                 timezone.utc
             ).isoformat(),
+            "restored_at": (
+                authoritative_dump.restored_at.astimezone(timezone.utc).isoformat()
+                if getattr(authoritative_dump, "restored_at", None) is not None
+                else None
+            ),
         }
+    return authoritative_dump_payload
+
+
+def build_backup_snapshot_report(
+    snapshot: Any,
+    *,
+    now: datetime | None = None,
+    sidecar_payloads: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Build a structured report for one stored snapshot."""
+    report_time = now or _django_timezone.now()
+    _, database_descriptor, sidecars = _paths._get_snapshot_report_children(snapshot)
+    full_backup_contract = _build_snapshot_full_backup_contract(
+        snapshot,
+        now=report_time,
+    )
+
+    authoritative_dump = snapshot.authoritative_dump
+    authoritative_dump_payload = _authoritative_dump_payload(authoritative_dump)
 
     sidecar_summary: dict[str, dict[str, str]] = {}
     for filename, descriptor in sorted(sidecars.items()):
@@ -557,6 +539,37 @@ def build_backup_snapshot_report(
                     filename,
                 )
             )
+        except _sidecar.BackupSidecarNotFoundError as exc:
+            if filename == _primitives._PROMOTION_VERIFICATION_FILENAME:
+                # The verification append boundary distinguishes a
+                # genuinely absent sidecar from a missing-but-recorded
+                # one; the report carries the same classification so
+                # absent history reads as empty instead of unreadable.
+                recorded_key = _verification_publication._recorded_sidecar_remote_key(
+                    snapshot, filename
+                )
+                if recorded_key:
+                    sidecar_payload_errors[filename] = (
+                        f"Snapshot sidecar '{filename}' is missing locally "
+                        "but a private-remote copy is recorded; restore "
+                        "the local copy before appending verification reports"
+                    )
+                else:
+                    descriptor = _verification_publication._snapshot_sidecar_descriptor(
+                        snapshot, filename
+                    )
+                    if (
+                        descriptor is not None
+                        and str(descriptor.get("checksum_sha256", "")).strip()
+                    ):
+                        sidecar_payload_errors[filename] = (
+                            f"Snapshot sidecar '{filename}' is missing "
+                            "locally but a recorded local generation "
+                            "exists; restore the local copy before "
+                            "appending verification reports"
+                        )
+            else:
+                sidecar_payload_errors[filename] = str(exc)
         except _primitives.BackupError as exc:
             sidecar_payload_errors[filename] = str(exc)
 
@@ -634,67 +647,122 @@ def record_backup_snapshot_verification(
     )
 
     snapshot = _state.get_backup_snapshot(snapshot_id)
-    recorded_at = now or _django_timezone.now()
-    full_backup_contract = _build_snapshot_full_backup_contract(
-        snapshot,
-        now=recorded_at,
-    )
-    try:
-        verification_payload = _sidecar._load_snapshot_sidecar_payload(
-            snapshot,
-            _primitives._PROMOTION_VERIFICATION_FILENAME,
+    # Refuse before acquiring any lock in or beside the snapshot root: a
+    # capture that has not produced its dump yet can still discard the
+    # whole root on failure, so no append may succeed against it first.
+    # The in-lock recheck below retains this guard under the lock.
+    if getattr(snapshot, "authoritative_dump", None) is None:
+        raise BackupRestoreBlocked(
+            "Cannot record verification for snapshot "
+            f"'{snapshot.snapshot_id}' because its capture has not "
+            "produced a database dump yet. The snapshot row is present "
+            "in this catalog, so the saved-report route does not apply: "
+            "if a restore already replaced the database, keep deployment "
+            "blocked and follow the interrupted-restore runbook "
+            "(with the orgs module: reconcile with `quickscale_orgs_reconcile_restore`; without it: keep deployment blocked and escalate to the rollback owner) to "
+            "decide the manual next step before retrying; otherwise "
+            "capture a fresh recovery point. A reconciliation retry "
+            "instruction does not prove this catalog can admit the "
+            "source; if the retry refuses the same way, stop and "
+            "escalate instead of retrying again."
         )
-    except _primitives.BackupError:
-        verification_payload = {}
-
-    existing_reports = verification_payload.get("reports")
-    if not isinstance(existing_reports, list):
-        existing_reports = []
-
-    verification_payload = _verification._build_verification_payload(
-        snapshot_id=snapshot.snapshot_id,
-        project_slug=_metadata._get_project_slug(),
-        source_environment=snapshot.source_environment,
-        captured_at=verification_payload.get(
-            "captured_at",
-            snapshot.created_at.astimezone(timezone.utc).isoformat(),
-        ),
-        status=normalized_status,
-        updated_at=recorded_at.astimezone(timezone.utc).isoformat(),
-        full_backup_contract=full_backup_contract,
-        existing_reports=existing_reports,
-        existing_notes=verification_payload.get(
-            "notes",
-            "Reserved for route-specific plan and execute reports.",
-        ),
-        rollback_pin_active=snapshot.has_active_rollback_pin(now=recorded_at),
-        rollback_pin_expires_at=(
-            snapshot.rollback_pin_expires_at.astimezone(timezone.utc).isoformat()
-            if snapshot.rollback_pin_expires_at is not None
-            else None
-        ),
-        rollback_pin_reason=snapshot.rollback_pin_reason,
-        route=normalized_route,
-        phase=normalized_phase,
-        payload=payload,
-    )
-    _sidecar._persist_snapshot_sidecar_payload(
+    recorded_at = now or _django_timezone.now()
+    with _verification_publication._snapshot_sidecar_append_lock(
         snapshot,
-        filename=_primitives._PROMOTION_VERIFICATION_FILENAME,
-        kind="promotion_verification",
-        payload=verification_payload,
-        policy=policy,
-        remote_uploader=remote_uploader,
-    )
-    return build_backup_snapshot_report(
-        snapshot,
-        now=recorded_at,
-        sidecar_payloads=[_primitives._PROMOTION_VERIFICATION_FILENAME],
-    )
+        _primitives._PROMOTION_VERIFICATION_FILENAME,
+    ):
+        # Re-read the snapshot inside the lock so the descriptor refresh in
+        # persist starts from the latest committed child descriptors.
+        snapshot = _state.get_backup_snapshot(snapshot_id)
+        # A capture that has not produced its dump yet can still discard
+        # the whole snapshot root on failure, so no append may succeed
+        # against it first.
+        if getattr(snapshot, "authoritative_dump", None) is None:
+            raise BackupRestoreBlocked(
+                "Cannot record verification for snapshot "
+                f"'{snapshot.snapshot_id}' because its capture has not "
+                "produced a database dump yet. The snapshot row is present "
+                "in this catalog, so the saved-report route does not apply: "
+                "if a restore already replaced the database, keep deployment "
+                "blocked and follow the interrupted-restore runbook "
+                "(with the orgs module: reconcile with `quickscale_orgs_reconcile_restore`; without it: keep deployment blocked and escalate to the rollback owner) to "
+                "decide the manual next step before retrying; otherwise "
+                "capture a fresh recovery point. A reconciliation retry "
+                "instruction does not prove this catalog can admit the "
+                "source; if the retry refuses the same way, stop and "
+                "escalate instead of retrying again."
+            )
+        # Build the contract from the snapshot refreshed inside the lock
+        # so the persisted history cannot describe a superseded state.
+        full_backup_contract = _build_snapshot_full_backup_contract(
+            snapshot,
+            now=recorded_at,
+        )
+        verification_payload, evidence_error = (
+            _verification_publication._existing_verification_evidence(
+                snapshot,
+                _primitives._PROMOTION_VERIFICATION_FILENAME,
+            )
+        )
+        if evidence_error is not None:
+            raise evidence_error
+        if verification_payload is None:
+            verification_payload = {}
+
+        existing_reports = verification_payload.get("reports", [])
+        if not isinstance(existing_reports, list):
+            raise _primitives.BackupError(
+                "Snapshot sidecar "
+                f"'{_primitives._PROMOTION_VERIFICATION_FILENAME}' has malformed "
+                "'reports' evidence; refusing to append over unreadable evidence"
+            )
+
+        verification_payload = _verification._build_verification_payload(
+            snapshot_id=snapshot.snapshot_id,
+            project_slug=_metadata._get_project_slug(),
+            source_environment=snapshot.source_environment,
+            captured_at=verification_payload.get(
+                "captured_at",
+                snapshot.created_at.astimezone(timezone.utc).isoformat(),
+            ),
+            status=normalized_status,
+            updated_at=recorded_at.astimezone(timezone.utc).isoformat(),
+            full_backup_contract=full_backup_contract,
+            existing_reports=existing_reports,
+            existing_notes=verification_payload.get(
+                "notes",
+                "Reserved for route-specific plan and execute reports.",
+            ),
+            rollback_pin_active=snapshot.has_active_rollback_pin(now=recorded_at),
+            rollback_pin_expires_at=(
+                snapshot.rollback_pin_expires_at.astimezone(timezone.utc).isoformat()
+                if snapshot.rollback_pin_expires_at is not None
+                else None
+            ),
+            rollback_pin_reason=snapshot.rollback_pin_reason,
+            route=normalized_route,
+            phase=normalized_phase,
+            payload=payload,
+        )
+        _sidecar._persist_snapshot_sidecar_payload(
+            snapshot,
+            filename=_primitives._PROMOTION_VERIFICATION_FILENAME,
+            kind="promotion_verification",
+            payload=verification_payload,
+            policy=policy,
+            remote_uploader=remote_uploader,
+        )
+        # Build the response inside the lock so its descriptor and payload
+        # describe the one generation this call committed.
+        return build_backup_snapshot_report(
+            snapshot,
+            now=recorded_at,
+            sidecar_payloads=[_primitives._PROMOTION_VERIFICATION_FILENAME],
+        )
 
 
 def validate_backup_artifact(artifact: Any) -> list[str]:
-    """Validate artifact integrity and update its validation status."""
+    """Validate artifact integrity and record a checked validation outcome."""
     if artifact.status == "restoring":
         raise _primitives.BackupError(
             "Cannot validate a backup artifact while its restore is in progress."
@@ -704,6 +772,8 @@ def validate_backup_artifact(artifact: Any) -> list[str]:
             "Cannot validate a backup artifact that has been deleted."
         )
 
+    expected_status = artifact.status
+    expected_restore_started_at = getattr(artifact, "restore_started_at", None)
     local_path = Path(artifact.local_path) if artifact.local_path else None
     issues = _collect_local_backup_validation_issues(
         local_path,
@@ -712,75 +782,18 @@ def validate_backup_artifact(artifact: Any) -> list[str]:
         expected_size=artifact.size_bytes,
     )
 
-    artifact.validated_at = _django_timezone.now()
-    artifact.validation_notes = "; ".join(issues)
-    artifact.status = "failed" if issues else "validated"
-    _persistence.save_artifact(
+    validated_at = _django_timezone.now()
+    validation_notes = "; ".join(issues)
+    outcome_status = "failed" if issues else "validated"
+    artifact.validated_at = validated_at
+    artifact.validation_notes = validation_notes
+    artifact.status = outcome_status
+    _persistence.record_artifact_validation(
         artifact,
-        update_fields=["validated_at", "validation_notes", "status", "updated_at"],
+        status=outcome_status,
+        validated_at=validated_at,
+        validation_notes=validation_notes,
+        expected_status=expected_status,
+        expected_restore_started_at=expected_restore_started_at,
     )
     return issues
-
-
-def set_backup_snapshot_rollback_pin(
-    snapshot_id: str,
-    *,
-    ttl_hours: int,
-    reason: str,
-    now: datetime | None = None,
-) -> dict[str, Any]:
-    """Set or refresh a time-bounded rollback pin on one stored snapshot."""
-    snapshot = _state.get_backup_snapshot(snapshot_id)
-    if snapshot.status == "deleted":
-        raise _primitives.BackupError(
-            f"Backup snapshot '{snapshot.snapshot_id}' has already been deleted"
-        )
-    if snapshot.authoritative_dump is None:
-        raise _primitives.BackupError(
-            f"Backup snapshot '{snapshot.snapshot_id}' does not have an authoritative dump"
-        )
-
-    pinned_at = now or _django_timezone.now()
-    fields = _verification._compute_rollback_pin_fields(
-        ttl_hours=ttl_hours,
-        reason=reason,
-        now=pinned_at,
-    )
-    snapshot.rollback_pin_expires_at = fields["rollback_pin_expires_at"]
-    snapshot.rollback_pin_reason = fields["rollback_pin_reason"]
-    _persistence.save_snapshot(
-        snapshot,
-        update_fields=[
-            "rollback_pin_expires_at",
-            "rollback_pin_reason",
-            "updated_at",
-        ],
-    )
-    return build_backup_snapshot_report(snapshot, now=pinned_at)
-
-
-def clear_backup_snapshot_rollback_pin(
-    snapshot_id: str,
-    *,
-    now: datetime | None = None,
-) -> dict[str, Any]:
-    """Clear any active rollback pin on one stored snapshot."""
-    snapshot = _state.get_backup_snapshot(snapshot_id)
-    if snapshot.status == "deleted":
-        raise _primitives.BackupError(
-            f"Backup snapshot '{snapshot.snapshot_id}' has already been deleted"
-        )
-
-    cleared_at = now or _django_timezone.now()
-    fields = _verification._build_clear_rollback_pin_fields()
-    snapshot.rollback_pin_expires_at = fields["rollback_pin_expires_at"]
-    snapshot.rollback_pin_reason = fields["rollback_pin_reason"]
-    _persistence.save_snapshot(
-        snapshot,
-        update_fields=[
-            "rollback_pin_expires_at",
-            "rollback_pin_reason",
-            "updated_at",
-        ],
-    )
-    return build_backup_snapshot_report(snapshot, now=cleared_at)

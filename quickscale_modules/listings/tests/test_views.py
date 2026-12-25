@@ -125,8 +125,107 @@ class TestListingListView:
         response = client.get(reverse("concrete_listing_list") + "?status=published")
         assert response.status_code == 200
         assert "Published Item" in str(response.content)
-        # Sold items shouldn't show in listing content (but "Sold" appears in filter dropdown)
+        # Sold items shouldn't show in listing content
         assert "Sold Item" not in str(response.content)
+
+    def test_listing_list_omits_legacy_unroutable_published_listings(
+        self, client, listing_factory
+    ):
+        """A legacy published row without a routable slug never reaches the list."""
+        listing_factory(title="Routable Listing", status="published")
+        legacy = listing_factory(title="Legacy Listing", status="published")
+        type(legacy).all_objects.filter(pk=legacy.pk).update(slug="")
+
+        response = client.get(reverse("concrete_listing_list"))
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert "Routable Listing" in html
+        assert "Legacy Listing" not in html
+
+    def test_sold_is_not_offered_and_old_sold_query_exposes_nothing(
+        self, client, listing_factory
+    ):
+        """The public page offers no Sold choice and sold queries stay empty."""
+        listing_factory(title="Published Item", status="published")
+        listing_factory(title="Sold Item", status="sold")
+
+        response = client.get(reverse("concrete_listing_list"))
+        html = response.content.decode()
+        assert response.status_code == 200
+        assert '<option value="published"' in html
+        assert '<option value="sold"' not in html
+
+        sold_response = client.get(reverse("concrete_listing_list") + "?status=sold")
+        sold_html = sold_response.content.decode()
+        assert sold_response.status_code == 200
+        assert "Sold Item" not in sold_html
+        assert "Published Item" not in sold_html
+
+    def test_htmx_fragment_carries_the_head_state(self, client, listing_factory):
+        """The results fragment carries the seo state a direct load renders."""
+        listing_factory(title="Head Listing", status="published")
+
+        filtered = htmx_request(
+            client,
+            "get",
+            reverse("concrete_listing_list") + "?location=Somewhere",
+            current_url=reverse("concrete_listing_list"),
+            target="listing-results",
+        )
+        filtered_html = filtered.content.decode()
+        assert "data-qs-head" in filtered_html
+        assert 'data-title="Listings"' in filtered_html
+        assert 'data-canonical="http://testserver/concrete/"' in filtered_html
+        assert 'data-noindex="true"' in filtered_html
+        assert 'data-qs-form="#listing-filter-form"' in filtered_html
+        assert 'data-location="Somewhere"' in filtered_html
+        assert 'data-price-min=""' in filtered_html
+
+        unfiltered = htmx_request(
+            client,
+            "get",
+            reverse("concrete_listing_list"),
+            current_url=reverse("concrete_listing_list"),
+            target="listing-results",
+        )
+        assert 'data-noindex="false"' in unfiltered.content.decode()
+
+    def test_clear_filters_link_swaps_results_instead_of_reloading(
+        self, client, published_listing
+    ):
+        """Both Clear controls are enhanced htmx swaps with a plain-GET fallback."""
+        response = client.get(reverse("concrete_listing_list"))
+        html = response.content.decode()
+
+        assert response.status_code == 200
+        # The filter form's own push plus the enhanced Clear link's explicit
+        # push (explicit so the form's inherited push cannot leak a denied
+        # Clear into history; the kit middleware answers denials with
+        # HX-Push-Url: false).
+        assert html.count('hx-push-url="true"') == 2
+        assert 'href="/concrete/" hx-get="/concrete/"' in html
+        assert 'id="listing-filter-form"' in html
+        assert 'data-qs-form="#listing-filter-form"' in html
+
+    def test_clear_filters_render_on_an_apostrophe_mount(
+        self, client, published_listing
+    ):
+        """A mount path containing an apostrophe still renders both controls."""
+        response = client.get(reverse("apostrophe_listing_list"))
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert 'hx-get="/owner&#x27;s-properties/"' in html
+        assert html.count('hx-push-url="true"') == 2
+
+        fragment = htmx_request(
+            client,
+            "get",
+            reverse("apostrophe_listing_list") + "?location=NoSuchPlace",
+            current_url=reverse("apostrophe_listing_list"),
+        )
+        assert fragment.status_code == 200
+        assert 'hx-get="/owner&#x27;s-properties/"' in fragment.content.decode()
 
     def test_combined_filters(self, client, listing_factory):
         """Test multiple filters combined"""
@@ -297,10 +396,9 @@ class TestListingListView:
         assert response.status_code == 200
         html = response.content.decode()
         assert "No listing matches these filters" in html
-        assert (
-            '<a class="qs-btn qs-btn-primary" href="/listings/">Clear filters</a>'
-            in html
-        )
+        assert '<a class="qs-btn qs-btn-primary" href="/concrete/"' in html
+        assert 'hx-get="/concrete/"' in html
+        assert 'hx-push-url="true">Clear filters</a>' in html
 
 
 @pytest.mark.django_db
@@ -384,6 +482,36 @@ class TestListingDetailView:
 
         assert response.status_code == 410
 
+    def test_listing_detail_unroutable_alias_410s_until_repaired(
+        self, client, listing_factory
+    ):
+        """An old slug answers 410 while the current slug cannot route, 301 after repair."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        listing = listing_factory(
+            title="Unroutable Alias Listing",
+            slug="unroutable-old-listing-slug",
+            status="published",
+        )
+        with org_scope(listing.organization):
+            listing.slug = "unroutable-new-listing-slug"
+            listing.save()
+        type(listing).all_objects.filter(pk=listing.pk).update(slug="")
+
+        response = client.get(
+            reverse("concrete_listing_detail", args=["unroutable-old-listing-slug"])
+        )
+        assert response.status_code == 410
+
+        type(listing).all_objects.filter(pk=listing.pk).update(
+            slug="unroutable-new-listing-slug"
+        )
+        response = client.get(
+            reverse("concrete_listing_detail", args=["unroutable-old-listing-slug"])
+        )
+        assert response.status_code == 301
+        assert response["Location"] == listing.get_absolute_url()
+
     def test_listing_detail_current_slug_wins_over_an_older_alias(
         self, client, listing_factory
     ):
@@ -410,6 +538,26 @@ class TestListingDetailView:
 
         assert response.status_code == 200
         assert "Second Listing" in response.content.decode()
+
+    def test_listing_detail_price_save_with_unsaved_published_status_stays_404(
+        self, client, listing_factory
+    ):
+        """A price-only save with an unsaved status never marks a draft published."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        listing = listing_factory(title="Staged Publish Listing", status="draft")
+        with org_scope(listing.organization):
+            listing.status = "published"
+            listing.price = Decimal("42.00")
+            listing.save(update_fields=["price"])
+            listing.refresh_from_db()
+            assert listing.status == "draft"
+            assert listing.published_at is None
+            assert listing.ever_published is False
+
+        response = client.get(reverse("concrete_listing_detail", args=[listing.slug]))
+
+        assert response.status_code == 404
 
     def test_listing_detail_partial_publish_keeps_the_410_after_timestamp_clear(
         self, client, listing_factory

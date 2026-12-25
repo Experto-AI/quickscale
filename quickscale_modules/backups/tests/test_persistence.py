@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +23,11 @@ import pytest
 from django.db import connection
 from django.test import override_settings
 
-from quickscale_core.dr_engine.primitives import BackupError, BackupPolicySnapshot
+from quickscale_core.dr_engine.primitives import (
+    BackupConfigurationError,
+    BackupError,
+    BackupPolicySnapshot,
+)
 from quickscale_core.dr_engine.recovery import BackupRestoreBlocked
 from quickscale_modules_backups.models import (
     BackupArtifact,
@@ -33,6 +37,10 @@ from quickscale_modules_backups.models import (
 from quickscale_modules_backups.persistence import (
     _BackupArtifactPersistenceProvider,
     _BackupPolicyPersistenceProvider,
+)
+from quickscale_modules_backups.services import (
+    _atomic_claim_restore,
+    validate_backup_artifact,
 )
 
 
@@ -553,6 +561,32 @@ class TestArtifactProviderRestoreMetadata:
                 restored_at=datetime.now(timezone.utc),
             )
 
+    def test_raises_when_the_expected_snapshot_cannot_be_identified(
+        self,
+        artifact_provider: _BackupArtifactPersistenceProvider,
+        postgresql_backup_artifact: BackupArtifact,
+    ) -> None:
+        """An expected snapshot linkage with no identity fails the relink.
+
+        When a caller passes a snapshot expecting linkage but neither it
+        nor the artifact metadata records a snapshot_id, the checked
+        relink must fail loudly (atomically) instead of silently leaving
+        the restored snapshot present but unlinked.
+        """
+        postgresql_backup_artifact.metadata_json = {}
+        original_pk = postgresql_backup_artifact.pk
+
+        with pytest.raises(BackupError, match="could not be identified"):
+            artifact_provider.update_artifact_after_restore(
+                postgresql_backup_artifact,
+                restored_at=datetime.now(timezone.utc),
+                snapshot=BackupSnapshot(snapshot_id=""),
+            )
+
+        postgresql_backup_artifact.refresh_from_db()
+        assert postgresql_backup_artifact.status != BackupArtifact.Status.RESTORED
+        assert postgresql_backup_artifact.pk == original_pk
+
     @pytest.mark.skipif(
         connection.vendor != "postgresql",
         reason="identity-sequence behavior is PostgreSQL-specific",
@@ -672,9 +706,11 @@ class TestArtifactProviderRestoreMetadata:
             tmp_path,
             snapshot_id="snap-complete-dump",
         )
+        invalid_path = tmp_path / "invalid-newer.dump"
+        invalid_path.write_bytes(b"invalid newer dump")
         invalid_artifact = BackupArtifact.objects.create(
-            filename="invalid-newer.dump",
-            local_path="/tmp/invalid-newer.dump",
+            filename=invalid_path.name,
+            local_path=str(invalid_path),
             checksum_sha256="checksum-invalid",
             size_bytes=4,
             backup_format="pg_dump_custom",
@@ -682,6 +718,12 @@ class TestArtifactProviderRestoreMetadata:
             database_name="quickscale_test",
             metadata_json={},
             status=BackupArtifact.Status.FAILED,
+        )
+        stamp = datetime.now(timezone.utc)
+        BackupArtifact.objects.filter(pk=invalid_artifact.pk).update(
+            validated_at=stamp,
+            updated_at=stamp,
+            validation_notes="checksum mismatch",
         )
         BackupSnapshot.objects.create(
             snapshot_id="snap-newer-invalid-dump",
@@ -693,6 +735,48 @@ class TestArtifactProviderRestoreMetadata:
         )
 
         assert artifact_provider.get_newest_live_snapshot().pk == complete.pk
+
+    def test_newest_live_snapshot_keeps_an_attempt_failed_newer_dump(
+        self,
+        artifact_provider: _BackupArtifactPersistenceProvider,
+        postgresql_backup_artifact: BackupArtifact,
+        tmp_path: Path,
+    ) -> None:
+        complete = _attach_complete_snapshot_contract(
+            postgresql_backup_artifact,
+            tmp_path,
+            snapshot_id="snap-complete-attempt",
+        )
+        attempt_path = tmp_path / "attempt-failed-newer.dump"
+        attempt_path.write_bytes(b"attempt failed newer dump")
+        attempt_artifact = BackupArtifact.objects.create(
+            filename=attempt_path.name,
+            local_path=str(attempt_path),
+            checksum_sha256=hashlib.sha256(attempt_path.read_bytes()).hexdigest(),
+            size_bytes=attempt_path.stat().st_size,
+            backup_format="pg_dump_custom",
+            database_engine="django.db.backends.postgresql",
+            database_name="quickscale_test",
+            metadata_json={},
+            status=BackupArtifact.Status.FAILED,
+        )
+        stamp = datetime.now(timezone.utc)
+        BackupArtifact.objects.filter(pk=attempt_artifact.pk).update(
+            validated_at=stamp - timedelta(days=1),
+            updated_at=stamp,
+            restore_error="Restore gate is closed for production.",
+        )
+        attempt_snapshot = BackupSnapshot.objects.create(
+            snapshot_id="snap-newer-attempt-failed-dump",
+            authoritative_dump=attempt_artifact,
+            status=BackupSnapshot.Status.READY,
+            source_environment="local",
+            local_root_path=str(tmp_path / "snap-newer-attempt-failed-dump"),
+            child_descriptors_json={},
+        )
+
+        assert artifact_provider.get_newest_live_snapshot().pk == attempt_snapshot.pk
+        assert complete.pk != attempt_snapshot.pk
 
     def test_newest_live_artifact_ignores_a_deleted_newer_artifact(
         self,
@@ -779,7 +863,7 @@ class TestPolicyProviderSettingsSnapshot:
     """settings_policy_snapshot behavior — the engine's settings-derived snapshot."""
 
     @override_settings(
-        QS_BACKUPS_RETENTION_DAYS="7",
+        QS_BACKUPS_RETENTION_DAYS=7,
         QS_BACKUPS_NAMING_PREFIX=" app ",
         QS_BACKUPS_TARGET_MODE="private_remote",
         QS_BACKUPS_LOCAL_DIRECTORY="backups",
@@ -792,11 +876,11 @@ class TestPolicyProviderSettingsSnapshot:
         QS_BACKUPS_AUTOMATION_ENABLED=True,
         QS_BACKUPS_SCHEDULE="schedule",
     )
-    def test_settings_snapshot_applies_module_settings_and_coercion(
+    def test_settings_snapshot_applies_module_settings_directly(
         self,
         policy_provider: _BackupPolicyPersistenceProvider,
     ) -> None:
-        """The provider builds the engine snapshot from backups' own settings."""
+        """Rule 42: the provider builds the engine snapshot from backups' own settings as-is."""
         result = policy_provider.settings_policy_snapshot()
 
         assert result.retention_days == 7
@@ -811,6 +895,35 @@ class TestPolicyProviderSettingsSnapshot:
         assert result.remote_secret_access_key_env_var == "SECRET"
         assert result.automation_enabled is True
         assert result.schedule == "schedule"
+        assert type(result.retention_days) is int
+        assert type(result.automation_enabled) is bool
+
+    @override_settings(
+        QS_BACKUPS_RETENTION_DAYS="7",
+        QS_BACKUPS_AUTOMATION_ENABLED="false",
+        QS_BACKUPS_NAMING_PREFIX=123,
+    )
+    def test_settings_snapshot_does_not_coerce_wrong_typed_values(
+        self,
+        policy_provider: _BackupPolicyPersistenceProvider,
+    ) -> None:
+        """Rule 42: startup validation refuses wrong types; the snapshot never coerces."""
+        result = policy_provider.settings_policy_snapshot()
+
+        assert result.retention_days == "7"
+        assert result.automation_enabled == "false"
+        assert result.naming_prefix == 123
+
+    def test_settings_snapshot_missing_setting_raises_attribute_error(
+        self,
+        policy_provider: _BackupPolicyPersistenceProvider,
+        settings: Any,
+    ) -> None:
+        """Rule 42: a missing declared setting raises instead of defaulting."""
+        del settings.QS_BACKUPS_RETENTION_DAYS
+
+        with pytest.raises(AttributeError):
+            policy_provider.settings_policy_snapshot()
 
     @override_settings(QS_BACKUPS_RETENTION_DAYS=45)
     def test_settings_snapshot_prefers_settings_over_persisted_row(
@@ -1018,3 +1131,262 @@ def test_iter_retained_snapshots_keeps_reports_and_skips_absent_captures(
         retained.snapshot_id,
         ready_orphan.snapshot_id,
     ]
+
+
+# ---------------------------------------------------------------------------
+# Artifact provider — checked validation writes
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+class TestArtifactProviderCheckedValidation:
+    """Checked validation writes preserve active restore claims."""
+
+    @pytest.mark.parametrize(
+        "outcome",
+        [BackupArtifact.Status.VALIDATED, BackupArtifact.Status.FAILED],
+    )
+    def test_records_checked_transition_from_eligible_status(
+        self,
+        artifact_provider: _BackupArtifactPersistenceProvider,
+        backup_artifact: BackupArtifact,
+        outcome: str,
+    ) -> None:
+        validated_at = datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc)
+
+        artifact_provider.record_artifact_validation(
+            backup_artifact,
+            status=outcome,
+            validated_at=validated_at,
+            validation_notes="checked",
+            expected_status=BackupArtifact.Status.READY,
+            expected_restore_started_at=None,
+        )
+
+        backup_artifact.refresh_from_db()
+        assert backup_artifact.status == outcome
+        assert backup_artifact.validated_at == validated_at
+        assert backup_artifact.validation_notes == "checked"
+        assert backup_artifact.restore_started_at is None
+        assert backup_artifact.restore_error == ""
+
+    def test_active_restore_claim_survives_and_only_metadata_is_recorded(
+        self,
+        artifact_provider: _BackupArtifactPersistenceProvider,
+        backup_artifact: BackupArtifact,
+    ) -> None:
+        claimed_at = datetime(2026, 12, 14, 9, 30, tzinfo=timezone.utc)
+        backup_artifact.status = BackupArtifact.Status.RESTORING
+        backup_artifact.restore_started_at = claimed_at
+        backup_artifact.restore_error = "active restore"
+        backup_artifact.save(
+            update_fields=[
+                "status",
+                "restore_started_at",
+                "restore_error",
+                "updated_at",
+            ]
+        )
+        validated_at = datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc)
+
+        with pytest.raises(BackupError, match="status or restore claim changed"):
+            artifact_provider.record_artifact_validation(
+                backup_artifact,
+                status=BackupArtifact.Status.FAILED,
+                validated_at=validated_at,
+                validation_notes="checksum mismatch detected",
+                expected_status=BackupArtifact.Status.READY,
+                expected_restore_started_at=None,
+            )
+
+        refreshed = BackupArtifact.objects.get(pk=backup_artifact.pk)
+        assert refreshed.status == BackupArtifact.Status.RESTORING
+        assert refreshed.restore_started_at == claimed_at
+        assert refreshed.restore_error == "active restore"
+        assert refreshed.validated_at == validated_at
+        assert refreshed.validation_notes == "checksum mismatch detected"
+        assert backup_artifact.status == BackupArtifact.Status.RESTORING
+        assert backup_artifact.restore_started_at == claimed_at
+        assert backup_artifact.restore_error == "active restore"
+
+    def test_deleted_status_preserves_terminal_state_and_records_metadata(
+        self,
+        artifact_provider: _BackupArtifactPersistenceProvider,
+        backup_artifact: BackupArtifact,
+    ) -> None:
+        backup_artifact.status = BackupArtifact.Status.DELETED
+        backup_artifact.deleted_at = datetime(2026, 12, 14, 8, 0, tzinfo=timezone.utc)
+        backup_artifact.save(update_fields=["status", "deleted_at", "updated_at"])
+        validated_at = datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc)
+
+        with pytest.raises(BackupError, match="status or restore claim changed"):
+            artifact_provider.record_artifact_validation(
+                backup_artifact,
+                status=BackupArtifact.Status.VALIDATED,
+                validated_at=validated_at,
+                validation_notes="",
+                expected_status=BackupArtifact.Status.READY,
+                expected_restore_started_at=None,
+            )
+
+        backup_artifact.refresh_from_db()
+        assert backup_artifact.status == BackupArtifact.Status.DELETED
+        assert backup_artifact.validated_at == validated_at
+
+    def test_rejects_unknown_validation_status(
+        self,
+        artifact_provider: _BackupArtifactPersistenceProvider,
+        backup_artifact: BackupArtifact,
+    ) -> None:
+        with pytest.raises(
+            BackupConfigurationError,
+            match="Unsupported backup artifact validation status",
+        ):
+            artifact_provider.record_artifact_validation(
+                backup_artifact,
+                status=BackupArtifact.Status.RESTORING,
+                validated_at=datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc),
+                validation_notes="",
+                expected_status=BackupArtifact.Status.READY,
+                expected_restore_started_at=None,
+            )
+
+    def test_delayed_validation_preserves_concurrent_restore_claim(
+        self,
+        backup_artifact: BackupArtifact,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from quickscale_core.dr_engine import _report
+
+        original_collect = _report._collect_local_backup_validation_issues
+        claimed_at: list[datetime] = []
+
+        def delayed_collect(local_path: Any, **kwargs: Any) -> list[str]:
+            issues = original_collect(local_path, **kwargs)
+            assert _atomic_claim_restore(backup_artifact) is True
+            assert backup_artifact.restore_started_at is not None
+            claimed_at.append(backup_artifact.restore_started_at)
+            return issues
+
+        monkeypatch.setattr(
+            _report,
+            "_collect_local_backup_validation_issues",
+            delayed_collect,
+        )
+
+        with pytest.raises(BackupError, match="status or restore claim changed"):
+            validate_backup_artifact(backup_artifact)
+
+        refreshed = BackupArtifact.objects.get(pk=backup_artifact.pk)
+        assert refreshed.status == BackupArtifact.Status.RESTORING
+        assert refreshed.restore_started_at == claimed_at[0]
+        assert refreshed.restore_error == ""
+        assert refreshed.validated_at is not None
+        assert refreshed.validation_notes == ""
+        assert backup_artifact.status == BackupArtifact.Status.RESTORING
+        assert backup_artifact.restore_started_at == claimed_at[0]
+        assert backup_artifact.restore_error == ""
+
+    def test_delayed_validation_preserves_an_intervening_claim_terminal_outcome(
+        self,
+        backup_artifact: BackupArtifact,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from quickscale_core.dr_engine import _report
+
+        original_collect = _report._collect_local_backup_validation_issues
+        claimed_at: list[datetime] = []
+
+        def delayed_collect(local_path: Any, **kwargs: Any) -> list[str]:
+            issues = original_collect(local_path, **kwargs)
+            assert _atomic_claim_restore(backup_artifact) is True
+            assert backup_artifact.restore_started_at is not None
+            claimed_at.append(backup_artifact.restore_started_at)
+            BackupArtifact.objects.filter(pk=backup_artifact.pk).update(
+                status=BackupArtifact.Status.FAILED,
+                restore_error="restore gate refused",
+            )
+            return issues
+
+        monkeypatch.setattr(
+            _report,
+            "_collect_local_backup_validation_issues",
+            delayed_collect,
+        )
+
+        with pytest.raises(BackupError, match="status or restore claim changed"):
+            validate_backup_artifact(backup_artifact)
+
+        refreshed = BackupArtifact.objects.get(pk=backup_artifact.pk)
+        assert refreshed.status == BackupArtifact.Status.FAILED
+        assert refreshed.restore_started_at == claimed_at[0]
+        assert refreshed.restore_error == "restore gate refused"
+        assert refreshed.validated_at is not None
+        assert refreshed.validation_notes == ""
+        assert backup_artifact.status == BackupArtifact.Status.FAILED
+        assert backup_artifact.restore_started_at == claimed_at[0]
+        assert backup_artifact.restore_error == "restore gate refused"
+
+    def test_changed_claim_identity_with_same_failed_status_is_refused(
+        self,
+        artifact_provider: _BackupArtifactPersistenceProvider,
+        backup_artifact: BackupArtifact,
+    ) -> None:
+        old_claim = datetime(2026, 12, 14, 8, 0, tzinfo=timezone.utc)
+        new_claim = datetime(2026, 12, 14, 9, 0, tzinfo=timezone.utc)
+        new_updated_at = datetime(2026, 12, 14, 9, 30, tzinfo=timezone.utc)
+        validated_at = datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc)
+        backup_artifact.status = BackupArtifact.Status.FAILED
+        backup_artifact.restore_started_at = old_claim
+        backup_artifact.restore_error = "prior failure"
+        backup_artifact.save(
+            update_fields=[
+                "status",
+                "restore_started_at",
+                "restore_error",
+                "updated_at",
+            ]
+        )
+        # A retry claims the row and its child fails at the gate: same status,
+        # new restore claim identity.
+        BackupArtifact.objects.filter(pk=backup_artifact.pk).update(
+            restore_started_at=new_claim,
+            restore_error="restore gate refused",
+            updated_at=new_updated_at,
+        )
+
+        with pytest.raises(BackupError, match="status or restore claim changed"):
+            artifact_provider.record_artifact_validation(
+                backup_artifact,
+                status=BackupArtifact.Status.VALIDATED,
+                validated_at=validated_at,
+                validation_notes="rechecked",
+                expected_status=BackupArtifact.Status.FAILED,
+                expected_restore_started_at=old_claim,
+            )
+
+        refreshed = BackupArtifact.objects.get(pk=backup_artifact.pk)
+        assert refreshed.status == BackupArtifact.Status.FAILED
+        assert refreshed.restore_started_at == new_claim
+        assert refreshed.restore_error == "restore gate refused"
+        assert refreshed.updated_at == new_updated_at
+        assert refreshed.validated_at == validated_at
+        assert refreshed.validation_notes == "rechecked"
+
+    def test_rejects_ineligible_expected_pre_validation_status(
+        self,
+        artifact_provider: _BackupArtifactPersistenceProvider,
+        backup_artifact: BackupArtifact,
+    ) -> None:
+        with pytest.raises(
+            BackupConfigurationError,
+            match="eligible pre-validation status",
+        ):
+            artifact_provider.record_artifact_validation(
+                backup_artifact,
+                status=BackupArtifact.Status.VALIDATED,
+                validated_at=datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc),
+                validation_notes="",
+                expected_status=BackupArtifact.Status.RESTORING,
+                expected_restore_started_at=None,
+            )

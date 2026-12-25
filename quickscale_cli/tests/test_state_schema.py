@@ -274,6 +274,29 @@ class TestStateManager:
             with pytest.raises(StateError, match="allow_registration"):
                 manager.load()
 
+    def test_load_state_rejects_other_retired_keys_despite_cutover_drop(self):
+        """Only the analytics cutover key is tolerated at state load (rule 6)."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            project_path = Path(tmpdir)
+            manager = StateManager(project_path)
+
+            manager.state_dir.mkdir(parents=True, exist_ok=True)
+            manager.state_file.write_text(
+                'version: "1"\n'
+                "project:\n"
+                "  slug: myapp\n"
+                "  package: myapp\n"
+                "  theme: showcase_react\n"
+                "modules:\n"
+                "  backups:\n"
+                '    version: "1.0.0"\n'
+                "    options:\n"
+                "      remote_access_key_id: SOME_KEY\n"
+            )
+
+            with pytest.raises(StateError, match="remote_access_key_id"):
+                manager.load()
+
     def test_save_state_atomic(self):
         """Test that state saving is atomic (uses temporary file)"""
         with tempfile.TemporaryDirectory() as tmpdir:

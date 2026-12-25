@@ -21,6 +21,10 @@ Design invariants
 * **Distinct from applied state.**  Intent is recovery metadata, not a second
   applied-state owner.  It is persisted only in ``apply-recovery.yml`` and
   removed with that ledger on completion; ``state.yml`` never carries it.
+  The per-operation token minted beside it (see ``RecoveryLedger``) is a
+  separate durable witness: embed checkpoints record it in Git history,
+  where it stays after the ledger is cleaned up, while the intent digest
+  itself never leaves the transient ledger.
 * **Format-versioned.**  A reader refuses an intent written by a newer format
   instead of silently ignoring identity it cannot check.
 
@@ -206,6 +210,7 @@ def build_apply_intent(
     docker_enabled: bool = True,
     split_refs: Mapping[str, str] | None = None,
     deploy_requested: bool = False,
+    deploy_target: tuple[str, str, str] | None = None,
 ) -> ApplyIntent:
     """Build the canonical intent for an apply invocation.
 
@@ -221,7 +226,8 @@ def build_apply_intent(
     Execution choices cover the invocation flags that change effects:
     ``--no-modules`` (*modules_enabled*), ``--no-docker`` (*docker_enabled*),
     the resolved ``--split-ref`` mapping (*split_refs*), and whether the
-    project asked for a Railway deploy (``.railway`` present).  Output-only
+    project asked for a Railway deploy (the live provider link state at the
+    output path confirmed a link).  Output-only
     flags such as ``--verbose-docker`` are excluded, as are preflight flags
     that do not change step work.
 
@@ -236,6 +242,13 @@ def build_apply_intent(
             handling (``--no-docker``).
         split_refs: Resolved per-module embed references.
         deploy_requested: Whether a Railway deployment is requested.
+        deploy_target: The proved ``(project_id, environment_id,
+            service_id)`` a requested deploy is bound to, or ``None`` when
+            no deploy is requested or no target was proved.  A proved
+            target is part of the identity: relinking the project to a
+            different project, environment or service is a changed intent,
+            so a resumed run refuses instead of deploying to the new target
+            under the old approval.
 
     Raises:
         ApplyIntentError: If an argument is not representable in the canonical
@@ -249,6 +262,16 @@ def build_apply_intent(
     ):
         if not isinstance(value, bool):
             raise ApplyIntentError(f"{name} must be a boolean, got {value!r}")
+
+    if deploy_target is not None and (
+        not isinstance(deploy_target, tuple)
+        or len(deploy_target) != 3
+        or not all(isinstance(part, str) and part for part in deploy_target)
+    ):
+        raise ApplyIntentError(
+            "deploy_target must be a (project_id, environment_id, service_id) "
+            f"tuple of non-empty strings, got {deploy_target!r}"
+        )
 
     refs: dict[str, str] = {}
     for module_name, ref in dict(split_refs or {}).items():
@@ -298,6 +321,11 @@ def build_apply_intent(
         "split_refs": refs,
         "deploy_requested": deploy_requested,
     }
+    if deploy_target is not None:
+        deploy_project_id, deploy_environment_id, deploy_service_id = deploy_target
+        execution_choices["deploy_project_id"] = deploy_project_id
+        execution_choices["deploy_environment_id"] = deploy_environment_id
+        execution_choices["deploy_service_id"] = deploy_service_id
     return ApplyIntent(
         desired_inputs=desired_inputs,
         execution_choices=execution_choices,

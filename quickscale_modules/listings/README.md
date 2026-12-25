@@ -89,7 +89,19 @@ The list view supports query parameters:
 The filter form is an ordinary GET form enhanced with htmx: it sends `hx-get` to the page URL,
 swaps the results region in place and pushes the filtered URL (`hx-push-url`), so a shared link
 loads the full page. Without htmx, or on a direct page load, the same form submits a plain GET
-and the view returns the full page.
+and the view returns the full page. The public status choices are `All` and `Published` only: a
+listing's sold lifecycle state stays in the data and the admin, and an old bookmarked
+`?status=sold` URL still answers with an empty published-only result. Each enhanced response
+carries the page's head state (title, canonical, noindex) in the results fragment, and the kit's
+htmx script applies it to the document head, so the head matches a direct load of the pushed URL
+through filtering, clearing and history back/forward without a page reload. Both Clear filters
+controls swap the bare list URL into the results region in place and reset the filter form fields
+(they keep their plain link as the no-JavaScript fallback); a project overriding
+`listing_list.html` must remove the Sold option from its status choices, carry the enhanced
+Clear controls and the complete head-state marker
+(its `data-qs-form` selector matching the override's filter form, plus the price, location and
+status filter-value attributes) into its override or adopt the shipped template, so Back and
+Forward restore the form values with the results.
 
 ## URLs
 
@@ -108,6 +120,12 @@ and optional JSON-LD) to the shared `{% qs_head %}` head tag. A listing detail p
 for a slug that was never published, 410 Gone for a listing that was published and then made
 non-public, and 301 to the current URL for a previously used slug.
 
+A published listing needs a routable slug (letters, numbers, hyphens or underscores): publishing
+refuses a listing whose supplied slug and title-derived slug are both unusable, while a draft may
+keep a blank slug. Legacy published rows with an unroutable slug are omitted from the list page,
+the sitemap and rename redirects until repaired; the admin's "Listings without a routable slug"
+filter lists them for slug repair, and unrelated edits to such a row still save.
+
 Project-owned verticals typically override the list, detail and sitemap views with subclasses
 that set their own concrete model and mount them under their own paths (for example
 `properties/`), as described in
@@ -121,26 +139,46 @@ This module ships no management commands.
 
 ## Operations
 
-Add the module through QuickScale:
+Inside an existing project, add the module by name and apply it:
 
 ```bash
-quickscale plan myapp --add listings
-cd myapp
+quickscale plan --add listings
 quickscale apply
 ```
+
+Bare `quickscale plan --add` opens the picker instead; select `listings`
+there. Selecting listings also selects the required `orgs` and `storage`
+modules. Installing listings also installs auth through orgs, so the Auth fresh-database
+prerequisite applies: a project that already applied migrations against Django's stock
+user model keeps that history only through a reviewed migration-history reconciliation
+before adding listings (apply does not convert it, and adopting Auth then can require a
+destructive reset); a fresh project embeds Auth before its first migration. For a new project, `quickscale plan myapp` runs the wizard; select
+listings in its module picker, then run `quickscale apply` inside the new
+project.
 
 `quickscale apply` embeds the module into `modules/listings/`, configures settings and URLs, and
 captures the module options in `quickscale.yml`.
 
-A manual installation embeds the orgs baseline first (the models need `quickscale_orgs` and
-`TenantMiddleware`), then adds `rest_framework`, `django_filters`, `markdownx`, storage (the
-required module that mounts the shared staff-guarded Markdownx editor endpoints at `markdownx/`),
+A manual installation embeds the orgs baseline first (the orgs baseline:
+`quickscale_modules_orgs` with the `quickscale_modules_auth` and
+`quickscale_modules_notifications` apps it requires, installed with the complete wiring
+`quickscale apply` writes for them and for orgs — `MODULE_SETTINGS_SCHEMA` plus every
+declared and projected setting, including every `QS_ORGS_*` setting and the projected
+`QS_NOTIFICATIONS_WEBHOOK_SECRET` supplied and valid while notifications is enabled;
+Module Conventions rule 3), and the `TenantMiddleware` its models need), then adds
+`rest_framework`, `django_filters`, `markdownx`,
+`quickscale_modules_storage` (the required module that mounts the shared staff-guarded
+Markdownx editor endpoints at `markdownx/`),
 `quickscale_ui` (the lockstep `quickscale-ui` package's app, which supplies the `qs_ui` tag
 library and partials the listings pages render through), and `quickscale_modules_listings` to
 `INSTALLED_APPS`, mounts the module URLs under `listings/`, composes `REST_FRAMEWORK` through the
 runtime helper so the shared error handler, core's default throttle classes, and the proxy state
-are installed, and runs `python manage.py migrate`. The pages render through the kit's Tailwind
-component classes, so the project's `frontend/src/index.css` must import the kit stylesheet
+are installed, extends `MODULE_SETTINGS_SCHEMA` with the storage and listings entries and completes
+the wiring `quickscale apply` writes for storage and listings (every declared and
+projected setting, including the `AWS_*` settings storage declares), and runs the migrations through the schema-role launcher:
+`QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" python manage.py migrate`.
+The pages render through the kit's Tailwind component classes, so the project's
+`frontend/src/index.css` must import the kit stylesheet
 (`frontend/src/quickscaleUi.css`) and Tailwind must scan the module templates (the managed
 `frontend/src/quickscaleSources.css` `@source` list).
 Pass every module-contributed key — such as this module's
@@ -154,6 +192,8 @@ REST_FRAMEWORK = compose_rest_framework(
     {
         "DEFAULT_THROTTLE_RATES": {
             "quickscale_listings_api": QS_LISTINGS_API_RATE_LIMIT,
+            "quickscale_orgs_invite": QS_ORGS_INVITE_RATE_LIMIT,
+            "quickscale_orgs_invite_organization": QS_ORGS_INVITE_RATE_LIMIT,
         },
     },
     use_x_forwarded_for=USE_X_FORWARDED_FOR,

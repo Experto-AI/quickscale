@@ -67,6 +67,13 @@ from quickscale_core.generator.operations_page import (
     OPERATIONS_PAGE_RELATIVE_PATH,
     operations_sections,
 )
+from quickscale_core.project_state_hashes import DEFAULT_MANAGED_PROJECT_PATHS
+
+_MANAGED_TS_PATHS = frozenset(
+    relative_path
+    for relative_path in DEFAULT_MANAGED_PROJECT_PATHS
+    if relative_path.endswith(".ts")
+)
 
 _PROJECT_NAME = "emission_closed_world"
 _TEMPLATE_ROOT = (
@@ -257,7 +264,10 @@ def _scan_kind(emitted_path: str, package_name: str) -> str | None:
     module's frontend resource contract by design, and the
     managed island registry, which lists the declared island tags and their
     shims by design, and the managed dev-proxy route list, which names
-    the declared module mounts by design.
+    the declared module mounts by design, and every managed ``.ts``
+    destination in ``DEFAULT_MANAGED_PROJECT_PATHS`` (the managed analytics
+    reader pair and shim); the user-owned analytics overrides file stays
+    scanned.
     """
     if (
         emitted_path in _MANAGED_CI_PATH
@@ -271,6 +281,8 @@ def _scan_kind(emitted_path: str, package_name: str) -> str | None:
     ):
         return "ci_workflow"
     if emitted_path.endswith((".ts", ".tsx")):
+        if emitted_path in _MANAGED_TS_PATHS:
+            return None
         return "typescript" if emitted_path.startswith("frontend/") else None
     if emitted_path.endswith(".py"):
         if emitted_path.startswith("frontend/"):
@@ -841,8 +853,13 @@ def test_scan_set_excludes_only_the_managed_files() -> None:
     assert kinds.get("manage.py") == "python"
     assert kinds.get("tests/conftest.py") == "python"
     assert kinds.get("tests/test_example.py") == "python"
-    # The theme's build-time TypeScript is user-owned and scanned.
-    assert kinds.get("frontend/src/analytics.ts") == "typescript"
+    # The theme's build-time TypeScript is user-owned and scanned, except
+    # the managed analytics pair and shim; the overrides file is the
+    # user-owned scanned surface.
+    assert kinds.get("frontend/src/analytics.ts") is None
+    assert kinds.get("frontend/src/quickscaleAnalytics.ts") is None
+    assert kinds.get("frontend/src/posthog-js.d.ts") is None
+    assert kinds.get("frontend/src/analyticsOverrides.ts") == "typescript"
     assert kinds.get("frontend/src/alpine.ts") == "typescript"
 
 

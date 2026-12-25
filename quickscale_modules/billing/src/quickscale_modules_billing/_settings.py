@@ -114,11 +114,11 @@ class BillingSettingsSnapshot:
         snapshot neither defaults nor coerces.
         """
         return cls(
-            enabled=bool(settings.QS_BILLING_ENABLED),
-            publishable_key_env_var=str(settings.QS_BILLING_PUBLISHABLE_KEY_ENV_VAR),
-            secret_key_env_var=str(settings.QS_BILLING_SECRET_KEY_ENV_VAR),
-            webhook_secret_env_var=str(settings.QS_BILLING_WEBHOOK_SECRET_ENV_VAR),
-            billing_currency=str(settings.QS_BILLING_CURRENCY),
+            enabled=settings.QS_BILLING_ENABLED,
+            publishable_key_env_var=settings.QS_BILLING_PUBLISHABLE_KEY_ENV_VAR,
+            secret_key_env_var=settings.QS_BILLING_SECRET_KEY_ENV_VAR,
+            webhook_secret_env_var=settings.QS_BILLING_WEBHOOK_SECRET_ENV_VAR,
+            billing_currency=settings.QS_BILLING_CURRENCY,
         )
 
     def resolve_publishable_key(self) -> str:
@@ -310,4 +310,4 @@ def is_enabled() -> bool:
     Rule 4: the question a caller asks before using an optional module;
     rule 3: the declared setting is read directly, with no default.
     """
-    return bool(settings.QS_BILLING_ENABLED)
+    return settings.QS_BILLING_ENABLED

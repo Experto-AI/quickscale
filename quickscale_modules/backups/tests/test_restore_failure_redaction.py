@@ -6,6 +6,7 @@ import json
 import re
 import subprocess
 import traceback
+from datetime import datetime, timezone
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,7 +24,7 @@ from quickscale_core.dr_engine.primitives import (
     BackupLookupError,
     BackupStageError,
 )
-from quickscale_core.dr_engine import _cross_database, _purge_replay
+from quickscale_core.dr_engine import _cross_database, _purge_replay, _source_history
 from quickscale_core.dr_engine.recovery import BackupRestoreBlocked
 from quickscale_core.runtime import (
     SAFE_DR_ERROR_MARKER,
@@ -52,20 +53,87 @@ _LONG_FAILED_MIGRATION = (
 
 
 @pytest.mark.django_db
-def test_restore_failure_redacts_subject_values_from_output_and_storage(
+def test_restore_dry_run_failure_redacts_subject_values_without_mutating_claim(
     postgresql_backup_artifact: BackupArtifact,
 ) -> None:
-    """The command error and the persisted restore_error keep no subject value."""
+    """A dry-run failure keeps redacted output and leaves the claimed row alone."""
+    claimed_at = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)
     postgresql_backup_artifact.status = BackupArtifact.Status.RESTORING
+    postgresql_backup_artifact.restore_started_at = claimed_at
+    postgresql_backup_artifact.restore_error = "active claim error"
+    postgresql_backup_artifact.save(
+        update_fields=[
+            "status",
+            "restore_started_at",
+            "restore_error",
+            "updated_at",
+        ]
+    )
+    failing = MagicMock(side_effect=BackupError(_SUBJECT_ERROR))
+
+    with (
+        patch.dict(
+            "quickscale_core.runtime.ADAPTER_FUNCTIONS",
+            {"restore_backup": failing},
+        ),
+        patch(
+            "quickscale_modules_backups.management.commands."
+            "quickscale_backups_restore._mark_restore_started"
+        ) as mark_started,
+        patch(
+            "quickscale_modules_backups.management.commands."
+            "quickscale_backups_restore._record_failed_restore"
+        ) as record_failed,
+    ):
+        with pytest.raises(CommandError) as caught:
+            call_command(
+                "quickscale_backups_restore",
+                str(postgresql_backup_artifact.pk),
+                "--confirm",
+                postgresql_backup_artifact.filename,
+                "--claim-started-at",
+                claimed_at.isoformat(),
+                "--dry-run",
+                stdout=StringIO(),
+                stderr=StringIO(),
+            )
+
+    mark_started.assert_not_called()
+    record_failed.assert_not_called()
+    message = str(caught.value)
+    assert RAW_DIAGNOSTIC_WITHHELD_MESSAGE in message
+    assert "rowan" not in message
+    assert "Recoverable" not in message
+    rendered = "".join(traceback.format_exception(caught.value))
+    assert "rowan" not in rendered
+    assert "Recoverable" not in rendered
+
+    postgresql_backup_artifact.refresh_from_db()
+    assert postgresql_backup_artifact.status == BackupArtifact.Status.RESTORING
+    assert postgresql_backup_artifact.restore_started_at == claimed_at
+    assert postgresql_backup_artifact.restore_error == "active claim error"
+
+
+@pytest.mark.django_db
+def test_owned_restore_failure_persists_redacted_error(
+    postgresql_backup_artifact: BackupArtifact,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An owned non-dry-run failure persists only the redacted error."""
+    monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
+    claimed_at = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)
+    postgresql_backup_artifact.status = BackupArtifact.Status.RESTORING
+    postgresql_backup_artifact.restore_started_at = claimed_at
     postgresql_backup_artifact.restore_error = ""
     postgresql_backup_artifact.save(
-        update_fields=["status", "restore_error", "updated_at"]
+        update_fields=[
+            "status",
+            "restore_started_at",
+            "restore_error",
+            "updated_at",
+        ]
     )
-    failing = MagicMock(
-        side_effect=BackupStageError(
-            "Command failed: pg_restore (exit 1); raw diagnostics are withheld."
-        )
-    )
+    failing = MagicMock(side_effect=BackupError(_SUBJECT_ERROR))
 
     with patch.dict(
         "quickscale_core.runtime.ADAPTER_FUNCTIONS",
@@ -77,24 +145,17 @@ def test_restore_failure_redacts_subject_values_from_output_and_storage(
                 str(postgresql_backup_artifact.pk),
                 "--confirm",
                 postgresql_backup_artifact.filename,
-                "--dry-run",
+                "--claim-started-at",
+                claimed_at.isoformat(),
                 stdout=StringIO(),
                 stderr=StringIO(),
             )
 
-    message = str(caught.value)
-    assert "Command failed" in message
-    assert "rowan" not in message
-    assert "Recoverable" not in message
-    rendered = "".join(traceback.format_exception(caught.value))
-    assert "Command failed" in rendered
-    assert "rowan" not in rendered
-    assert "Recoverable" not in rendered
-
+    assert RAW_DIAGNOSTIC_WITHHELD_MESSAGE in str(caught.value)
     postgresql_backup_artifact.refresh_from_db()
     assert postgresql_backup_artifact.status == BackupArtifact.Status.FAILED
-    assert postgresql_backup_artifact.restore_error is not None
-    assert "Command failed" in postgresql_backup_artifact.restore_error
+    assert postgresql_backup_artifact.restore_started_at == claimed_at
+    assert postgresql_backup_artifact.restore_error == RAW_DIAGNOSTIC_WITHHELD_MESSAGE
     assert "rowan" not in postgresql_backup_artifact.restore_error
     assert "Recoverable" not in postgresql_backup_artifact.restore_error
 
@@ -592,7 +653,13 @@ def test_real_adapter_report_path_withholds_an_unsafe_identity(
                 stderr=StringIO(),
             )
 
-    failing.assert_called_once()
+    if function_name == "build_database_plan":
+        failing.assert_called_once()
+    else:
+        # execute refuses at saved-report admission (missing source
+        # declaration) before restore_backup_source is reached; the
+        # withheld-identity assertions below still pin the frame.
+        assert failing.call_count == 0
     frame = str(caught.value)
     assert frame.startswith(SAFE_DR_ERROR_MARKER)
     payload = json.loads(frame[len(SAFE_DR_ERROR_MARKER) :])
@@ -662,7 +729,7 @@ def _real_unverified_table_refusal() -> BackupRestoreBlocked:
     cursor = MagicMock()
     cursor.execute.side_effect = psycopg2.errors.UndefinedTable("relation missing")
     with pytest.raises(BackupRestoreBlocked) as caught:
-        _cross_database._read_source_table(cursor, "rowan_account")
+        _source_history._read_source_table(cursor, "rowan_account")
     return caught.value
 
 

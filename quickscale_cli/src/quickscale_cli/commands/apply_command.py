@@ -155,11 +155,17 @@ from quickscale_cli.cli_help import QuickScaleCommand
 from quickscale_cli.commands._types import ApplyContext as ApplyContext
 from quickscale_cli.commands._types import EmbedModulesResult as EmbedModulesResult
 import quickscale_cli.commands.apply_support as _apply_support
+from quickscale_cli.commands._context_contract import (
+    apply_enforcement_state,
+    apply_pending_dependencies,
+    package_install_pending,
+)
 import quickscale_cli.commands.contract_vintage as _contract_vintage
 import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands._generation as _generation
 import quickscale_cli.commands._split_refs as _split_refs
 import quickscale_cli.commands._context as _context
+import quickscale_cli.commands._context_provenance as _context_provenance
 import quickscale_cli.utils.module_checkpoints as _module_checkpoints
 import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._steps as _steps
@@ -289,7 +295,9 @@ def apply(
       11. Apply mutable config changes
       12. Start Docker (if configured)
       13. Run database migrations (Docker or local)
-      14. Trigger Railway deploy (if Railway-linked)
+      14. Trigger Railway deploy (projects linked to Railway, checked live
+         and pinned to the proved target, without .railway/railway.py;
+         IaC projects use quickscale deploy railway)
       15. Finalize authoritative state
       16. Display next steps
     """
@@ -314,6 +322,7 @@ def apply(
         output_path,
         acknowledged=acknowledge_contract_vintage,
         confirmed=confirm_contract_adoption,
+        discard_recovery=discard_recovery,
     )
 
     # Prepare context
@@ -327,10 +336,27 @@ def apply(
     ctx.confirm_contract_adoption = confirm_contract_adoption
     ctx.acknowledge_contract_vintage = acknowledge_contract_vintage
     ctx.discard_recovery = discard_recovery
-    _contract_vintage.enforce_shipped_contract_vintage(
+    apply_modules = set(ctx.qs_config.modules) | set(
+        ctx.existing_state.modules if ctx.existing_state else ()
+    )
+    shipped_manifests = _contract_vintage.load_shipped_contract_manifests(apply_modules)
+    pending_dependencies = apply_pending_dependencies(
+        ctx.output_path,
+        shipped_manifests=shipped_manifests,
+        delta_has_changes=ctx.delta.has_changes,
+        has_pending_recovery=ctx.has_pending_post_embed_recovery,
+        discard_recovery=discard_recovery,
+    )
+    enforcement_state = apply_enforcement_state(
         ctx.existing_state,
-        set(ctx.qs_config.modules)
-        | set(ctx.existing_state.modules if ctx.existing_state else ()),
+        ctx.output_path,
+        ctx.has_pending_post_embed_recovery,
+        apply_modules,
+        shipped_manifests,
+    )
+    _contract_vintage.enforce_shipped_contract_vintage(
+        enforcement_state,
+        apply_modules,
         operation="'quickscale apply'",
         acknowledged=acknowledge_contract_vintage or confirm_contract_adoption,
         allow_mechanical_steps=True,
@@ -341,6 +367,14 @@ def apply(
         project_path=ctx.output_path,
         writes_managed_files=True,
         records_verified_steps=True,
+        pending_dependencies=pending_dependencies,
+        package_sync_pending=package_install_pending(
+            ctx.output_path,
+            delta_has_changes=ctx.delta.has_changes,
+            has_pending_recovery=ctx.has_pending_post_embed_recovery,
+            discard_recovery=discard_recovery,
+        ),
+        check_recorded_package_proof=True,
     )
     if split_refs_from_branches:
         split_ref_overrides = _split_refs._expand_split_refs_from_branches(ctx)
@@ -356,7 +390,9 @@ def apply(
     # Probe whether provenance repair might be needed before the no-op gate.
     # The actual repair is deferred to the locked path inside
     # _execute_apply_steps (CR-F26-001).
-    has_pending_provenance_repair = _context._provenance_repair_might_be_needed(ctx)
+    has_pending_provenance_repair = (
+        _context_provenance._provenance_repair_might_be_needed(ctx)
+    )
 
     # A normalization-only desired change has no config delta, but it still
     # needs the lock: the write happens only after the project is admitted,
@@ -415,6 +451,7 @@ def apply(
             has_pending_provenance_repair=has_pending_provenance_repair,
             has_pending_normalization=has_pending_normalization,
             non_interactive=non_interactive,
+            config_path=config_path,
         )
     except _interaction.NoChangesRequired:
         _interaction.exit_success()

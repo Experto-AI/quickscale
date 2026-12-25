@@ -45,6 +45,7 @@ import quickscale_cli.commands._context as _context
 import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._state as _state
 import quickscale_core.apply as _apply
+import quickscale_core.generator.analytics_assets as _analytics_assets
 import quickscale_cli.commands._finalize as _finalize
 import quickscale_cli.commands._generation as _generation
 import quickscale_cli.commands._git_ops as _git_ops
@@ -112,6 +113,9 @@ def _execute_apply_steps(
             owned_lock.release()
             raise
         try:
+            # Re-prove the prepared root under this lock before admission,
+            # snapshot refresh, cleanup or generation can write.
+            _generation._verify_resolved_root_after_lock(ctx)
             _operation_admission.enforce_project_admission(
                 ctx.output_path, operation="apply"
             )
@@ -347,6 +351,10 @@ def _embed_modules_for_apply(
     if ctx.existing_state is not None and scheduled_modules:
         _git_ops._commit_pending_config_changes(ctx.output_path)
 
+    operation_token = getattr(ctx, "apply_operation_token", None)
+    digest_kwargs: dict[str, Any] = (
+        {"operation_token": operation_token} if isinstance(operation_token, str) else {}
+    )
     if split_ref_overrides:
         embed_result = _embedding._embed_modules_step(
             ctx.output_path,
@@ -354,6 +362,7 @@ def _embed_modules_for_apply(
             no_modules,
             ctx.existing_state,
             split_ref_overrides,
+            **digest_kwargs,
         )
     else:
         embed_result = _embedding._embed_modules_step(
@@ -361,6 +370,7 @@ def _embed_modules_for_apply(
             pending_modules,
             no_modules,
             ctx.existing_state,
+            **digest_kwargs,
         )
     embed_result = _with_verified_embeds(embed_result, completed_commit_shas)
 
@@ -378,7 +388,10 @@ def _embed_modules_for_apply(
 
     # Persist successful partial embeds (explicit no-rollback contract).  A
     # checkpoint-commit failure keeps the modules whose checkpoints landed and
-    # the verified provenance collected before the stop.
+    # the verified provenance collected before the stop.  Only verified embed
+    # references are recorded: previous options stay until a later wiring
+    # step succeeds, so the next delta still computes the unapplied change
+    # once the operator removes only the failed request.
     if not _state._save_project_state(
         ctx.output_path,
         ctx.qs_config,
@@ -387,6 +400,7 @@ def _embed_modules_for_apply(
         ctx.delta,
         provenance_payloads=embed_result.provenance_payloads,
         verified_commit_shas=embed_result.verified_commit_shas,
+        preserve_existing_options=True,
     ):
         _finalize._print_apply_failure_summary(
             failed_step=_FAILED_STEP["authoritative state persistence"],
@@ -402,6 +416,63 @@ def _embed_modules_for_apply(
         reason=observed_reason,
     )
     raise click.Abort()
+
+
+def _refresh_analytics_currency_before_gate(
+    ctx: ApplyContext,
+    *,
+    post_embed_state: Any,
+    checkpoint_tree_id: Any,
+) -> None:
+    """Keep analytics hashes current before the post-write gate records.
+
+    A staged ``apply`` interrupted after wiring or after capture resumes
+    past those steps, so the operator's hand adoption between runs lands
+    at candidate bytes with no hash record. Re-running capture here —
+    before the gate and the final recorder — persists the adopted
+    shim/pair hashes first, so a token can never record ahead of its
+    hash. When the shim still carries refused bytes, the gate below
+    refuses; rolling the resume cursor back to the wiring stage makes
+    the adoption rerun re-run wiring and capture instead of resuming
+    past them.
+    """
+    output_path = getattr(ctx, "output_path", None)
+    managed_files = getattr(post_embed_state, "managed_files", None)
+    if not isinstance(output_path, Path) or not isinstance(managed_files, dict):
+        return
+    if _analytics_assets.analytics_currency_pending(output_path, managed_files):
+        outcome = _state._capture_managed_file_hashes_after_apply(
+            output_path, ctx.qs_config, post_embed_state
+        )
+        if not outcome.success:
+            raise click.ClickException(
+                "Managed analytics capture failed before the adoption "
+                f"gate: {outcome.message}"
+            )
+        if not _state._persist_state_snapshot(output_path, post_embed_state):
+            raise click.ClickException(
+                "Managed analytics hashes were captured but "
+                ".quickscale/state.yml could not be saved; fix the state "
+                "file and re-run 'quickscale apply'."
+            )
+    shim_path = output_path / _analytics_assets.READER_SHIM_RELATIVE_PATH
+    if shim_path.is_file() and not _analytics_assets.analytics_path_at_candidate_bytes(
+        output_path, _analytics_assets.READER_SHIM_RELATIVE_PATH
+    ):
+        marked = _state._mark_apply_in_progress(
+            output_path,
+            checkpoint_tree_id=(
+                checkpoint_tree_id if isinstance(checkpoint_tree_id, str) else "pending"
+            ),
+            resume_step_id="managed module wiring generation",
+        )
+        if not marked:
+            raise click.ClickException(
+                "The apply could not roll its resume cursor back to the "
+                "managed wiring stage in .quickscale/apply-recovery.yml; "
+                "fix or clear the recovery ledger and re-run "
+                "'quickscale apply'."
+            )
 
 
 def _execute_apply_steps_locked(
@@ -432,7 +503,7 @@ def _execute_apply_steps_locked(
     gate sequence's held admission into the Docker steps.
     """
     executor = _apply.ApplyExecutor(ctx.output_path)
-    mutable_config = _apply.APPLY_STEPS[10]
+    mutable_config = _apply.step_by_id("apply mutable config")
     auto_docker, local_migrations = _dependency_setup_flags(ctx, no_docker=no_docker)
     first_step: ApplyStep | None = None
     docker_ledger: _apply.RecoveryLedger | None = None
@@ -462,12 +533,19 @@ def _execute_apply_steps_locked(
         auto_docker=auto_docker,
     )
 
-    def _should_run(step_order: int) -> bool:
-        """Return ``True`` when the step at *step_order* should execute
-        (not be skipped by the recovery checkpoint)."""
-        if first_step is None:
+    first_index = (
+        _apply.step_index(first_step.step_id) if first_step is not None else None
+    )
+
+    def _should_run(step_id: str) -> bool:
+        """Return ``True`` when the named step should execute.
+
+        A step executes when it is not before the recovery checkpoint's
+        first unsatisfied step in registry order.
+        """
+        if first_index is None:
             return True
-        return step_order >= first_step.order
+        return _apply.step_index(step_id) >= first_index
 
     def _mark_startup_attempted(project_name: str) -> None:
         """Persist the pre-start marker and its namespace before attachment."""
@@ -533,7 +611,7 @@ def _execute_apply_steps_locked(
     )
 
     post_embed_state, checkpoint_tree_id = _resume_post_embed_state(
-        ctx, executor, embed_result, should_run=_should_run(2)
+        ctx, executor, embed_result, should_run=_should_run
     )
 
     # Narrow the optional types: the adapter raises click.Abort on failure,
@@ -545,11 +623,11 @@ def _execute_apply_steps_locked(
     # durable unfinished-apply marker before advancing state.yml, then persist
     # the snapshot.  A crash in between therefore leaves a pending ledger, and
     # the next apply resumes instead of treating the saved state as complete.
-    if _should_run(2):
+    if _should_run("post-embed state snapshot"):
         if not _state._mark_apply_in_progress(
             ctx.output_path,
             checkpoint_tree_id=checkpoint_tree_id,
-            resume_step_id=_apply.APPLY_STEPS[1].step_id,
+            resume_step_id="post-embed state snapshot",
         ):
             _finalize._print_apply_failure_summary(
                 failed_step="authoritative state persistence",
@@ -574,7 +652,7 @@ def _execute_apply_steps_locked(
     _checkpoint_post_embed_steps(
         embed_result,
         checkpoint_tree_id=checkpoint_tree_id,
-        should_run=_should_run(2),
+        should_run=_should_run,
         checkpoint_step=_checkpoint_step,
     )
     _run_managed_artifact_steps(
@@ -606,12 +684,20 @@ def _execute_apply_steps_locked(
         checkpoint_step=_checkpoint_step,
     )
 
+    _refresh_analytics_currency_before_gate(
+        ctx,
+        post_embed_state=post_embed_state,
+        checkpoint_tree_id=checkpoint_tree_id,
+    )
+
     # A deferred manual check must be satisfied by the writes above before
-    # any destructive or remote operation runs (SA336c).  A confirmation run
-    # proceeds by design and reports the failure without recording it; a
-    # plain run stops here, while --acknowledge-contract-vintage keeps its
-    # one-invocation preflight bypass (SA336c4).  The final recorder verifies
-    # again after the run.
+    # any destructive or remote operation runs.  A confirmation run
+    # proceeds past unrecorded gaps by design (and records only passing
+    # steps) but stops on recorded failures; a plain run stops here as
+    # well, while --acknowledge-contract-vintage keeps its
+    # one-invocation bypass for content/package gaps (not for a broken
+    # recorded lockstep proof).  The final recorder verifies again after
+    # the run.
     _context._enforce_post_write_adoption(ctx)
 
     # Late confirmation gate — destructive/remote phase (steps 11-16)
@@ -624,6 +710,11 @@ def _execute_apply_steps_locked(
         should_auto_start_docker=auto_docker,
         should_run_local_migrations=local_migrations,
         non_interactive=non_interactive,
+        railway_target=(
+            getattr(ctx, "railway_deploy_target", None)
+            if getattr(ctx, "railway_deploy_requested", None) is True
+            else None
+        ),
     )
 
     _run_mutable_config_step(

@@ -10,7 +10,11 @@ from django.db.models import Count
 from django.test import Client, RequestFactory
 from django.urls import reverse
 
-from quickscale_modules_forms.admin import FormAdmin, OrganizationListFilter
+from quickscale_modules_forms.admin import (
+    FormAdmin,
+    FormFieldInline,
+    OrganizationListFilter,
+)
 from quickscale_modules_forms.models import (
     Form,
     FormField,
@@ -908,3 +912,290 @@ class TestAdminSystemOrgSelector:
         content = response.content.decode()
         assert submission.ip_address in content
         assert org_submission.ip_address not in content
+
+
+@pytest.mark.django_db
+class TestFormFieldInlineAnswerability:
+    """The stock inline editor offers options and refuses unanswerable fields."""
+
+    @staticmethod
+    def _inline_formset(form, superuser, field_data):
+        """Build the real admin inline formset for one submitted field row."""
+        from django.contrib.admin.sites import AdminSite
+
+        request = RequestFactory().get("/admin/")
+        request.user = superuser
+        inline = FormAdmin.inlines[0](Form, AdminSite())
+        formset_class = inline.get_formset(request)
+        data = {
+            "fields-TOTAL_FORMS": "1",
+            "fields-INITIAL_FORMS": "0",
+            "fields-MIN_NUM_FORMS": "0",
+            "fields-MAX_NUM_FORMS": "1000",
+            "fields-0-field_type": "select",
+            "fields-0-label": "Topic",
+            "fields-0-name": "topic",
+            "fields-0-required": "on",
+            "fields-0-order": "1",
+            "fields-0-is_active": "on",
+        }
+        data.update(field_data)
+        return request, formset_class(data, instance=form)
+
+    def test_inline_offers_an_options_editor(self):
+        """Options are editable inline, where a choice field is defined."""
+        assert "options" in FormFieldInline.fields
+
+    @pytest.mark.parametrize(
+        "options",
+        [
+            "",
+            "[]",
+            '[{"label": "Low"}]',
+            '[{"value": "", "label": "Low"}]',
+            '[{"value": "   ", "label": "Low"}]',
+        ],
+    )
+    def test_inline_refuses_active_required_choice_without_usable_option(
+        self, form, superuser, options
+    ):
+        """An unanswerable active required choice writes nothing."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        _, formset = self._inline_formset(
+            form, superuser, {"fields-0-options": options}
+        )
+        with org_scope(form.organization):
+            assert formset.is_valid() is False
+            assert "non-blank value" in str(formset.errors)
+            assert FormField.all_objects.filter(form=form).count() == 0
+
+    def test_inline_blank_options_persists_as_empty_list_for_boolean_checkbox(
+        self, form, superuser
+    ):
+        """Clearing Options on a boolean checkbox saves [] instead of NULL."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        request, formset = self._inline_formset(
+            form,
+            superuser,
+            {
+                "fields-0-field_type": "checkbox",
+                "fields-0-label": "Subscribe",
+                "fields-0-name": "subscribe",
+                "fields-0-options": "",
+            },
+        )
+        form_admin_instance = admin.site._registry[Form]
+        with org_scope(form.organization):
+            assert formset.is_valid() is True, formset.errors
+            form_admin_instance.save_formset(
+                request, form=None, formset=formset, change=False
+            )
+            saved = FormField.all_objects.get(form=form, name="subscribe")
+        assert saved.options == []
+
+    def test_inline_refuses_active_required_hidden(self, form, superuser):
+        """The stock editor has no hidden value source, so it refuses."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        _, formset = self._inline_formset(
+            form, superuser, {"fields-0-field_type": "hidden"}
+        )
+        with org_scope(form.organization):
+            assert formset.is_valid() is False
+            assert "no value source" in str(formset.errors)
+            assert FormField.all_objects.filter(form=form).count() == 0
+
+    @pytest.mark.parametrize(
+        "field_data",
+        [
+            {"fields-0-required": ""},  # optional hidden
+            {"fields-0-is_active": ""},  # draft (inactive) required hidden
+        ],
+    )
+    def test_inline_accepts_optional_or_draft_hidden(self, form, superuser, field_data):
+        """Optional hidden fields and drafts stay editable in the stock editor."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        data = {"fields-0-field_type": "hidden"}
+        data.update(field_data)
+        _, formset = self._inline_formset(form, superuser, data)
+        with org_scope(form.organization):
+            assert formset.is_valid() is True, formset.errors
+
+    @staticmethod
+    def _bound_formset(form, superuser, data):
+        """Build the real inline formset over the form's existing field rows."""
+        from django.contrib.admin.sites import AdminSite
+
+        from quickscale_modules_orgs.current_org import org_scope
+
+        request = RequestFactory().get("/admin/")
+        request.user = superuser
+        inline = FormAdmin.inlines[0](Form, AdminSite())
+        formset_class = inline.get_formset(request)
+        with org_scope(form.organization):
+            queryset = FormField.all_objects.filter(form=form).order_by("order")
+        return request, formset_class(data, instance=form, queryset=queryset)
+
+    def test_inline_repair_preserves_unchanged_host_hidden_row(self, form, superuser):
+        """Repairing a legacy select saves beside an unchanged host-hidden row."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        with org_scope(form.organization):
+            hidden = FormField.all_objects.create(
+                form=form,
+                organization=form.organization,
+                field_type=FormField.FieldType.HIDDEN,
+                label="Source",
+                name="source",
+                required=True,
+                order=1,
+            )
+            legacy_select = FormField(
+                form=form,
+                organization=form.organization,
+                field_type=FormField.FieldType.SELECT,
+                label="Topic",
+                name="topic",
+                required=True,
+                order=2,
+                options=[],
+            )
+            # Pre-existing row: bulk_create bypasses the new model refusal
+            # the way a definition written before it arrived.
+            FormField.all_objects.bulk_create([legacy_select])
+            legacy_select.refresh_from_db()
+
+        data = {
+            "fields-TOTAL_FORMS": "2",
+            "fields-INITIAL_FORMS": "2",
+            "fields-MIN_NUM_FORMS": "0",
+            "fields-MAX_NUM_FORMS": "1000",
+            "fields-0-id": str(hidden.pk),
+            "fields-0-field_type": "hidden",
+            "fields-0-label": "Source",
+            "fields-0-name": "source",
+            "fields-0-options": "",
+            "fields-0-required": "on",
+            "fields-0-order": "1",
+            "fields-0-is_active": "on",
+            "fields-1-id": str(legacy_select.pk),
+            "fields-1-field_type": "select",
+            "fields-1-label": "Topic",
+            "fields-1-name": "topic",
+            "fields-1-options": '[{"value": "low", "label": "Low"}]',
+            "fields-1-required": "on",
+            "fields-1-order": "2",
+            "fields-1-is_active": "on",
+        }
+        request, formset = self._bound_formset(form, superuser, data)
+        form_admin_instance = admin.site._registry[Form]
+        with org_scope(form.organization):
+            assert formset.is_valid() is True, formset.errors
+            form_admin_instance.save_formset(
+                request, form=None, formset=formset, change=True
+            )
+            select_row = FormField.all_objects.get(pk=legacy_select.pk)
+            hidden_row = FormField.all_objects.get(pk=hidden.pk)
+        assert select_row.options == [{"value": "low", "label": "Low"}]
+        assert hidden_row.field_type == FormField.FieldType.HIDDEN
+        assert hidden_row.required is True
+        assert hidden_row.is_active is True
+
+    def test_inline_refuses_newly_required_existing_hidden_row(self, form, superuser):
+        """Making an existing hidden field required in the editor is refused."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        with org_scope(form.organization):
+            hidden = FormField.all_objects.create(
+                form=form,
+                organization=form.organization,
+                field_type=FormField.FieldType.HIDDEN,
+                label="Source",
+                name="source",
+                required=False,
+                order=1,
+            )
+        data = {
+            "fields-TOTAL_FORMS": "1",
+            "fields-INITIAL_FORMS": "1",
+            "fields-MIN_NUM_FORMS": "0",
+            "fields-MAX_NUM_FORMS": "1000",
+            "fields-0-id": str(hidden.pk),
+            "fields-0-field_type": "hidden",
+            "fields-0-label": "Source",
+            "fields-0-name": "source",
+            "fields-0-options": "",
+            "fields-0-required": "on",
+            "fields-0-order": "1",
+            "fields-0-is_active": "on",
+        }
+        _, formset = self._bound_formset(form, superuser, data)
+        with org_scope(form.organization):
+            assert formset.is_valid() is False
+            assert "no value source" in str(formset.errors)
+
+    def test_inline_refuses_renaming_an_active_required_hidden_row(
+        self, form, superuser
+    ):
+        """Renaming the submission key belongs to the host-owned path."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        with org_scope(form.organization):
+            hidden = FormField.all_objects.create(
+                form=form,
+                organization=form.organization,
+                field_type=FormField.FieldType.HIDDEN,
+                label="Source",
+                name="source",
+                required=True,
+                order=1,
+            )
+        data = {
+            "fields-TOTAL_FORMS": "1",
+            "fields-INITIAL_FORMS": "1",
+            "fields-MIN_NUM_FORMS": "0",
+            "fields-MAX_NUM_FORMS": "1000",
+            "fields-0-id": str(hidden.pk),
+            "fields-0-field_type": "hidden",
+            "fields-0-label": "Source",
+            "fields-0-name": "source_v2",
+            "fields-0-options": "",
+            "fields-0-required": "on",
+            "fields-0-order": "1",
+            "fields-0-is_active": "on",
+        }
+        _, formset = self._bound_formset(form, superuser, data)
+        with org_scope(form.organization):
+            assert formset.is_valid() is False
+            assert "no value source" in str(formset.errors)
+
+    def test_inline_accepts_populated_choice_and_persists_options(
+        self, form, superuser
+    ):
+        """A populated select saves through the admin inline with its options."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        options = [{"value": "low", "label": "Low"}, {"value": "high", "label": "High"}]
+        request, formset = self._inline_formset(
+            form,
+            superuser,
+            {
+                "fields-0-options": (
+                    '[{"value": "low", "label": "Low"},'
+                    ' {"value": "high", "label": "High"}]'
+                )
+            },
+        )
+        form_admin_instance = admin.site._registry[Form]
+        with org_scope(form.organization):
+            assert formset.is_valid() is True, formset.errors
+            form_admin_instance.save_formset(
+                request, form=None, formset=formset, change=False
+            )
+            saved = FormField.all_objects.get(form=form, name="topic")
+        assert saved.options == options
+        assert saved.required is True
+        assert saved.is_active is True

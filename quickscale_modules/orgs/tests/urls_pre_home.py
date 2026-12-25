@@ -58,6 +58,9 @@ urlpatterns = [
         feature_view,
         name="feature-view",
     ),
+    # Direct allauth mount, as generated projects mount it, so global account
+    # routes (account_login) resolve in this harness.
+    path("accounts/", include("allauth.urls")),
     # Include auth URLs so the quickscale_auth namespace is registered
     # in all URL configurations used by the orgs test harness.
     path("accounts/", include("quickscale_modules_auth.urls")),

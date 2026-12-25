@@ -11,6 +11,7 @@ old/new module set would otherwise fail mid-update.
 """
 
 from __future__ import annotations
+import quickscale_cli.commands._module_update_finalize as _module_update_finalize
 import quickscale_cli.commands._module_update_guard as _module_update_guard
 import quickscale_cli.commands._module_update_io as _module_update_io
 import quickscale_cli.commands._module_update_journal as _module_update_journal
@@ -48,6 +49,45 @@ _REAL_MISSING_REQUIRED = _module_update._missing_required_module_error
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 MODULE_MANIFEST_ROOT = REPO_ROOT / "quickscale_modules"
+
+
+@pytest.fixture(autouse=True)
+def _stub_seal_proof(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep wiring-mechanics fixtures independent of sealed-delivery proof.
+
+    These fixtures embed modules without a real remote seal, so the
+    finalize seal proof cannot run against them; the proof itself has
+    dedicated coverage in test_module_update_ownership.py and the
+    migrated-shape sealed controls.
+    """
+    from quickscale_cli.commands._module_update_target import (
+        _SealedDeliveryProof,
+    )
+
+    def _proven(project_path, target, journal, *, remote):
+        del project_path, journal, remote
+        return _SealedDeliveryProof(target.name, True)
+
+    monkeypatch.setattr(_module_update_finalize, "_prove_sealed_delivery", _proven)
+
+    import quickscale_cli.commands._sealed_proof_provider as _sealed_proof_provider_module
+
+    def _proven_installation(
+        project_path, module_state, *, remote, minimum_version=None
+    ):
+        del project_path, remote, minimum_version
+        name = (
+            module_state.get("name")
+            if isinstance(module_state, dict)
+            else getattr(module_state, "name", "unknown")
+        )
+        return _SealedDeliveryProof(str(name), True)
+
+    monkeypatch.setattr(
+        _sealed_proof_provider_module,
+        "_prove_sealed_installation",
+        _proven_installation,
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -120,6 +160,14 @@ def _write_project(
     tmp_path: Path, module_names: tuple[str, ...] = _FIXTURE_MODULES
 ) -> Path:
     """Create a minimal generated-project layout whose wiring is pre-rename."""
+    # Enabled analytics requires a configured host in both desired and
+    # applied state, or the update guard refuses before the pull.
+    fixture_options = {
+        name: (
+            {"posthog_host": "https://eu.i.posthog.com"} if name == "analytics" else {}
+        )
+        for name in module_names
+    }
     (tmp_path / "myapp" / "settings").mkdir(parents=True)
     (tmp_path / "myapp" / "__init__.py").write_text("")
     (tmp_path / "myapp" / "settings" / "__init__.py").write_text("")
@@ -133,7 +181,14 @@ def _write_project(
                 "  package: myapp",
                 "  theme: showcase_react",
                 "modules:",
-                *(f"  {name}: {{}}" for name in module_names),
+                *(
+                    (
+                        f"  {name}:\n    posthog_host: https://eu.i.posthog.com"
+                        if name == "analytics"
+                        else f"  {name}: {{}}"
+                    )
+                    for name in module_names
+                ),
                 "docker:",
                 "  start: false",
             ]
@@ -167,7 +222,7 @@ def _write_project(
                         "version": "0.88.0",
                         "prefix": f"modules/{name}",
                         "branch": f"splits/{name}-module",
-                        "options": {},
+                        "options": fixture_options[name],
                     }
                     for name in module_names
                 },
@@ -1730,6 +1785,123 @@ def test_region_restore_stop_after_publication_keeps_operator_lines(
             text=True,
         ).stdout
     )
+
+
+def test_region_restorations_preserve_crlf_outside_lines(tmp_path: Path) -> None:
+    """Restoring a baseline region body keeps CRLF on unchanged outside lines."""
+    project = tmp_path / "project"
+    project.mkdir()
+    dockerfile = project / "Dockerfile"
+    baseline = (
+        "# custom before\r\n"
+        "# QuickScale frontend build output (managed)\r\n"
+        "COPY --from=frontend-builder --chown=django:django "
+        "/app/static/frontend /app/static/frontend\r\n"
+        "# End QuickScale frontend build output\r\n"
+        "# custom after\r\n"
+    )
+    dockerfile.write_bytes(baseline.encode("utf-8"))
+    for command in (
+        ["git", "init", "-q"],
+        ["git", "config", "user.name", "Test User"],
+        ["git", "config", "user.email", "test@example.invalid"],
+        ["git", "config", "core.autocrlf", "false"],
+        ["git", "config", "core.eol", "lf"],
+        ["git", "add", "-A"],
+        ["git", "commit", "-qm", "baseline"],
+    ):
+        subprocess.run(command, cwd=project, check=True, capture_output=True)
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    current = (
+        "# operator before\r\n"
+        "# QuickScale frontend build output (managed)\r\n"
+        "COPY --from=frontend-builder --chown=django:django "
+        "/app/static/frontend/images /app/static/frontend/images\r\n"
+        "# End QuickScale frontend build output\r\n"
+        "# custom after\r\n"
+    )
+    dockerfile.write_bytes(current.encode("utf-8"))
+
+    updates = _module_update_io._prepare_region_restorations(project, head)
+
+    expected = current.replace(
+        "COPY --from=frontend-builder --chown=django:django "
+        "/app/static/frontend/images /app/static/frontend/images\r\n",
+        "COPY --from=frontend-builder --chown=django:django "
+        "/app/static/frontend /app/static/frontend\r\n",
+    )
+    assert updates == [("Dockerfile", expected)]
+    encoded = expected.encode("utf-8")
+    assert encoded.count(b"\n") == encoded.count(b"\r\n")
+
+
+def test_region_restore_safe_with_crlf_worktree_over_lf_index(
+    tmp_path: Path,
+) -> None:
+    """A clean CRLF worktree over a normalized LF index restores safely."""
+    project = tmp_path / "project"
+    project.mkdir()
+    makefile = project / "Makefile"
+    baseline = (
+        "USER_LINE := original\n"
+        "# QuickScale module make targets (managed)\n"
+        "QS_MODULE_PHONY := old\n"
+        "# End QuickScale module make targets\n"
+    )
+    makefile.write_text(baseline)
+    for command in (
+        ["git", "init", "-q"],
+        ["git", "config", "user.name", "Test User"],
+        ["git", "config", "user.email", "test@example.invalid"],
+        ["git", "config", "core.autocrlf", "true"],
+        ["git", "add", "-A"],
+        ["git", "commit", "-qm", "baseline"],
+    ):
+        subprocess.run(command, cwd=project, check=True, capture_output=True)
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    makefile.write_bytes(baseline.replace("\n", "\r\n").encode("utf-8"))
+    subprocess.run(
+        ["git", "add", "--", "Makefile"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+    )
+
+    assert _module_update_ownership._region_restore_safe(project, "Makefile")
+
+    makefile.write_bytes(
+        baseline.replace("USER_LINE := original", "USER_LINE := edited")
+        .replace("\n", "\r\n")
+        .encode("utf-8")
+    )
+    assert not _module_update_ownership._region_restore_safe(project, "Makefile")
+
+    changed_body = baseline.replace(
+        "QS_MODULE_PHONY := old", "QS_MODULE_PHONY := new"
+    ).replace("\n", "\r\n")
+    makefile.write_bytes(changed_body.encode("utf-8"))
+    updates = _module_update_io._prepare_region_restorations(project, head)
+    assert updates == [
+        (
+            "Makefile",
+            "USER_LINE := original\r\n"
+            "# QuickScale module make targets (managed)\r\n"
+            "QS_MODULE_PHONY := old\r\n"
+            "# End QuickScale module make targets\r\n",
+        )
+    ]
 
 
 def test_managed_directory_restore_survives_an_interrupted_swap(

@@ -15,14 +15,20 @@ settings and storage's public services.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
-from typing import Any, cast
+import os
+from collections.abc import Iterable, Mapping
+from pathlib import Path
+from typing import Any, NamedTuple, cast
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.files.base import ContentFile
+from django.core.files.storage import FileSystemStorage
 from django.core.files.uploadedfile import UploadedFile
-from django.db import DatabaseError, transaction
+from django.db import DataError, DatabaseError, IntegrityError, connection, transaction
 from django.db.models import Model
 from django.http import HttpRequest
+from django.utils._os import safe_makedirs
 from django.utils.text import slugify
 from PIL import Image, UnidentifiedImageError
 from rest_framework.request import Request
@@ -36,7 +42,14 @@ from .exceptions import (
     BlogPublishError,
     BlogPublishValidationError,
 )
-from .models import BlogMediaAsset, Category, Post, Tag
+from .models import (
+    _SLUG_TAKEN_MESSAGE,
+    BlogMediaAsset,
+    Category,
+    Post,
+    Tag,
+    _content_image_format,
+)
 
 
 def is_enabled() -> bool:
@@ -45,7 +58,7 @@ def is_enabled() -> bool:
     Rule 4: the question a caller asks before using an optional module;
     rule 3: the declared setting is read directly, with no default.
     """
-    return bool(settings.QS_BLOG_ENABLED)
+    return settings.QS_BLOG_ENABLED
 
 
 __all__ = [
@@ -58,6 +71,79 @@ __all__ = [
 IMAGE_BOMB_VALIDATION_ERROR = "Image exceeds safe pixel limit"
 
 logger = logging.getLogger(__name__)
+
+_GUARDED_FILESYSTEM = "filesystem"
+_GUARDED_EXACT_BACKEND = "guarded-exact"
+
+
+class _FileIncarnation(NamedTuple):
+    device: int
+    inode: int
+    size: int
+    mtime_ns: int
+    ctime_ns: int
+
+
+def _file_incarnation_from_stat(stat_result: os.stat_result) -> _FileIncarnation:
+    """Build a file incarnation token from one stat result."""
+    return _FileIncarnation(
+        stat_result.st_dev,
+        stat_result.st_ino,
+        stat_result.st_size,
+        stat_result.st_mtime_ns,
+        stat_result.st_ctime_ns,
+    )
+
+
+def _current_file_incarnation(path: str) -> _FileIncarnation:
+    """Return the current object identity at *path*, without following links."""
+    return _file_incarnation_from_stat(os.stat(path, follow_symlinks=False))
+
+
+def _write_filesystem_exact(
+    storage: FileSystemStorage, *, final_name: str, content: ContentFile
+) -> tuple[str, _FileIncarnation]:
+    """Create *final_name* exclusively with the stock permissions and no retry."""
+    full_path = storage.path(final_name)
+    directory = os.path.dirname(full_path)
+    directory_mode = storage.directory_permissions_mode
+    try:
+        if directory_mode is not None:
+            safe_makedirs(directory, directory_mode, exist_ok=True)
+        else:
+            os.makedirs(directory, exist_ok=True)
+    except FileExistsError as exc:
+        raise FileExistsError(f"{directory} exists and is not a directory.") from exc
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(full_path, flags, 0o666), "wb") as target:
+        target.write(content.read())
+        target.flush()
+        file_permissions_mode = storage.file_permissions_mode
+        if file_permissions_mode is not None:
+            os.chmod(full_path, file_permissions_mode)
+        ensure_group_id = getattr(storage, "_ensure_location_group_id", None)
+        if callable(ensure_group_id):
+            ensure_group_id(full_path)
+        incarnation = _file_incarnation_from_stat(os.fstat(target.fileno()))
+    return final_name, incarnation
+
+
+def _delete_filesystem_incarnation(
+    storage: FileSystemStorage, *, stored_name: str, incarnation: Any
+) -> bool:
+    """Delete *stored_name* only while it still matches *incarnation*."""
+    if not isinstance(incarnation, _FileIncarnation):
+        return False
+    full_path = storage.path(stored_name)
+    try:
+        if _current_file_incarnation(full_path) != incarnation:
+            return False
+        os.unlink(full_path)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return True
 
 
 def _declared_max_length(model: type[Model], field_name: str) -> int | None:
@@ -89,9 +175,9 @@ def _generated_slug_error(
 
 def _image_upload_limits() -> tuple[int, int, int, set[str]]:
     """Read the module's upload limits and allowed formats."""
-    max_upload_bytes = int(settings.QS_BLOG_API_UPLOAD_MAX_BYTES)
-    max_upload_width = int(settings.QS_BLOG_API_UPLOAD_MAX_WIDTH)
-    max_upload_height = int(settings.QS_BLOG_API_UPLOAD_MAX_HEIGHT)
+    max_upload_bytes = settings.QS_BLOG_API_UPLOAD_MAX_BYTES
+    max_upload_width = settings.QS_BLOG_API_UPLOAD_MAX_WIDTH
+    max_upload_height = settings.QS_BLOG_API_UPLOAD_MAX_HEIGHT
     allowed_formats = {
         str(image_format).upper()
         for image_format in settings.QS_BLOG_API_ALLOWED_IMAGE_FORMATS
@@ -200,6 +286,233 @@ def _validate_blog_image_upload(uploaded_file: UploadedFile) -> tuple[int, int]:
     return width, height
 
 
+def _acquire_storage_key_lock(name: str) -> None:
+    """Take the transaction-scoped advisory lock for one storage key.
+
+    Must be called inside ``transaction.atomic()``: the lock serializes every
+    upload claiming the same candidate name (freshness check, write, insert)
+    against another attempt's compensation for that name, and is released
+    when the surrounding transaction commits or rolls back. Supported
+    deployments are PostgreSQL-only; on any other vendor there is no lock to
+    take and the call is a no-op.
+    """
+    if connection.vendor != "postgresql" or not name:
+        return
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [name])
+
+
+def _guarded_write_kind(storage: Any) -> str | None:
+    """Return the proven exact-write capability kind of *storage*, if any."""
+    if isinstance(storage, FileSystemStorage):
+        save = getattr(storage, "_save", None)
+        stock_save = getattr(FileSystemStorage, "_save", None)
+        if (
+            getattr(storage, "_allow_overwrite", None) is False
+            and stock_save is not None
+            and getattr(save, "__func__", None) is stock_save
+        ):
+            return _GUARDED_FILESYSTEM
+    if callable(getattr(storage, "write_guarded_exact", None)) and callable(
+        getattr(storage, "delete_guarded_incarnation", None)
+    ):
+        return _GUARDED_EXACT_BACKEND
+    return None
+
+
+def _media_name_is_referenced(*, organization: Any, name: str) -> bool:
+    """Return whether a durable media-asset or post row references *name*."""
+    return (
+        BlogMediaAsset.all_objects.filter(organization=organization, file=name).exists()
+        or Post.all_objects.filter(
+            organization=organization, featured_image=name
+        ).exists()
+    )
+
+
+def _compensate_failed_media_insert(
+    asset: BlogMediaAsset,
+    *,
+    organization: Any,
+    lock_names: Iterable[str],
+    stored_name: str | None,
+    incarnation: Any,
+    guard_kind: str,
+) -> None:
+    """Delete a definitely unreferenced object from a failed guarded insert.
+
+    Holds the sorted key locks and retains the object when a row references
+    the name, any lock/reference/incarnation check is unprovable, or cleanup
+    fails; cleanup failures are logged and swallowed.
+    """
+    try:
+        storage = asset.file.storage
+        if not stored_name:
+            return
+        if guard_kind != _guarded_write_kind(storage):
+            return
+        names = sorted({name for name in (*lock_names, stored_name) if name})
+        with transaction.atomic():
+            for lock_name in names:
+                _acquire_storage_key_lock(lock_name)
+            if _media_name_is_referenced(organization=organization, name=stored_name):
+                return
+            if guard_kind == _GUARDED_FILESYSTEM:
+                confirmed = _delete_filesystem_incarnation(
+                    cast(FileSystemStorage, storage),
+                    stored_name=stored_name,
+                    incarnation=incarnation,
+                )
+            elif incarnation is None:
+                confirmed = False
+            else:
+                confirmed = bool(
+                    cast(Any, storage).delete_guarded_incarnation(
+                        stored_name, version_id=incarnation
+                    )
+                )
+            if not confirmed:
+                logger.warning(
+                    "Retained the blog media object %r because its recorded "
+                    "incarnation was not confirmed; do not delete it without "
+                    "fresh reference and incarnation proof.",
+                    stored_name,
+                )
+    except Exception:  # noqa: BLE001 - cleanup must not mask the upload failure
+        logger.exception(
+            "Could not confirm cleanup of the blog media object %r; whether "
+            "it remains in storage is unknown. Remove it only after fresh "
+            "reference and incarnation proof.",
+            stored_name,
+        )
+
+
+def _allocate_guarded_media_key(
+    asset: BlogMediaAsset,
+    *,
+    validated_upload: UploadedFile,
+) -> tuple[str, str]:
+    """Derive, lock and freshness-check the exact write key for a guarded upload."""
+    setattr(
+        asset.file,
+        "_validated_image_format",
+        _content_image_format(validated_upload),
+    )
+    max_length = asset.file.field.max_length
+    upload_name = cast(str, validated_upload.name)
+    candidate_name = asset.file.field.generate_filename(asset, upload_name)
+    if max_length is not None:
+        client_name = upload_name
+        while len(candidate_name) > max_length:
+            stem = Path(client_name).stem
+            if len(stem) <= 1:
+                break
+            overflow = len(candidate_name) - max_length
+            client_name = stem[: len(stem) - overflow] + Path(client_name).suffix
+            candidate_name = asset.file.field.generate_filename(asset, client_name)
+    try:
+        final_name = asset.file.storage.get_available_name(
+            candidate_name, max_length=max_length
+        )
+        for lock_name in sorted({candidate_name, final_name}):
+            _acquire_storage_key_lock(lock_name)
+        occupied = asset.file.storage.exists(final_name)
+    except Exception as exc:
+        logger.exception("Unexpected error allocating a blog media key")
+        raise BlogMediaUploadError("Unable to store media asset") from exc
+    if occupied:
+        raise BlogMediaUploadError("Unable to store media asset")
+    return candidate_name, final_name
+
+
+def _write_guarded_media_asset(
+    asset: BlogMediaAsset,
+    *,
+    validated_upload: UploadedFile,
+    final_name: str,
+    guard_kind: str,
+) -> tuple[str, Any]:
+    """Write the exact key with the admitted backend and return its incarnation."""
+    validated_upload.seek(0)
+    content = ContentFile(validated_upload.read())
+    storage = asset.file.storage
+    try:
+        if guard_kind == _GUARDED_FILESYSTEM:
+            stored_name, incarnation = _write_filesystem_exact(
+                cast(FileSystemStorage, storage),
+                final_name=final_name,
+                content=content,
+            )
+        else:
+            stored_name, incarnation = cast(Any, storage).write_guarded_exact(
+                final_name, content
+            )
+    except FileExistsError:
+        raise BlogMediaUploadError("Unable to store media asset") from None
+    except OSError, DatabaseError:
+        raise
+    except Exception as exc:
+        logger.exception("Unexpected error while writing a blog media asset")
+        raise BlogMediaUploadError("Unable to store media asset") from exc
+    if stored_name != final_name:
+        raise BlogMediaUploadError("Unable to store media asset")
+    asset.file = stored_name
+    setattr(asset.file, "_stored_name", stored_name)
+    return stored_name, incarnation
+
+
+def _store_blog_media_asset(
+    asset: BlogMediaAsset,
+    *,
+    validated_upload: UploadedFile,
+    organization: Any,
+) -> BlogMediaAsset:
+    """Store one validated media upload and insert its row with compensation."""
+    row_saved = False
+    lock_names: tuple[str, str] = ("", "")
+    stored_name: str | None = None
+    incarnation: Any = None
+    guard_kind = _guarded_write_kind(asset.file.storage)
+    try:
+        with transaction.atomic():
+            if guard_kind:
+                candidate_name, final_name = _allocate_guarded_media_key(
+                    asset,
+                    validated_upload=validated_upload,
+                )
+                lock_names = (candidate_name, final_name)
+                stored_name, incarnation = _write_guarded_media_asset(
+                    asset,
+                    validated_upload=validated_upload,
+                    final_name=final_name,
+                    guard_kind=guard_kind,
+                )
+            asset.save()
+            # The flag is set only after save() returns, inside the block: a
+            # failure in save() is a definite insert (or storage) failure. A
+            # failure at block exit needs classification: a server-side
+            # rejection (integrity/data error, including a deferred
+            # constraint checked at commit) rolled the transaction back, so
+            # the insert definitely failed; a connectivity failure leaves
+            # the commit outcome unknown — the row may be durable, so its
+            # object is retained.
+            row_saved = True
+    except (OSError, DatabaseError) as exc:
+        definite_failure = not row_saved or isinstance(exc, (DataError, IntegrityError))
+        if definite_failure and guard_kind and stored_name:
+            _compensate_failed_media_insert(
+                asset,
+                organization=organization,
+                lock_names=lock_names,
+                stored_name=stored_name,
+                incarnation=incarnation,
+                guard_kind=guard_kind,
+            )
+        logger.exception("Unexpected error while storing a blog media asset")
+        raise BlogMediaUploadError("Unable to store media asset") from exc
+    return asset
+
+
 def create_blog_media_asset_from_request(
     request: Request | HttpRequest,
     *,
@@ -230,21 +543,21 @@ def create_blog_media_asset_from_request(
     validated_upload = cast(UploadedFile, uploaded_file)
     width, height = _validate_blog_image_upload(validated_upload)
 
-    try:
-        with transaction.atomic():
-            return BlogMediaAsset.objects.create(
-                file=validated_upload,
-                alt=alt.strip(),
-                kind=kind.strip(),
-                original_filename=validated_upload.name,
-                width=width,
-                height=height,
-                uploaded_by=author,
-                organization=organization,
-            )
-    except (OSError, DatabaseError) as exc:
-        logger.exception("Unexpected error while storing a blog media asset")
-        raise BlogMediaUploadError("Unable to store media asset") from exc
+    asset = BlogMediaAsset(
+        file=validated_upload,
+        alt=alt.strip(),
+        kind=kind.strip(),
+        original_filename=validated_upload.name,
+        width=width,
+        height=height,
+        uploaded_by=author,
+        organization=organization,
+    )
+    return _store_blog_media_asset(
+        asset,
+        validated_upload=validated_upload,
+        organization=organization,
+    )
 
 
 def _collect_scalar_publish_errors(payload: Mapping[str, Any]) -> dict[str, str]:
@@ -476,6 +789,15 @@ def create_published_post_from_payload(
             category=category,
             organization=organization,
         )
+    except ValidationError as exc:
+        messages = getattr(exc, "message_dict", {}).get("slug", [])
+        if _SLUG_TAKEN_MESSAGE in messages:
+            raise BlogPublishConflictError(
+                "Post already exists for generated slug"
+            ) from exc
+        raise BlogPublishValidationError(
+            {"title": messages[0] if messages else "Invalid slug"}
+        ) from exc
     except DatabaseError as exc:
         # The write ran in its own savepoint, so the conflict lookup below runs
         # on a usable transaction even when the caller is inside atomic().

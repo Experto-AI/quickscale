@@ -40,7 +40,6 @@ import uuid
 from collections.abc import Iterator
 from typing import Any
 
-from django.conf import settings
 from django.contrib import messages
 
 from ._constants import ACTIVE_ORG_SESSION_KEY
@@ -48,11 +47,7 @@ from ._debug import get_debug_as_org
 from .current_org import org_scope
 from .models import Organization, OrganizationMembership
 from .permissions import is_platform_operator
-
-
-def _is_saas_mode() -> bool:
-    """Return whether the orgs runtime is in SaaS mode."""
-    return settings.QS_ORGS_MODE == "saas"
+from .public_context import is_saas_mode as _is_saas_mode
 
 
 def _malformed_changelist_org_filter(request: Any) -> bool:

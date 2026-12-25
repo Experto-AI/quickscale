@@ -1,40 +1,65 @@
 """Verification of generated-project contract adoption.
 
-A ``manual`` project-contract step names user-owned generated files the
-operator edits.  Its declared ``content_check`` says how a verifier can prove
-that the project actually carries the change: each target path plus text it
-must contain, its SHA-256 digest, a logging-filter coverage rule, the enabled
-setting its module manifest declares, or a YAML mapping value.  A step
-may name several targets, so a check that spans a lane — the tenant-isolation tests, the
-Makefile target, the CI job, and the production settings — passes only when
-every applicable target verifies.  The CLI adoption recorder evaluates these
-checks before it records a step, so a project cannot claim a manual adoption
-while a target is unchanged, missing, or absent.
+A ``manual`` project-contract step names user-owned generated files.  Its
+declared ``content_check`` proves the project carries the change through text,
+digest, logging coverage, manifest setting/dependency, YAML value, AST-matched
+Python, a live verified package call, a live managed-region body,
+TOML Poetry dependency
+(lockstep-checked when declared), or — for a
+non-optional ``modules/<module>/`` target requiring exactly that module and
+declaring no other mode — a sealed-module proof of the installed tree at or
+above the step minimum.  A step may name several targets, and a lane-spanning
+check passes only while every
+applicable target verifies, so a project cannot claim an adoption while a
+target is unchanged, missing or absent.
 
-A check may declare ``requires_modules``: it applies only while the project
-installs every named module.  The orgs tenant-isolation lane uses this, so a
-project without orgs is not asked to carry the lane while a project with orgs
-must carry it.
+A check's ``requires_modules`` limits it to projects installing all named modules.
 
-A ``package`` step changes no project file: the fix ships inside
-``quickscale-core``, so its proof is the project's declared lockstep pin.
-:func:`declared_core_version` reads that pin and
-:func:`package_step_satisfied` compares its floor with the step's declared
-``package_minimum``.  A pin the reader cannot resolve proves nothing, so the
-step stays unrecorded.
+A ``package`` step changes no project file: :func:`package_step_satisfied`
+proves it from the effective lockstep pin state (declared bounds, resolved
+lock, installed metadata for core and UI); an unresolvable source proves nothing.
 """
 
 from __future__ import annotations
 
 import ast
 import hashlib
-import re
-import tomllib
 from collections.abc import Iterable
-from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from string import Formatter
 
+from ._adoption_contains import (
+    CHECK_FAILED,
+    CHECK_NOT_APPLICABLE,
+    CHECK_PASSED,
+    ContentCheckResult,
+    contains_result,
+    declares_other_mode,
+    expand_check_path,
+    expand_contains,
+    expand_contains_any,
+    inapplicable_declaration_failures,
+    managed_region_result,
+    module_target_name,
+    sealed_module_result,
+    sealed_module_shape_failure,
+    structured_policy_failures,
+    structured_policy_problem,
+)
+from ._adoption_modes import SealedModuleProofProvider
+from ._adoption_modes import python_ast_contains_problem
+from ._adoption_package_call import package_call_problem
+from ._adoption_modes import toml_dependency_problem
+from ._adoption_modes import toml_lockstep_dependency_problem
+from ._package_proof import (
+    declared_core_version as declared_core_version,
+    declared_package_step_satisfied as declared_package_step_satisfied,
+    package_proof_problems_by_id as package_proof_problems_by_id,
+    package_step_proof_problems as package_step_proof_problems,
+    package_step_satisfied as package_step_satisfied,
+    recorded_package_proof_problems as recorded_package_proof_problems,
+    satisfied_declared_package_step_ids as satisfied_declared_package_step_ids,
+    satisfied_package_step_ids as satisfied_package_step_ids,
+)
 from ._yaml_values import yaml_value_problem
 from quickscale_core.utils.regular_file import (
     ProjectInputError,
@@ -45,82 +70,6 @@ from quickscale_core.manifest.schema import (
     ContractContentCheck,
     ProjectContractStep,
 )
-
-#: Outcomes of one content check.
-CHECK_PASSED = "passed"
-CHECK_FAILED = "failed"
-CHECK_NOT_APPLICABLE = "not_applicable"
-
-_PACKAGE_PLACEHOLDER = "{package}"
-_ALLOWED_PLACEHOLDERS = frozenset({"package"})
-
-
-@dataclass(frozen=True)
-class ContentCheckResult:
-    """The outcome of applying one target of a step's content check.
-
-    Attributes:
-        step_id: The declared step the check belongs to.
-        path: The project-relative target, or the declared path when it could
-            not be resolved.
-        outcome: :data:`CHECK_PASSED`, :data:`CHECK_FAILED`, or
-            :data:`CHECK_NOT_APPLICABLE`.
-        reason: Human-readable failure detail; empty when the check passed or
-            did not apply.
-        contains: The declared text the target must contain, after
-            ``{package}`` substitution; ``None`` for a digest, logging-filter,
-            enabled-setting or YAML-value target, or an unresolvable
-            placeholder.  The preflight uses it to defer a failing region
-            check only when the rendered region body actually carries the
-            required text.
-    """
-
-    step_id: str
-    path: str
-    outcome: str
-    reason: str = ""
-    contains: str | None = None
-
-    @property
-    def passed(self) -> bool:
-        """Return whether the check passed or does not apply."""
-        return self.outcome != CHECK_FAILED
-
-    @property
-    def applicable(self) -> bool:
-        """Return whether the project was required to carry the check."""
-        return self.outcome != CHECK_NOT_APPLICABLE
-
-
-def _expand_check_path(check_path: str, package: str | None) -> str | None:
-    """Return the project-relative target, or ``None`` when it cannot resolve.
-
-    ``{package}`` is the only supported placeholder.  Any other place is
-    refused rather than silently compared as literal text.
-    """
-    placeholders = {
-        field
-        for _, field, _, _ in Formatter().parse(check_path)
-        if field is not None and field != ""
-    }
-    if not placeholders <= _ALLOWED_PLACEHOLDERS:
-        return None
-    if _PACKAGE_PLACEHOLDER in check_path:
-        if not isinstance(package, str) or not package:
-            return None
-        return check_path.replace(_PACKAGE_PLACEHOLDER, package)
-    return check_path
-
-
-def _expand_contains(contains: str | None, package: str | None) -> str | None:
-    """Return the expected text with ``{package}`` substituted, or ``None``."""
-    if contains is None:
-        return None
-    if _PACKAGE_PLACEHOLDER not in contains:
-        return contains
-    if not isinstance(package, str) or not package:
-        return None
-    return contains.replace(_PACKAGE_PLACEHOLDER, package)
 
 
 def _literal_dict_items(
@@ -254,13 +203,8 @@ def logging_handler_filter_problems(
 ) -> tuple[str, ...]:
     """Return why any ``LOGGING`` handler in *source* may skip *required_filter*.
 
-    Every module-level ``LOGGING`` assignment must be a dict literal whose
-    ``handlers`` mapping is a dict literal and whose every handler's
-    ``filters`` list names *required_filter*.  A reference to ``LOGGING``
-    outside those assignments, an assignment that also binds another name (an
-    alias that could mutate the mapping), a non-literal value, a dict
-    unpacking, or a dynamic filter entry is unverifiable and fails closed:
-    the check reports it rather than assuming the handler is covered.
+    Unverifiable shapes (aliases, references, non-literals, dynamic entries)
+    fail closed rather than assuming the handler is covered.
     """
     if not required_filter:
         return ("no required logging filter is declared",)
@@ -294,7 +238,10 @@ def _safe_project_target(project_path: Path, relative_path: str) -> Path | None:
     candidate = PurePosixPath(relative_path)
     if candidate.is_absolute():
         return None
-    if any(part in {"", ".", ".."} for part in candidate.parts):
+    # Judge the raw segments: PurePosixPath drops "." components and
+    # collapses duplicate separators, which would let a "./modules/..."
+    # target alias the embedded tree the gate and loader refuse to name.
+    if any(part in {"", ".", ".."} for part in relative_path.split("/")):
         return None
     if "\\" in relative_path:
         return None
@@ -347,23 +294,206 @@ def _manifest_enabled_setting_problem(
     return None
 
 
+def _manifest_dependency_problem(
+    manifest_path: Path,
+    expected: str,
+    *,
+    content: bytes | None = None,
+) -> str | None:
+    """Return why a manifest does not declare *expected*, or ``None``."""
+    from quickscale_core.manifest import ManifestError, load_manifest
+
+    try:
+        payload = content if content is not None else read_regular_bytes(manifest_path)
+    except ProjectInputError as error:
+        return f"target manifest could not be read: {error}"
+    if payload is None:
+        return "target manifest is missing"
+    try:
+        manifest = load_manifest(
+            payload.decode("utf-8"),
+            manifest_path.parent.name,
+            require_vintage_id=False,
+        )
+    except (ManifestError, UnicodeDecodeError) as error:
+        return f"target manifest is invalid: {error}"
+    if expected not in manifest.dependencies:
+        return f"target manifest does not declare the {expected!r} dependency"
+    return None
+
+
+def _mode_result(
+    step_id: str,
+    relative_path: str,
+    *,
+    problem: str | None,
+    toml_dependency: str | None = None,
+) -> ContentCheckResult | None:
+    if problem is None:
+        return ContentCheckResult(
+            step_id=step_id,
+            path=relative_path,
+            outcome=CHECK_PASSED,
+            toml_dependency=toml_dependency,
+        )
+    return ContentCheckResult(
+        step_id=step_id,
+        path=relative_path,
+        outcome=CHECK_FAILED,
+        reason=problem,
+        toml_dependency=toml_dependency,
+    )
+
+
+def _manifest_target_result(
+    step_id: str,
+    target: ContentCheckTarget,
+    data: bytes,
+    resolved: Path,
+    relative_path: str,
+) -> ContentCheckResult | None:
+    if target.manifest_enabled_setting is not None:
+        return _mode_result(
+            step_id,
+            relative_path,
+            problem=_manifest_enabled_setting_problem(
+                resolved, target.manifest_enabled_setting, content=data
+            ),
+        )
+    if target.manifest_dependency is not None:
+        return _mode_result(
+            step_id,
+            relative_path,
+            problem=_manifest_dependency_problem(
+                resolved, target.manifest_dependency, content=data
+            ),
+        )
+    return None
+
+
+def _decoded_text(
+    data: bytes, relative_path: str, step_id: str
+) -> tuple[str | None, ContentCheckResult | None]:
+    try:
+        return data.decode("utf-8"), None
+    except UnicodeDecodeError:
+        return None, ContentCheckResult(
+            step_id=step_id,
+            path=relative_path,
+            outcome=CHECK_FAILED,
+            reason="target is not valid UTF-8",
+        )
+
+
+def _structured_text_result(
+    step_id: str,
+    target: ContentCheckTarget,
+    data: bytes,
+    relative_path: str,
+    required_release: str,
+) -> ContentCheckResult | None:
+    if (
+        target.python_ast_contains is None
+        and target.package_call is None
+        and target.toml_dependency is None
+        and target.toml_lockstep_dependency is None
+        and target.yaml_path is None
+    ):
+        return None
+    text, error = _decoded_text(data, relative_path, step_id)
+    if error is not None:
+        return error
+    if target.python_ast_contains is not None:
+        return _mode_result(
+            step_id,
+            relative_path,
+            problem=python_ast_contains_problem(text or "", target.python_ast_contains),
+        )
+    if target.package_call is not None:
+        return _mode_result(
+            step_id,
+            relative_path,
+            problem=package_call_problem(text or "", target.package_call),
+        )
+    if target.toml_dependency is not None:
+        return _mode_result(
+            step_id,
+            relative_path,
+            problem=toml_dependency_problem(text or "", target.toml_dependency),
+            toml_dependency=target.toml_dependency,
+        )
+    if target.toml_lockstep_dependency is not None:
+        return _mode_result(
+            step_id,
+            relative_path,
+            problem=toml_lockstep_dependency_problem(
+                text or "",
+                target.toml_lockstep_dependency,
+                required_release=required_release,
+            ),
+            toml_dependency=target.toml_lockstep_dependency,
+        )
+    return _mode_result(
+        step_id,
+        relative_path,
+        problem=yaml_value_problem(
+            text or "", target.yaml_path or "", target.yaml_equals
+        ),
+    )
+
+
+def _digest_or_logging_result(
+    step_id: str,
+    target: ContentCheckTarget,
+    data: bytes,
+    relative_path: str,
+) -> ContentCheckResult | None:
+    if target.sha256 is not None:
+        digest = hashlib.sha256(data).hexdigest()
+        return _mode_result(
+            step_id,
+            relative_path,
+            problem=(
+                None
+                if digest == target.sha256.lower()
+                else "target digest does not match the declared sha256"
+            ),
+        )
+    if target.logging_handlers_require_filter is not None:
+        text, error = _decoded_text(data, relative_path, step_id)
+        if error is not None:
+            return error
+        problems = logging_handler_filter_problems(
+            text or "", target.logging_handlers_require_filter
+        )
+        return _mode_result(
+            step_id,
+            relative_path,
+            problem="; ".join(problems) if problems else None,
+        )
+    return None
+
+
 def _check_target(
     step: ProjectContractStep,
     target: ContentCheckTarget,
     project_path: Path,
     *,
     package: str | None,
+    sealed_proof_provider: SealedModuleProofProvider | None = None,
 ) -> ContentCheckResult:
     """Apply one declared target to the project."""
     declared_path = target.path
-    relative_path = _expand_check_path(declared_path, package)
+    contains = expand_contains(target.contains, package)
+    contains_any = expand_contains_any(target.contains_any, package)
+    relative_path = expand_check_path(declared_path, package)
     if relative_path is None:
         return ContentCheckResult(
             step_id=step.id,
             path=declared_path,
             outcome=CHECK_FAILED,
             reason="target path cannot be resolved for this project",
-            contains=_expand_contains(target.contains, package),
+            contains=contains,
         )
 
     resolved = _safe_project_target(project_path, relative_path)
@@ -373,10 +503,33 @@ def _check_target(
             path=declared_path,
             outcome=CHECK_FAILED,
             reason="target path leaves the project",
-            contains=_expand_contains(target.contains, package),
+            contains=contains,
         )
 
-    contains = _expand_contains(target.contains, package)
+    policy_problem = structured_policy_problem(step, target, relative_path)
+    if policy_problem is not None:
+        return ContentCheckResult(
+            step_id=step.id,
+            path=declared_path,
+            outcome=CHECK_FAILED,
+            reason=policy_problem,
+            contains=contains,
+        )
+
+    if (
+        not declares_other_mode(target)
+        and module_target_name(relative_path) is not None
+    ):
+        check = step.content_check
+        return sealed_module_result(
+            step.id,
+            target,
+            relative_path,
+            required_modules=check.requires_modules if check is not None else (),
+            minimum_version=step.minimum,
+            prove=sealed_proof_provider,
+        )
+
     try:
         data = read_regular_bytes(resolved)
     except ProjectInputError as error:
@@ -403,99 +556,15 @@ def _check_target(
             contains=contains,
         )
 
-    if target.manifest_enabled_setting is not None:
-        problem = _manifest_enabled_setting_problem(
-            resolved, target.manifest_enabled_setting, content=data
-        )
-        if problem is not None:
-            return ContentCheckResult(
-                step_id=step.id,
-                path=relative_path,
-                outcome=CHECK_FAILED,
-                reason=problem,
-            )
-        return ContentCheckResult(
-            step_id=step.id, path=relative_path, outcome=CHECK_PASSED
-        )
-
-    if target.yaml_path is not None:
-        try:
-            text = data.decode("utf-8")
-        except UnicodeDecodeError:
-            return ContentCheckResult(
-                step_id=step.id,
-                path=relative_path,
-                outcome=CHECK_FAILED,
-                reason="target is not valid UTF-8",
-            )
-        problem = yaml_value_problem(text, target.yaml_path, target.yaml_equals)
-        if problem is not None:
-            return ContentCheckResult(
-                step_id=step.id,
-                path=relative_path,
-                outcome=CHECK_FAILED,
-                reason=problem,
-            )
-        return ContentCheckResult(
-            step_id=step.id, path=relative_path, outcome=CHECK_PASSED
-        )
-
-    if target.sha256 is not None:
-        digest = hashlib.sha256(data).hexdigest()
-        if digest != target.sha256.lower():
-            return ContentCheckResult(
-                step_id=step.id,
-                path=relative_path,
-                outcome=CHECK_FAILED,
-                reason="target digest does not match the declared sha256",
-            )
-        return ContentCheckResult(
-            step_id=step.id, path=relative_path, outcome=CHECK_PASSED
-        )
-
-    if target.logging_handlers_require_filter is not None:
-        try:
-            text = data.decode("utf-8")
-        except UnicodeDecodeError:
-            return ContentCheckResult(
-                step_id=step.id,
-                path=relative_path,
-                outcome=CHECK_FAILED,
-                reason="target is not valid UTF-8",
-            )
-        problems = logging_handler_filter_problems(
-            text, target.logging_handlers_require_filter
-        )
-        if problems:
-            return ContentCheckResult(
-                step_id=step.id,
-                path=relative_path,
-                outcome=CHECK_FAILED,
-                reason="; ".join(problems),
-            )
-
-    if target.contains is not None:
-        if contains is None:
-            return ContentCheckResult(
-                step_id=step.id,
-                path=relative_path,
-                outcome=CHECK_FAILED,
-                reason="declared text cannot be resolved for this project",
-            )
-        text = data.decode("utf-8", errors="replace")
-        # A user-owned file may be checked out with CRLF endings; normalize the
-        # pair.  A bare CR is not a line separator to Docker or Git, so it must
-        # not manufacture a rule boundary the file's readers do not see.
-        text = text.replace("\r\n", "\n")
-        if contains not in text:
-            return ContentCheckResult(
-                step_id=step.id,
-                path=relative_path,
-                outcome=CHECK_FAILED,
-                reason="target does not contain the declared text",
-                contains=contains,
-            )
-
+    for result in (
+        _manifest_target_result(step.id, target, data, resolved, relative_path),
+        _structured_text_result(step.id, target, data, relative_path, step.minimum),
+        _digest_or_logging_result(step.id, target, data, relative_path),
+        managed_region_result(step.id, target, data, relative_path, package),
+        contains_result(step.id, target, data, relative_path, contains, contains_any),
+    ):
+        if result is not None:
+            return result
     return ContentCheckResult(
         step_id=step.id,
         path=relative_path,
@@ -510,15 +579,12 @@ def check_contract_content(
     *,
     package: str | None,
     installed_modules: Iterable[str] = (),
+    sealed_proof_provider: SealedModuleProofProvider | None = None,
 ) -> tuple[ContentCheckResult, ...]:
     """Evaluate every target of one step's content check against *project_path*.
 
-    Returns one result per declared target, in declaration order, so a
-    multi-target check reports each file that still fails.  A step without a
-    check fails with one result, and a check whose ``requires_modules`` are
-    not installed returns one not-applicable result instead of failing.  An
-    ``optional`` target that is absent also returns not-applicable; a present
-    optional target is checked like any other.
+    One result per declared target, in order; no check fails, an inapplicable
+    or absent optional target is not-applicable.
     """
     check = step.content_check
     if check is None or not check.targets:
@@ -532,6 +598,9 @@ def check_contract_content(
         )
 
     if not check_applies(check, installed_modules):
+        failures = inapplicable_declaration_failures(step, package=package)
+        if failures:
+            return failures
         return (
             ContentCheckResult(
                 step_id=step.id,
@@ -541,9 +610,71 @@ def check_contract_content(
         )
 
     return tuple(
-        _check_target(step, target, project_path, package=package)
+        _check_target(
+            step,
+            target,
+            project_path,
+            package=package,
+            sealed_proof_provider=sealed_proof_provider,
+        )
         for target in check.targets
     )
+
+
+def _adopted_module_target_results(
+    step: ProjectContractStep,
+    project_path: Path,
+    *,
+    package: str | None,
+    installed_modules: frozenset[str],
+    sealed_proof_provider: SealedModuleProofProvider | None = None,
+) -> tuple[ContentCheckResult, ...]:
+    """Evaluate only the module targets an adopted step names for installed modules."""
+    check = step.content_check
+    if check is None:
+        return ()
+    if check.requires_modules:
+        return check_contract_content(
+            step,
+            project_path,
+            package=package,
+            installed_modules=installed_modules,
+            sealed_proof_provider=sealed_proof_provider,
+        )
+    # No declared scope: installed module targets re-verify per target,
+    # and a malformed sealed shape fails even when its module is absent,
+    # without dropping any sibling target's own verdict.
+    results: list[ContentCheckResult] = []
+    for target in check.targets:
+        if module_target_name(target.path) in installed_modules:
+            results.append(
+                _check_target(
+                    step,
+                    target,
+                    project_path,
+                    package=package,
+                    sealed_proof_provider=sealed_proof_provider,
+                )
+            )
+            continue
+        # Policy refuses path-independently; sealed shape takes module targets only.
+        policy_failures = structured_policy_failures(step, (target,), package=package)
+        results.extend(policy_failures)
+        if policy_failures:
+            continue
+        relative_path = expand_check_path(target.path, package)
+        classify_path = relative_path if relative_path is not None else target.path
+        if module_target_name(classify_path) is None:
+            continue
+        failure = sealed_module_shape_failure(
+            step.id,
+            target,
+            classify_path,
+            required_modules=check.requires_modules,
+        )
+        if failure is not None:
+            results.append(failure)
+    return tuple(results)
 
 
 def check_manual_step_contents(
@@ -554,35 +685,35 @@ def check_manual_step_contents(
     installed_modules: Iterable[str] = (),
     adopted_steps: Iterable[str] = (),
     include_adopted_module_checks: bool = False,
+    sealed_proof_provider: SealedModuleProofProvider | None = None,
 ) -> tuple[ContentCheckResult, ...]:
-    """Evaluate every unadopted manual step's content check.
-
-    The adopted set is skipped: once a step is recorded, a later edit to its
-    target is ordinary drift, not an adoption gap.  With
-    *include_adopted_module_checks*, an adopted step whose check declares
-    ``requires_modules`` is evaluated anyway: a module-scoped check guards a
-    safety contract that can be absent while the id is recorded, such as the
-    orgs tenant-isolation lane.  Informational and mechanical steps have no
-    content check and are ignored.
-    """
+    """Evaluate unadopted manual checks and applicable adopted module targets."""
     adopted = set(adopted_steps)
+    installed = frozenset(installed_modules)
     return tuple(
         result
         for step in steps
         if step.step_class == "manual"
-        and (
-            step.id not in adopted
-            or (
-                include_adopted_module_checks
-                and step.content_check is not None
-                and bool(step.content_check.requires_modules)
+        for result in (
+            check_contract_content(
+                step,
+                project_path,
+                package=package,
+                installed_modules=installed,
+                sealed_proof_provider=sealed_proof_provider,
             )
-        )
-        for result in check_contract_content(
-            step,
-            project_path,
-            package=package,
-            installed_modules=installed_modules,
+            if step.id not in adopted
+            else (
+                _adopted_module_target_results(
+                    step,
+                    project_path,
+                    package=package,
+                    installed_modules=installed,
+                    sealed_proof_provider=sealed_proof_provider,
+                )
+                if include_adopted_module_checks
+                else ()
+            )
         )
     )
 
@@ -595,6 +726,7 @@ def failed_content_checks(
     installed_modules: Iterable[str] = (),
     adopted_steps: Iterable[str] = (),
     include_adopted_module_checks: bool = False,
+    sealed_proof_provider: SealedModuleProofProvider | None = None,
 ) -> tuple[ContentCheckResult, ...]:
     """Return only the checks that failed for the project."""
     return tuple(
@@ -606,6 +738,7 @@ def failed_content_checks(
             installed_modules=installed_modules,
             adopted_steps=adopted_steps,
             include_adopted_module_checks=include_adopted_module_checks,
+            sealed_proof_provider=sealed_proof_provider,
         )
         if not result.passed
     )
@@ -618,15 +751,9 @@ def recorded_content_check_failures(
     package: str | None,
     installed_modules: Iterable[str] = (),
     adopted_steps: Iterable[str] = (),
+    sealed_proof_provider: SealedModuleProofProvider | None = None,
 ) -> tuple[ContentCheckResult, ...]:
-    """Return adopted manual steps whose content check no longer verifies.
-
-    ``quickscale status`` uses this to report a recorded step whose targets
-    changed after its adoption.  The step stays recorded; the
-    report makes the drift visible instead of treating ledger membership as
-    proof.  A check whose ``requires_modules`` are not installed does not
-    apply and is not reported.
-    """
+    """Return adopted manual steps whose content check no longer verifies."""
     adopted = set(adopted_steps)
     return tuple(
         result
@@ -637,158 +764,36 @@ def recorded_content_check_failures(
             project_path,
             package=package,
             installed_modules=installed_modules,
+            sealed_proof_provider=sealed_proof_provider,
         )
         if not result.passed
     )
 
 
-_CORE_DEPENDENCY_NAME = "quickscale-core"
-_DEPENDENCY_VERSION_RE = re.compile(r"(\d+(?:\.\d+)*)")
-_SOURCE_VERSION_RE = re.compile(r"""__version__\s*=\s*["']([^"']+)["']""")
-_LOWER_BOUND_PREFIXES = (">=", ">", "==", "^", "~")
-
-
-def _version_tuple(version: str) -> tuple[int, int, int] | None:
-    """Parse a dotted version into a padded three-part tuple, or ``None``."""
-    match = _DEPENDENCY_VERSION_RE.match(version.strip())
-    if match is None:
-        return None
-    parts = [int(part) for part in match.group(1).split(".")]
-    while len(parts) < 3:
-        parts.append(0)
-    return parts[0], parts[1], parts[2]
-
-
-def _pin_floor(spec: str) -> str | None:
-    """Return the lowest version a Poetry version string admits, or ``None``.
-
-    Only a lower bound is a floor: ``>=0.90.0,<0.91.0``, ``^0.90.0``,
-    ``~0.90``, and a bare ``0.90.0`` all floor at 0.90.0, while an upper bound
-    alone or a wildcard proves nothing.  The highest lower bound wins, so a
-    pin with several floors never understates the declared version.
-    """
-    floors: list[tuple[int, int, int]] = []
-    for clause in spec.split(","):
-        clause = clause.strip()
-        if not clause or clause.startswith(("!=", "<")):
-            continue
-        if clause.startswith(_LOWER_BOUND_PREFIXES):
-            match = _DEPENDENCY_VERSION_RE.search(clause)
-        elif _DEPENDENCY_VERSION_RE.fullmatch(clause):
-            match = _DEPENDENCY_VERSION_RE.fullmatch(clause)
-        else:
-            match = None
-        if match is None:
-            continue
-        parsed = _version_tuple(match.group(1))
-        if parsed is not None:
-            floors.append(parsed)
-    if not floors:
-        return None
-    floor = max(floors)
-    return ".".join(str(part) for part in floor)
-
-
-def _wheel_version(wheel_path: Path) -> str | None:
-    """Return the version component of a wheel filename, or ``None``."""
-    parts = wheel_path.name.split("-")
-    if len(parts) < 2 or _version_tuple(parts[1]) is None:
-        return None
-    return parts[1]
-
-
-def _source_version(source_path: Path) -> str | None:
-    """Return a local ``quickscale_core`` source tree's version, or ``None``."""
-    candidates = (
-        source_path / "version.py",
-        source_path / "_version.py",
-        source_path / "quickscale_core" / "version.py",
-        source_path / "quickscale_core" / "_version.py",
-        source_path / "src" / "quickscale_core" / "version.py",
-        source_path / "src" / "quickscale_core" / "_version.py",
-    )
-    for candidate in candidates:
-        try:
-            payload = read_regular_bytes(candidate)
-        except ProjectInputError:
-            continue
-        if payload is None:
-            continue
-        try:
-            text = payload.decode("utf-8")
-        except UnicodeDecodeError:
-            continue
-        match = _SOURCE_VERSION_RE.search(text)
-        if match is not None:
-            return match.group(1)
-    return None
-
-
-def declared_core_version(project_path: Path) -> str | None:
-    """Return the project's declared ``quickscale-core`` pin floor.
-
-    The generated project declares one bounded lockstep pin in
-    ``pyproject.toml``.  A package-only step is proven by that pin: it names
-    the installed ``quickscale-core`` release family with no project-file
-    evidence to verify.  A local wheel or source path is read for its version.
-    A missing, malformed, or floorless pin returns ``None``, so an
-    unverifiable dependency never satisfies a package step.
-    """
-    pyproject_path = project_path / "pyproject.toml"
-    try:
-        payload = read_regular_bytes(pyproject_path)
-    except ProjectInputError:
-        return None
-    if payload is None:
-        return None
-    try:
-        data = tomllib.loads(payload.decode("utf-8"))
-    except UnicodeDecodeError, tomllib.TOMLDecodeError:
-        return None
-
-    tool = data.get("tool")
-    poetry = tool.get("poetry") if isinstance(tool, dict) else None
-    dependencies = poetry.get("dependencies") if isinstance(poetry, dict) else None
-    if not isinstance(dependencies, dict):
-        return None
-
-    declared = dependencies.get(_CORE_DEPENDENCY_NAME)
-    if isinstance(declared, str):
-        return _pin_floor(declared)
-    if isinstance(declared, dict):
-        path_value = declared.get("path")
-        if not isinstance(path_value, str) or not path_value:
-            return None
-        dependency_path = Path(path_value)
-        if not dependency_path.is_absolute():
-            dependency_path = project_path / dependency_path
-        if dependency_path.suffix.lower() == ".whl":
-            return _wheel_version(dependency_path)
-        return _source_version(dependency_path)
-    return None
-
-
-def package_step_satisfied(step: ProjectContractStep, project_path: Path) -> bool:
-    """Return whether the installed pin carries a package-only step's change.
-
-    A step of any other class is never satisfied by the pin, and a package
-    step without a declared minimum proves nothing.
-    """
-    if step.step_class != "package" or step.package_minimum is None:
-        return False
-    declared = declared_core_version(project_path)
-    declared_version = _version_tuple(declared) if declared is not None else None
-    required_version = _version_tuple(step.package_minimum)
-    if declared_version is None or required_version is None:
-        return False
-    return declared_version >= required_version
-
-
-def satisfied_package_step_ids(
+def recorded_package_proof_failures(
     steps: Iterable[ProjectContractStep],
     project_path: Path,
-) -> tuple[str, ...]:
-    """Return the package-only steps the project's installed pin proves."""
+    *,
+    adopted_steps: Iterable[str] = (),
+) -> tuple[ContentCheckResult, ...]:
+    """Return adopted package steps whose effective pin proof no longer holds.
+
+    ``quickscale status`` uses this to re-adjudicate a recorded package
+    step against the project's current declared bounds, resolved lock
+    entries, and installed distributions.  The step stays recorded; the
+    report makes a downgrade or partial install visible instead of
+    treating ledger membership as proof.
+    """
     return tuple(
-        step.id for step in steps if package_step_satisfied(step, project_path)
+        ContentCheckResult(
+            step_id=step_id,
+            path="poetry.lock",
+            outcome=CHECK_FAILED,
+            reason="; ".join(problems),
+        )
+        for step_id, problems in recorded_package_proof_problems(
+            steps,
+            project_path,
+            adopted_steps=adopted_steps,
+        )
     )

@@ -24,4 +24,6 @@ pip install quickscale
 
 ## Documentation
 
-See the [main repository README](../README.md) and [docs/](../docs/) for full documentation.
+See the [main repository README](https://github.com/Experto-AI/quickscale/blob/main/README.md),
+[docs](https://github.com/Experto-AI/quickscale/tree/main/docs) and
+[changelog](https://github.com/Experto-AI/quickscale/blob/main/CHANGELOG.md) for full documentation.

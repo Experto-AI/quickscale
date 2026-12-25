@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Concurrent repository-gate fan-out for `make check` (SA604).
+# Concurrent repository-gate fan-out for `make check`.
 #
 # Usage: MAKE=<make> [QUIET=1] scripts/run_check_gates.sh <gate-target>...
 #

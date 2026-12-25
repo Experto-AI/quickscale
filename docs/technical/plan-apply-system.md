@@ -131,9 +131,40 @@ managed_regions:
     applied_at: "2025-11-28T10:30:00"
 ```
 
+`project_contract` records the contract version the project was generated or
+last applied against; it is the independent direct-upgrade-floor
+discriminator: a known value below the floor refuses, and a value at or after
+the floor narrows actionable checks to the floor window.
+The nullable `project.contract_version` is a monotonic completion mark: it
+records the last release in the contiguous sequence of fully credited
+applicable releases — every applicable obligation credited by its version key
+or a qualifying recorded alias, stopping at the first incomplete applicable
+release — and a write never lowers it. It is omitted when unset, a malformed
+value refuses state loading, and the recorded `adopted_contract_steps` tokens
+stay the authority for which steps are adopted — pending is always computed
+from that ledger and the currently installed modules, so a module installed
+after the mark was stored can leave an older vintage pending while the stored
+scalar stands. Writers record newly adopted steps and first-install module
+vintages by their release-keyed version key, preserve legacy tokens already
+in `adopted_contract_steps` by union, stamp a fresh snapshot's
+`contract_version` with the generation release while withholding
+sealed-module step tokens until the adopted proof evaluates them, so a
+withheld applicable sealed step leaves the fresh scalar at the last fully
+credited release below its release, and persist the derived
+monotonic scalar on each locked recording write; a recorded package proof that
+fails on that run blocks advancement through its release without lowering a
+stored scalar.  An absent `project_contract`
+whose stored `contract_version` has completed the floor window's declared
+vintage narrows actionable checks — shared pending/enforcement, apply's
+post-write content gate and deploy's witness admission — to the floor window
+without stamping `project_contract`, while read-only diagnostics keep the
+declared all-steps window.  Shared pending-step, status and enforcement checks
+apply that dual read: a recorded token credits an obligation by its version key
+or a unique legacy alias, and displayed pending lists keep the legacy ids.
+
 ``managed_regions`` records the hash of each marker-paired managed region's
-body; the surrounding lines in ``Makefile``, ``.github/workflows/ci.yml``, and
-``docker-compose.yml`` stay user-owned.
+body; the surrounding lines in ``Makefile``, ``.github/workflows/ci.yml``,
+``docker-compose.yml``, and ``Dockerfile`` stay user-owned.
 
 Legacy `.quickscale/config.yml` and `.quickscale/file_hashes.yml` are compatibility inputs only: read-through imported when the consolidated sections above are absent, ignored when present.
 
@@ -186,7 +217,9 @@ manifest's source for one Vite entry, and `quickscale check` validates the tag
 and the entry file. `project_blocks` declares the module's generated-project
 Make targets and test environment, CI environment/steps/jobs, and Compose credential
 pass-through; `apply` renders each into the marker-paired managed region of the
-user-owned `Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml`
+user-owned `Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml`, and
+renders the core-owned Dockerfile and Compose frontend regions from their
+constant bodies
 ([generated_file_ownership.md](generated_file_ownership.md#managed-module-regions-in-user-owned-root-files)).
 `serving_strip_env` is the one generation-only declaration: it names the privileged
 maintenance credentials the generated `start.sh` removes before any Django import, and
@@ -281,10 +314,13 @@ When `quickscale apply` runs:
 |----------|----------|
 | Directory exists, no `state.yml` | A verified first-provision retry (an intent-bearing ledger and every present prefix proven complete) resumes without `--force` and without regenerating; any other nonempty target refuses without `--force`, while an eligible stateless target without embedded module evidence is staged and swapped with `--force` (an unrecorded module directory refuses even with `--force`) |
 | Directory exists, with `state.yml` | Apply resumes incrementally; `--force` does not replace an applied project or override recovery and unrecorded-module refusals |
+| Stranded interrupted force swap (retained sibling backup not settled) | Apply refuses and names the exact `.qs-swap-*` backup beside the target; status reports the same backup and procedure; recover manually following the git model — move the backup's `.git` back into the target when one is there, `git status`, restore tracked files from the backed-up copies (preserving uncommitted changes), leave tracked files still in place untouched as live originals, rename a live entry colliding with a backed-up path to a quarantine sibling first (preserved, never deleted) so the original lands at its exact path, and run `git restore -- <path>` only for a tracked path `git status` shows deleted with no copy in the target or the backup, never a blanket `git clean`, move untracked and ignored files back too (in a non-git project every backed-up file), verify the restored files, then remove the marker and backup from beside the target and re-run the original apply command with its selected config, working directory, and options (`--force` for a restored stateless target). See [Plan/Apply Contract Summary](implementation_contract.md#planapply-architecture) |
 | Module recorded in `state.yml` | The delta leaves it alone; its recorded tracking is reused and it is not re-embedded |
 | Scheduled module prefix | Reuse a verified completed embed and carry its exact ref; refuse an existing path that cannot be proven (dirty, partially cleaned, or tracked but missing from the worktree) |
 | Changed intent with `--discard-recovery` and a generated scaffold or an unresolved module prefix | Refuse before the recovery pointer changes; re-run with the original intent, or reconcile and remove the scaffold or prefix. Omitting a module from the desired YAML does not reconcile its interrupted prefix. |
+| Retry drops a recorded `--confirm-contract-adoption` or `--acknowledge-contract-vintage` flag | Refuse before any write; re-run with the original flag. Adding a flag the bound run did not pass is accepted. |
 | Immutable config changed | Error + suggest remove/re-embed |
+| Project package changed | Error + reconcile the selected configuration with the recorded package (or restore the recorded state) and re-run the original invocation; package renames are not supported after generation (see [Plan/Apply Contract Summary](implementation_contract.md#planapply-architecture)) |
 | Legacy or non-canonical auth keys in `quickscale.yml` | Error + show the canonical auth desired-config contract before sanitization |
 | `notifications` targets live Resend delivery with the placeholder sender or a missing API-key env-var reference | Error + refuse apply rather than silently keep production on the console backend |
 | Git has uncommitted changes | Warning + ask to continue |

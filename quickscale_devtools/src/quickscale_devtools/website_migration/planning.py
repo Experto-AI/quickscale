@@ -36,8 +36,17 @@ from .model import (
 from .package_json_editing import (
     _validate_fresh_first_frontend_dependency_targets,
 )
-from .project_apps import _project_app_carry_plan, _validate_project_app_targets
-from .report_actions import _cleanup_actions, _module_divergence_action
+from .project_apps import (
+    _donor_migration_carry_inventory,
+    _validate_project_app_targets,
+)
+from .report_actions import (
+    _cleanup_actions,
+    _manual_continuation_pending_actions,
+    _manual_continuation_actions,
+    _module_divergence_action,
+    _resume_from_report_action,
+)
 from .settings_facade import _plan_pre_facade_settings_rewrite
 from .preflight import (
     _blocked_due_to_missing_snapshots,
@@ -147,20 +156,19 @@ def _fresh_first_actions(
             )
         )
     if project_apps:
-        carry_plan = _project_app_carry_plan(donor)
         carry_commands = [
-            f"Carried migration operations: {app_name}:{migration.donor_name} -> "
-            f"{migration.name} ({'; '.join(migration.operation_names)})"
-            for app_name, migration in carry_plan
+            f"Donor migration carry: {line}"
+            for line in _donor_migration_carry_inventory(donor)
         ]
         actions.append(
             PlannedAction(
                 step="copy-project-owned-apps",
                 description=(
-                    "Copy the donor's project-owned Django apps into the recipient and drop "
-                    "their donor migration history so it is regenerated against the current "
-                    "released models before migrate runs; operations the autodetector cannot "
-                    "regenerate are carried into appended migrations after makemigrations."
+                    "Copy the donor's project-owned Django apps into the recipient; apps "
+                    "with donor migrations carry those files byte for byte and "
+                    "makemigrations adds only a delta migration for model changes "
+                    "before migrate runs, while apps without donor migrations keep "
+                    "recipient-local regeneration."
                 ),
                 targets=[
                     *[str(donor.path / app_name) for app_name in project_apps],
@@ -345,10 +353,22 @@ def _build_pending_manual_actions(
         actions.append(
             PendingManualAction(
                 action="clear-blockers-and-rerun",
-                detail="Resolve the reported blockers and rerun the maintainer workflow from Make.",
+                detail=(
+                    "Resolve the reported blockers listed in this report and "
+                    "preserve the evidence they name; any rerun follows the "
+                    "classification this report proves."
+                ),
                 rule=(
-                    "Every blocker fails closed before mutation; nothing further runs until "
-                    "all of them are cleared."
+                    "Blockers refuse before further mutation; a blocker raised after "
+                    "recorded writes names them in changed_files and verification "
+                    "results — preserve that evidence. A rerun never contradicts "
+                    "this report's classification-specific actions: a published or "
+                    "unclear promotion tree is preserved and escalated without "
+                    "regenerating iterate, an in-place interruption whose bare "
+                    "retry refuses at the clean-tree guard resumes only through "
+                    "the lock-held manual continuation so completeness is proved "
+                    "before verification, and a same-command retry runs only when "
+                    "its admission guard passes on retry."
                 ),
             )
         )
@@ -357,33 +377,21 @@ def _build_pending_manual_actions(
                 PendingManualAction(
                     action="rerun-to-recover-promotion",
                     detail=(
-                        "Rerun the same iterate command. A pending promotion journal restores the "
-                        "previous recipient before the commit point or finishes the recorded "
-                        "cleanup after it before regeneration begins."
+                        "Classify the promotion journal first. Rerun the same iterate command "
+                        "only when classification proves the previous-identity + staged-intact "
+                        "shape; a published or unclear tree must be preserved and escalated, "
+                        "never regenerated."
                     ),
                     paths=["."],
                     rule=(
                         "Journal recovery owns the staging, run, retained and journal paths; do "
-                        "not delete or edit them before rerunning."
+                        "not delete or edit them before classifying. Published or unclear "
+                        "state: stop and escalate — never rerun iterate."
                     ),
                 )
             )
         elif report.changed_files:
-            actions.append(
-                PendingManualAction(
-                    action="resume-from-report",
-                    detail=(
-                        "Resume from the last completed deterministic step using completed_steps, "
-                        "skipped_steps, changed_files, and verification_results instead of rerunning "
-                        "earlier file mutations."
-                    ),
-                    paths=["."],
-                    rule=(
-                        "Resume from the last completed deterministic step instead of rerunning "
-                        "earlier file mutations."
-                    ),
-                )
-            )
+            actions.append(_resume_from_report_action(report))
         actions.extend(cleanup_actions)
         return actions
 
@@ -392,6 +400,9 @@ def _build_pending_manual_actions(
         "dry-run",
         "fresh-first-execution-pending",
     }:
+        if report.manual_continuation:
+            actions.extend(_manual_continuation_pending_actions())
+            return actions
         actions.extend(
             [
                 PendingManualAction(
@@ -474,7 +485,7 @@ def _build_pending_manual_actions(
             ),
             PendingManualAction(
                 action="create-pr-and-merge",
-                detail="Commit in the real repository, open a PR, review the diff, disable the service's auto-deploy, and merge after approval.",
+                detail="Commit in the real repository, open a PR, review the diff, prove the intended project/environment/service IDs first, capture the service's recovery baseline (see deploy-and-verify), disable the service's auto-deploy, and merge after approval.",
                 paths=["."],
                 rule=(
                     "Merge exactly the reviewed and verified recipient with the service "
@@ -484,7 +495,7 @@ def _build_pending_manual_actions(
             ),
             PendingManualAction(
                 action="set-module-env-vars",
-                detail="Configure any required Railway environment variables for newly adopted modules without storing secret values in the report.",
+                detail="Configure any required Railway environment variables for newly adopted modules without storing secret values in the report. For each environment, prove the intended target first (the deploy-and-verify proof below). Before the first write, capture the same-target recovery record (settings readback fields, per-variable digests never values, volume mounts, source/path states, trigger state, generated-domain state), prove every value to be overwritten exactly restorable from a secured source, and stop on any unexpected or unproved inventory entry — the first record per target is the immutable rollback baseline; reuse that record when it already stands for the target. Then pin each write to the proved project, environment and service IDs, with --skip-deploys on every write so preparatory writes cannot deploy before the gated deployment. Stop before any variable removal: Railway 5.78 `variable delete` accepts no --skip-deploys and triggers a deployment of the service, so do not remove variables in this preparatory step — perform removal only as a separately gated operator action once that triggered deployment is safe.",
                 paths=module_paths,
                 rule=(
                     "Set only the modules' declared environment variables; never store secret "
@@ -493,13 +504,15 @@ def _build_pending_manual_actions(
             ),
             PendingManualAction(
                 action="deploy-and-verify",
-                detail="Run the operator-gated `quickscale deploy railway` from the merged candidate after disabling auto-deploy. It applies the contract's settings, reads them back, prints the pre-clear Config File path with the verified project, environment, service and instance IDs, and asks for authorization; retain that evidence before authorizing the clear, then retain the matching final readback and settings. Confirm migrations in logs and run production smoke checks.",
+                detail="Run the operator-gated `quickscale deploy railway` from the merged candidate after disabling auto-deploy. Install `railway-sdk` in the deploy environment first (`pip install railway-sdk`). Before deploying, always link the intended environment and prove it is active (the `isLinked: true` entry of `railway environment list --json`; project status alone does not prove the linked environment) with `.railway/railway.py` present and no `.railway/railway.ts` beside it, and record the project ID (`railway status --json`), that environment's ID and the app service ID, for every affected target. Reuse the immutable baseline record when one already stands for that target; otherwise, before disabling auto-deploy or any other remote mutation, capture the same-target recovery record (settings readback fields, per-variable digests never values, volume mounts, source/path states, trigger state, generated-domain state), prove every value to be overwritten exactly restorable from a secured source, and stop on any unexpected or unproved inventory entry — the first record per target is the immutable rollback baseline, later snapshots are labelled verification snapshots. Only when a service still carries a stored Config File path, record that path from the service settings, clear it separately with `railway config migrate cutover --service <app-service-name>` only after the deployment guide's inheritance-scope check proves every affected environment and the migration/handoff record contains recorded authorization for the selected environment and every affected inheriting environment (stop if the scope or that recorded authorization is missing from the record), with every affected inheritor's immutable baseline captured or verified before confirming the clear and verified again after any undo, and retain the `.railway/.cac-migration.json` snapshot the cutover writes archived as `<environment-id>-<app-service-id>.cac-migration.json` (copy it back to that fixed path before any undo); the deploy refuses at `railway config plan` until a set path is clear. If the service still carries a GitHub source, detach it in Railway before deploying and record the detachment in the migration/handoff record (the generated file omits source and the deploy refuses a plan that would clear it). Before invoking the deploy, pass a same-target structured preview (`railway config plan --json`) under Existing Services step 5 and stop when it failed, is destructive or out of contract, or the target cannot be proved — the CLI writes variables before its internal plan refusal. The deploy prints the config plan (refusing any destroy), applies it with `railway config apply --yes`, reads the live service settings back on the same verified project, environment and service IDs and refuses the upload unless they match the contract, and only then uploads with the verified IDs; retain the plan and apply output as apply evidence only — that same-target live readback, not the plan/apply output, proves the settings are live. Confirm migrations in logs and run production smoke checks.",
                 paths=["."],
                 rule=(
                     "A merge must not trigger the first migrated deployment: Railway "
-                    "watches the repository, and an auto-deploy does not apply the API "
-                    "service settings. The first deploy runs through "
-                    "`quickscale deploy railway` and proves the same-instance clear."
+                    "watches the repository, and an auto-deploy does not apply the IaC "
+                    "service settings declared in .railway/railway.py. The first deploy "
+                    "runs through `quickscale deploy railway`, which proves the live "
+                    "settings by same-target readback against the verified link before "
+                    "uploading; plan/apply output alone proves only that apply ran."
                 ),
             ),
             PendingManualAction(
@@ -591,13 +604,20 @@ def _build_report_planned_actions(report: WebsiteMigrationReport) -> None:
         )
     if report.path_dependency_diff is None:
         raise ValueError("Path dependency diff is required for fresh-first actions.")
-    report.planned_actions = _fresh_first_actions(
+    fresh_first_actions = _fresh_first_actions(
         report.donor,
         report.recipient,
         identity_reconciliation_required=report.identity_reconciliation_required,
         path_dependency_diff=report.path_dependency_diff,
         project_apps=report.donor.project_apps,
         frontend_dependency_merge=report.frontend_dependency_merge,
+    )
+    report.planned_actions = (
+        _manual_continuation_actions(
+            report.donor, report.recipient, fresh_first_actions=fresh_first_actions
+        )
+        if report.manual_continuation
+        else fresh_first_actions
     )
     _append_completed_step(
         report,
@@ -635,6 +655,18 @@ def _append_report_boundary_steps(
 ) -> None:
     boundary_reason = DRY_RUN_REASON if inputs.dry_run else PHASE_BOUNDARY_REASON
     if execution_intent == "plan" or inputs.dry_run:
+        if report.manual_continuation:
+            _append_skipped_step(
+                report,
+                step="execute-manual-continuation",
+                detail=boundary_reason,
+            )
+            _append_skipped_step(
+                report,
+                step="execute-verification-subprocesses",
+                detail=boundary_reason,
+            )
+            return
         _append_skipped_step(
             report,
             step="perform-fresh-first-file-copy-sequence",

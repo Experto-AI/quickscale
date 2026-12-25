@@ -5,12 +5,16 @@ from __future__ import annotations
 from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.http import HttpRequest, HttpResponse
+from django.core.exceptions import PermissionDenied
+from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.shortcuts import resolve_url
 from django.urls import reverse
+from django.views import View
 from django.views.generic import TemplateView
 from rest_framework.exceptions import (
     NotFound,
@@ -23,7 +27,9 @@ from rest_framework.views import APIView
 
 from quickscale_core.runtime import (
     PlainListPagination,
+    QuickscaleScopedRateThrottle,
     QuickscaleSessionAuthentication,
+    build_seo,
 )
 from quickscale_modules_billing.exceptions import (
     BillingError,
@@ -62,6 +68,7 @@ from quickscale_modules_orgs.permissions import (
 )
 from quickscale_modules_orgs.public_context import PublicReadPresentationMixin
 from quickscale_ui.cache import PublicCacheMixin  # type: ignore[import-untyped]
+from quickscale_ui.pages import PublicPageMixin
 
 
 def _request_organization(request: Request) -> Any:
@@ -89,6 +96,94 @@ def _json_object_payload(request: Request) -> Mapping[str, Any]:
     return payload
 
 
+def _page_organization(request: HttpRequest) -> Any:
+    """Return the request's organization after the page guard admitted it."""
+    organization = resolve_request_org(request, {})
+    if organization is None:
+        raise PermissionDenied("Organization context is required for billing actions.")
+    return organization
+
+
+def _create_portal_session(user: Any, *, request: Any, organization: Any) -> str:
+    """Open the organization-scoped billing portal session for one request."""
+    return create_billing_portal_session(
+        user,
+        return_url=request.build_absolute_uri(
+            reverse("quickscale_billing:portal_return")
+        ),
+        organization=organization,
+    )
+
+
+def _cancel_subscription_for_request(user: Any, *, organization: Any) -> None:
+    """Schedule cancellation through the module's existing cancellation flow."""
+    cancel_current_subscription(user, organization=organization)
+
+
+def _current_subscription(organization: Any) -> Subscription | None:
+    return (
+        Subscription.all_objects.select_related("plan")
+        .filter(organization=organization)
+        .filter(Subscription.current_status_q())
+        .order_by("-id")
+        .first()
+    )
+
+
+def _subscription_can_cancel(subscription: Subscription | None) -> bool:
+    return subscription is not None and subscription.status in {
+        Subscription.Status.ACTIVE,
+        Subscription.Status.TRIALING,
+    }
+
+
+def _redirect_after_post(url: str) -> HttpResponse:
+    """Answer a completed HTML POST with a 303 See Other redirect."""
+    return HttpResponseRedirect(url, status=303)
+
+
+def _http_url(value: Any) -> str | None:
+    """Return an absolute HTTP(S) URL, or ``None`` for an unusable value."""
+    if not isinstance(value, str):
+        return None
+    candidate = value.strip()
+    try:
+        parsed = urlsplit(candidate)
+    except ValueError:
+        return None
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return None
+    return candidate
+
+
+def _portal_session_throttled(request: HttpRequest, view: Any) -> bool:
+    """Apply the shared billing portal scope before a Stripe-calling action."""
+    throttle = QuickscaleScopedRateThrottle()
+    drf_request = Request(
+        request,
+        authenticators=[QuickscaleSessionAuthentication()],
+    )
+    return not throttle.allow_request(drf_request, view)
+
+
+def _throttled_response() -> HttpResponse:
+    return HttpResponse(
+        "Too many billing requests. Try again later.",
+        status=429,
+        content_type="text/plain",
+    )
+
+
+def _pop_portal_continue_url(session: Any, organization: Any) -> str | None:
+    """Return and consume the pending portal URL bound to this organization."""
+    payload = session.pop(_PORTAL_CONTINUE_SESSION_KEY, None)
+    if not isinstance(payload, dict):
+        return None
+    if payload.get("organization_id") != str(getattr(organization, "pk", organization)):
+        return None
+    return _http_url(payload.get("portal_url"))
+
+
 def _dashboard_url(*, organization: Any | None) -> str:
     return reverse("quickscale_billing:dashboard")
 
@@ -98,6 +193,7 @@ def _pricing_url(*, organization: Any | None) -> str:
 
 
 _ZERO_DECIMAL_PRICE_CURRENCIES = frozenset({"jpy"})
+_PORTAL_CONTINUE_SESSION_KEY = "quickscale_billing:portal-continue"
 
 
 def _format_price_cents(cents: int, currency: str) -> str:
@@ -276,10 +372,7 @@ class CancelSubscriptionView(_RenderedAPIView):
         if not serializer.is_valid():
             raise ValidationError(serializer.errors)
 
-        cancel_current_subscription(
-            request.user,
-            organization=organization,
-        )
+        _cancel_subscription_for_request(request.user, organization=organization)
         return Response(status=204)
 
 
@@ -300,11 +393,9 @@ class CreateBillingPortalSessionView(_RenderedAPIView):
         if not serializer.is_valid():
             raise ValidationError(serializer.errors)
 
-        portal_url = create_billing_portal_session(
+        portal_url = _create_portal_session(
             request.user,
-            return_url=request.build_absolute_uri(
-                reverse("quickscale_billing:portal_return")
-            ),
+            request=request,
             organization=organization,
         )
         return Response({"portal_url": portal_url})
@@ -380,20 +471,20 @@ class StripePublishableKeyView(_BillingAPIView):
         return Response({"publishable_key": snapshot.resolve_publishable_key()})
 
 
-class BillingDashboardView(LoginRequiredMixin, OrgRoleMixin, TemplateView):
-    """Module-owned billing dashboard mount page.
+class _BillingOwnerPageMixin(LoginRequiredMixin, OrgRoleMixin):
+    """Require login and the active organization's owner role for a page."""
 
-    Login is the page gate; the dashboard is owner-only, so ``OrgRoleMixin``
-    enforces the active organization's ``owner`` role (Module Conventions
-    rule 19).
-    """
-
-    template_name = "quickscale_billing/dashboard.html"
     min_org_role = OrgRole.OWNER
 
     def dispatch(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
         """Require login first, then the owner org role."""
         return cast(HttpResponse, super().dispatch(request, *args, **kwargs))
+
+
+class BillingDashboardView(_BillingOwnerPageMixin, TemplateView):
+    """Module-owned billing dashboard mount page."""
+
+    template_name = "quickscale_billing/dashboard.html"
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)
@@ -410,22 +501,152 @@ class BillingDashboardView(LoginRequiredMixin, OrgRoleMixin, TemplateView):
                 "-id",
             )[:10]
         )
-        subscription = (
-            Subscription.all_objects.select_related("plan")
-            .filter(organization=organization)
-            .filter(Subscription.current_status_q())
-            .order_by("-id")
-            .first()
-        )
+        subscription = _current_subscription(organization)
         context.update(
             {
                 "balance": balance,
+                "can_cancel_subscription": _subscription_can_cancel(subscription),
+                "cancel_confirmation_url": reverse(
+                    "quickscale_billing:dashboard_cancel"
+                ),
+                "portal_action_url": reverse("quickscale_billing:dashboard_portal"),
                 "pricing_url": _pricing_url(organization=organization),
                 "recent_transactions": recent_transactions,
                 "subscription": subscription,
             }
         )
         return context
+
+
+class BillingPortalActionView(_BillingOwnerPageMixin, View):
+    """Create a Stripe billing portal session for the owner's organization."""
+
+    throttle_scope = "quickscale_billing_portal"
+
+    def post(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+        del args, kwargs
+        if _portal_session_throttled(request, self):
+            return _throttled_response()
+        organization = _page_organization(request)
+        try:
+            raw_portal_url = _create_portal_session(
+                request.user,
+                request=request,
+                organization=organization,
+            )
+        except BillingError as error:
+            messages.error(request, str(error))
+            return _redirect_after_post(_dashboard_url(organization=organization))
+        portal_url = _http_url(raw_portal_url)
+        if portal_url is None:
+            messages.error(
+                request,
+                "Stripe billing portal session creation did not return a usable hosted URL.",
+            )
+            return _redirect_after_post(_dashboard_url(organization=organization))
+        request.session[_PORTAL_CONTINUE_SESSION_KEY] = {
+            "organization_id": str(getattr(organization, "pk", organization)),
+            "portal_url": portal_url,
+        }
+        return _redirect_after_post(
+            reverse("quickscale_billing:dashboard_portal_continue")
+        )
+
+
+class BillingPortalContinueView(_BillingOwnerPageMixin, TemplateView):
+    """Link to the pending portal session from a same-origin continuation page.
+
+    The generated Content Security Policy restricts ``form-action`` to self,
+    so a form POST cannot redirect straight to Stripe; this page gives the
+    owner an explicit link instead.
+    """
+
+    template_name = "quickscale_billing/portal_continue.html"
+
+    def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+        del args, kwargs
+        organization = _page_organization(request)
+        portal_url = _pop_portal_continue_url(request.session, organization)
+        if portal_url is None:
+            messages.error(
+                request,
+                "Open the billing portal from the billing dashboard to start a new session.",
+            )
+            return HttpResponseRedirect(_dashboard_url(organization=organization))
+        context = self.get_context_data()
+        context.update(
+            {
+                "dashboard_url": _dashboard_url(organization=organization),
+                "portal_url": portal_url,
+            }
+        )
+        return self.render_to_response(context)
+
+
+class SubscriptionCancelConfirmView(_BillingOwnerPageMixin, TemplateView):
+    """Confirm and process the owner's recurring subscription cancellation.
+
+    GET renders the confirmation page for a cancellable current subscription;
+    POST requires the explicit confirmation value, schedules cancellation at
+    period end through the shared billing service, and redirects to the
+    dashboard.
+    """
+
+    template_name = "quickscale_billing/subscription_cancel_confirm.html"
+    throttle_scope = "quickscale_billing_portal"
+    confirmation_value = "cancel-subscription"
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        context = super().get_context_data(**kwargs)
+        organization = _page_organization(self.request)
+        subscription = kwargs.get("subscription")
+        if subscription is None:
+            subscription = _current_subscription(organization)
+        context.update(
+            {
+                "cancel_action_url": reverse("quickscale_billing:dashboard_cancel"),
+                "confirmation_error": kwargs.get("confirmation_error"),
+                "confirmation_value": self.confirmation_value,
+                "dashboard_url": _dashboard_url(organization=organization),
+                "subscription": subscription,
+            }
+        )
+        return context
+
+    def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+        organization = _page_organization(request)
+        subscription = _current_subscription(organization)
+        if not _subscription_can_cancel(subscription):
+            return HttpResponseRedirect(_dashboard_url(organization=organization))
+        kwargs["subscription"] = subscription
+        return super().get(request, *args, **kwargs)
+
+    def post(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+        del args, kwargs
+        if _portal_session_throttled(request, self):
+            return _throttled_response()
+        organization = _page_organization(request)
+        if request.POST.get("confirm") != self.confirmation_value:
+            subscription = _current_subscription(organization)
+            if not _subscription_can_cancel(subscription):
+                return HttpResponseRedirect(_dashboard_url(organization=organization))
+            return self.render_to_response(
+                self.get_context_data(
+                    subscription=subscription,
+                    confirmation_error="Confirm the cancellation to continue.",
+                ),
+                status=400,
+            )
+        try:
+            _cancel_subscription_for_request(request.user, organization=organization)
+        except BillingError as error:
+            messages.error(request, str(error))
+            return _redirect_after_post(_dashboard_url(organization=organization))
+        messages.success(
+            request,
+            "Your subscription will cancel at the end of the current billing period.",
+        )
+        return _redirect_after_post(_dashboard_url(organization=organization))
 
 
 class BillingPublicReadMixin(PublicReadPresentationMixin):
@@ -440,7 +661,9 @@ class BillingPublicReadMixin(PublicReadPresentationMixin):
     """
 
 
-class PricingPageView(PublicCacheMixin, BillingPublicReadMixin, TemplateView):
+class PricingPageView(
+    PublicCacheMixin, PublicPageMixin, BillingPublicReadMixin, TemplateView
+):
     """Public billing pricing mount page."""
 
     template_name = "quickscale_billing/pricing.html"
@@ -460,6 +683,13 @@ class PricingPageView(PublicCacheMixin, BillingPublicReadMixin, TemplateView):
         pricing_url = _pricing_url(organization=None)
         context.update(
             {
+                "seo": build_seo(
+                    "Choose a billing plan",
+                    description=(
+                        "Compare one-time credit packs and recurring subscriptions."
+                    ),
+                    canonical=self.request.build_absolute_uri(self.request.path),
+                ),
                 "plans": plans,
                 "billing_url": (
                     _dashboard_url(organization=None)

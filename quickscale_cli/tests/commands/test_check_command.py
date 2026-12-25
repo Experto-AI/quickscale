@@ -515,9 +515,9 @@ class TestCheckCommandKitStylesheet:
             encoding="utf-8",
         )
         poetry.chmod(0o755)
-        import quickscale_cli.commands.check_command as check_command
+        import quickscale_core.utils.poetry_env as poetry_env
 
-        monkeypatch.setattr(check_command.shutil, "which", lambda _name: str(poetry))
+        monkeypatch.setattr(poetry_env.shutil, "which", lambda _name: str(poetry))
         monkeypatch.setenv("VIRTUAL_ENV", "/ambient/venv")
         monkeypatch.setenv("POETRY_ACTIVE", "1")
         monkeypatch.setenv("PYTHONPATH", "/ambient/python")

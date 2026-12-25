@@ -1,10 +1,12 @@
 """Listing models for QuickScale listings module"""
 
+import re
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 from uuid import uuid4
 
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models.fields.files import ImageFieldFile
 from django.urls import reverse
@@ -95,6 +97,26 @@ def listing_featured_image_upload_to(instance: "AbstractListing", filename: str)
     )
 
 
+_ROUTABLE_SLUG_PATTERN = r"^[-a-zA-Z0-9_]+$"
+_ROUTABLE_SLUG_RE = re.compile(r"[-a-zA-Z0-9_]+")
+
+_UNUSABLE_SLUG_MESSAGE = (
+    "A published listing needs a usable slug. Enter a "
+    "slug with letters, numbers, hyphens or "
+    "underscores, or use a title that produces one."
+)
+
+_SLUG_TAKEN_MESSAGE = (
+    "That slug is already used by another listing in this organization. "
+    "Choose a different slug."
+)
+
+
+def _is_routable_slug(slug: str | None) -> bool:
+    """Return whether ``slug`` matches the listings routes' slug converter."""
+    return _ROUTABLE_SLUG_RE.fullmatch(slug or "") is not None
+
+
 class AbstractListing(TenantModel):
     """Abstract base model for marketplace listings"""
 
@@ -164,6 +186,149 @@ class AbstractListing(TenantModel):
     def __str__(self) -> str:
         return self.title
 
+    def clean(self) -> None:
+        """Refuse publication without a routable slug.
+
+        An already-published legacy row whose slug and title are unchanged
+        is exempt: saves leave its unroutable slug alone, so unrelated edits
+        stay savable until an operator repairs the slug. Every other
+        published listing needs a routable effective slug: the supplied one
+        when it routes, otherwise the slug derived from the title.
+        """
+        super().clean()
+        persisted = self._persisted_values()
+        if self._is_unchanged_legacy_published(persisted, self.title):
+            return
+        effective_slug = (
+            self.slug if _is_routable_slug(self.slug) else slugify(self.title)
+        )
+        if self.status == self.Status.PUBLISHED and not _is_routable_slug(
+            effective_slug
+        ):
+            raise ValidationError({"slug": _UNUSABLE_SLUG_MESSAGE})
+        if _is_routable_slug(effective_slug) and self._slug_exceeds_field_limit(
+            effective_slug
+        ):
+            raise ValidationError({"slug": self._slug_too_long_message()})
+        final_slug = (
+            effective_slug
+            if not _is_routable_slug(self.slug) and _is_routable_slug(effective_slug)
+            else self.slug
+        )
+        if self._slug_is_taken(final_slug):
+            raise ValidationError({"slug": _SLUG_TAKEN_MESSAGE})
+        self.slug = final_slug
+
+    def _slug_max_length(self) -> int:
+        """Return the declared slug field bound a written slug must fit."""
+        max_length = getattr(self._meta.get_field("slug"), "max_length", None)
+        return max_length if isinstance(max_length, int) else 200
+
+    def _slug_exceeds_field_limit(self, slug: str) -> bool:
+        """Return whether ``slug`` exceeds the declared slug field bound."""
+        return len(slug) > self._slug_max_length()
+
+    def _slug_too_long_message(self) -> str:
+        """Return the shared field error for a slug above its model bound."""
+        return (
+            "That slug is too long. Shorten the slug or the title so it fits "
+            f"within {self._slug_max_length()} characters."
+        )
+
+    def _slug_is_taken(self, slug: str) -> bool:
+        """Return whether another listing in this organization owns ``slug``."""
+        organization_id = getattr(self, "organization_id", None)
+        if organization_id is None:
+            return False
+        taken = type(self).all_objects.filter(
+            organization_id=organization_id, slug=slug
+        )
+        if self.pk is not None:
+            taken = taken.exclude(pk=self.pk)
+        return taken.exists()
+
+    def _is_unchanged_legacy_published(
+        self, persisted: dict[str, Any] | None, effective_title: str
+    ) -> bool:
+        """Return whether this save leaves an already-published row's slug alone."""
+        return bool(
+            persisted is not None
+            and persisted["status"] == self.Status.PUBLISHED
+            and persisted["slug"] == self.slug
+            and persisted["title"] == effective_title
+        )
+
+    def _persisted_values(self) -> dict[str, Any] | None:
+        """Return the stored status, slug and title for an existing row."""
+        if self.pk is None:
+            return None
+        return (
+            type(self)
+            .all_objects.filter(pk=self.pk)
+            .values("status", "slug", "title")
+            .first()
+        )
+
+    def _require_routable_slug_for_publication(
+        self, update_fields: set[str] | None
+    ) -> None:
+        """Reject a save that would leave this listing published sluglessly.
+
+        The slug that will persist wins when routable; otherwise the slug
+        derived from the title that will persist replaces it. Validation
+        keys on the status that will persist, not a staged in-memory one:
+        a save that does not write ``status`` never publishes through this
+        save, and an already-published row stays editable apart from slug
+        writes, so legacy unroutable rows keep their repair path instead of
+        failing unrelated edits.
+        """
+        adding = self.pk is None
+        persisted = self._persisted_values()
+        status_written = adding or update_fields is None or "status" in update_fields
+        slug_written = adding or update_fields is None or "slug" in update_fields
+        title_written = adding or update_fields is None or "title" in update_fields
+        if persisted is None:
+            status_will_persist = self.status
+        elif status_written:
+            status_will_persist = self.status
+        else:
+            status_will_persist = persisted["status"]
+        if status_will_persist != self.Status.PUBLISHED:
+            return
+        if persisted is not None and persisted["status"] == self.Status.PUBLISHED:
+            # An already-published row stays editable, but a write that
+            # changes its slug must still land on a routable slug.
+            if slug_written and self.slug != persisted["slug"]:
+                if not _is_routable_slug(self.slug):
+                    title = self.title if title_written else persisted["title"]
+                    derived_slug = slugify(title)
+                    if not _is_routable_slug(derived_slug):
+                        raise ValidationError({"slug": _UNUSABLE_SLUG_MESSAGE})
+                    if self._slug_exceeds_field_limit(derived_slug):
+                        raise ValidationError({"slug": self._slug_too_long_message()})
+                    self.slug = derived_slug
+                elif self._slug_exceeds_field_limit(self.slug):
+                    raise ValidationError({"slug": self._slug_too_long_message()})
+            return
+        if not adding and not status_written:
+            return
+        if persisted is None:
+            persisted = {"slug": self.slug, "title": self.title}
+        explicit_slug = self.slug if slug_written else persisted["slug"]
+        title = self.title if title_written else persisted["title"]
+        if _is_routable_slug(explicit_slug):
+            if self._slug_exceeds_field_limit(explicit_slug):
+                raise ValidationError({"slug": self._slug_too_long_message()})
+            return
+        derived_slug = slugify(title)
+        if not _is_routable_slug(derived_slug):
+            raise ValidationError({"slug": _UNUSABLE_SLUG_MESSAGE})
+        if self._slug_exceeds_field_limit(derived_slug):
+            raise ValidationError({"slug": self._slug_too_long_message()})
+        self.slug = derived_slug
+        if update_fields is not None and not slug_written:
+            update_fields.add("slug")
+
     def save(self, *args, **kwargs) -> None:  # type: ignore[no-untyped-def]
         """Auto-generate the slug when the title is saved; set published_at."""
         update_fields = kwargs.get("update_fields")
@@ -178,11 +343,25 @@ class AbstractListing(TenantModel):
         if not self.slug and (
             update_fields is None or "title" in update_fields or "slug" in update_fields
         ):
-            generated_slug = slugify(self.title)
-            if generated_slug != self.slug:
-                self.slug = generated_slug
-                if update_fields is not None:
-                    update_fields.add("slug")
+            persisted = self._persisted_values()
+            title_written = (
+                self.pk is None or update_fields is None or "title" in update_fields
+            )
+            title_for_slug = (
+                self.title if title_written or persisted is None else persisted["title"]
+            )
+            if not self._is_unchanged_legacy_published(persisted, title_for_slug):
+                generated_slug = slugify(title_for_slug)
+                if generated_slug != self.slug:
+                    if _is_routable_slug(
+                        generated_slug
+                    ) and self._slug_exceeds_field_limit(generated_slug):
+                        raise ValidationError({"slug": self._slug_too_long_message()})
+                    self.slug = generated_slug
+                    if update_fields is not None:
+                        update_fields.add("slug")
+
+        self._require_routable_slug_for_publication(update_fields)
 
         update_fields = prepare_publication_state(
             self,

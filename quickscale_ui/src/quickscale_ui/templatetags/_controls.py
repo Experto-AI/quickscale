@@ -183,6 +183,26 @@ def qs_label(content: str, for_id: str = "", attrs: str = "") -> SafeString:
     )
 
 
+def _describedby_ids(value: Any, *, tag: str) -> str:
+    """Return a validated ``aria-describedby`` value of space-separated ids.
+
+    Each token must be an id the kit's id grammar accepts, so the value
+    cannot break out of the attribute; duplicates collapse in order.
+    """
+    if value is None or value is False:
+        return ""
+    validated: list[str] = []
+    for token in str(value).split():
+        try:
+            _validated_id(token, tag=tag)
+        except TemplateSyntaxError as exc:
+            raise TemplateSyntaxError(
+                f"{tag}: invalid describedby {token!r}; use space-separated element ids"
+            ) from exc
+        validated.append(token)
+    return " ".join(dict.fromkeys(validated))
+
+
 @register.simple_tag
 def qs_input(
     type: str = "text",
@@ -203,12 +223,14 @@ def qs_input(
     readonly: Any = False,
     invalid: Any = False,
     attrs: str = "",
+    describedby: Any = "",
 ) -> SafeString:
     """Render a native input on the kit classes.
 
     The type is a closed set of text-like inputs; checkbox, radio, select and
     textarea have their own tags.  ``invalid`` renders ``aria-invalid`` for the
-    kit's error styling.
+    kit's error styling, and ``describedby`` names the help/error elements
+    describing the control, matching the Django form renderer's attributes.
     """
     input_type = _choice(type, INPUT_TYPES, tag="qs_input", parameter="type")
     if input_type == "file" and value:
@@ -232,6 +254,7 @@ def qs_input(
         disabled=_truthy(disabled),
         readonly=_truthy(readonly),
         invalid=_truthy(invalid),
+        describedby=_describedby_ids(describedby, tag="qs_input"),
         attributes=_attribute_markup(attrs),
     )
 
@@ -250,6 +273,7 @@ def qs_textarea(
     readonly: Any = False,
     invalid: Any = False,
     attrs: str = "",
+    describedby: Any = "",
 ) -> SafeString:
     """Render a textarea on the kit classes."""
     return _render(
@@ -267,6 +291,7 @@ def qs_textarea(
         disabled=_truthy(disabled),
         readonly=_truthy(readonly),
         invalid=_truthy(invalid),
+        describedby=_describedby_ids(describedby, tag="qs_textarea"),
         attributes=_attribute_markup(attrs),
     )
 
@@ -283,6 +308,7 @@ def qs_select(
     invalid: Any = False,
     attrs: str = "",
     aria_label: str = "",
+    describedby: Any = "",
 ) -> SafeString:
     """Render a native select; the block content supplies the options.
 
@@ -300,6 +326,7 @@ def qs_select(
         required=_truthy(required),
         disabled=_truthy(disabled),
         invalid=_truthy(invalid),
+        describedby=_describedby_ids(describedby, tag="qs_select"),
         attributes=_attribute_markup(attrs),
         aria_label=_optional_text(aria_label),
     )
@@ -313,6 +340,45 @@ def _required_choice_label(content: str, *, tag: str) -> str:
 
 
 @register.simple_block_tag
+def qs_field_help(
+    content: str,
+    id: str = "",
+    attrs: str = "",
+) -> SafeString:
+    """Render a field's help text under its stable id.
+
+    ``id`` is the element the control's ``describedby`` names, matching the
+    ``{field_id}_helptext`` element the Django form renderer emits.
+    """
+    return _render(
+        "qs_ui/field_help.html",
+        content=content,
+        id=_validated_id(id, tag="qs_field_help"),
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_block_tag
+def qs_field_errors(
+    content: str,
+    id: str = "",
+    attrs: str = "",
+) -> SafeString:
+    """Render a field's errors as the kit error alert under its stable id.
+
+    The block content supplies one ``qs_alert_description`` per message;
+    ``id`` is the ``{field_id}_error`` element the control's (or its
+    group's fieldset's) ``describedby`` names.
+    """
+    return _render(
+        "qs_ui/field_errors.html",
+        content=content,
+        id=_validated_id(id, tag="qs_field_errors"),
+        attributes=_attribute_markup(attrs),
+    )
+
+
+@register.simple_block_tag
 def qs_checkbox(
     content: str,
     name: str = "",
@@ -322,12 +388,15 @@ def qs_checkbox(
     required: Any = False,
     disabled: Any = False,
     attrs: str = "",
+    invalid: Any = False,
+    describedby: Any = "",
 ) -> SafeString:
     """Render a native checkbox and its label.
 
     The native input keeps its keyboard behavior; the kit's ``:checked``
     selectors show the same indicator the island checkbox renders from Radix's
-    ``data-state`` attributes.
+    ``data-state`` attributes.  ``invalid`` and ``describedby`` carry the
+    same field feedback attributes as the other scalar controls.
     """
     return _render(
         "qs_ui/checkbox.html",
@@ -338,6 +407,8 @@ def qs_checkbox(
         checked=_truthy(checked),
         required=_truthy(required),
         disabled=_truthy(disabled),
+        invalid=_truthy(invalid),
+        describedby=_describedby_ids(describedby, tag="qs_checkbox"),
         attributes=_attribute_markup(attrs),
     )
 
@@ -347,13 +418,19 @@ def qs_radio_group(
     content: str,
     legend: str = "",
     attrs: str = "",
+    describedby: Any = "",
 ) -> SafeString:
-    """Render a radio group as a fieldset with its accessible legend."""
+    """Render a radio group as a fieldset with its accessible legend.
+
+    ``describedby`` names the group's help/error elements on the fieldset,
+    the named-group association the Django form renderer emits.
+    """
     legend = _nonempty(legend, tag="qs_radio_group", parameter="legend")
     return _render(
         "qs_ui/radio_group.html",
         content=content,
         legend=legend,
+        describedby=_describedby_ids(describedby, tag="qs_radio_group"),
         attributes=_attribute_markup(attrs),
     )
 
@@ -368,6 +445,7 @@ def qs_radio(
     required: Any = False,
     disabled: Any = False,
     attrs: str = "",
+    invalid: Any = False,
 ) -> SafeString:
     """Render one native radio and its label inside a ``qs_radio_group``."""
     name = _nonempty(name, tag="qs_radio", parameter="name")
@@ -380,6 +458,7 @@ def qs_radio(
         checked=_truthy(checked),
         required=_truthy(required),
         disabled=_truthy(disabled),
+        invalid=_truthy(invalid),
         attributes=_attribute_markup(attrs),
     )
 

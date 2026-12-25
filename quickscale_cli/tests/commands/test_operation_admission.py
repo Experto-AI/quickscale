@@ -560,6 +560,7 @@ def test_apply_refuses_when_desired_config_changed_after_preflight(
         "modules:\n"
         "  analytics:\n"
         "    provider: PostHog\n"
+        "    posthog_host: https://eu.i.posthog.com\n"
         "docker:\n"
         "  start: false\n"
     )
@@ -716,6 +717,7 @@ def test_public_apply_refuses_a_late_journal_and_keeps_desired_yaml(
         "modules:\n"
         "  analytics:\n"
         "    provider: PostHog\n"
+        "    posthog_host: https://eu.i.posthog.com\n"
         "docker:\n"
         "  start: false\n"
     )
@@ -988,6 +990,7 @@ def test_public_apply_refuses_an_admission_time_config_edit(
         "modules:\n"
         "  analytics:\n"
         "    provider: PostHog\n"
+        "    posthog_host: https://eu.i.posthog.com\n"
         "docker:\n"
         "  start: false\n"
     )
@@ -1095,6 +1098,7 @@ def test_public_apply_refuses_a_removed_desired_config(
         "modules:\n"
         "  analytics:\n"
         "    provider: PostHog\n"
+        "    posthog_host: https://eu.i.posthog.com\n"
         "docker:\n"
         "  start: false\n"
     )
@@ -1163,6 +1167,7 @@ def test_public_apply_refuses_a_mismatched_recorded_intent_before_rewrite(
         "modules:\n"
         "  analytics:\n"
         "    provider: PostHog\n"
+        "    posthog_host: https://eu.i.posthog.com\n"
         "docker:\n"
         "  start: false\n"
     )
@@ -1224,6 +1229,7 @@ def test_public_first_apply_commits_normalized_config_through_git_guard(
         "modules:\n"
         "  analytics:\n"
         "    provider: PostHog\n"
+        "    posthog_host: https://eu.i.posthog.com\n"
         "docker:\n"
         "  start: false\n"
     )
@@ -2026,7 +2032,7 @@ def test_public_apply_refuses_a_target_moved_under_lock(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An existing target directory moved at lock time refuses by state path."""
+    """An existing target directory moved at lock time refuses at the root proof."""
     project = tmp_path / "myapp"
     (project / ".quickscale").mkdir(parents=True)
     (project / ".quickscale" / "state.yml").write_text(
@@ -2084,7 +2090,7 @@ def test_public_apply_refuses_a_target_moved_under_lock(
     )
 
     assert result.exit_code != 0
-    assert "changed while apply prepared its publication" in result.output
+    assert "changed while apply waited for the lock" in result.output
     assert str(project) in result.output
     assert config_path.read_text() == original
     assert not (moved / ".quickscale" / "apply-recovery.yml").exists()
@@ -2303,6 +2309,16 @@ def test_public_apply_discard_refusal_keeps_the_prior_ledger(
     )
     config_path.write_text(original)
     _seed_apply_recovery(project)
+    # Stamp the tracking format a current CLI writes, so no unresolved
+    # Railway submission ambiguity belongs to this discard scenario.
+    _seeded = LedgerManager(project).load()
+    assert _seeded is not None
+    LedgerManager(project).save(
+        RecoveryLedger(
+            git_index_checkpoint=_seeded.git_index_checkpoint,
+            railway_deploy_tracking_format=1,
+        )
+    )
     ledger_path = project / ".quickscale" / "apply-recovery.yml"
     ledger_before = ledger_path.read_bytes()
     state_path = project / ".quickscale" / "state.yml"

@@ -12,7 +12,8 @@ It also inlines the vendored Lucide icon set through ``{% qs_icon %}``, renders
 the document head through ``{% qs_head %}``, applies the page classification
 policy through ``{% qs_page_metadata %}``, the kit-owned page-shell wiring
 through ``{% qs_shell_head %}``, ``{% qs_shell_scripts %}`` and
-``{% qs_shell_banner %}``, and the dark-mode toggle through
+``{% qs_shell_banner %}``, the installed modules' public JSON config blocks
+through ``{% qs_public_config %}``, and the dark-mode toggle through
 ``{% qs_theme_toggle %}``.
 Widgets express state through Radix's attributes (``data-state``,
 ``aria-selected``, …); their keyboard behavior lives in the kit's Alpine
@@ -117,6 +118,7 @@ from quickscale_ui.templatetags._layout import (
 )
 from quickscale_ui.templatetags._shell import (
     qs_page_metadata as qs_page_metadata,
+    qs_public_config as qs_public_config,
     qs_shell_banner as qs_shell_banner,
     qs_shell_head as qs_shell_head,
     qs_shell_scripts as qs_shell_scripts,

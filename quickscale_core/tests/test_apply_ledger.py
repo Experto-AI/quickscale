@@ -1,4 +1,4 @@
-"""Tests for the apply recovery ledger (F12.1b, SA317).
+"""Tests for the apply recovery ledger (F12.1b).
 
 The ledger records the resume pointer and diagnostic progress only.  Applied
 state lives in ``.quickscale/state.yml``; old ledgers that still embed an
@@ -647,7 +647,7 @@ class TestAF5ResumeCheckpoint:
 
 
 class TestApplyIntentLedgerSchema:
-    """The optional intent section is additive and format-versioned (SA347a)."""
+    """The optional intent section is additive and format-versioned."""
 
     def test_legacy_ledger_without_intent_loads(self, tmp_path: Path) -> None:
         _write_yaml(
@@ -980,3 +980,63 @@ class TestDockerNamespaceBinding:
         assert loaded is not None
         assert loaded.docker_namespace == "demo"
         assert loaded.docker_startup_attempted is False
+
+
+class TestOperationTokenMarker:
+    """The operation token is an opaque non-empty string when present."""
+
+    def test_valid_operation_token_loads(self, tmp_path: Path) -> None:
+        data = _minimal_ledger_dict()
+        data["operation_token"] = "operation-token-1"
+        _write_yaml(tmp_path / ".quickscale" / "apply-recovery.yml", data)
+
+        loaded = LedgerManager(tmp_path).load()
+
+        assert loaded is not None
+        assert loaded.operation_token == "operation-token-1"
+
+    @pytest.mark.parametrize(
+        "operation_token",
+        ["", 42],
+        ids=["empty", "non-string"],
+    )
+    def test_invalid_operation_token_raises(
+        self, tmp_path: Path, operation_token: Any
+    ) -> None:
+        data = _minimal_ledger_dict()
+        data["operation_token"] = operation_token
+        _write_yaml(tmp_path / ".quickscale" / "apply-recovery.yml", data)
+
+        with pytest.raises(LedgerError, match="Invalid operation_token marker"):
+            LedgerManager(tmp_path).load()
+
+
+class TestRailwayDeployMarkerParsing:
+    """Malformed step-14 submission markers fail hard instead of parsing as absent."""
+
+    def test_non_string_railway_submitted_at_raises(self, tmp_path: Path) -> None:
+        data = _minimal_ledger_dict()
+        data["railway_deploy_submitted_at"] = 42
+        _write_yaml(tmp_path / ".quickscale" / "apply-recovery.yml", data)
+
+        with pytest.raises(
+            LedgerError, match="Invalid railway_deploy_submitted_at marker"
+        ):
+            LedgerManager(tmp_path).load()
+
+    @pytest.mark.parametrize(
+        "tracking_format",
+        [True, -1, "1"],
+        ids=["boolean", "negative", "non-integer"],
+    )
+    def test_invalid_railway_tracking_format_raises(
+        self, tmp_path: Path, tracking_format: Any
+    ) -> None:
+        data = _minimal_ledger_dict()
+        data["railway_deploy_tracking_format"] = tracking_format
+        _write_yaml(tmp_path / ".quickscale" / "apply-recovery.yml", data)
+
+        with pytest.raises(
+            LedgerError, match="Invalid railway_deploy_tracking_format marker"
+        ):
+            LedgerManager(tmp_path).load()

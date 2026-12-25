@@ -323,6 +323,9 @@ def _disposable_make_workspace(
 def _run_make(
     workspace: Path, environment: dict[str, str], *arguments: str
 ) -> subprocess.CompletedProcess[str]:
+    """Run Make without the control or selection variables of an outer Make."""
+    selection = {"SECTIONS", "SECTION", "MODULE"}
+    environment = {key: value for key, value in environment.items() if key not in selection}
     return subprocess.run(
         ["make", *arguments, f"PYTHON={sys.executable}"],
         cwd=workspace,
@@ -737,6 +740,7 @@ def test_make_test_harness_isolates_parent_make_overrides(tmp_path: Path) -> Non
     overrides = (
         {"MAKEFLAGS": " -- PYTHON=poetry\\ run\\ python"},
         {"GNUMAKEFLAGS": "--just-print"},
+        {"SECTIONS": "modules", "MODULE": "blog"},
     )
     expected = ["CORE", "POETRY quickscale_ui", "POETRY quickscale_cli", "POETRY quickscale"]
     for index, override in enumerate(overrides):
@@ -747,6 +751,9 @@ def test_make_test_harness_isolates_parent_make_overrides(tmp_path: Path) -> Non
         result = _run_make(workspace, environment, "build")
         assert result.returncode == 0, (override, result.stderr)
         assert log.read_text(encoding="utf-8").splitlines() == expected, override
+        lint = _run_make(workspace, environment, "--dry-run", "lint")
+        assert lint.returncode == 0, (override, lint.stderr)
+        assert "quickscale_core/src" in lint.stdout, override
 
 
 def test_make_dry_run_build_executes_nothing(tmp_path: Path) -> None:

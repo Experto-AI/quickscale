@@ -55,6 +55,18 @@ from quickscale_cli.commands._module_push import push
 _ADOPTED_CONTRACT_STEPS = [step.id for step in load_project_contract_vintage().steps]
 
 
+def _write_auth_route_contract_target(project: Path) -> None:
+    """Write the shipped auth URLconf evidence an adopted contract step checks."""
+    target = (
+        project / "modules" / "auth" / "src" / "quickscale_modules_auth" / "urls.py"
+    )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        "from django.urls import path\n\nfrom quickscale_modules_auth.views import (\n",
+        encoding="utf-8",
+    )
+
+
 @pytest.fixture(autouse=True)
 def _stub_default_split_tag_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep legacy embed tests hermetic; focused tag tests opt in explicitly."""
@@ -2075,9 +2087,16 @@ class TestUpdateSingleModule:
     )
     @patch("quickscale_core.utils.git_subtree.run_git_subtree_pull")
     def test_update_manifest_error(
-        self, mock_pull, mock_resolve, mock_read_version, mock_ensure_state
+        self,
+        mock_pull,
+        mock_resolve,
+        mock_read_version,
+        mock_ensure_state,
+        tmp_path,
+        monkeypatch,
     ):
         """Manifest validation failures should stop the update before commit."""
+        monkeypatch.chdir(tmp_path)
         mock_pull.return_value = "Changes"
         mock_read_version.side_effect = ManifestError(
             "Manifest file not found: modules/auth/module.yml",
@@ -2100,10 +2119,13 @@ class TestUpdateSingleModule:
         return_value="a" * 40,
     )
     @patch("quickscale_core.utils.git_subtree.run_git_subtree_pull")
-    def test_update_git_error(self, mock_pull, mock_resolve, mock_ensure_state):
+    def test_update_git_error(
+        self, mock_pull, mock_resolve, mock_ensure_state, tmp_path, monkeypatch
+    ):
         """Test handling of GitError during update."""
         from quickscale_core.utils.git_utils import GitError
 
+        monkeypatch.chdir(tmp_path)
         mock_pull.side_effect = GitError("Pull failed")
         mock_ensure_state.return_value = Mock(modules={"auth": Mock(version="0.71.0")})
         module_info = Mock(prefix="modules/auth", branch="splits/auth-module")
@@ -2172,7 +2194,14 @@ class TestCommitModuleUpdateSet:
         quickscale_dir.mkdir()
         (quickscale_dir / "config.yml").write_text("modules: {}\n")
         (quickscale_dir / "state.yml").write_text("modules: {}\n")
-        (tmp_path / "pyproject.toml").write_text("[tool.poetry]\n")
+        wheels_dir = quickscale_dir / "wheels"
+        wheels_dir.mkdir()
+        (wheels_dir / "quickscale_core-0.91.0-py3-none-any.whl").write_bytes(b"wheel")
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'quickscale-core = {path = ".quickscale/wheels/'
+            'quickscale_core-0.91.0-py3-none-any.whl"}\n'
+        )
         (tmp_path / "poetry.lock").write_text("lock\n")
         monkeypatch.chdir(tmp_path)
 
@@ -2194,6 +2223,7 @@ class TestCommitModuleUpdateSet:
             "modules/auth",
             ".quickscale/config.yml",
             ".quickscale/state.yml",
+            ".quickscale/wheels/quickscale_core-0.91.0-py3-none-any.whl",
             "pyproject.toml",
             "poetry.lock",
         ]
@@ -2215,6 +2245,7 @@ class TestCommitModuleUpdateSet:
         (tmp_path / ".quickscale").mkdir()
         (tmp_path / ".quickscale" / "config.yml").write_text("modules: {}\n")
         (tmp_path / ".quickscale" / "state.yml").write_text("modules: {}\n")
+        (tmp_path / ".quickscale" / "wheels").mkdir()
         (tmp_path / "pyproject.toml").write_text("[tool.poetry]\n")
         (tmp_path / "poetry.lock").write_text("lock\n")
         monkeypatch.chdir(tmp_path)
@@ -2226,6 +2257,125 @@ class TestCommitModuleUpdateSet:
         _commit_module_update_set(["listings"], None)
 
         assert len(mock_run.call_args_list) == 2
+
+    def test_referenced_wheel_paths_include_nested_module_layout(
+        self, tmp_path, monkeypatch
+    ):
+        """Nested module installs contribute their pinned wheels; strays do not."""
+        project = tmp_path / "project"
+        nested = project / "modules" / "auth" / "quickscale_modules" / "auth"
+        nested.mkdir(parents=True)
+        wheels_dir = project / ".quickscale" / "wheels"
+        wheels_dir.mkdir(parents=True)
+        candidate = "quickscale_core-0.91.0-py3-none-any.whl"
+        (wheels_dir / candidate).write_bytes(b"candidate")
+        (wheels_dir / "quickscale_core-0.89.0-py3-none-any.whl").write_bytes(b"stray")
+        (project / "pyproject.toml").write_text(
+            '[tool.poetry.dependencies]\npython = "^3.14"\n'
+        )
+        (nested / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            f'quickscale-core = {{path = "../../../../.quickscale/wheels/{candidate}"}}\n'
+        )
+        monkeypatch.chdir(project)
+
+        assert _module_update_io._referenced_wheel_paths(["auth"]) == [
+            Path(".quickscale/wheels") / candidate
+        ]
+
+    def test_set_commit_includes_nested_module_wheel_and_excludes_stray(
+        self, tmp_path, monkeypatch
+    ):
+        """The real set commit carries the nested-only wheel, never an unreferenced file."""
+        project = tmp_path / "project"
+        nested = project / "modules" / "auth" / "quickscale_modules" / "auth"
+        nested.mkdir(parents=True)
+        flat = project / "modules" / "auth"
+        wheels_dir = project / ".quickscale" / "wheels"
+        wheels_dir.mkdir(parents=True)
+        candidate = "quickscale_core-0.91.0-py3-none-any.whl"
+        stray = "quickscale_core-0.89.0-py3-none-any.whl"
+        (wheels_dir / candidate).write_bytes(b"candidate")
+        (wheels_dir / stray).write_bytes(b"stray")
+        (project / "pyproject.toml").write_text(
+            '[tool.poetry.dependencies]\npython = "^3.14"\n'
+        )
+        (nested / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            f'quickscale-core = {{path = "../../../../.quickscale/wheels/{candidate}"}}\n'
+        )
+        (flat / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            f'quickscale-core = {{path = "../../.quickscale/wheels/{stray}"}}\n'
+        )
+
+        def _git(*args: str) -> str:
+            return subprocess.run(
+                ["git", *args],
+                cwd=project,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+
+        _git("init", "-q")
+        _git("config", "user.name", "Test User")
+        _git("config", "user.email", "test@example.invalid")
+        _git("add", "pyproject.toml", "modules")
+        _git("commit", "-qm", "baseline")
+        monkeypatch.chdir(project)
+
+        assert _commit_module_update_set(["auth"], None)
+
+        tree = _git("ls-tree", "-r", "--name-only", "HEAD")
+        assert f".quickscale/wheels/{candidate}" in tree
+        assert stray not in tree
+
+    def test_rollback_commit_excludes_staged_wheel_and_module_repin(
+        self, tmp_path, monkeypatch
+    ):
+        """A rollback commit carries restored paths only, never staged repins/wheels."""
+        project = tmp_path / "project"
+        project.mkdir()
+        wheels_dir = project / ".quickscale" / "wheels"
+        wheels_dir.mkdir(parents=True)
+        (wheels_dir / "quickscale_core-0.89.0-py3-none-any.whl").write_bytes(b"old")
+        module_pyproject = project / "modules" / "backups" / "pyproject.toml"
+        module_pyproject.parent.mkdir(parents=True)
+        (project / "pyproject.toml").write_text("pin-v1\n")
+        module_pyproject.write_text("module-v1\n")
+
+        def _git(*args: str) -> str:
+            return subprocess.run(
+                ["git", *args],
+                cwd=project,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+
+        _git("init", "-q")
+        _git("config", "user.name", "Test User")
+        _git("config", "user.email", "test@example.invalid")
+        _git("add", "-A")
+        _git("commit", "-qm", "baseline")
+
+        candidate = "quickscale_core-0.90.0-py3-none-any.whl"
+        (wheels_dir / candidate).write_bytes(b"candidate")
+        (project / "pyproject.toml").write_text("pin-v2-restored\n")
+        module_pyproject.write_text("module-v2-staged-repin\n")
+        _git("add", "-A")
+        monkeypatch.chdir(project)
+
+        _module_update_io._commit_rollback_changes(project, ["pyproject.toml"])
+
+        assert _git("show", "HEAD:pyproject.toml") == "pin-v2-restored"
+        assert _git("show", "HEAD:modules/backups/pyproject.toml") == "module-v1"
+        tree = _git("ls-tree", "-r", "--name-only", "HEAD")
+        assert candidate not in tree
+        staged = _git("diff", "--cached", "--name-only")
+        assert "modules/backups/pyproject.toml" in staged
+        assert candidate not in staged
 
 
 class TestUpdateCommand:
@@ -2337,6 +2487,7 @@ class TestUpdateCommand:
     ):
         """Test successful update of installed modules."""
         monkeypatch.chdir(tmp_path)
+        _write_auth_route_contract_target(tmp_path)
         mock_confirm.return_value = True
         mock_update.return_value = _ModuleUpdateTarget(
             "auth", "0.70.0", "splits/auth-module", "a" * 40
@@ -2348,6 +2499,7 @@ class TestUpdateCommand:
         )
         state = Mock(
             project=Mock(
+                package="example",
                 project_contract=CORE_VERSION,
                 adopted_contract_steps=list(_ADOPTED_CONTRACT_STEPS),
             ),
@@ -2455,6 +2607,7 @@ class TestUpdateCommand:
         )
         state = Mock(
             project=Mock(
+                package="example",
                 project_contract=CORE_VERSION,
                 adopted_contract_steps=list(_ADOPTED_CONTRACT_STEPS),
             ),
@@ -2592,6 +2745,7 @@ class TestUpdateVersionDriftWarning:
     ):
         """Update should still run when drift is detected (drift is non-fatal)."""
         monkeypatch.chdir(tmp_path)
+        _write_auth_route_contract_target(tmp_path)
         mock_confirm.return_value = True
         module_state = Mock(
             version="v0.70.0",
@@ -2600,6 +2754,7 @@ class TestUpdateVersionDriftWarning:
         )
         state = Mock(
             project=Mock(
+                package="example",
                 project_contract=CORE_VERSION,
                 adopted_contract_steps=list(_ADOPTED_CONTRACT_STEPS),
             ),
@@ -3837,9 +3992,16 @@ class TestApplyAllModulesManagedWiringAcceptance:
                     },
                     "docker": {"start": False},
                     "modules": {
-                        mod: {"enabled": True}
-                        if mod in ("analytics", "billing")
-                        else {}
+                        mod: (
+                            {
+                                "enabled": True,
+                                "posthog_host": "https://eu.i.posthog.com",
+                            }
+                            if mod == "analytics"
+                            else {"enabled": True}
+                            if mod == "billing"
+                            else {}
+                        )
                         for mod in self.ALL_MODULES
                     },
                 },

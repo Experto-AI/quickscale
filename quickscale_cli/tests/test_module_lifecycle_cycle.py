@@ -20,6 +20,9 @@ from quickscale_core.contracts.module_discovery import authoritative_module_name
 
 _types._AF5_DESTRUCTIVE_CONFIRM_BYPASS = True
 
+from quickscale_cli.commands._contract_vintage_support import (
+    record_poetry_lock_skipped,
+)
 from quickscale_cli.commands._types import EmbedModulesResult
 from quickscale_cli.commands._embedding import _embed_modules_step
 from quickscale_cli.commands.apply_command import (
@@ -463,6 +466,9 @@ def _generate_minimal_project(
     """Create the smallest generated-project layout needed for apply tests."""
     del force
     output_path.mkdir(parents=True, exist_ok=True)
+    # The fixture generation produces no lockfile, like a lock-skipped
+    # generation; record that generation-time fact on the project.
+    record_poetry_lock_skipped(output_path)
     package_dir = output_path / qs_config.project.package
     (package_dir / "settings").mkdir(parents=True, exist_ok=True)
     (package_dir / "__init__.py").write_text("")
@@ -472,6 +478,16 @@ def _generate_minimal_project(
             "MODULE_SETTINGS = {'QS_BACKUPS_ENABLED': True}\n"
         )
     (output_path / "manage.py").write_text("# manage\n")
+    # Real generation emits the lockstep core/UI pins; the recorded kit
+    # adoption proof reads the root declaration on the post-write gate.
+    _major, _minor, _patch = (int(part) for part in _core_version.split("."))
+    _pin = f">={_core_version},<{_major}.{_minor + 1}.0"
+    (output_path / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'python = ">=3.14,<3.15"\n'
+        f'quickscale-core = "{_pin}"\n'
+        f'quickscale-ui = "{_pin}"\n'
+    )
 
 
 def _embed_modules_into_project(
@@ -479,9 +495,11 @@ def _embed_modules_into_project(
     modules_to_embed: list[str],
     no_modules: bool,
     existing_state: Any,
+    split_ref_overrides: Any = None,
+    operation_token: str | None = None,
 ) -> EmbedModulesResult:
     """Create valid embedded modules without touching git subtrees."""
-    del no_modules, existing_state
+    del no_modules, existing_state, split_ref_overrides, operation_token
     _write_source_derived_module_manifest_inventory(output_path, modules_to_embed)
     if "backups" in modules_to_embed:
         # The apply contract adoption checks read the module's shipped source
@@ -550,7 +568,10 @@ def test_lifecycle_create_apply_remove_readd_apply_e2e_expected_state(
         modules_to_embed: list[str],
         no_modules: bool,
         existing_state: Any,
+        split_ref_overrides: Any = None,
+        operation_token: str | None = None,
     ) -> EmbedModulesResult:
+        del operation_token
         for module_name in modules_to_embed:
             module_dir = output_path / "modules" / module_name
             module_dir.mkdir(parents=True, exist_ok=True)

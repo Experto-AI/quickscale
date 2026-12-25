@@ -641,6 +641,17 @@ def _available_adapters() -> list[str]:
     return [name for name in _REGISTERED_ADAPTERS if name in MANIFEST_ADAPTER_REGISTRY]
 
 
+def _minimal_module_options(name: str) -> dict[str, object]:
+    """Return the minimal valid options for one adapter.
+
+    Analytics is the one module whose enabled default requires a configured
+    host, so its minimal valid options carry one.
+    """
+    if name == "analytics":
+        return {"posthog_host": "https://eu.i.posthog.com"}
+    return {}
+
+
 class TestRegisteredAdapterPaths:
     """Each registered adapter produces a valid ModuleWiringSpec via the
     public build_manifest_wiring_spec entry point."""
@@ -652,7 +663,9 @@ class TestRegisteredAdapterPaths:
             assert name in MANIFEST_ADAPTER_REGISTRY, f"{name} adapter not registered"
 
     def test_analytics_adapter_returns_spec(self) -> None:
-        spec = build_manifest_wiring_spec("analytics", {"enabled": True})
+        spec = build_manifest_wiring_spec(
+            "analytics", {"enabled": True, "posthog_host": "https://eu.i.posthog.com"}
+        )
         assert isinstance(spec, ModuleWiringSpec)
         assert "quickscale_modules_analytics" in spec.apps
 
@@ -666,10 +679,7 @@ class TestRegisteredAdapterPaths:
             spec.settings["QS_ANALYTICS_POSTHOG_API_KEY"]
             == "__QS_ENV__:POSTHOG_API_KEY"
         )
-        assert (
-            spec.settings["QS_ANALYTICS_POSTHOG_HOST_OVERRIDE"]
-            == "__QS_ENV__:POSTHOG_HOST"
-        )
+        assert spec.settings["QS_ANALYTICS_POSTHOG_HOST"] == ""
 
     def test_billing_adapter_returns_spec(self) -> None:
         if "billing" not in MANIFEST_ADAPTER_REGISTRY:
@@ -775,7 +785,8 @@ class TestRegisteredAdapterPaths:
         for name in _available_adapters():
             if name in _ADAPTERS_REQUIRING_PROJECT_PACKAGE:
                 continue
-            spec = build_manifest_wiring_spec(name, None)
+            options = _minimal_module_options(name) or None
+            spec = build_manifest_wiring_spec(name, options)
             assert isinstance(spec, ModuleWiringSpec), (
                 f"{name} adapter did not return ModuleWiringSpec with None options"
             )
@@ -785,7 +796,7 @@ class TestRegisteredAdapterPaths:
         for name in _available_adapters():
             if name in _ADAPTERS_REQUIRING_PROJECT_PACKAGE:
                 continue
-            spec = build_manifest_wiring_spec(name, {})
+            spec = build_manifest_wiring_spec(name, _minimal_module_options(name))
             assert isinstance(spec, ModuleWiringSpec), (
                 f"{name} adapter did not return ModuleWiringSpec with empty options"
             )
@@ -793,7 +804,9 @@ class TestRegisteredAdapterPaths:
     def test_each_adapter_forwards_project_package(self) -> None:
         """project_package kwarg is forwarded without error."""
         for name in _available_adapters():
-            spec = build_manifest_wiring_spec(name, {}, project_package="myproject")
+            spec = build_manifest_wiring_spec(
+                name, _minimal_module_options(name), project_package="myproject"
+            )
             assert isinstance(spec, ModuleWiringSpec), (
                 f"{name} adapter failed with project_package kwarg"
             )
@@ -811,14 +824,16 @@ class TestRegisteredAdapterPaths:
 
         for module_name, (_, mapping, defaults) in inventory.items():
             kwargs = {"project_package": "myapp"} if module_name == "social" else {}
-            spec = build_manifest_wiring_spec(module_name, {}, **kwargs)
+            options = _minimal_module_options(module_name)
+            spec = build_manifest_wiring_spec(module_name, options, **kwargs)
+            expected_defaults = {**defaults, **options}
 
             for option_name, setting_name in mapping.items():
                 assert setting_name in spec.settings, (
                     f"{module_name} omitted manifest setting {setting_name} "
                     f"for option {option_name}"
                 )
-                assert spec.settings[setting_name] == defaults[option_name], (
+                assert spec.settings[setting_name] == expected_defaults[option_name], (
                     f"{module_name} changed manifest default for {option_name}"
                 )
 
@@ -929,7 +944,7 @@ class TestManagedAdapterProvenance:
                     "social", {}, project_package="myproject"
                 )
             else:
-                spec = build_manifest_wiring_spec(name, {})
+                spec = build_manifest_wiring_spec(name, _minimal_module_options(name))
             assert isinstance(spec, ModuleWiringSpec), (
                 f"{name} module-owned adapter did not return ModuleWiringSpec"
             )
@@ -1981,12 +1996,15 @@ class TestAnalyticsManifestBoundary:
     def test_empty_provider_is_refused_by_the_choices_rule(self) -> None:
         """An empty QS_ANALYTICS_PROVIDER names its setting path."""
         with pytest.raises(ManifestError) as exc_info:
-            build_manifest_wiring_spec("analytics", {"provider": ""})
+            build_manifest_wiring_spec(
+                "analytics",
+                {"provider": "", "posthog_host": "https://eu.i.posthog.com"},
+            )
         message = str(exc_info.value)
         assert "QS_ANALYTICS_PROVIDER" in message
         assert "modules.analytics.provider" in message
 
-    def test_blank_host_is_refused_by_the_pattern_rule(self) -> None:
+    def test_blank_host_is_refused_when_enabled(self) -> None:
         """A blank QS_ANALYTICS_POSTHOG_HOST names its setting path."""
         with pytest.raises(ManifestError) as exc_info:
             build_manifest_wiring_spec("analytics", {"posthog_host": ""})
@@ -1998,7 +2016,13 @@ class TestAnalyticsManifestBoundary:
         """A blank env-var name is a declared spelling, projected as empty."""
         from quickscale_core.module_wiring import render_settings_modules_py
 
-        spec = build_manifest_wiring_spec("analytics", {"posthog_api_key_env_var": ""})
+        spec = build_manifest_wiring_spec(
+            "analytics",
+            {
+                "posthog_api_key_env_var": "",
+                "posthog_host": "https://eu.i.posthog.com",
+            },
+        )
 
         assert spec.settings["QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR"] == ""
         assert spec.settings["QS_ANALYTICS_POSTHOG_API_KEY"] == ""
@@ -2390,7 +2414,11 @@ _EXPECTED_CATALOG_APPS: dict[str, tuple[str, ...]] = {
 @pytest.mark.parametrize("module_name", sorted(_EXPECTED_CATALOG_APPS))
 def test_all_catalog_app_resolution_is_byte_identical(module_name: str) -> None:
     """All twelve resolved app tuples remain the established contract."""
-    spec = build_manifest_wiring_spec(module_name, {}, project_package="myapp")
+    options: dict[str, Any] = {}
+    if module_name == "analytics":
+        # Enabled analytics refuses a blank host at this boundary.
+        options["posthog_host"] = "https://eu.i.posthog.com"
+    spec = build_manifest_wiring_spec(module_name, options, project_package="myapp")
     assert spec.apps == _EXPECTED_CATALOG_APPS[module_name]
 
 

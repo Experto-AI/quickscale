@@ -1,8 +1,8 @@
 """Integration tests for the generated starter theme (``showcase_react``).
 
 retired the React SPA. The theme now emits Django templates on the
-QuickScale UI kit plus a build-time stylesheet, Alpine runtime and dormant
-analytics module; the installed modules own their own server-rendered pages.
+QuickScale UI kit plus a build-time stylesheet, Alpine runtime and analytics
+module; the installed modules own their own server-rendered pages.
 These tests pin the generated surface and keep the SPA from returning.
 """
 
@@ -124,6 +124,9 @@ class TestStarterThemeGeneration:
         assert (frontend / "src" / "index.css").exists()
         assert (frontend / "src" / "alpine.ts").exists()
         assert (frontend / "src" / "analytics.ts").exists()
+        assert (frontend / "src" / "quickscaleAnalytics.ts").exists()
+        assert (frontend / "src" / "posthog-js.d.ts").exists()
+        assert (frontend / "src" / "analyticsOverrides.ts").exists()
 
     def test_react_theme_prettier_config_matches_templates(self, tmp_path):
         """Prettier config should match generated source style."""
@@ -424,26 +427,57 @@ class TestStarterThemeGeneration:
         assert "_shell_urlpatterns(" not in runtime_urls
         assert 're_path(r"^(?:profile|settings)/?$"' not in runtime_urls
 
-    def test_react_theme_analytics_support_stays_dormant_and_frontend_only(
+    def test_react_theme_analytics_reads_the_server_rendered_config_block(
         self, tmp_path
     ):
-        """Analytics is a static build-time module loaded by the Django shell."""
+        """Analytics initializes from the JSON block the shell emits."""
         generator = ProjectGenerator(theme="showcase_react")
         output_path = tmp_path / "react_analytics_starter_test"
         generator.generate("react_analytics_starter_test", output_path)
 
         analytics_source = (
-            output_path / "frontend" / "src" / "analytics.ts"
+            output_path / "frontend" / "src" / "quickscaleAnalytics.ts"
+        ).read_text()
+        shim_source = (output_path / "frontend" / "src" / "analytics.ts").read_text()
+        overrides_source = (
+            output_path / "frontend" / "src" / "analyticsOverrides.ts"
         ).read_text()
         base_html = (output_path / "templates" / "base.html").read_text()
+        vite_env = (output_path / "frontend" / "src" / "vite-env.d.ts").read_text()
 
-        assert "VITE_POSTHOG_KEY" in analytics_source
-        assert "VITE_POSTHOG_HOST" in analytics_source
-        assert "your-posthog-key" in analytics_source
-        assert "capture_pageview: true" in analytics_source
-        assert "initializeAnalytics()" in analytics_source
+        assert "VITE_POSTHOG_KEY" not in analytics_source
+        assert "VITE_POSTHOG_HOST" not in analytics_source
+        assert "POSTHOG_DEFAULT_HOST" not in analytics_source
+        assert "your-posthog-key" not in analytics_source
+        assert "#quickscale-analytics" in analytics_source
+        assert "JSON.parse" in analytics_source
+        assert "defaults: '2026-08-30'" in analytics_source
+        assert "capture_pageview: { path: true, search: true }" in analytics_source
+        assert "export function initializeAnalytics" in analytics_source
+        assert "from './quickscaleAnalytics'" in shim_source
+        assert "from './analyticsOverrides'" in shim_source
+        assert "initializeAnalytics(analyticsInitOverrides)" in shim_source
+        assert "export const analyticsInitOverrides" in overrides_source
+        assert "VITE_POSTHOG_KEY" not in vite_env
+        assert "VITE_POSTHOG_HOST" not in vite_env
+        assert "{% qs_public_config %}" in base_html
+        assert "load quickscale_analytics" not in base_html
+        assert "analytics_public_config_json" not in base_html
         assert "frontend/assets/analytics.js" in base_html
         assert "posthog.init" not in base_html
+        assert base_html.count("frontend/assets/analytics.js") == 1
+
+    def test_react_theme_shell_tag_is_unconditional_without_analytics(self, tmp_path):
+        """The shell tag line is generation-invariant and names no module."""
+        generator = ProjectGenerator(theme="showcase_react", selected_modules=[])
+        output_path = tmp_path / "react_no_analytics_starter_test"
+        generator.generate("react_no_analytics_starter_test", output_path)
+
+        base_html = (output_path / "templates" / "base.html").read_text()
+
+        assert "{% qs_public_config %}" in base_html
+        assert "load quickscale_analytics" not in base_html
+        assert "frontend/assets/analytics.js" in base_html
         assert base_html.count("frontend/assets/analytics.js") == 1
 
     def test_react_theme_no_stale_spa_source_imports(self, tmp_path):
@@ -1756,6 +1790,7 @@ class TestStarterThemeModuleSurfaces:
         static_module = types.ModuleType("_quickscale_test_static_tags")
         static_module.register = static_tags
         monkeypatch.setitem(sys.modules, static_module.__name__, static_module)
+        _patch_kit_partial_rendering(monkeypatch)
 
         engine = Engine(
             dirs=[str(output_path / "templates"), str(_kit_template_dir())],
@@ -1765,7 +1800,6 @@ class TestStarterThemeModuleSurfaces:
                 "qs_ui": "quickscale_ui.templatetags.qs_ui",
             },
         )
-        _patch_kit_partial_rendering(monkeypatch)
 
         rendered = engine.get_template("social/embeds.html").render(
             Context(
@@ -1835,6 +1869,7 @@ class TestStarterThemeModuleSurfaces:
         static_module = types.ModuleType("_quickscale_test_static_tags_disabled")
         static_module.register = static_tags
         monkeypatch.setitem(sys.modules, static_module.__name__, static_module)
+        _patch_kit_partial_rendering(monkeypatch)
 
         engine = Engine(
             dirs=[str(output_path / "templates"), str(_kit_template_dir())],
@@ -1844,7 +1879,6 @@ class TestStarterThemeModuleSurfaces:
                 "qs_ui": "quickscale_ui.templatetags.qs_ui",
             },
         )
-        _patch_kit_partial_rendering(monkeypatch)
 
         payloads = {
             "social/link_tree.html": {
@@ -1937,3 +1971,58 @@ class TestStarterThemeModuleSurfaces:
             assert 'id="root"' not in enabled
             assert "window.__QUICKSCALE__" not in enabled
             assert "frontend/assets/index.js" not in enabled
+
+
+class TestAnalyticsManagedReaderCutover:
+    """Positive cutover: v0.90 declaration replaced, overrides survive."""
+
+    def test_v090_declaration_replaced_and_custom_overrides_survive(self, tmp_path):
+        from quickscale_core.generator.analytics_assets import (
+            candidate_analytics_bytes,
+            known_analytics_bytes,
+            render_analytics_declaration,
+            sync_analytics_assets,
+        )
+
+        generator = ProjectGenerator(theme="showcase_react")
+        output_path = tmp_path / "analytics_cutover_test"
+        generator.generate("analytics_cutover_test", output_path)
+        src = output_path / "frontend" / "src"
+
+        declaration = src / "posthog-js.d.ts"
+        candidate = candidate_analytics_bytes()["frontend/src/posthog-js.d.ts"]
+        v090 = next(
+            payload
+            for payload in known_analytics_bytes("frontend/src/posthog-js.d.ts")
+            if payload != candidate
+        )
+        declaration.write_bytes(v090)
+        overrides = src / "analyticsOverrides.ts"
+        custom = overrides.read_text().replace("= {}", "= {\n  autocapture: false,\n}")
+        overrides.write_text(custom)
+
+        assert sync_analytics_assets(output_path) == ()
+
+        assert declaration.read_text() == render_analytics_declaration()
+        assert overrides.read_text() == custom
+
+    def test_vite_entry_and_bundle_name_unchanged(self, tmp_path):
+        generator = ProjectGenerator(theme="showcase_react")
+        output_path = tmp_path / "analytics_entry_test"
+        generator.generate("analytics_entry_test", output_path)
+
+        vite_config = (output_path / "frontend" / "vite.config.ts").read_text()
+        base_html = (output_path / "templates" / "base.html").read_text()
+        assert "analytics: path.resolve(__dirname, 'src/analytics.ts')" in vite_config
+        assert "frontend/assets/analytics.js" in base_html
+
+    def test_generation_without_analytics_still_emits_inert_shim_chain(self, tmp_path):
+        generator = ProjectGenerator(theme="showcase_react", selected_modules=[])
+        output_path = tmp_path / "analytics_inert_test"
+        generator.generate("analytics_inert_test", output_path)
+        src = output_path / "frontend" / "src"
+
+        assert (src / "analytics.ts").exists()
+        assert (src / "quickscaleAnalytics.ts").exists()
+        assert (src / "posthog-js.d.ts").exists()
+        assert "from './quickscaleAnalytics'" in (src / "analytics.ts").read_text()

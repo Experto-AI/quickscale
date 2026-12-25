@@ -1,44 +1,24 @@
-# Project intake
-#
-# Consumed by the Adaptive orchestrator's PROJECT INTAKE BOOTSTRAP GATE
-# (see ~/.claude/agents/Adaptive.md). This artifact is the confirmed project
-# profile: when it is present and referenced (PROJECT INTAKE REF), Adaptive
-# loads it instead of re-inferring from repo signals and asking the user to
-# confirm on every non-trivial task.
-#
-# Keep in sync with the authoritative sources listed under ssot_authority.
-# If any field here conflicts with those docs, the docs win.
-
-readiness: ready            # ready | partial | blocked
+# Project intake: validation tier chain and SSOT list, hydrated through # Shared
+# in adaptive.rules.md via [include](adaptive.intake.yml).
+# Keep in sync with the sources under ssot_authority.
 
 stack_profile: Poetry / Python 3.14–3.15 (Django)
 
 quality_gate_authority:
   owner: Make targets
   policy_doc: docs/technical/validation_policy.md
-  # Gates are tiered by VALIDATION TIER: run the tier the work owns and stop
-  # there. Each tier's command subsumes the narrower ones, so a tier is one
-  # command chain, never a narrow target followed by a wider one repeating it.
-  # Never run a wider tier to establish a baseline - a pre-existing failure is
-  # discovered at the tier that reaches it.
+  # Run the tier the work owns, once, and stop; never run a wider tier to establish a
+  # baseline. A roadmap task closes at `task`; its milestone owns `release`.
   # docs/technical/validation_policy.md#validation-tiers is authoritative.
   gates:
     change:                   # one phase, one correction - the default
-      - make check-fast QUIET=1
-      - poetry run pytest <path-or-node> --tb=short -m "not e2e" -o addopts= --no-cov
+      - make check-change T=<path-or-node>
     task:                     # a completed plan or roadmap task, a convergence pass, a cross-package delta
-      - make test-unit -- --core        # or -- --cli, per the owning section
-      - make test-integration MODULE=<name>
-      - make check QUIET=1              # when repository gates sit in the delta's surface
-      # generator-template change: also the generated-project lane (validation_policy.md)
+      - make check-task
     release:                  # milestone/release closeout, version bump, shared build/CI/test infra
-      # Not every task's Final gate: a roadmap task with other open items in its
-      # milestone closes at `task` and defers `release` to the milestone gate.
-      - make ci
-      - make ci-e2e                     # instead of make ci when an E2E trigger applies
-      - make release-gate               # after make ci; after a green unscoped make ci-e2e use
-                                        # make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1 so the
-                                        # integration/typecheck/e2e/quality lanes are not repeated
+      # The release tier is finished only by a green hosted verify.yml run on
+      # the develop push; this local target is the pre-push filter.
+      - make check-release
 
 review_rule_authority:
   owner: Adaptive independent review

@@ -71,6 +71,19 @@ def _write_minimal_project(
     (project_path / package_name / "settings").mkdir(exist_ok=True)
     (project_path / package_name / "settings" / "__init__.py").write_text("")
 
+    modules = dict(modules or {})
+    analytics_options = modules.get("analytics")
+    if (
+        isinstance(analytics_options, dict)
+        and analytics_options.get("enabled", True)
+        and not str(analytics_options.get("posthog_host") or "").strip()
+    ):
+        # Enabled analytics requires a configured host; supply the minimal
+        # valid value so wiring-machinery fixtures stay valid projects.
+        modules["analytics"] = {
+            **analytics_options,
+            "posthog_host": "https://eu.i.posthog.com",
+        }
     config_payload = {
         "version": "1",
         "project": {
@@ -119,10 +132,14 @@ def _load_embedded_manifest_contract(project_path: Path) -> dict[str, Any]:
         module_name = manifest_path.parent.name
         manifests[module_name] = manifest
         options[module_name] = manifest.get_defaults()
+        if module_name == "analytics":
+            # Enabled analytics requires a configured host (the one shipped
+            # default that is intentionally not a complete valid config).
+            options[module_name]["posthog_host"] = "https://eu.i.posthog.com"
         mapping = manifest.get_django_settings_mapping()
         option_to_setting[module_name] = mapping
         expected_settings[module_name] = {
-            setting_name: manifest.mutable_options[option_name].default
+            setting_name: options[module_name][option_name]
             for option_name, setting_name in mapping.items()
         }
 
@@ -362,7 +379,12 @@ class TestRegenerateManagedWiringManifestPath:
         parity with that result.
         """
         project = tmp_path / "myapp"
-        desired_options = {"analytics": {"provider": "posthog"}}
+        desired_options = {
+            "analytics": {
+                "provider": "posthog",
+                "posthog_host": "https://eu.i.posthog.com",
+            }
+        }
         _write_minimal_project(
             project, modules={"analytics": desired_options["analytics"]}
         )
@@ -465,7 +487,14 @@ class TestRegenerateManagedWiringManifestPath:
         assert len(module_names) == 12
         assert set(source_manifests) == set(module_names)
 
-        empty_options = {module_name: {} for module_name in module_names}
+        empty_options = {
+            module_name: (
+                {"posthog_host": "https://eu.i.posthog.com"}
+                if module_name == "analytics"
+                else {}
+            )
+            for module_name in module_names
+        }
         _write_minimal_project(project, modules=empty_options)
         _write_complete_embedded_inventory(project)
 
@@ -965,7 +994,15 @@ class TestRegenerateManagedWiringFailHard:
         regenerate_managed_wiring to return (False, message) instead of
         silently continuing."""
         project = tmp_path / "myapp"
-        _write_minimal_project(project, modules={"analytics": {"enabled": True}})
+        _write_minimal_project(
+            project,
+            modules={
+                "analytics": {
+                    "enabled": True,
+                    "posthog_host": "https://eu.i.posthog.com",
+                }
+            },
+        )
 
         # Override all analytics required settings to empty values,
         # which triggers the _analytics_post_hook fail-hard validation.
@@ -977,7 +1014,6 @@ class TestRegenerateManagedWiringFailHard:
                     "enabled": True,
                     "provider": "",
                     "posthog_api_key_env_var": "",
-                    "posthog_host_env_var": "",
                     "posthog_host": "",
                 }
             },
@@ -998,7 +1034,15 @@ class TestRegenerateManagedWiringFailHard:
         """Valid analytics options still succeed through the override path,
         proving the fail-hard check does not break normal usage."""
         project = tmp_path / "myapp"
-        _write_minimal_project(project, modules={"analytics": {"enabled": True}})
+        _write_minimal_project(
+            project,
+            modules={
+                "analytics": {
+                    "enabled": True,
+                    "posthog_host": "https://eu.i.posthog.com",
+                }
+            },
+        )
 
         success, message = regenerate_managed_wiring(
             project,
@@ -1008,7 +1052,6 @@ class TestRegenerateManagedWiringFailHard:
                     "enabled": True,
                     "provider": "posthog",
                     "posthog_api_key_env_var": "POSTHOG_API_KEY",
-                    "posthog_host_env_var": "POSTHOG_HOST",
                     "posthog_host": "https://us.i.posthog.com",
                 }
             },

@@ -8,7 +8,11 @@ from django.db import models
 from django.test import RequestFactory
 from markdownx.widgets import AdminMarkdownxWidget
 
-from quickscale_modules_listings.admin import AbstractListingAdmin, ListingAdmin
+from quickscale_modules_listings.admin import (
+    AbstractListingAdmin,
+    ListingAdmin,
+    UnroutableSlugFilter,
+)
 from quickscale_modules_listings.models import Listing
 from tests.listing_app.models import ConcreteListing
 
@@ -43,7 +47,13 @@ class TestAbstractListingAdmin:
 
     def test_list_filter_fields(self):
         """Test admin list_filter contains expected fields"""
-        expected = ["organization", "status", "created_at", "published_at"]
+        expected = [
+            "organization",
+            "status",
+            UnroutableSlugFilter,
+            "created_at",
+            "published_at",
+        ]
         assert AbstractListingAdmin.list_filter == expected
 
     def test_search_fields(self):
@@ -111,6 +121,262 @@ class TestAbstractListingAdmin:
         form = form_class()
 
         assert not isinstance(form.fields["title"].widget, AdminMarkdownxWidget)
+
+    def test_admin_add_form_rejects_published_listing_without_usable_slug(
+        self, system_org
+    ):
+        """The admin add form refuses a published listing with no usable slug."""
+        test_site = AdminSite()
+        admin_instance = AbstractListingAdmin(ConcreteListing, test_site)
+        request = RequestFactory().post("/admin/listings/add/")
+        request.user = User.objects.create_superuser(
+            username="slug-admin",
+            email="slug-admin@example.com",
+            password="pass123",
+        )
+        request._validated_org_id = system_org.pk
+        form_class = admin_instance.get_form(request)
+        form = form_class(
+            data={
+                "title": "☕☕",
+                "slug": "",
+                "organization": str(system_org.pk),
+                "description": "A listing without a routable slug",
+                "status": "published",
+            }
+        )
+
+        assert not form.is_valid()
+        assert "slug" in form.errors
+        assert "usable slug" in str(form.errors["slug"])
+
+    def test_unroutable_slug_filter_lists_only_unroutable_listings(
+        self, listing_factory
+    ):
+        """The repair filter lists only listings whose slug cannot route."""
+        valid = listing_factory(title="Valid Listing", status="published")
+        legacy = listing_factory(title="Legacy Listing", status="published")
+        type(legacy).all_objects.filter(pk=legacy.pk).update(slug="")
+
+        test_site = AdminSite()
+        admin_instance = AbstractListingAdmin(ConcreteListing, test_site)
+        params = {"unroutable_slug": ["unroutable"]}
+        request = RequestFactory().get("/admin/", params)
+        listing_filter = UnroutableSlugFilter(
+            request, params, ConcreteListing, admin_instance
+        )
+
+        pks = set(
+            listing_filter.queryset(
+                request, ConcreteListing.all_objects.all()
+            ).values_list("pk", flat=True)
+        )
+
+        assert legacy.pk in pks
+        assert valid.pk not in pks
+
+    def _change_form(self, listing, data, system_org):
+        """Build a bound admin change form for ``listing`` with ``data``."""
+        test_site = AdminSite()
+        admin_instance = AbstractListingAdmin(ConcreteListing, test_site)
+        request = RequestFactory().post("/admin/listings/1/change/")
+        request.user = User.objects.create_superuser(
+            username="slug-repair-admin",
+            email="slug-repair-admin@example.com",
+            password="pass123",
+        )
+        request._validated_org_id = system_org.pk
+        form_class = admin_instance.get_form(request, obj=listing)
+        return form_class(data=data, instance=listing)
+
+    def _change_data(self, listing, **overrides):
+        """Return valid change-form data for ``listing`` with overrides applied."""
+        data = {
+            "title": listing.title,
+            "slug": listing.slug,
+            "organization": str(listing.organization_id),
+            "description": listing.description,
+            "price": str(listing.price),
+            "location": listing.location,
+            "featured_image_alt": listing.featured_image_alt,
+            "status": listing.status,
+            "published_at_0": "",
+            "published_at_1": "",
+        }
+        data.update(overrides)
+        return data
+
+    def test_admin_change_form_allows_unrelated_edit_of_legacy_bad_slug(
+        self, listing_factory, system_org
+    ):
+        """An unrelated edit of a legacy row with a nonblank bad slug saves."""
+        listing = listing_factory(title="Legacy Title", status="published")
+        type(listing).all_objects.filter(pk=listing.pk).update(slug="bad slug")
+        listing.refresh_from_db()
+
+        form = self._change_form(
+            listing,
+            self._change_data(listing, description="Edited copy"),
+            system_org,
+        )
+
+        assert form.is_valid(), form.errors
+        saved = form.save()
+        saved.refresh_from_db()
+        assert saved.slug == "bad slug"
+        assert saved.description == "Edited copy"
+
+    def test_admin_change_form_repairs_legacy_bad_slug_from_title(
+        self, listing_factory, system_org
+    ):
+        """Changing only the title repairs a legacy row with a nonblank bad slug."""
+        listing = listing_factory(title="Legacy Title", status="published")
+        type(listing).all_objects.filter(pk=listing.pk).update(slug="bad slug")
+        listing.refresh_from_db()
+
+        form = self._change_form(
+            listing,
+            self._change_data(listing, title="Repaired Title"),
+            system_org,
+        )
+
+        assert form.is_valid(), form.errors
+        saved = form.save()
+        saved.refresh_from_db()
+        assert saved.slug == "repaired-title"
+
+    def test_view_on_site_url_omits_unroutable_listings(self, listing_factory):
+        """The preview shortcut renders only for listings whose slug routes."""
+        valid = listing_factory(title="Valid Listing", status="published")
+        blank = listing_factory(title="Blank Listing", status="published")
+        type(blank).all_objects.filter(pk=blank.pk).update(slug="")
+        blank.refresh_from_db()
+        bad = listing_factory(title="Bad Slug Listing", status="published")
+        type(bad).all_objects.filter(pk=bad.pk).update(slug="bad slug")
+        bad.refresh_from_db()
+
+        admin_instance = AbstractListingAdmin(ConcreteListing, AdminSite())
+
+        assert admin_instance.get_view_on_site_url(blank) is None
+        assert admin_instance.get_view_on_site_url(bad) is None
+        # A routable row delegates to Django's shortcut URL, whose route the
+        # test URLconf does not mount.
+        from django.urls import NoReverseMatch
+
+        with pytest.raises(NoReverseMatch):
+            admin_instance.get_view_on_site_url(valid)
+
+    def test_admin_change_form_preserves_legacy_slug_with_surrounding_whitespace(
+        self, listing_factory, system_org
+    ):
+        """An unrelated edit keeps a stored legacy slug exactly as stored."""
+        listing = listing_factory(title="Legacy Title", status="published")
+        type(listing).all_objects.filter(pk=listing.pk).update(
+            title="☕☕", slug="bad slug "
+        )
+        listing.refresh_from_db()
+
+        form = self._change_form(
+            listing,
+            self._change_data(listing, description="Edited copy"),
+            system_org,
+        )
+
+        assert form.is_valid(), form.errors
+        saved = form.save()
+        saved.refresh_from_db()
+        assert saved.slug == "bad slug "
+        assert saved.description == "Edited copy"
+
+    def test_admin_change_form_rejects_duplicate_explicit_slug_repair(
+        self, listing_factory, system_org
+    ):
+        """Repairing to a slug another listing owns is a form error, not a crash."""
+        listing_factory(title="Taken Slug", status="published")
+        listing = listing_factory(title="Legacy Title", status="published")
+        type(listing).all_objects.filter(pk=listing.pk).update(slug="bad slug")
+        listing.refresh_from_db()
+
+        form = self._change_form(
+            listing,
+            self._change_data(listing, slug="taken-slug"),
+            system_org,
+        )
+
+        assert not form.is_valid()
+        assert "already used" in str(form.errors["slug"])
+
+    def test_admin_change_form_rejects_title_repair_deriving_taken_slug(
+        self, listing_factory, system_org
+    ):
+        """A title repair that derives a taken slug is a form error, not a crash."""
+        listing_factory(title="Taken Slug", status="published")
+        listing = listing_factory(title="Legacy Title", status="published")
+        type(listing).all_objects.filter(pk=listing.pk).update(slug="bad slug")
+        listing.refresh_from_db()
+
+        form = self._change_form(
+            listing,
+            self._change_data(listing, title="Taken Slug"),
+            system_org,
+        )
+
+        assert not form.is_valid()
+        assert "already used" in str(form.errors["slug"])
+
+    def test_admin_add_form_rejects_second_blank_slug_draft(self, listing_factory):
+        """A second blank-slug draft in one organization is a form error."""
+        listing_factory(title="☕☕", status="draft")
+        from quickscale_modules_orgs.models import Organization
+
+        system_org = Organization.objects.get_system_org()
+        test_site = AdminSite()
+        admin_instance = AbstractListingAdmin(ConcreteListing, test_site)
+        request = RequestFactory().post("/admin/listings/add/")
+        request.user = User.objects.create_superuser(
+            username="blank-slug-admin",
+            email="blank-slug-admin@example.com",
+            password="pass123",
+        )
+        request._validated_org_id = system_org.pk
+        form_class = admin_instance.get_form(request)
+        form = form_class(
+            data={
+                "title": "東京",
+                "slug": "",
+                "organization": str(system_org.pk),
+                "description": "Another slugless draft",
+                "status": "draft",
+            }
+        )
+
+        assert not form.is_valid()
+        assert "already used" in str(form.errors["slug"])
+
+    def test_admin_add_form_rejects_derived_slug_over_field_limit(self, system_org):
+        """The admin add form reports an overlong derived slug as a field error."""
+        test_site = AdminSite()
+        admin_instance = AbstractListingAdmin(ConcreteListing, test_site)
+        request = RequestFactory().post("/admin/listings/add/")
+        request.user = User.objects.create_superuser(
+            username="long-slug-admin",
+            email="long-slug-admin@example.com",
+            password="pass123",
+        )
+        request._validated_org_id = system_org.pk
+        form_class = admin_instance.get_form(request)
+        form = form_class(
+            data={
+                "title": "ﬃ" * 67,
+                "slug": "bad slug",
+                "organization": str(system_org.pk),
+                "description": "A listing whose derived slug is too long",
+                "status": "published",
+            }
+        )
+
+        assert not form.is_valid()
+        assert "too long" in str(form.errors["slug"])
 
 
 @pytest.mark.django_db

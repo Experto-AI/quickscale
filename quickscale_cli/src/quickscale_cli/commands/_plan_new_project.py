@@ -13,6 +13,7 @@ from typing import Any
 from quickscale_core.schema.config_schema import QuickScaleConfig
 
 import quickscale_core.utils.file_utils as _file_utils
+import quickscale_cli.commands._generation_target as _generation_target
 import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands._plan_shared as _plan_shared
 import quickscale_cli.commands._config_write as _config_write
@@ -306,6 +307,32 @@ def _preview_and_save_new_config(
             for line in str(exc).splitlines():
                 click.echo(f"  • {line}", err=True)
             raise click.Abort()
+
+    # A new-project save must not record an identity the advertised apply
+    # would refuse: validate the proposed slug with the same target
+    # decision apply makes for this output, including beside-config state
+    # and the standalone fallback child's recorded identity.  The default
+    # output advertises a directory change before apply, so validate from
+    # that directory; a custom output validates from the current directory.
+    # Genuine standalone creation at a vacant target saves as before.
+    _is_default_output = (
+        output_path.absolute()
+        == _pathlib.Path.cwd() / validated_slug / "quickscale.yml"
+    )
+    # Resolve the advertised directory itself, retaining quickscale.yml as
+    # the selected leaf: a symlinked YAML still names the project beside
+    # the link, exactly as the printed bare-apply command resolves it.
+    if _is_default_output:
+        _validation_parent = output_path.parent.resolve()
+        _validation_path = _validation_parent / output_path.name
+    else:
+        _validation_parent = None
+        _validation_path = output_path
+    _generation_target._determine_output_path(
+        _validation_path,
+        validated_slug,
+        cwd=_validation_parent,
+    )
 
     _save_config_with_validation(
         yaml_content,

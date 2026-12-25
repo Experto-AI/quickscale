@@ -1,8 +1,5 @@
 """Text and JSON rendering for the status command.
-
-Implementation detail of :mod:`quickscale_cli.commands.status_command`;
-that module re-exports every name defined here (Module Conventions
-rule 28), so existing import paths and test patch targets keep working.
+Implementation detail of :mod:`quickscale_cli.commands.status_command`; that module re-exports every name defined here (Module Conventions rule 28), so existing import paths and test patch targets keep working.
 """
 
 from __future__ import annotations
@@ -21,6 +18,10 @@ from quickscale_core.schema.state_schema import (
 
 
 import quickscale_core.schema.delta as _delta
+from quickscale_cli.commands._status_json import (
+    _build_json_output as _build_json_output,
+    _display_package_conflict as _display_package_conflict,
+)
 import quickscale_cli.commands._status_context as _status_context
 import quickscale_core.project_state_drift as _project_state_drift
 import quickscale_core.project_state_hashes as _project_state_hashes
@@ -63,33 +64,36 @@ def _display_pending_changes(
     config: QuickScaleConfig | None,
     state: QuickScaleState | None,
     manifests: dict[str, ModuleManifest] | None = None,
+    *,
+    project_path: Path | None = None,
 ) -> None:
     """Display pending changes between config and state"""
     if config is None:
         return
 
     delta = _delta.compute_delta(config, state, manifests)
-
-    if delta.has_changes:
+    show_pending, advice = _status_context._pending_changes_guidance(
+        project_path, config, state, delta.has_changes
+    )
+    if show_pending:
         click.echo("\n⚡ Pending Changes:")
-        change_summary = _delta.format_delta(delta)
-        for line in change_summary.splitlines():
-            click.echo(f"   {line}")
-        click.echo("\n💡 Run 'quickscale apply' to apply these changes")
+        if delta.has_changes:
+            change_summary = _delta.format_delta(delta)
+            for line in change_summary.splitlines():
+                click.echo(f"   {line}")
+        click.echo(advice)
     else:
         click.secho("\n✅ Configuration matches applied state", fg="green")
 
 
-def _display_docker_status() -> None:
-    """Display Docker container status if available"""
-    status = _status_context._get_docker_status()
+def _display_docker_status(project_path: Path | None = None) -> None:
+    status = _status_context._get_docker_status(project_path)
 
     if status is None:
         return
 
     click.echo("\n🐳 Docker Status:")
     for name, state in status.items():
-        # Determine color based on status
         if "Up" in state or "running" in state.lower():
             color = "green"
         elif "Exited" in state or "stopped" in state.lower():
@@ -118,6 +122,11 @@ def _display_drift_warnings(state_manager: StateManager) -> None:
 
 def _display_managed_file_drift_warnings(
     project_state_manager: ProjectStateManager,
+    slug_conflict: bool = False,
+    stranded_backup: bool = False,
+    ambiguous_roots: tuple[Path, Path] | None = None,
+    symlinked_target: bool = False,
+    package_conflict: bool = False,
 ) -> None:
     """Display warnings about managed wiring files that drifted since apply."""
     drifted = project_state_manager.detect_managed_file_drift()
@@ -131,13 +140,23 @@ def _display_managed_file_drift_warnings(
             fg="yellow",
         )
     click.echo(
-        "   These managed files were modified after the last 'quickscale apply'. "
-        "Re-run apply to restore them, or commit your edits if they are intentional."
+        _status_context._managed_file_drift_advice(
+            stranded_backup,
+            slug_conflict,
+            ambiguous_roots,
+            symlinked_target=symlinked_target,
+            package_conflict=package_conflict,
+        )
     )
 
 
 def _display_version_drift_warnings(
     project_state_manager: ProjectStateManager,
+    slug_conflict: bool = False,
+    stranded_backup: bool = False,
+    ambiguous_roots: tuple[Path, Path] | None = None,
+    symlinked_target: bool = False,
+    package_conflict: bool = False,
 ) -> None:
     """Display warnings about module version drift between state and config."""
     try:
@@ -165,7 +184,13 @@ def _display_version_drift_warnings(
     for warning in drift:
         click.secho(f"   • {warning.message}", fg="yellow")
     click.echo(
-        "   Apply will reconcile .quickscale/config.yml to the canonical state version."
+        _status_context._version_drift_advice(
+            stranded_backup,
+            slug_conflict,
+            ambiguous_roots,
+            symlinked_target=symlinked_target,
+            package_conflict=package_conflict,
+        )
     )
 
 
@@ -179,7 +204,6 @@ def _display_state_consolidation(diagnostics: dict) -> None:
             fg="yellow",
         )
 
-    # Legacy files on disk.
     legacy = diagnostics["legacy_files_present"]
     if legacy:
         if diagnostics["legacy_compat_active"]:
@@ -279,13 +303,27 @@ def _display_managed_file_drift(diagnostics: dict) -> None:
         )
 
 
-def _display_region_drift(diagnostics: dict) -> None:
+def _display_region_drift(
+    diagnostics: dict,
+    slug_conflict: bool = False,
+    stranded_backup: bool = False,
+    ambiguous_roots: tuple[Path, Path] | None = None,
+    symlinked_target: bool = False,
+    package_conflict: bool = False,
+) -> None:
     """Display managed-region marker and content drift."""
     entries = diagnostics.get("region_drift", [])
     if not entries:
         click.secho("   Region drift: ✅ clean", fg="green")
         return
 
+    reconcile_first = _status_context._apply_refusal_prefix(
+        stranded_backup,
+        slug_conflict,
+        ambiguous_roots,
+        symlinked_target=symlinked_target,
+        package_conflict=package_conflict,
+    )
     labels = {
         "markers_missing": "missing marker pair",
         "markers_malformed": "malformed marker pair",
@@ -302,7 +340,8 @@ def _display_region_drift(diagnostics: dict) -> None:
         click.echo(f"     {entry['path']} [{entry['region']}]: {label}")
     if missing:
         click.echo(
-            "     Add each missing marker pair, then run 'quickscale apply' "
+            reconcile_first
+            + "     Add each missing marker pair, then run 'quickscale apply' "
             "(or 'quickscale update' when the project embeds modules) to "
             "refresh and record the region; no adoption flag is needed. A "
             "body modified since the last apply is refreshed by the same "
@@ -312,7 +351,8 @@ def _display_region_drift(diagnostics: dict) -> None:
     malformed = [entry for entry in entries if entry["state"] == "markers_malformed"]
     if malformed:
         click.echo(
-            "     Fix each malformed marker pair first: a region-bearing file "
+            reconcile_first
+            + "     Fix each malformed marker pair first: a region-bearing file "
             "must carry exactly one start marker and one end marker, in that "
             "order, and the sync refuses a malformed pair. Then run "
             "'quickscale apply' (or 'quickscale update' when the project "
@@ -321,20 +361,24 @@ def _display_region_drift(diagnostics: dict) -> None:
     unreadable = [entry for entry in entries if entry["state"] == "unreadable"]
     if unreadable:
         click.echo(
-            "     Make each unreadable region file readable, then run "
+            reconcile_first
+            + "     Make each unreadable region file readable, then run "
             "'quickscale apply' (or 'quickscale update' when the project "
             "embeds modules) to refresh and record the region."
         )
     refreshable = [entry for entry in entries if entry["state"] == "modified"]
     if refreshable:
         click.echo(
-            "     Run 'quickscale apply' (or 'quickscale update' when the "
+            reconcile_first
+            + "     Run 'quickscale apply' (or 'quickscale update' when the "
             "project embeds modules) to refresh and record the region; no "
             "adoption flag is needed."
         )
 
 
-def _display_module_content_drift(diagnostics: dict) -> None:
+def _display_module_content_drift(
+    diagnostics: dict, package_conflict: bool = False
+) -> None:
     """Display embedded module edits against each recorded commit tree."""
     entries = diagnostics.get("module_content_drift", [])
     changed = [entry for entry in entries if entry.get("changed_paths")]
@@ -350,10 +394,17 @@ def _display_module_content_drift(diagnostics: dict) -> None:
             click.echo(f"     {entry['module']}:")
             for path in entry["changed_paths"]:
                 click.secho(f"       • {path}", fg="yellow")
-        click.echo(
-            "     Restore the recorded content or use "
-            "'quickscale update --allow-local-changes' to proceed."
-        )
+        if package_conflict:
+            click.echo(
+                "     Reconcile the recorded project package first — apply "
+                "refuses it — then restore the recorded content or use "
+                "'quickscale update --allow-local-changes' to proceed."
+            )
+        else:
+            click.echo(
+                "     Restore the recorded content or use "
+                "'quickscale update --allow-local-changes' to proceed."
+            )
     elif not unverifiable:
         click.secho("   Module content drift: ✅ clean", fg="green")
 
@@ -416,7 +467,52 @@ def _display_version_drift(diagnostics: dict) -> None:
         )
 
 
-def _display_contract_vintage(diagnostics: dict) -> None:
+def _display_behind_project_steps(project_steps_behind: list) -> None:
+    """Name each unrecorded project step and what it requires."""
+    for entry in project_steps_behind:
+        if entry.get("class") == "package":
+            requirement = (
+                f"quickscale-core and quickscale-ui >= {entry.get('package_minimum')}"
+            )
+        else:
+            requirement = f"project_contract >= {entry['minimum']}"
+        click.secho(
+            f"\n   • generated project ({entry['id']}) requires {requirement}",
+            fg="yellow",
+        )
+        if entry.get("title"):
+            click.echo(f"     {entry['title']}")
+        for step in entry.get("manual_adoption_steps", []):
+            click.echo(f"     {step}")
+        for problem in entry.get("proof_problems", []):
+            click.echo(f"     {problem}")
+
+
+def _display_recorded_failures(
+    failures: list, heading: str, *, footer: str | None = None
+) -> None:
+    """Name each recorded step a current recheck no longer proves."""
+    if not failures:
+        return
+    click.secho(f"\n   {heading}: {len(failures)} ⚠️", fg="yellow")
+    for entry in failures:
+        click.secho(f"     • {entry['id']}", fg="yellow")
+        for target in entry.get("targets", []):
+            target_path = target.get("path") or "<unresolved target>"
+            click.echo(f"       {target_path}: {target.get('reason', '')}")
+    if footer is not None:
+        click.echo(footer)
+
+
+def _display_contract_vintage(
+    diagnostics: dict,
+    slug_conflict: bool = False,
+    project_path: Path | None = None,
+    stranded_backup: bool = False,
+    ambiguous_roots: tuple[Path, Path] | None = None,
+    symlinked_target: bool = False,
+    package_conflict: bool = False,
+) -> None:
     """Display contract-vintage diagnostics."""
     cv = diagnostics.get("contract_vintage", {})
     module_count = cv.get("module_count", 0)
@@ -425,58 +521,92 @@ def _display_contract_vintage(diagnostics: dict) -> None:
     project_step_count = cv.get("project_step_count", 0)
     project_steps_behind = cv.get("project_steps_behind", [])
     project_contract = cv.get("project_contract")
+    package_failures = cv.get("package_proof_failures", [])
 
     click.echo("")
     click.secho("🏛️  Contract Vintage:", bold=True)
+    symlinked_target = symlinked_target or (
+        project_path is not None and project_path.is_symlink()
+    )
+    prerequisite = _status_context._adoption_prerequisite(
+        stranded_backup,
+        ambiguous_roots,
+        symlinked_target=symlinked_target,
+        package_conflict=package_conflict,
+    )
+    if prerequisite:
+        click.secho(prerequisite, fg="yellow")
 
     if project_contract is None:
-        has_state = cv.get("has_state", True)
-        if has_state:
-            msg = "   Project contract: unknown (legacy project — pre-v0.87.0)"
-        else:
-            msg = "   Project contract: unknown (no state yet — run 'quickscale apply')"
+        msg = _status_context._contract_vintage_no_state_message(
+            project_path,
+            has_state=cv.get("has_state", True),
+            slug_conflict=slug_conflict,
+            ambiguous_roots=ambiguous_roots,
+            symlinked_target=symlinked_target,
+            package_conflict=package_conflict,
+        )
         click.secho(msg, fg="yellow")
     else:
         click.echo(f"   Project contract: {project_contract}")
 
+    if cv.get("below_direct_upgrade_floor"):
+        click.secho(
+            f"   Direct-upgrade floor: {cv.get('direct_upgrade_floor')} — this "
+            "project is below the floor; reach the migrated baseline first "
+            "before a direct upgrade (see the user manual's contract-vintage "
+            "section).",
+            fg="yellow",
+        )
+
     if project_step_count == 0:
         click.echo("   Generated-project contract steps: none declared")
-    elif not project_steps_behind:
+    elif not project_steps_behind and not package_failures:
         click.secho(
             f"   Generated-project contract steps: {project_step_count}/"
             f"{project_step_count} satisfied ✅",
             fg="green",
         )
+    elif not project_steps_behind:
+        click.secho(
+            f"   Generated-project contract steps: {project_step_count}/"
+            f"{project_step_count} recorded — {len(package_failures)} recorded "
+            "package step(s) failing effective pin proof ⚠️",
+            fg="yellow",
+        )
     else:
+        satisfied_count = (
+            project_step_count - len(project_steps_behind) - len(package_failures)
+        )
+        package_note = (
+            f"; {len(package_failures)} recorded package step(s) failing "
+            "effective pin proof"
+            if package_failures
+            else ""
+        )
         click.secho(
             f"   Generated-project contract steps: "
-            f"{project_step_count - len(project_steps_behind)}/{project_step_count}"
-            f" satisfied — {len(project_steps_behind)} step(s) behind ⚠️",
+            f"{satisfied_count}/{project_step_count}"
+            f" satisfied — {len(project_steps_behind)} step(s) behind"
+            f"{package_note} ⚠️",
             fg="yellow",
         )
-        for entry in project_steps_behind:
-            click.secho(
-                f"\n   • generated project ({entry['id']}) requires"
-                f" project_contract >= {entry['minimum']}",
-                fg="yellow",
-            )
-            if entry.get("title"):
-                click.echo(f"     {entry['title']}")
-            for step in entry.get("manual_adoption_steps", []):
-                click.echo(f"     {step}")
+        _display_behind_project_steps(project_steps_behind)
 
-    content_failures = cv.get("content_check_failures", [])
-    if content_failures:
-        click.secho(
-            f"\n   Recorded steps failing their content check: "
-            f"{len(content_failures)} ⚠️",
-            fg="yellow",
-        )
-        for entry in content_failures:
-            click.secho(f"     • {entry['id']}", fg="yellow")
-            for target in entry.get("targets", []):
-                target_path = target.get("path") or "<unresolved target>"
-                click.echo(f"       {target_path}: {target.get('reason', '')}")
+    _display_recorded_failures(
+        cv.get("content_check_failures", []),
+        "Recorded steps failing their content check",
+    )
+    _display_recorded_failures(
+        package_failures,
+        "Recorded package steps failing their effective pin proof",
+        footer=_status_context._package_proof_footer(
+            stranded_backup,
+            slug_conflict,
+            symlinked_target=symlinked_target,
+            package_conflict=package_conflict,
+        ),
+    )
 
     if module_count == 0:
         click.echo("   Module vintage requirements: none declared")
@@ -492,17 +622,27 @@ def _display_contract_vintage(diagnostics: dict) -> None:
             fg="yellow",
         )
         for entry in modules_behind:
-            click.secho(
-                f"\n   • {entry['module']} requires project_contract"
-                f" >= {entry['minimum']}",
-                fg="yellow",
+            detail = (
+                f"adoption step {entry['id']} (introduced in {entry['minimum']})"
+                " is not recorded"
+                if entry.get("id")
+                else f"requires project_contract >= {entry['minimum']}"
             )
+            click.secho(f"\n   • {entry['module']} {detail}", fg="yellow")
             steps = entry.get("manual_adoption_steps", [])
             for step in steps:
                 click.echo(f"     {step}")
 
 
-def _display_drift_diagnostics(diagnostics: dict) -> None:
+def _display_drift_diagnostics(
+    diagnostics: dict,
+    slug_conflict: bool = False,
+    project_path: Path | None = None,
+    stranded_backup: bool = False,
+    ambiguous_roots: tuple[Path, Path] | None = None,
+    symlinked_target: bool = False,
+    package_conflict: bool = False,
+) -> None:
     """Display M2 drift and compatibility diagnostics in text format."""
     click.echo("\n🔍 M2 Drift & Compatibility:")
     _display_state_consolidation(diagnostics)
@@ -510,81 +650,25 @@ def _display_drift_diagnostics(diagnostics: dict) -> None:
     _display_managed_files(diagnostics)
     _display_filesystem_drift(diagnostics)
     _display_managed_file_drift(diagnostics)
-    _display_region_drift(diagnostics)
-    _display_module_content_drift(diagnostics)
+    _display_region_drift(
+        diagnostics,
+        slug_conflict,
+        stranded_backup,
+        ambiguous_roots,
+        symlinked_target=symlinked_target,
+        package_conflict=package_conflict,
+    )
+    _display_module_content_drift(diagnostics, package_conflict=package_conflict)
     _display_version_drift(diagnostics)
-    _display_contract_vintage(diagnostics)
-
-
-def _build_json_output(
-    project_path: Path,
-    config_path: Path | None,
-    state: QuickScaleState | None,
-    config: QuickScaleConfig | None,
-    manifests: dict[str, ModuleManifest] | None = None,
-    drift_diagnostics: dict | None = None,
-) -> dict:
-    """Build JSON output for status command."""
-
-    output: dict = {
-        "project_path": str(project_path),
-        "has_config": config_path is not None and config_path.exists(),
-        "has_state": state is not None,
-    }
-
-    if state:
-        output["state"] = {
-            "version": state.version,
-            "project": {
-                "slug": state.project.slug,
-                "package": state.project.package,
-                "theme": state.project.theme,
-                "created_at": state.project.created_at,
-                "last_applied": state.project.last_applied,
-            },
-            "modules": {
-                name: {
-                    "version": module.version,
-                    "commit_sha": module.commit_sha,
-                    "embedded_at": module.embedded_at,
-                }
-                for name, module in state.modules.items()
-            },
-        }
-
-    if config:
-        output["config"] = {
-            "version": config.version,
-            "project": {
-                "slug": config.project.slug,
-                "package": config.project.package,
-                "theme": config.project.theme,
-            },
-            "modules": list(config.modules.keys()),
-            "docker": {
-                "start": config.docker.start,
-                "build": config.docker.build,
-            },
-        }
-
-        delta = _delta.compute_delta(config, state, manifests)
-        output["pending_changes"] = {
-            "has_changes": delta.has_changes,
-            "modules_to_add": delta.modules_to_add,
-            "modules_to_remove": delta.modules_to_remove,
-            "modules_unchanged": delta.modules_unchanged,
-            "theme_changed": delta.theme_changed,
-        }
-
-    docker_status = _status_context._get_docker_status()
-    if docker_status:
-        output["docker"] = docker_status
-
-    # Phase 4: include explicit drift/compatibility diagnostics.
-    if drift_diagnostics is not None:
-        output["drift"] = drift_diagnostics
-
-    return output
+    _display_contract_vintage(
+        diagnostics,
+        slug_conflict,
+        project_path,
+        stranded_backup,
+        ambiguous_roots,
+        symlinked_target=symlinked_target,
+        package_conflict=package_conflict,
+    )
 
 
 def _display_text_status(
@@ -599,11 +683,9 @@ def _display_text_status(
     drift_diagnostics: dict | None = None,
 ) -> None:
     """Display status in text format."""
-    # Display header
     click.echo("\n🔍 QuickScale Project Status")
     click.echo("=" * 40)
 
-    # Handle case where neither state nor config exists
     if state is None and config is None:
         click.secho("\n⚠️  No state or configuration found", fg="yellow")
         click.echo("   This might be a new or corrupted project.")
@@ -611,22 +693,92 @@ def _display_text_status(
             click.echo(f"\n   Expected config: {config_path}")
         if state_path:
             click.echo(f"   Expected state: {state_path}")
+        _status_context._display_stranded_swap_guidance(project_path)
         raise click.Abort()
 
-    # Display state information
+    recorded_slug = _status_context._effective_recorded_slug(project_path, state)
+    slug_conflict = (
+        config is not None
+        and recorded_slug is not None
+        and config.project.slug != recorded_slug
+    )
+
+    if slug_conflict and config is not None:
+        click.secho(
+            f"\n⚠️  Project slug differs: configuration names "
+            f"'{config.project.slug}' but recorded state names "
+            f"'{recorded_slug}'; reconcile quickscale.yml or the recorded "
+            "state before apply — apply refuses this identity",
+            fg="yellow",
+        )
+
+    package_conflict = _display_package_conflict(project_path, state, config)
+
+    target_slug = (
+        config.project.slug
+        if config is not None
+        else (_status_context._raw_config_slug(config_path) if config_path else None)
+    )
+    symlinked_path = _status_context._symlinked_project_target(
+        project_path, target_slug
+    )
+    symlinked_target = symlinked_path is not None
+    if symlinked_path is not None:
+        click.secho(
+            f"\n⚠️  Project target is a symbolic link: {symlinked_path}; "
+            "reconcile the link before apply — apply refuses a symbolic-link target",
+            fg="yellow",
+        )
+
+    ambiguous_roots = _status_context._ambiguous_project_roots(
+        project_path,
+        target_slug,
+    )
+    _status_context._display_ambiguous_roots_guidance(ambiguous_roots)
+    stranded_backup = (
+        _status_context._pending_stranded_swap_backup(project_path) is not None
+    )
+    if state is not None:
+        _status_context._display_stranded_swap_guidance(project_path)
     if state:
         _display_project_info(state)
         _display_modules(state)
         _display_drift_warnings(state_manager)
-        _display_managed_file_drift_warnings(project_state_manager)
-        _display_version_drift_warnings(project_state_manager)
+        _display_managed_file_drift_warnings(
+            project_state_manager,
+            slug_conflict,
+            stranded_backup,
+            ambiguous_roots,
+            symlinked_target=symlinked_target,
+            package_conflict=package_conflict,
+        )
+        _display_version_drift_warnings(
+            project_state_manager,
+            slug_conflict,
+            stranded_backup,
+            ambiguous_roots,
+            symlinked_target=symlinked_target,
+            package_conflict=package_conflict,
+        )
     else:
-        click.secho("\n⚠️  No state file found (.quickscale/state.yml)", fg="yellow")
-        click.echo("   Run 'quickscale apply' to initialize the project state.")
+        _status_context._display_missing_state_guidance(
+            project_path,
+            slug_conflict,
+            ambiguous_roots,
+            symlinked_target=symlinked_target,
+            package_conflict=package_conflict,
+        )
 
-    # Phase 4: display explicit M2 drift & compatibility diagnostics.
     if drift_diagnostics is not None:
-        _display_drift_diagnostics(drift_diagnostics)
+        _display_drift_diagnostics(
+            drift_diagnostics,
+            slug_conflict,
+            project_path,
+            stranded_backup,
+            ambiguous_roots,
+            symlinked_target=symlinked_target,
+            package_conflict=package_conflict,
+        )
         _display_template_overrides(drift_diagnostics)
 
     resolved_manifests = manifests
@@ -636,10 +788,10 @@ def _display_text_status(
             list(state.modules.keys()),
         )
 
-    # Display pending changes
-    _display_pending_changes(config, state, resolved_manifests)
+    _display_pending_changes(
+        config, state, resolved_manifests, project_path=project_path
+    )
 
-    # Display Docker status
-    _display_docker_status()
+    _display_docker_status(project_path)
 
     click.echo("")  # Final newline

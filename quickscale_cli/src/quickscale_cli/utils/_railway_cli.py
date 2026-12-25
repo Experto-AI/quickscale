@@ -12,14 +12,16 @@ import os
 import re
 import subprocess
 from collections.abc import Callable
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 
-#: The first Railway CLI release that ships the ``railway api`` GraphQL
-#: command this deploy uses.  An older or unverifiable CLI is refused before
-#: any remote setup, so a deploy never skips the settings step silently.
-MINIMUM_RAILWAY_CLI_VERSION = "5.77.1"
+#: The first Railway CLI release verified to ship ``railway config
+#: plan``/``apply`` with Python IaC evaluation, which the deploy's service
+#: settings step uses.  An older or unverifiable CLI is refused before any
+#: remote setup, so a deploy never skips the settings step silently.
+MINIMUM_RAILWAY_CLI_VERSION = "5.78.0"
 
 #: Selectors the Railway CLI reads from the environment.  Every Railway child
 #: runs without them so a deploy is bound to the link it proved, never to an
@@ -233,14 +235,118 @@ def is_railway_authenticated() -> bool:
         return False
 
 
-def is_railway_project_initialized() -> bool:
-    """Check whether the current directory is linked to a Railway project.
+class RailwayLinkState(StrEnum):
+    """The live link state of one project directory at Railway.
+
+    ``LINKED`` and ``UNLINKED`` are the only states the provider confirmed;
+    ``UNKNOWN`` covers every read that proved neither (an unavailable CLI
+    beside legacy marker evidence, a timeout, a failed status without an
+    unlinked report, or unreadable status output).  Callers that may submit
+    a deployment stop on ``UNKNOWN`` instead of guessing.
+    """
+
+    LINKED = "linked"
+    UNLINKED = "unlinked"
+    UNKNOWN = "unknown"
+
+
+def _read_railway_link_state(
+    project_path: Path | None,
+) -> tuple[RailwayLinkState, str]:
+    """Read the live link state at *project_path* (the process directory when ``None``).
+
+    Returns the state and a diagnostic naming why an ``UNKNOWN`` read
+    proved nothing.  Only an explicit unlinked report is confirmed
+    absence: a missing or unauthenticated CLI proves nothing either way,
+    because the link record survives both in the CLI's user configuration.
+    """
+    try:
+        if project_path is None:
+            result = run_railway_command(["status", "--json"], timeout=10)
+        else:
+            result = run_railway_command(
+                ["status", "--json"], timeout=10, cwd=project_path
+            )
+    except FileNotFoundError as exc:
+        return (
+            RailwayLinkState.UNKNOWN,
+            f"Railway CLI is not available to read the live link state ({exc})",
+        )
+    except TimeoutError as exc:
+        return (
+            RailwayLinkState.UNKNOWN,
+            f"Railway status timed out without reporting the live link state ({exc})",
+        )
+    except OSError as exc:
+        return (
+            RailwayLinkState.UNKNOWN,
+            f"Railway CLI is not available to read the live link state ({exc})",
+        )
+
+    if result.returncode != 0:
+        detail = f"{result.stderr or ''}\n{result.stdout or ''}".casefold()
+        if "no linked project" in detail or "not linked" in detail:
+            return RailwayLinkState.UNLINKED, ""
+        return (
+            RailwayLinkState.UNKNOWN,
+            "Railway status failed without reporting an unlinked directory. "
+            f"Output: {(result.stderr or result.stdout or '').strip()[:200]}",
+        )
+
+    try:
+        payload = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return (
+            RailwayLinkState.UNKNOWN,
+            "Railway status succeeded but its JSON output could not be parsed",
+        )
+
+    if not isinstance(payload, dict):
+        return (
+            RailwayLinkState.UNKNOWN,
+            "Railway status succeeded but its JSON output was not an object "
+            f"(got {type(payload).__name__})",
+        )
+
+    if not payload:
+        return (
+            RailwayLinkState.UNKNOWN,
+            "Railway status succeeded but reported an empty object",
+        )
+
+    return RailwayLinkState.LINKED, ""
+
+
+def get_railway_link_state(
+    project_path: Path | None = None,
+) -> RailwayLinkState:
+    """Return the provider-confirmed link state for *project_path*.
+
+    This is the one status read apply shares across intent, execution and
+    recovery: it asks the CLI at the actual project path, never the process
+    directory or a local ``.railway`` marker.  Only an explicit unlinked
+    report from the CLI is confirmed absence: a missing or unauthenticated
+    CLI is ``UNKNOWN``, because the CLI 5.x link record lives in user
+    configuration and survives both — absence cannot be confirmed without
+    the CLI answering.  Every other unreadable read is ``UNKNOWN`` too, so
+    callers that may submit stop with guidance instead of guessing.
+    """
+    state, _detail = _read_railway_link_state(project_path)
+    return state
+
+
+def is_railway_project_initialized(project_path: Path | None = None) -> bool:
+    """Check whether *project_path* is linked to a Railway project.
 
     Railway CLI 5.x records directory links in its user configuration
     (``~/.railway/config.json``) and writes no ``.railway`` marker, so the
     filesystem check this function used to perform reported a linked directory
     as unlinked.  Ask the CLI for the live link state instead; the deploy flow
     only runs ``railway init`` when this returns ``False``.
+
+    Args:
+        project_path: The directory whose link state is read; the process
+            directory when ``None``.
 
     Returns
     -------
@@ -256,51 +362,12 @@ def is_railway_project_initialized() -> bool:
             re-initialize a linked directory and create a second project.
 
     """
-    try:
-        result = run_railway_command(["status", "--json"], timeout=10)
-    except FileNotFoundError as exc:
-        raise ValueError(
-            "Railway CLI is not available to read the live link state "
-            f"({exc}); refusing to treat the directory as unlinked."
-        ) from exc
-    except TimeoutError as exc:
-        raise ValueError(
-            "Railway status timed out without reporting the live link state "
-            f"({exc}); refusing to treat the directory as unlinked."
-        ) from exc
-
-    if result.returncode != 0:
-        detail = f"{result.stderr or ''}\n{result.stdout or ''}".casefold()
-        if "no linked project" in detail or "not linked" in detail:
-            return False
-        raise ValueError(
-            "Railway status failed without reporting an unlinked directory; "
-            "refusing to treat the directory as unlinked. "
-            f"Output: {(result.stderr or result.stdout or '').strip()[:200]}"
-        )
-
-    try:
-        payload = json.loads(result.stdout)
-    except json.JSONDecodeError as exc:
-        raise ValueError(
-            "Railway status succeeded but its JSON output could not be parsed; "
-            "refusing to treat the directory as unlinked."
-        ) from exc
-
-    if not isinstance(payload, dict):
-        raise ValueError(
-            "Railway status succeeded but its JSON output was not an object "
-            f"(got {type(payload).__name__}); refusing to treat the directory "
-            "as unlinked."
-        )
-
-    if not payload:
-        raise ValueError(
-            "Railway status succeeded but reported an empty object; refusing "
-            "to treat the directory as unlinked."
-        )
-
-    return True
+    state, detail = _read_railway_link_state(project_path)
+    if state is RailwayLinkState.LINKED:
+        return True
+    if state is RailwayLinkState.UNLINKED:
+        return False
+    raise ValueError(f"{detail}; refusing to treat the directory as unlinked.")
 
 
 def get_railway_project_info() -> dict[str, Any] | None:
@@ -403,10 +470,11 @@ def deploy_railway_service(
     are responsible for converting the return value into appropriate
     user-facing behaviour.
 
-    The deploy command passes the project, environment and service IDs it
-    proved before applying the service settings, so the upload cannot follow
-    an inherited or concurrently changed link.  The apply step passes none and
-    keeps the linked-selector behavior.
+    Both production callers pass the project, environment and service IDs
+    they proved before dispatch — the deploy command before applying the
+    service settings, and the apply step from the target its intent bound
+    and step 14 re-proved — so the upload cannot follow an inherited or
+    concurrently changed link.
 
     Args:
     ----

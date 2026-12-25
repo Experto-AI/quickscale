@@ -15,6 +15,7 @@ from quickscale_ui import reporting
 REPORT_URL = "/csp-report/"
 SAMPLE = "abcd-abcd-abcd-abcd-0000"
 EMAIL = "person@example.com"
+EXPECTED_JSON_DEPTH = 16
 
 
 @pytest.fixture(autouse=True)
@@ -227,6 +228,73 @@ def test_reporting_api_entry_cap_bounds_the_logged_entries(
     )
 
 
+def test_reporting_api_entries_past_the_cap_never_reach_normalization(
+    client: Client,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    normalized: list[dict[str, Any]] = []
+    original = reporting._sanitize_reporting_entry
+
+    def _spy(entry: dict[str, Any]) -> dict[str, Any]:
+        normalized.append(entry)
+        return original(entry)
+
+    monkeypatch.setattr(reporting, "_sanitize_reporting_entry", _spy)
+    entries = [
+        {
+            "type": "csp-violation",
+            "body": {"blockedURL": f"https://example.com/{index}"},
+        }
+        for index in range(reporting.MAX_REPORTS_PER_REQUEST + 5)
+    ]
+    with caplog.at_level(logging.WARNING, logger=reporting.LOGGER_NAME):
+        response = post(
+            client,
+            entries,
+            content_type="application/reports+json",
+        )
+    assert response.status_code == 204
+    assert normalized == entries[: reporting.MAX_REPORTS_PER_REQUEST]
+    captured = records(caplog)
+    assert len(captured) == reporting.MAX_REPORTS_PER_REQUEST + 1
+    assert captured[-1].getMessage() == (
+        "QuickScale client failure: 5 additional reports dropped"
+    )
+
+
+def test_reporting_api_invalid_entry_past_the_cap_is_rejected(
+    client: Client,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    normalized: list[dict[str, Any]] = []
+    original = reporting._sanitize_reporting_entry
+
+    def _spy(entry: dict[str, Any]) -> dict[str, Any]:
+        normalized.append(entry)
+        return original(entry)
+
+    monkeypatch.setattr(reporting, "_sanitize_reporting_entry", _spy)
+    entries: list[dict[str, Any]] = [
+        {"type": "csp-violation", "body": {"blockedURL": "inline"}}
+        for _ in range(reporting.MAX_REPORTS_PER_REQUEST + 1)
+    ]
+    entries[-1] = {
+        "type": "csp-violation",
+        "body": {"blockedURL": ["https://example.com/"]},
+    }
+    with caplog.at_level(logging.WARNING, logger=reporting.LOGGER_NAME):
+        response = post(
+            client,
+            entries,
+            content_type="application/reports+json",
+        )
+    assert response.status_code == 400
+    assert records(caplog) == []
+    assert normalized == []
+
+
 def test_a_new_throttle_window_starts_a_fresh_count(
     client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -265,6 +333,22 @@ def test_an_out_of_range_number_is_bounded(
     client: Client, caplog: pytest.LogCaptureFixture
 ) -> None:
     response = post(client, {"kind": "javascript-error", "line": 1e309})
+    assert response.status_code == 204
+    assert getattr(records(caplog)[-1], "qs_report")["line"] == 0
+
+
+@pytest.mark.parametrize("literal", ["NaN", "Infinity", "-Infinity"])
+def test_nonstandard_numeric_extensions_are_bounded(
+    client: Client,
+    caplog: pytest.LogCaptureFixture,
+    literal: str,
+) -> None:
+    with caplog.at_level(logging.WARNING, logger=reporting.LOGGER_NAME):
+        response = client.post(
+            REPORT_URL,
+            data='{"kind": "javascript-error", "line": ' + literal + "}",
+            content_type="application/json",
+        )
     assert response.status_code == 204
     assert getattr(records(caplog)[-1], "qs_report")["line"] == 0
 
@@ -320,6 +404,180 @@ def test_integer_digit_limit_is_rejected(client: Client) -> None:
         content_type="application/json",
     )
     assert response.status_code == 400
+
+
+def test_non_utf8_report_is_rejected(client: Client) -> None:
+    response = client.post(
+        REPORT_URL,
+        data=b'{"kind": "javascript-error", "message": "\xff"}',
+        content_type="application/json",
+    )
+    assert response.status_code == 400
+
+
+def test_parser_depth_constant_matches_the_documented_limit() -> None:
+    assert reporting.MAX_JSON_DEPTH == EXPECTED_JSON_DEPTH
+
+
+def test_deeply_nested_report_is_rejected(
+    client: Client, caplog: pytest.LogCaptureFixture
+) -> None:
+    depth = EXPECTED_JSON_DEPTH + 1
+    payload = (
+        '{"kind": "javascript-error", "message": ' + "[" * depth + "]" * depth + "}"
+    )
+    with caplog.at_level(logging.WARNING, logger=reporting.LOGGER_NAME):
+        response = client.post(
+            REPORT_URL, data=payload, content_type="application/json"
+        )
+    assert response.status_code == 400
+    assert records(caplog) == []
+
+
+@pytest.mark.parametrize(
+    ("content_type", "payload"),
+    [
+        pytest.param(
+            "application/json",
+            {"kind": "javascript-error", "message": {"nested": "value"}},
+            id="kit-text-field",
+        ),
+        pytest.param(
+            "application/json",
+            {"kind": "javascript-error", "line": [1, 2]},
+            id="kit-int-field",
+        ),
+        pytest.param(
+            "application/csp-report",
+            {"csp-report": {"document-uri": {"nested": True}}},
+            id="csp-field",
+        ),
+        pytest.param(
+            "application/reports+json",
+            [
+                {
+                    "type": "csp-violation",
+                    "body": {"blockedURL": ["https://example.com/"]},
+                }
+            ],
+            id="reporting-api-body-field",
+        ),
+        pytest.param(
+            "application/reports+json",
+            [{"type": "csp-violation", "url": {"nested": True}, "body": {}}],
+            id="reporting-api-entry-field",
+        ),
+    ],
+)
+def test_structured_report_field_is_rejected(
+    client: Client,
+    caplog: pytest.LogCaptureFixture,
+    content_type: str,
+    payload: Any,
+) -> None:
+    with caplog.at_level(logging.WARNING, logger=reporting.LOGGER_NAME):
+        response = post(client, payload, content_type=content_type)
+    assert response.status_code == 400
+    assert records(caplog) == []
+
+
+def _csp_depth_body(depth: int) -> str:
+    arrays = depth - 2
+    return '{"csp-report": {"unknown-extension": ' + "[" * arrays + "]" * arrays + "}}"
+
+
+def test_unknown_nested_extension_at_the_depth_limit_is_accepted(
+    client: Client, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING, logger=reporting.LOGGER_NAME):
+        response = client.post(
+            REPORT_URL,
+            data=_csp_depth_body(EXPECTED_JSON_DEPTH),
+            content_type="application/csp-report",
+        )
+    assert response.status_code == 204
+    assert getattr(records(caplog)[-1], "qs_report") == {}
+
+
+def test_unknown_nested_extension_beyond_the_depth_limit_is_rejected_before_decoding(
+    client: Client,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _unexpected(_text: str) -> Any:
+        raise AssertionError("the decoder must not run for an over-limit body")
+
+    monkeypatch.setattr(reporting.json, "loads", _unexpected)
+    with caplog.at_level(logging.WARNING, logger=reporting.LOGGER_NAME):
+        response = client.post(
+            REPORT_URL,
+            data=_csp_depth_body(EXPECTED_JSON_DEPTH + 1),
+            content_type="application/csp-report",
+        )
+    assert response.status_code == 400
+    assert records(caplog) == []
+
+
+def test_bracket_characters_inside_json_strings_do_not_count_toward_depth(
+    client: Client, caplog: pytest.LogCaptureFixture
+) -> None:
+    message = "[" * 60 + '\\"[' * 20 + "]" * 60
+    with caplog.at_level(logging.WARNING, logger=reporting.LOGGER_NAME):
+        response = post(client, {"kind": "javascript-error", "message": message})
+    assert response.status_code == 204
+    assert getattr(records(caplog)[-1], "qs_report")["message"] == message[:1000]
+
+
+def test_unknown_browser_extension_fields_are_dropped(
+    client: Client, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING, logger=reporting.LOGGER_NAME):
+        csp_response = post(
+            client,
+            {
+                "csp-report": {
+                    "violated-directive": "script-src 'self'",
+                    "extension": {"nested": True},
+                }
+            },
+            content_type="application/csp-report",
+        )
+        reporting_response = post(
+            client,
+            [
+                {
+                    "type": "csp-violation",
+                    "extension": {"nested": True},
+                    "body": {
+                        "blockedURL": "inline",
+                        "extension": [1],
+                    },
+                }
+            ],
+            content_type="application/reports+json",
+        )
+    assert csp_response.status_code == 204
+    assert reporting_response.status_code == 204
+    captured = [getattr(record, "qs_report") for record in records(caplog)]
+    assert captured == [
+        {"violated-directive": "script-src 'self'"},
+        {"type": "csp-violation", "body": {"blockedURL": "inline"}},
+    ]
+
+
+def test_a_decoder_failure_is_a_bad_request(
+    client: Client,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _fail(_text: str) -> Any:
+        raise RecursionError("nested too deeply")
+
+    monkeypatch.setattr(reporting.json, "loads", _fail)
+    with caplog.at_level(logging.WARNING, logger=reporting.LOGGER_NAME):
+        response = post(client, {"kind": "javascript-error"})
+    assert response.status_code == 400
+    assert records(caplog) == []
 
 
 def test_kit_report_without_kind_is_rejected(client: Client) -> None:

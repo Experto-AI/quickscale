@@ -83,7 +83,7 @@ It differed by one letter from the `QUICKSCALE_BACKUPS_*` family. It is an optio
 
 ### G4. Unprefixed QuickScale-defined variables (resolved)
 
-SA372(a) renames `RUNTIME_DATABASE_URL`, `RUNTIME_DB_ROLE` and `RUNTIME_DB_PASSWORD` to `QS_RUNTIME_DB_URL`, `QS_RUNTIME_DB_ROLE` and `QS_RUNTIME_DB_PASSWORD`. The CLI's `_deploy_service_config.py` writes the new names and reuses existing values on re-deploy; every deployed environment re-sets them from the per-environment list in `docs/deployment/railway.md`, and rule 6 forbids a fallback read.
+SA372(a) renames `RUNTIME_DATABASE_URL`, `RUNTIME_DB_ROLE` and `RUNTIME_DB_PASSWORD` to `QS_RUNTIME_DB_URL`, `QS_RUNTIME_DB_ROLE` and `QS_RUNTIME_DB_PASSWORD`. The CLI's `_deploy_env_config.py` writes the new names and reuses existing values on re-deploy; every deployed environment re-sets them from the per-environment list in `docs/deployment/railway.md`, and rule 6 forbids a fallback read.
 
 ### G5. CSS classes are not a listed namespace (low to medium)
 
@@ -174,7 +174,7 @@ What the release must migrate, because these are persisted or deployed:
 - **Backups:** archives taken before the release carry old table names; restore must map them or
   refuse them (decide with the backups module).
 
-**Open conflict with the migration freeze.** `decisions.md` § Clean-Break Migration History
+**Open conflict with the migration freeze.** `decisions-upgrades.md` § Clean-Break Migration History
 freezes module migration files from `0.89.0` (hashes in `scripts/migration_hashes.json`; an
 applied file is never rewritten). A label rename changes the `app_label` that every migration's
 `dependencies` names, so it cannot ship as a new numbered migration alone. Decided 2026-11-10:

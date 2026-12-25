@@ -102,9 +102,12 @@
             {% endqs_card_content %}
             {% qs_card_footer %}
                 <div class="flex flex-wrap gap-3">
-                    <span data-action="billing-portal">{% qs_button %}Manage via Stripe portal{% endqs_button %}</span>
-                    {% if subscription.status == "active" or subscription.status == "trialing" %}
-                        <span data-action="cancel-subscription">{% qs_button variant="secondary" %}Cancel subscription{% endqs_button %}</span>
+                    <form method="post" action="{{ portal_action_url }}" data-action="billing-portal">
+                        {% csrf_token %}
+                        {% qs_button type="submit" %}Manage via Stripe portal{% endqs_button %}
+                    </form>
+                    {% if can_cancel_subscription %}
+                        <span data-action="cancel-subscription">{% qs_button variant="secondary" href=cancel_confirmation_url %}Cancel subscription{% endqs_button %}</span>
                     {% endif %}
                 </div>
             {% endqs_card_footer %}

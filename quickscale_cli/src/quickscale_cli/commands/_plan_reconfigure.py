@@ -70,6 +70,7 @@ def _handle_reconfigure(
     expected_link: _config_write._LinkBinding | None = None,
     inspected_desired: _theme_validation.InspectedDesiredSource | None = None,
     expect_absent: bool = False,
+    desired_config_path: Path | None = None,
 ) -> None:
     """Handle --reconfigure flag: reconfigure existing project
 
@@ -220,8 +221,9 @@ def _handle_reconfigure(
         non_interactive=non_interactive,
     )
 
-    # Save configuration
-    config_path = project_path / "quickscale.yml"
+    # Save configuration: the selected desired YAML stays the write
+    # target even when state reads resolved to an applied child root.
+    config_path = desired_config_path or project_path / "quickscale.yml"
     _config_write._write_desired_config(
         config_path,
         yaml_content,
@@ -246,6 +248,7 @@ def _handle_existing_project_mode(
     include_experimental: bool = False,
     configure_modules: bool = False,
     non_interactive: bool = False,
+    add_module_name: str | None = None,
 ) -> bool:
     """Handle --add and --reconfigure flags for existing projects.
 
@@ -254,6 +257,14 @@ def _handle_existing_project_mode(
     """
     if not add_modules and not reconfigure:
         return False
+
+    if add_modules and reconfigure:
+        raise click.UsageError(
+            "--add and --reconfigure cannot be used together: pass "
+            "'quickscale plan --add <module>' to add a module, "
+            "'quickscale plan --add' to pick modules, or "
+            "'quickscale plan --reconfigure' to reconfigure."
+        )
 
     source_snapshot = _plan_shared._snapshot_config_source(
         _pathlib.Path.cwd() / "quickscale.yml"
@@ -291,6 +302,7 @@ def _handle_existing_project_mode(
             include_experimental=include_experimental,
             configure_modules=configure_modules,
             non_interactive=non_interactive,
+            add_module_name=add_module_name,
             expected_source=source_snapshot.source,
             expected_identity=source_snapshot.identity,
             expected_link=source_snapshot.link,
@@ -298,6 +310,7 @@ def _handle_existing_project_mode(
                 source_snapshot.source, source_snapshot.desired_absent
             ),
             expect_absent=source_snapshot.absent,
+            desired_config_path=_pathlib.Path.cwd() / "quickscale.yml",
         )
     else:
         _handle_reconfigure(
@@ -313,6 +326,7 @@ def _handle_existing_project_mode(
                 source_snapshot.source, source_snapshot.desired_absent
             ),
             expect_absent=source_snapshot.absent,
+            desired_config_path=_pathlib.Path.cwd() / "quickscale.yml",
         )
 
     return True

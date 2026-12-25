@@ -352,8 +352,8 @@ def _patched_identity_pipeline(
             stack.enter_context(
                 patch.object(
                     _restore._lock,
-                    "lifecycle_lease",
-                    return_value=nullcontext(
+                    "catalog_maintenance_lease",
+                    side_effect=lambda *_args, **_kwargs: nullcontext(
                         SimpleNamespace(
                             verified_transaction=lambda: nullcontext(object())
                         )

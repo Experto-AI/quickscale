@@ -195,6 +195,12 @@ files.
   it cannot cover: the newest readable same-source retained capture when that
   capture is strictly later than the restored recovery point, otherwise the
   restored capture; it MUST NOT be implied by another flag
+- ✅ Prune, pin/unpin, restore-source use and direct artifact deletion MUST acquire the same
+  catalog-database lifecycle advisory lock as purge and media sync; the canonical non-secret
+  catalog identity (default connection engine, lowercased host, defaulted port and database name)
+  is the boundary key, a cross-target restore with a reachable declared source also holds that
+  source catalog's boundary, and a missing or ambiguous identity, a malformed or partial recorded
+  source identity, or a mismatched declaration or lost-source acknowledgement MUST refuse before destructive work, and direct artifact deletion MUST refuse a foreign-owned artifact (recorded source catalog differs) before any tombstone, audit entry or storage effect
 - ✅ Private-remote credentials are referenced by environment-variable **name**
   only
 - ✅ When `modules.backups.local_directory` is repo-relative, `quickscale apply`
@@ -209,16 +215,17 @@ files.
 - ❌ Raw credential values MUST NOT be persisted in `quickscale.yml`,
   `.quickscale/state.yml`, or `BackupArtifact` rows
 
-`quickscale apply` MAY update managed backend/runtime wiring and the
+`quickscale apply` MAY update managed backend/runtime wiring, the
 marker-paired module regions a manifest's `project_blocks` declaration owns in
-`Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml`; it does NOT
+`Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml`, and the
+core-owned Dockerfile and Compose frontend regions; it does NOT
 rewrite the user-owned content around those regions in already-generated
 projects ([generated_file_ownership.md](generated_file_ownership.md#managed-module-regions-in-user-owned-root-files)).
 When the PostgreSQL 18 backups contract requires new image packages or runner
 tooling outside a region, existing generated projects adopt those changes
 manually; fresh generations pick them up from the updated templates.
 
-Engine boundary: §[DR Engine Boundary Contract](decisions.md#disaster-recovery-engine-boundary-contract-f5--m10).
+Engine boundary: §[DR Engine Boundary Contract](decisions-recovery.md#disaster-recovery-engine-boundary-contract-f5--m10).
 
 
 ## Module Manifest Architecture {#module-manifest-architecture}
@@ -278,19 +285,25 @@ Engine boundary: §[DR Engine Boundary Contract](decisions.md#disaster-recovery-
   `start.sh` removes before any Django import; it is a generation-time declaration, so `apply`
   does not rewrite an existing launcher. Core renders each managed region and the launcher strip
   block generically and names no module (Module Conventions rule 37)
-- ✅ Every `contract_vintage` carries an `sa<NNN>-<slug>` `id`, its identity in the one
-  adopted-step namespace: the loader refuses a vintage without one, and the CLI satisfies a
-  declared vintage only while the project records its id — adoption is the one mechanism
+- ✅ Every shipped `contract_vintage` carries an `sa<NNN>-<slug>` `id`, its identity in the adopted
+  legacy-id namespace (module vintages are `module_steps` entries in the release files and keep
+  their legacy ids; project steps are release-keyed under [§ Contract Step Identity](decisions-upgrades.md#contract-step-identity)):
+  the loader refuses a vintage without one, and the CLI satisfies a
+  declared vintage while the project records its release-keyed version key or
+  a legacy id unique across the declaration — adoption is the one mechanism,
+  and a version comparison never stands in for a recorded token
 - ✅ A generated project's embedded manifest is a historical copy: it is read through an explicit
   opt-out of the id requirement so a project installed before the requirement stays upgradable,
-  while shipped manifests are the ones read strictly
+  while shipped manifests are read strictly and synthesize their vintage from the release-file
+  entry for their module when one exists
 - ✅ Contract-vintage adoption-step prose references a shared core contract value as a declared
   `{name}` token (for example `{stripe_api_version}`) that the loader resolves when it reads the
-  manifest, so the value is authored once in `quickscale_core.contracts.module_options` and
-  reaches module code through the `quickscale_core.runtime.manifest` facade instead of being
-  hand-copied into the manifest; a changed step text takes a new step id as usual
-- ❌ An id-less `contract_vintage` in a shipped manifest, or a version comparison standing in
-  for a recorded id
+  manifest or the module's release-file entry, so the value is authored once in
+  `quickscale_core.contracts.module_options` and reaches module code through the
+  `quickscale_core.runtime.manifest` facade instead of being hand-copied into the declaration;
+  a changed step text takes a new step id as usual
+- ❌ A shipped vintage without an id — a manifest block or a release-file module entry — or a
+  version comparison standing in for a recorded token
 
 **Tie-Breaker:** For config option disputes, default to **immutable** (safer) unless explicit `django_setting` mapping exists.
 

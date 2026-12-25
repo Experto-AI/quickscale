@@ -1,7 +1,9 @@
 """Tests for quickscale plan --add workflow"""
 
 import os
+from pathlib import Path
 
+import pytest
 import yaml
 from click.testing import CliRunner
 
@@ -355,13 +357,13 @@ docker:
 """
                 )
 
-            result = runner.invoke(plan, ["--add"], input="1\ny\n")
+            result = runner.invoke(plan, ["--add"], input="2\ny\n")
 
             assert result.exit_code == 0
             with open("quickscale.yml") as f:
                 content = f.read()
             assert "public_base_url: https://cdn.example.com/media" in content
-            assert "analytics:" in content
+            assert "auth:" in content
 
     def test_plan_add_auto_adds_default_notifications_when_orgs_selected(self) -> None:
         """Selecting orgs should also materialize the required notifications module."""
@@ -385,6 +387,7 @@ docker:
             result = runner.invoke(plan, ["--add"], input="orgs\ny\n")
 
             assert result.exit_code == 0
+            assert "added because orgs requires notifications" in result.output
             with open("quickscale.yml") as f:
                 config = yaml.safe_load(f)
 
@@ -416,6 +419,8 @@ docker:
             result = runner.invoke(plan, ["--add"], input="billing\ny\n")
 
             assert result.exit_code == 0
+            assert "added because billing requires orgs" in result.output
+            assert "added because orgs requires notifications" in result.output
             with open("quickscale.yml") as f:
                 config = yaml.safe_load(f)
 
@@ -455,6 +460,37 @@ docker:
             assert "crm" in modules
             assert "orgs" in modules
             assert modules["notifications"] in (None, {})
+
+    def test_plan_add_analytics_adds_no_other_modules(self) -> None:
+        """Selecting analytics on a module-free project adds only analytics."""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            with open("quickscale.yml", "w") as f:
+                f.write(
+                    """
+version: "1"
+project:
+  slug: testapp
+  package: testapp
+  theme: showcase_react
+docker:
+  start: false
+"""
+                )
+
+            result = runner.invoke(
+                plan,
+                ["--add", "--configure-modules"],
+                input=("analytics\ny\n\n\nhttps://eu.i.posthog.com\ny\nn\ny\ny\n"),
+            )
+
+            assert result.exit_code == 0
+            with open("quickscale.yml") as f:
+                config = yaml.safe_load(f)
+
+            modules = (config or {}).get("modules") or {}
+            assert set(modules) == {"analytics"}
+            assert modules["analytics"]["posthog_host"] == "https://eu.i.posthog.com"
 
     def test_plan_add_refuses_legacy_storage_custom_domain(self) -> None:
         """A retired storage key is refused by name instead of silently dropped."""
@@ -734,7 +770,12 @@ class TestPlanAddAllModulesInstalled:
 
             with open("quickscale.yml", "w") as f:
                 modules_block = "\n".join(
-                    f"    {module_name}:" for module_name in installed_modules
+                    (
+                        "    analytics:\n        posthog_host: https://eu.i.posthog.com"
+                        if module_name == "analytics"
+                        else f"    {module_name}:"
+                    )
+                    for module_name in installed_modules
                 )
                 f.write(
                     "\n".join(
@@ -760,3 +801,202 @@ class TestPlanAddAllModulesInstalled:
                 "All modules are already installed" in result.output
                 or "No new modules selected" in result.output
             )
+
+
+class TestPlanAddNamedModule:
+    """--add <module> binds one named module inside an existing project."""
+
+    _CONFIG = (
+        'version: "1"\n'
+        "project:\n"
+        "  slug: testapp\n"
+        "  package: testapp\n"
+        "  theme: showcase_react\n"
+        "docker:\n"
+        "  start: false\n"
+    )
+    _CONFIG_WITH_AUTH = (
+        'version: "1"\n'
+        "project:\n"
+        "  slug: testapp\n"
+        "  package: testapp\n"
+        "  theme: showcase_react\n"
+        "modules:\n"
+        "  auth:\n"
+        "docker:\n"
+        "  start: false\n"
+    )
+
+    def _write_config(self, content: str) -> None:
+        Path("quickscale.yml").write_text(content)
+
+    def _read_config(self) -> str:
+        return Path("quickscale.yml").read_text()
+
+    def test_named_module_matches_picker_plan(self) -> None:
+        """Named Blog writes the same plan as picking blog, with no prompt."""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            self._write_config(self._CONFIG)
+            picker = runner.invoke(plan, ["--add"], input="blog\ny\n")
+            assert picker.exit_code == 0
+            picker_config = self._read_config()
+
+            self._write_config(self._CONFIG)
+            named = runner.invoke(plan, ["--add", "blog"], input="y\n")
+
+            assert named.exit_code == 0
+            assert "Select modules to add" not in named.output
+            assert self._read_config() == picker_config
+            modules = (yaml.safe_load(picker_config) or {}).get("modules") or {}
+            assert "blog" in modules
+            assert "quickscale apply" in named.output
+
+    def test_named_module_is_case_insensitive(self) -> None:
+        """A capitalized name resolves to the canonical module."""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            self._write_config(self._CONFIG)
+
+            result = runner.invoke(plan, ["--add", "Blog"], input="y\n")
+
+            assert result.exit_code == 0
+            modules = (yaml.safe_load(self._read_config()) or {}).get("modules") or {}
+            assert "blog" in modules
+
+    def test_named_module_materializes_required_modules(self) -> None:
+        """Named billing pulls in orgs and notifications like the picker."""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            self._write_config(self._CONFIG_WITH_AUTH)
+
+            result = runner.invoke(plan, ["--add", "billing"], input="y\n")
+
+            assert result.exit_code == 0
+            assert "added because billing requires orgs" in result.output
+            modules = (yaml.safe_load(self._read_config()) or {}).get("modules") or {}
+            assert "billing" in modules
+            assert "orgs" in modules
+            assert modules["notifications"] in (None, {})
+
+    def test_named_module_preserves_configure_prompts(self) -> None:
+        """--configure-modules still collects options for a named module."""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            self._write_config(self._CONFIG)
+
+            result = runner.invoke(
+                plan,
+                ["--add", "storage", "--configure-modules"],
+                input=(
+                    "y\n"
+                    "local\n"
+                    "/media/\n"
+                    "https://cdn.example.com/media\n"
+                    "\n"
+                    "\n"
+                    "\n"
+                    "AWS_ACCESS_KEY_ID\n"
+                    "AWS_SECRET_ACCESS_KEY\n"
+                    "\n"
+                    "n\n"
+                    "y\n"
+                ),
+            )
+
+            assert result.exit_code == 0
+            config = yaml.safe_load(self._read_config())
+            modules = (config or {}).get("modules") or {}
+            assert modules["storage"]["public_base_url"] == (
+                "https://cdn.example.com/media"
+            )
+
+    def test_named_module_save_cancel_leaves_config_unchanged(self) -> None:
+        """Declining the save confirmation writes nothing."""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            self._write_config(self._CONFIG)
+
+            result = runner.invoke(plan, ["--add", "blog"], input="n\n")
+
+            assert result.exit_code != 0
+            assert "Cancelled" in result.output
+            assert self._read_config() == self._CONFIG
+
+    def test_named_module_outside_project_fails(self) -> None:
+        """A named add outside a project refuses without writing."""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            result = runner.invoke(plan, ["--add", "blog"], input="y\n")
+
+            assert result.exit_code != 0
+            assert "Not in a QuickScale project" in result.output
+            assert not Path("quickscale.yml").exists()
+
+    @pytest.mark.parametrize(
+        ("args", "config", "message"),
+        [
+            (["--add", "nosuchmodule"], _CONFIG, "nosuchmodule"),
+            (["--add", "auth@v0.63.0"], _CONFIG, "auth@v0.63.0"),
+            (["--add", "1"], _CONFIG, "picker numbers"),
+            (["--add", "blog,listings"], _CONFIG, "exactly one"),
+            (["--add", "auth"], _CONFIG_WITH_AUTH, "already installed"),
+            (["--add", "blog", "listings"], _CONFIG, "unexpected extra argument"),
+            (["myapp", "--add", "blog"], _CONFIG, "unexpected extra argument"),
+            (
+                ["--add", "blog", "--reconfigure"],
+                _CONFIG,
+                "cannot be used together",
+            ),
+            (["--add", "--reconfigure"], _CONFIG, "cannot be used together"),
+            (["--reconfigure", "blog"], _CONFIG, "conflicts with --reconfigure"),
+            (
+                ["--add", "unknown", "--add", "blog"],
+                _CONFIG,
+                "unexpected extra argument",
+            ),
+            (
+                ["--add", "blog", "--add", "listings"],
+                _CONFIG,
+                "unexpected extra argument",
+            ),
+            (["myapp", "--add"], _CONFIG, "Unknown or already installed module: myapp"),
+            (["--add", ""], _CONFIG, "no module was named"),
+        ],
+    )
+    def test_invalid_named_add_fails_with_usage_and_writes_nothing(
+        self, args: list[str], config: str, message: str
+    ) -> None:
+        """Unknown, extra or conflicting names are usage errors pre-write."""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            self._write_config(config)
+
+            result = runner.invoke(plan, args, input="")
+
+            assert result.exit_code == 2
+            assert "Usage:" in result.output
+            assert message in result.output
+            assert self._read_config() == config
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ["--add="],
+            ["--add=--"],
+            ["--add=--help"],
+            ["--add=blog"],
+        ],
+    )
+    def test_add_equals_form_fails_without_picker(self, args: list[str]) -> None:
+        """--add is a flag: equals values are parse errors, never the picker."""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            self._write_config(self._CONFIG)
+
+            result = runner.invoke(plan, args, input="blog\ny\n")
+
+            assert result.exit_code == 2
+            assert "does not take a value" in result.output
+            assert "Select modules to add" not in result.output
+            assert self._read_config() == self._CONFIG

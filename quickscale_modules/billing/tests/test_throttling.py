@@ -22,10 +22,12 @@ from quickscale_core.runtime import QuickscaleScopedRateThrottle
 import quickscale_modules_billing.views as billing_views
 from quickscale_modules_billing.adapter import _billing_manifest_adapter
 from quickscale_modules_billing.views import (
+    BillingPortalActionView,
     CancelSubscriptionView,
     CreateBillingPortalSessionView,
     CreateCheckoutSessionView,
     CreateSubscriptionCheckoutView,
+    SubscriptionCancelConfirmView,
 )
 
 BILLING_SCOPE_RATES = {
@@ -67,6 +69,8 @@ def test_stripe_calling_views_declare_throttle_scopes() -> None:
     )
     assert CreateBillingPortalSessionView.throttle_scope == "quickscale_billing_portal"
     assert CancelSubscriptionView.throttle_scope == "quickscale_billing_portal"
+    assert BillingPortalActionView.throttle_scope == "quickscale_billing_portal"
+    assert SubscriptionCancelConfirmView.throttle_scope == "quickscale_billing_portal"
 
 
 @pytest.fixture

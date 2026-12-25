@@ -262,7 +262,7 @@ export default defineConfig(({ mode }) => {
       manifest: true,
       rollupOptions: {
         // Django templates load every entry by its stable name: the compiled
-        // stylesheet, the Alpine kit runtime and the dormant analytics module.
+        // stylesheet, the Alpine kit runtime and the analytics module.
         input: {
           index: path.resolve(__dirname, 'src/index.css'),
           alpine: path.resolve(__dirname, 'src/alpine.ts'),

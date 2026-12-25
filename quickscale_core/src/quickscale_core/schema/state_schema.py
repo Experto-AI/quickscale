@@ -10,6 +10,7 @@ are optional so that existing ``state.yml`` files without consolidated
 sections continue to load unchanged.
 """
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -159,17 +160,28 @@ class ProjectState:
     the project was generated (or last applied) against.  Absent on legacy
     state files — loaded as ``None`` for backward compatibility.
 
-    ``adopted_contract_steps`` lists the ids of the generated-project
-    contract steps this project has adopted.  A step that declares an id is
-    satisfied only when its id is recorded here, so a project generated
-    before the step existed cannot pass on a shared package version alone.
-    Absent on older state files — loaded as ``None``.
+    ``adopted_contract_steps`` lists the recorded tokens for generated-project
+    contract steps this project has adopted: an obligation's release-keyed
+    version key or its bare legacy id when that id is unique across the
+    declaration.  Displayed step lists keep the legacy ids; a step is credited
+    only while one of its two token forms is recorded here, so a project
+    generated before the step existed cannot pass on a shared package version
+    alone.  Absent on older state files — loaded as ``None``.
+
+    ``contract_version`` is the release up to which every applicable
+    contract step is recorded.  It is a completion scalar only:
+    ``project_contract`` stays the independent floor discriminator and is
+    never derived from or replaced by it.  Absent on legacy state files —
+    loaded as ``None`` and omitted when written back unset.
     """
 
     slug: str
     package: str
     theme: str
     project_contract: str | None = None
+    # Keyword-only so the pre-existing positional slots (adopted ids
+    # fifth) keep their meaning for existing constructors.
+    contract_version: str | None = field(default=None, kw_only=True)
     adopted_contract_steps: list[str] | None = None
     created_at: str = field(default_factory=lambda: datetime.now().isoformat())
     last_applied: str = field(default_factory=lambda: datetime.now().isoformat())
@@ -227,6 +239,26 @@ def _adopted_contract_steps(
     return list(adopted_steps_raw)
 
 
+_CONTRACT_VERSION_PATTERN = re.compile(r"[0-9]+(?:\.[0-9]+)+")
+
+
+def _contract_version(project_data: dict[str, Any], message: str) -> str | None:
+    """Return the validated contract version, or None when unset.
+
+    The value is stored exactly as written: parsing never derives or
+    normalizes it, so a legacy file loads with whatever scalar it carries
+    (or ``None``) and only a later locked write can persist a new one.
+    A non-string scalar (an unquoted ``0.90`` in YAML loads as a float)
+    refuses rather than being coerced.
+    """
+    value = project_data.get("contract_version")
+    if value is None:
+        return None
+    if not isinstance(value, str) or not _CONTRACT_VERSION_PATTERN.fullmatch(value):
+        raise StateError(message)
+    return value
+
+
 def _require_project_string(
     project_data: dict[str, Any], key: str, message: str
 ) -> str:
@@ -266,16 +298,64 @@ def _parse_state_project(project_data: Any) -> ProjectState:
         project_data,
         "State file project.adopted_contract_steps must be a list of non-empty strings",
     )
+    contract_version = _contract_version(
+        project_data,
+        "State file project.contract_version must be a dotted version string or null",
+    )
 
     return ProjectState(
         slug=project_slug,
         package=project_package,
         theme=project_theme,
         project_contract=project_data.get("project_contract"),
+        contract_version=contract_version,
         adopted_contract_steps=adopted_steps,
         created_at=project_data.get("created_at", datetime.now().isoformat()),
         last_applied=project_data.get("last_applied", datetime.now().isoformat()),
     )
+
+
+#: The one retired key state loading tolerates: the analytics host env-var
+#: option whose removal is the required-host cutover the update guard and
+#: finalizer reconcile.  Rule 6 refusal in applied state stays in force for
+#: every other retired key in every module.
+_AUTHORIZED_STATE_DROP_KEYS = frozenset({("analytics", "posthog_host_env_var")})
+
+
+def _drop_retired_state_options(
+    module_name: str, options: dict[str, Any]
+) -> dict[str, Any]:
+    """Drop the authorized cutover key from historical applied state.
+
+    Applied state is a historical record written by an older release: the
+    analytics retired ``posthog_host_env_var`` key it may carry must not
+    make the file unreadable before the update guard can reconcile the
+    required-host cutover.  That single key is the exception; every other
+    retired key still refuses state loading through sanitize, as rule 6
+    requires, and desired-state files keep the strict refusal throughout.
+    """
+    manifest = _manifest_for_state(module_name)
+    retired = getattr(manifest, "retired_options", None)
+    if manifest is None or not retired:
+        return options
+    droppable = {
+        key for key in retired if (module_name, key) in _AUTHORIZED_STATE_DROP_KEYS
+    }
+    if not droppable:
+        return options
+    return {key: value for key, value in options.items() if key not in droppable}
+
+
+def _manifest_for_state(module_name: str) -> Any | None:
+    """Return the module manifest when loadable, else ``None``."""
+    try:
+        from quickscale_core.contracts.resolvers import (
+            load_module_manifest_with_fallback,
+        )
+
+        return load_module_manifest_with_fallback(module_name)
+    except Exception:  # noqa: BLE001 - unknown modules keep supplied options
+        return None
 
 
 def _parse_state_modules(data: dict[str, Any]) -> dict[str, ModuleState]:
@@ -296,7 +376,9 @@ def _parse_state_modules(data: dict[str, Any]) -> dict[str, ModuleState]:
             embedded_at=module_info.get("embedded_at", datetime.now().isoformat()),
             options=sanitize_module_options(
                 module_name,
-                module_info.get("options") or {},
+                _drop_retired_state_options(
+                    module_name, module_info.get("options") or {}
+                ),
             ),
             # Consolidated tracking fields (optional).
             prefix=module_info.get("prefix"),
@@ -398,6 +480,8 @@ def build_state_payload(
         project_data["adopted_contract_steps"] = list(
             state.project.adopted_contract_steps
         )
+    if state.project.contract_version is not None:
+        project_data["contract_version"] = state.project.contract_version
 
     data: dict[str, Any] = {
         "version": state.version,

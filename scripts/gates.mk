@@ -42,15 +42,16 @@ check-csrf-exempt:
 check-commit-testimony:
 	@$(PYTHON) scripts/check_commit_testimony.py
 
-# Inspect every non-merge commit in the selected base-to-head range.  A change
+# Compare the selected base and head trees (the endpoint diff, not every commit between them).  A change
 # to any template the generator emits (the watched set derives from the
 # generator's emission mapping), a generator change that alters the emitted
 # file set, a change to a public module of quickscale_core.runtime (the runtime
 # surface every generated project imports), a change under a shipped module's
 # runtime tree (quickscale_modules/<name>/src/, which reaches a project through
-# the embedded copy), or a module manifest step whose text changes without a
-# new id requires a fresh adoption step id in the same commit (the project
-# declaration or the module manifest), so a generated-project contract change
+# the embedded copy), or a module vintage step (a manifest block or a release-file module entry)
+# whose text changes without a new id requires a fresh adoption step id in the
+# same change (the project declaration or the module's release-file entry), so
+# a generated-project contract change
 # cannot ship without its adoption steps.  A runtime change may not declare
 # `informational`: a core runtime change is `package` or `manual`, while a
 # shipped module runtime change is `manual` and binds the module update through
@@ -65,7 +66,7 @@ frontend-proof:
 	@scripts/frontend_proof.sh
 
 # Build wheels and install them into a throwaway venv, or install a verified release candidate from _QS_CANDIDATE_DIST_DIR/_QS_CANDIDATE_MANIFEST, then run non-mutating CLI smoke tests.
-# Source mode runs from the repository root with Poetry; candidate mode needs absolute paths plus packaging and poetry-core.
+# Source mode runs from the repository root with Poetry; candidate mode needs absolute paths plus packaging, poetry-core, markdown-it-py, mdit-py-plugins and readme-renderer[md].
 smoke-install:
 	@scripts/smoke_install.sh
 
@@ -155,8 +156,8 @@ check-migration-hashes:
 
 # Fail when a module changed after its immutable VERSION split tag was
 # sealed, or when its published split branch moved from the seal. Runs in the
-# publish workflow before publication; make check-module-seals remains the
-# manual release-gate entry because seals are provisional until a release is cut.
+# publish workflow before publication; make release-check-module-seals remains the
+# manual publish-step entry because seals are provisional until a release is cut.
 release-check-module-seals:
 	@$(PYTHON) scripts/check_module_seals.py
 

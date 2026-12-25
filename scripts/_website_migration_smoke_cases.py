@@ -27,9 +27,9 @@ from _website_migration_smoke_support import (
     _text_paths_containing,
 )
 
-import quickscale_core
 from quickscale_core.schema.state_schema import StateManager
 from quickscale_devtools.website_migration.source_versions import (
+    parse_release_version,
     validate_supported_source_versions,
 )
 
@@ -221,14 +221,15 @@ def _case_fresh_first(root: Path, environment: dict[str, str], spy_log: Path) ->
 
 def _case_supported_source_versions(root: Path, environment: dict[str, str], spy_log: Path) -> None:
     """
-    Prove each declared source version: current succeeds, older adopts first.
+    Prove each declared source version: Tailwind 4 donors execute, older donors adopt first.
 
     The website-migration port requires a Tailwind 4 design entry.  Donors from
-    releases before the Tailwind 4 step carry a Tailwind 3 entry, so the tool must refuse them
-    before mutation with the contract step that upgrades the donor.  The
-    0.88.0 donor also predates the runtime settings facade, and that earlier
-    blocker must stay visible beside the design refusal.  The running release
-    is generated from the current generator and executes.
+    releases before the Tailwind 4 step (0.90.0) carry a Tailwind 3 entry, so
+    the tool must refuse them before mutation with the contract step that
+    upgrades the donor.  When such a donor also fails runtime-launcher
+    compatibility, that earlier blocker must stay visible beside the design
+    refusal.  Tailwind 4 donors, including the running release generated from
+    the current generator, execute.
     """
     for version in validate_supported_source_versions():
         case_root = root / version.replace(".", "-")
@@ -239,7 +240,7 @@ def _case_supported_source_versions(root: Path, environment: dict[str, str], spy
         recipient_before = _snapshot_tree(recipient)
         label = f"source-{version}"
 
-        if version != quickscale_core.__version__:
+        if parse_release_version(version) < (0, 90, 0):
             report, _stdout = _run_migration(
                 donor=donor,
                 recipient=recipient,
@@ -448,8 +449,9 @@ def _case_project_apps(root: Path, environment: dict[str, str], spy_log: Path) -
         "project-owned app was not copied into the recipient",
     )
     _require(
-        not (recipient / "properties" / "migrations").exists(),
-        "donor migrations were carried instead of regenerated",
+        (recipient / "properties" / "migrations" / "0001_initial.py").read_bytes()
+        == (donor / "properties" / "migrations" / "0001_initial.py").read_bytes(),
+        "donor migrations were not carried byte for byte",
     )
     settings_text = (recipient / "app_site" / "settings" / "base.py").read_text()
     _require(
@@ -469,7 +471,7 @@ def _case_project_apps(root: Path, environment: dict[str, str], spy_log: Path) -
     spy = spy_log.read_text()
     _require(
         "run python manage.py makemigrations properties" in spy,
-        f"project-app migrations were not regenerated:\n{spy}",
+        f"project-app delta migration was not generated:\n{spy}",
     )
 
 

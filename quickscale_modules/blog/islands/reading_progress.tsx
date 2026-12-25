@@ -14,7 +14,7 @@ function readPercent(): number {
 }
 
 /**
- * Blog reading-progress island (SA391).
+ * Blog reading-progress island.
  *
  * The post itself is server-rendered; this island only adds the reading
  * position and a back-to-top action, so a page without it loses no content and

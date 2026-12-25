@@ -10,6 +10,12 @@ from __future__ import annotations
 import ast
 import re
 
+from scripts.module_conventions._settings_reads import (
+    _COERCION_BUILTINS,
+    _SCALAR_COERCION_BUILTINS,
+    _direct_read_setting_name,
+    _manifest_declared_settings,
+)
 from scripts.module_conventions.core import (
     Module,
     _declared_exports,
@@ -30,8 +36,6 @@ def _class_defines_from_settings(node: ast.ClassDef) -> bool:
 
 
 _RULE_42_EXPORTED_SNAPSHOT = re.compile(r"SettingsSnapshot$")
-
-_COERCION_BUILTINS = frozenset({"bool", "float", "int", "list", "str", "tuple"})
 
 
 def _is_direct_setting_read(
@@ -136,12 +140,92 @@ def _returns_settings_snapshot(
     return None
 
 
+def _scalar_wrapped_reads(
+    node: ast.expr,
+    names: set[str],
+    modules: set[tuple[str, ...]],
+    declared: set[str],
+) -> list[ast.Call]:
+    """Return the outermost scalar coercions wrapping a declared setting read."""
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in _SCALAR_COERCION_BUILTINS
+        and len(node.args) == 1
+        and not node.keywords
+        and _direct_read_setting_name(node.args[0], names, modules) in declared
+    ):
+        return [node]
+    found: list[ast.Call] = []
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, ast.expr):
+            found.extend(_scalar_wrapped_reads(child, names, modules, declared))
+        elif isinstance(child, ast.keyword):
+            found.extend(_scalar_wrapped_reads(child.value, names, modules, declared))
+    return found
+
+
+def _snapshot_factory_calls(
+    tree: ast.Module,
+    names: set[str],
+    modules: set[tuple[str, ...]],
+) -> list[ast.Call]:
+    """Return the snapshot-building calls a private ``_settings.py`` makes."""
+    found: dict[int, ast.Call] = {}
+
+    def add(call: ast.Call) -> None:
+        found.setdefault(id(call), call)
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and _call_builds_settings_snapshot(node, names, modules):
+            add(node)
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            factories = [
+                item
+                for item in node.body
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and item.name == "from_settings"
+            ]
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            factories = [node]
+        else:
+            factories = []
+        for factory in factories:
+            for item in _scope_nodes(factory):
+                if not (
+                    isinstance(item, ast.Return)
+                    and item.value is not None
+                    and isinstance(item.value, ast.Call)
+                ):
+                    continue
+                arguments = [
+                    *item.value.args,
+                    *(keyword.value for keyword in item.value.keywords),
+                ]
+                if any(_is_direct_setting_read(argument, names, modules) for argument in arguments):
+                    add(item.value)
+    return list(found.values())
+
+
 def _snapshot_scan_violations(module: Module, rel: str, tree: ast.Module) -> list[str]:
     """Rule 42's clauses for one module file, in their pre-split order."""
     violations: list[str] = []
     in_settings_module = rel == "_settings.py"
     names, modules = _settings_bindings(tree)
     snapshot_names = _settings_snapshot_names(module)
+    if in_settings_module:
+        declared = _manifest_declared_settings(module)
+        for call in _snapshot_factory_calls(tree, names, modules):
+            arguments = [*call.args, *(keyword.value for keyword in call.keywords)]
+            for argument in arguments:
+                for wrapped in _scalar_wrapped_reads(argument, names, modules, declared):
+                    assert isinstance(wrapped.func, ast.Name)
+                    violations.append(
+                        f"rule 42: {module.name}: {rel}:{wrapped.lineno} coerces a "
+                        f"settings snapshot value with {wrapped.func.id}() (read the "
+                        "validated setting directly)"
+                    )
     for node in tree.body:
         if (
             isinstance(node, ast.ClassDef)

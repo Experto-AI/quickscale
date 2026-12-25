@@ -15,6 +15,13 @@ from typing import TYPE_CHECKING
 
 import yaml
 
+from quickscale_core.generator.analytics_assets import (
+    READER_DECLARATION_RELATIVE_PATH,
+    READER_IMPLEMENTATION_RELATIVE_PATH,
+    READER_MANAGED_RELATIVE_PATHS,
+    READER_SHIM_RELATIVE_PATH,
+    analytics_path_at_candidate_bytes,
+)
 from quickscale_core.generator.ci_environment import CI_ENVIRONMENT_RELATIVE_PATH
 from quickscale_core.generator.dev_proxy_routes import DEV_PROXY_ROUTES_RELATIVE_PATH
 from quickscale_core.generator.island_entries import (
@@ -94,6 +101,9 @@ DEFAULT_MANAGED_PROJECT_PATHS: tuple[str, ...] = (
     KIT_STYLES_RELATIVE_PATH,
     ISLAND_ENTRIES_RELATIVE_PATH,
     DEV_PROXY_ROUTES_RELATIVE_PATH,
+    READER_IMPLEMENTATION_RELATIVE_PATH,
+    READER_DECLARATION_RELATIVE_PATH,
+    READER_SHIM_RELATIVE_PATH,
 )
 
 
@@ -214,6 +224,11 @@ def record_managed_region_hashes(
             region=region.title,
             hash=_region_body_digest(body),
         )
+        prior = managed_regions.get(record.key)
+        if prior is not None and prior.hash == record.hash:
+            # Unchanged body: keep the prior record (and its timestamp) so a
+            # repeat capture over unchanged wiring is byte-identical.
+            record = prior
         fresh[record.key] = record
     managed_regions.clear()
     managed_regions.update(fresh)
@@ -338,6 +353,36 @@ def region_refresh_pending(
     return False
 
 
+def refused_analytics_paths(project_path: Path) -> tuple[str, ...]:
+    """Return existing analytics files whose bytes differ from the candidate."""
+    project_path = Path(project_path)
+    return tuple(
+        relative
+        for relative in READER_MANAGED_RELATIVE_PATHS
+        if (project_path / relative).is_file()
+        and not analytics_path_at_candidate_bytes(project_path, relative)
+    )
+
+
+def pop_refused_analytics_records(
+    managed_files: MutableMapping[str, ManagedFileRecord],
+    project_path: Path,
+    hashes: dict[str, str] | None = None,
+) -> None:
+    """Exclude refused analytics paths from capture and pop their records.
+
+    A managed analytics path present at bytes other than the candidate
+    shipped bytes was refused by the writer (or never adopted); neither
+    the fresh hash nor any prior record may stand for it, so refused
+    bytes gain no hash entry and no drift baseline. Absent files keep
+    any record, so a deleted managed file still reports as drift.
+    """
+    for relative_path in refused_analytics_paths(project_path):
+        if hashes is not None:
+            hashes.pop(relative_path, None)
+        managed_files.pop(relative_path, None)
+
+
 def record_managed_file_hashes(
     managed_files: MutableMapping[str, ManagedFileRecord],
     project_path: Path,
@@ -358,9 +403,21 @@ def record_managed_file_hashes(
     hashes = compute_file_hashes(
         project_path, resolve_managed_file_paths(package_name, project_path)
     )
+    # Refusal-safe analytics cutover: a managed analytics path whose
+    # on-disk bytes are not the candidate shipped bytes was refused by
+    # the writer (or never adopted), so capture excludes it and pops any
+    # prior record — refused bytes never gain a hash entry or a drift
+    # baseline. Byte equality re-derives the refusal at every capture
+    # site, including a staged resume that skipped the wiring write.
+    pop_refused_analytics_records(managed_files, project_path, hashes)
     prune_stale_managed_output_records(managed_files, project_path, package_name)
     prune_retired_managed_records(managed_files)
     for path, digest in hashes.items():
+        prior = managed_files.get(path)
+        if prior is not None and prior.hash == digest:
+            # Unchanged content: keep the prior record (and its timestamp)
+            # so a repeat capture over unchanged wiring is byte-identical.
+            continue
         managed_files[path] = ManagedFileRecord(path=path, hash=digest)
     if managed_regions is not None:
         record_managed_region_hashes(managed_regions, project_path)

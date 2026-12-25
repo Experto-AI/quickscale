@@ -1,7 +1,7 @@
 """Restore/orchestration contracts and helpers — Django-free DR engine foundation.
 
 These are the platform-level restore contracts and orchestration helpers defined
-in docs/technical/decisions.md § Disaster Recovery Engine Boundary Contract
+in docs/technical/decisions-recovery.md § Disaster Recovery Engine Boundary Contract
 (F5 / M10), phase F5.2b. They have no Django dependency and may be imported
 by the CLI layer, the embeddable backups module, or any future consumer.
 """

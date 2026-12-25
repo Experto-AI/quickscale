@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -121,6 +123,7 @@ def test_project_python_relative_override_survives_directory_change() -> None:
             "-c",
             (
                 "source scripts/_python_requirement.sh; "
+                'CDPATH="$PWD"; export CDPATH; '
                 'PYTHON=".venv/bin/python"; '
                 'resolved="$(quickscale_project_python "$PWD")"; '
                 'printf "%s\\n" "$resolved"; '
@@ -135,5 +138,125 @@ def test_project_python_relative_override_survives_directory_change() -> None:
 
     assert result.returncode == 0, result.stderr
     output_lines = result.stdout.splitlines()
+    assert len(output_lines) == 2
     assert Path(output_lines[0]).is_absolute()
     assert output_lines[1] == "directory-change-ok"
+
+
+def test_project_python_explicit_venv_path_preserves_environment(tmp_path: Path) -> None:
+    """An explicit venv interpreter path keeps that venv's installed packages."""
+    venv = tmp_path / "venv"
+    subprocess.run(
+        [sys.executable, "-m", "venv", "--without-pip", str(venv)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    venv_python = venv / "bin" / "python"
+    purelib = subprocess.run(
+        [str(venv_python), "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    (Path(purelib) / "qs_venv_marker.py").write_text("VALUE = 'ok'\n", encoding="utf-8")
+
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            (
+                "source scripts/_python_requirement.sh; "
+                'PYTHON="$1"; '
+                'resolved="$(quickscale_project_python "$2")"; '
+                'printf "%s\\n" "$resolved"; '
+                '"$resolved" -c "import qs_venv_marker; print(qs_venv_marker.VALUE)"'
+            ),
+            "bash",
+            str(venv_python),
+            str(ROOT),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[-1] == "ok"
+
+
+def _write_executable(path: Path, content: str) -> None:
+    path.write_text(content, encoding="utf-8")
+    path.chmod(0o755)
+
+
+def test_lint_frontend_keeps_poetry_environment_for_both_launcher_forms(
+    tmp_path: Path,
+) -> None:
+    """The real frontend script renders with the resolved venv interpreter."""
+    fixture = tmp_path / "repo"
+    scripts = fixture / "scripts"
+    scripts.mkdir(parents=True)
+    for name in ("lint_frontend.sh", "_python_requirement.sh", "render_j2_template.py"):
+        shutil.copy2(ROOT / "scripts" / name, scripts / name)
+    (fixture / "pyproject.toml").write_text(
+        '[project]\nname = "fixture"\nrequires-python = ">=3.14,<3.15"\n',
+        encoding="utf-8",
+    )
+    (fixture / ".venv").symlink_to(Path(sys.executable).parents[1], target_is_directory=True)
+    (fixture / "quickscale_modules").symlink_to(
+        ROOT / "quickscale_modules", target_is_directory=True
+    )
+    theme = (
+        fixture
+        / "quickscale_core"
+        / "src"
+        / "quickscale_core"
+        / "generator"
+        / "templates"
+        / "themes"
+        / "showcase_react"
+    )
+    theme.mkdir(parents=True)
+    (theme / "package.json.j2").write_text(
+        '{"name": "{{ project_name }}", "private": true}\n', encoding="utf-8"
+    )
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _write_executable(bin_dir / "node", "#!/usr/bin/env bash\necho v24.0.0\n")
+    _write_executable(
+        bin_dir / "pnpm",
+        "#!/usr/bin/env bash\n"
+        'if [ "${1:-}" = "install" ]; then\n'
+        "    mkdir -p node_modules/.bin node_modules/eslint node_modules/typescript\n"
+        "    : > node_modules/.bin/eslint\n"
+        "    : > node_modules/.bin/tsc\n"
+        "    chmod +x node_modules/.bin/eslint node_modules/.bin/tsc\n"
+        "    : > node_modules/eslint/package.json\n"
+        "    : > node_modules/typescript/package.json\n"
+        "fi\n"
+        "exit 0\n",
+    )
+    base_env = {
+        key: value for key, value in os.environ.items() if key not in {"PYTHON", "SELECTED_MODULES"}
+    }
+    base_env["PATH"] = f"{bin_dir}{os.pathsep}{base_env['PATH']}"
+    resolved = sys.executable
+    for launcher_python in (None, resolved):
+        env = dict(base_env)
+        if launcher_python is not None:
+            env["PYTHON"] = launcher_python
+        result = subprocess.run(
+            ["bash", str(scripts / "lint_frontend.sh")],
+            cwd=fixture,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert (
+            fixture / ".quickscale" / "frontend_lint_cache" / "rendered" / "package.json"
+        ).is_file()

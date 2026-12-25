@@ -12,27 +12,22 @@ merge_strategy: append
 - Tests live at quickscale_cli/tests/.
 
 # Adaptive
-[include](#shared)
+[include](#scout)
 
-# Plan
-[include](#shared)
+- New commands belong here. New scaffolding or generation logic belongs in `quickscale_core`. Do not put template or generation logic in CLI handlers.
 - CLI commands call into `quickscale_core` for heavy lifting. Scope CLI work to command wiring, argument parsing, and user-facing output.
 
-# Codebase Discovery
+[include](#gates)
+
+# Scout
 [include](#shared)
 
-# External Research
+# Review
 [include](#shared)
 
-# Implement
-[include](#shared)
-- New commands belong here. New scaffolding or generation logic belongs in `quickscale_core`. Do not put template or generation logic in CLI handlers.
+[include](#gates)
 
-# Quality Gate
-[include](#shared)
+# Gates
 - Tier commands for this domain (see `docs/technical/validation_policy.md#validation-tiers`):
-  `change` — `make check-fast QUIET=1` and `poetry run pytest quickscale_cli/tests/<file-or-node> --tb=short -m "not e2e" -o addopts= --no-cov`;
-  `task` — `make test-unit -- --cli`; `release` — `make ci`.
-
-# Change Review
-[include](#shared)
+  `change` — `make check-change T=quickscale_cli/tests/<file-or-node>`;
+  `task` — `make check-task`; `release` — `make check-release`.

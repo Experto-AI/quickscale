@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
+import shutil
 import signal
 import stat
 import subprocess
@@ -140,7 +142,12 @@ if [[ "$count" -eq 1 ]]; then
   echo "424242"
   exit 0
 fi
-sleep 0.1
+for _attempt in {{1..1000}}; do
+  if [[ ! -r "/proc/$4/stat" ]]; then break; fi
+  read -r _pid _command state _rest < "/proc/$4/stat"
+  [[ "$state" == Z ]] && break
+  /bin/sleep 0.01
+done
 exit 1''',
     )
 
@@ -538,6 +545,19 @@ def test_reused_local_lease_corrects_profile_environment_and_consumers_reject_re
     )
 
 
+def _authoritative_modules(python: str = sys.executable) -> list[str]:
+    """Return the validated discovery roster the generic projections follow."""
+    shim = ROOT / "quickscale_core/src/quickscale_core/contracts/module_discovery.py"
+    result = subprocess.run(
+        [python, str(shim), "--list-modules"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return result.stdout.splitlines()
+
+
 def test_describe_is_pure_and_binds_discovery_once(tmp_path: Path) -> None:
     result = invoke(
         "describe",
@@ -550,7 +570,7 @@ def test_describe_is_pure_and_binds_discovery_once(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     description = json.loads(result.stdout)
     modules = description["discovery"]["modules"]
-    assert len(modules) == 12 and modules == sorted(modules)
+    assert modules == _authoritative_modules()
     assert description["discovery"]["command"][-1] == "--list-modules"
     assert [item["key"] for item in description["databases"]] == ["smoke", *modules]
     assert not list(tmp_path.iterdir())
@@ -574,8 +594,7 @@ def test_describe_uses_sibling_catalog_without_importable_package(
 
     assert result.returncode == 0, result.stderr
     modules = json.loads(result.stdout)["discovery"]["modules"]
-    assert len(modules) == 12
-    assert modules == sorted(modules)
+    assert modules == _authoritative_modules(str(python_no_site))
     assert "teams" not in modules
 
 
@@ -657,6 +676,7 @@ def test_all_profiles_have_exact_database_and_environment_contract(profile: str)
 
 def test_profile_descriptions_are_complete_source_bindings() -> None:
     """Every hosted profile exposes all facts consumed by workflow callers."""
+    expected_modules = _authoritative_modules()
     for profile in ("backups", "restricted", "isolation", "bypassrls", "client-only"):
         result = invoke(
             "describe",
@@ -669,8 +689,7 @@ def test_profile_descriptions_are_complete_source_bindings() -> None:
         assert result.returncode == 0, result.stderr
         data = json.loads(result.stdout)
         assert data["profile"] == profile
-        assert data["discovery"]["modules"] == sorted(data["discovery"]["modules"])
-        assert len(data["discovery"]["modules"]) == 12
+        assert data["discovery"]["modules"] == expected_modules
         if profile == "client-only":
             assert data["databases"] == []
             assert data["environment"] == {}
@@ -710,7 +729,7 @@ def test_discovery_failure_empty_unsafe_duplicate_and_drift_fail_closed(tmp_path
         "empty": "exit 0",
         "unsafe": "printf 'analytics\\nnot-safe!\\n'",
         "duplicate": "printf 'analytics\\nanalytics\\n'",
-        "drift": "printf 'auth\\nanalytics\\n'",
+        "unsorted": "printf 'auth\\nanalytics\\n'",
     }
     for name, body in cases.items():
         shim = tmp_path / name
@@ -724,6 +743,139 @@ def test_discovery_failure_empty_unsafe_duplicate_and_drift_fail_closed(tmp_path
             env={"PYTHON": str(shim)},
         )
         assert result.returncode != 0, name
+
+
+def test_discovery_accepts_an_approved_extra_module(tmp_path: Path) -> None:
+    """The validated roster owns the count; provisioning adds no second count."""
+    modules = [
+        "analytics",
+        "auth",
+        "backups",
+        "billing",
+        "blog",
+        "crm",
+        "forms",
+        "listings",
+        "notifications",
+        "orgs",
+        "reports",
+        "social",
+        "storage",
+    ]
+    shim = tmp_path / "extra-member"
+    executable(shim, "printf '%s\\n' " + " ".join(modules))
+    result = invoke(
+        "describe",
+        "--profile",
+        "restricted",
+        "--format",
+        "json",
+        env={"PYTHON": str(shim)},
+    )
+    assert result.returncode == 0, result.stderr
+    description = json.loads(result.stdout)
+    assert description["discovery"]["modules"] == modules
+    assert [item["key"] for item in description["databases"]] == ["smoke", *modules]
+
+
+def test_discovery_accepts_an_approved_extra_module_through_the_real_shim(
+    tmp_path: Path,
+) -> None:
+    """A copied real shim with an approved thirteenth module drives provisioning."""
+    root = tmp_path / "repo"
+    helper = root / "scripts/provision_ci_postgres.sh"
+    helper.parent.mkdir(parents=True)
+    shutil.copy2(HELPER, helper)
+    shim = root / "quickscale_core/src/quickscale_core/contracts/module_discovery.py"
+    shim.parent.mkdir(parents=True)
+    shutil.copy2(
+        ROOT / "quickscale_core/src/quickscale_core/contracts/module_discovery.py",
+        shim,
+    )
+    modules = [
+        "analytics",
+        "auth",
+        "backups",
+        "billing",
+        "blog",
+        "crm",
+        "forms",
+        "listings",
+        "notifications",
+        "orgs",
+        "reports",
+        "social",
+        "storage",
+    ]
+    shim.write_text(
+        re.sub(
+            r"AUTHORITATIVE_MODULE_COUNT: Final\[int\] = \d+",
+            f"AUTHORITATIVE_MODULE_COUNT: Final[int] = {len(modules)}",
+            shim.read_text(),
+        )
+    )
+    # A self-contained catalog declaring exactly the fixture roster: the
+    # no-site interpreter below cannot resolve the parent checkout's
+    # editable install, so the copied shim must use this catalog.
+    entries = ",\n".join(f'    ModuleCatalogEntry(name="{name}")' for name in modules)
+    (shim.parent / "module_catalog.py").write_text(
+        "from dataclasses import dataclass\n\n\n"
+        "@dataclass(frozen=True)\n"
+        "class ModuleCatalogEntry:\n"
+        '    name: str\n    description: str = ""\n    ready: bool = True\n'
+        "    experimental: bool = False\n\n\n"
+        f"MODULE_CATALOG = (\n{entries},\n)\n"
+    )
+    python_no_site = tmp_path / "python-no-site"
+    executable(python_no_site, f'exec {sys.executable} -S "$@"')
+    for name in modules:
+        module_dir = root / "quickscale_modules" / name
+        module_dir.mkdir(parents=True)
+        (module_dir / "module.yml").write_text(f"name: {name}\n")
+
+    def describe() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["/bin/bash", str(helper), "describe", "--profile", "restricted", "--format", "json"],
+            cwd=root,
+            env=_invoke_environment({"PYTHON": str(python_no_site), "PYTHONPATH": ""}),
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
+    accepted = describe()
+    assert accepted.returncode == 0, accepted.stderr
+    assert json.loads(accepted.stdout)["discovery"]["modules"] == modules
+
+    shutil.rmtree(root / "quickscale_modules" / "reports")
+    missing = describe()
+    assert missing.returncode != 0, missing.stdout + missing.stderr
+
+
+def test_describe_rejects_an_absent_module_workspace(tmp_path: Path) -> None:
+    """A missing source workspace fails closed instead of using the fallback."""
+    root = tmp_path / "repo"
+    helper = root / "scripts/provision_ci_postgres.sh"
+    helper.parent.mkdir(parents=True)
+    shutil.copy2(HELPER, helper)
+    shim_path = root / "quickscale_core/src/quickscale_core/contracts/module_discovery.py"
+    shim_path.parent.mkdir(parents=True)
+    shutil.copy2(
+        ROOT / "quickscale_core/src/quickscale_core/contracts/module_discovery.py",
+        shim_path,
+    )
+    shim = tmp_path / "list-modules"
+    executable(shim, "printf 'analytics\\nauth\\n'")
+    result = subprocess.run(
+        ["/bin/bash", str(helper), "describe", "--profile", "restricted", "--format", "json"],
+        cwd=root,
+        env=_invoke_environment({"PYTHON": str(shim), "PYTHONPATH": ""}),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "module workspace is absent" in result.stderr
 
 
 @pytest.mark.parametrize(

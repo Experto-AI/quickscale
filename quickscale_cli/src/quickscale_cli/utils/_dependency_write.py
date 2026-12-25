@@ -1,14 +1,11 @@
 """TOML rewriting helpers for generated-project dependency syncing.
-
-Implementation detail of
-:mod:`quickscale_cli.utils.module_dependency_sync`; that module re-exports
-every name defined here (Module Conventions rule 28), so existing import
-paths and test patch targets keep working.
+Implementation detail of :mod:`quickscale_cli.utils.module_dependency_sync`; that module re-exports every name defined here (Module Conventions rule 28), so existing import paths and test patch targets keep working.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import tempfile
 import tomllib
 from collections.abc import Callable
@@ -17,7 +14,18 @@ from typing import Any, Mapping
 
 
 import quickscale_cli.utils._dependency_io as _dependency_io
-from quickscale_core.generator.runtime_pins import _lockstep_pin
+import quickscale_core.contracts._adoption_sealed as _adoption_sealed
+from quickscale_cli.utils._dependency_wheel_pins import (
+    _pinned_wheel_file,
+    _resolve_declared_dependency_path,
+    _wheel_entry_version,
+    _wheel_filename_version,
+    _wheel_version_at_least,
+)
+from quickscale_core.generator.runtime_pins import (
+    LOCKSTEP_DISTRIBUTIONS,
+    _lockstep_pin,
+)
 from quickscale_core.version import __version__ as CORE_VERSION
 
 
@@ -44,23 +52,22 @@ def _prefer_dependency_value(current: Any, candidate: Any) -> Any:
 
 
 def _render_toml_literal(value: Any) -> str:
-    """Serialize a limited TOML literal used for dependency entries."""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, str):
-        escaped = value.replace("\\", "\\\\").replace('"', '\\"')
-        return f'"{escaped}"'
-    if isinstance(value, int):
-        return str(value)
-    if isinstance(value, float):
-        return str(value)
-    if isinstance(value, (list, tuple)):
-        return "[" + ", ".join(_render_toml_literal(item) for item in value) + "]"
+    """Serialize a limited TOML literal used for dependency entries.
+
+    Rendering is the shared core ``toml_literal`` the sealed reader
+    substitutes with, so writer output and reader expectation can
+    never drift; unsupported nested values still refuse here.
+    """
+    if isinstance(value, (bool, str, int, float)):
+        return _adoption_sealed.toml_literal(value)
     if isinstance(value, dict):
-        rendered_items = [
-            f"{key} = {_render_toml_literal(item)}" for key, item in value.items()
-        ]
-        return "{" + ", ".join(rendered_items) + "}"
+        for item in value.values():
+            _render_toml_literal(item)
+        return _adoption_sealed.toml_literal(value)
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            _render_toml_literal(item)
+        return _adoption_sealed.toml_literal(value)
     raise _dependency_io.DependencySyncError(
         f"Unsupported TOML dependency value: {value!r}"
     )
@@ -314,12 +321,7 @@ def _remove_managed_module_path_dependency(
 ) -> bool:
     """Remove one module's managed path dependency from the project pyproject.
 
-    With a resolved package name, the entry is pruned only when its key matches
-    and its ``path`` resolves to the module's install path.  When the module
-    tree is already absent, the former module root is the remaining identity,
-    so a path at or below it is pruned.  A version pin, a wheel path, or a user
-    replacement from another location is preserved.  Returns True when an
-    entry was removed.
+    With a resolved package name, the entry is pruned only when its key matches and its ``path`` resolves to the module's install path.  When the module tree is already absent, the former module root is the remaining identity, so a path at or below it is pruned.  A version pin, a wheel path, or a user replacement from another location is preserved.  Returns True when an entry was removed.
     """
     pyproject_path = project_path / "pyproject.toml"
     if not pyproject_path.exists():
@@ -356,18 +358,6 @@ def _remove_managed_module_path_dependency(
     return True
 
 
-def _resolve_declared_dependency_path(
-    install_path: Path, dep_value: Any
-) -> Path | None:
-    """Return the filesystem path a path-style dependency points at, if any."""
-    if not isinstance(dep_value, dict) or "path" not in dep_value:
-        return None
-    dep_path = Path(dep_value["path"])
-    if not dep_path.is_absolute():
-        dep_path = (install_path / dep_path).resolve()
-    return dep_path
-
-
 def _is_existing_wheel_path_dependency(base_path: Path, dep_value: Any) -> bool:
     """Return whether a dependency already points at a wheel on disk.
 
@@ -385,6 +375,65 @@ def _is_existing_wheel_path_dependency(base_path: Path, dep_value: Any) -> bool:
     )
 
 
+def _wheelhouse_candidates(dependency_name: str, wheelhouse: Path | None) -> list[Path]:
+    """Return the wheelhouse wheels matching one distribution name."""
+    if wheelhouse is None:
+        return []
+    normalized_name = re.sub(r"[-_.]+", "_", dependency_name).lower()
+    return _dependency_io._find_local_wheel_candidates(wheelhouse, normalized_name)
+
+
+def _superseding_candidate_wheel(
+    dependency_name: str,
+    dep_value: Any,
+    wheelhouse: Path | None,
+) -> Path | None:
+    """Return the wheelhouse wheel that supersedes an existing wheel pin.
+
+    A committed wheel pin is a deliberate local resolution, but a staged candidate wheel ordering at or after the pinned wheel (PEP 440) supersedes it: that is how an unpublished version upgrade reaches a wheel-pinned project.  An older candidate — a pre-release of the pinned final, for example — never downgrades an existing pin, a candidate naming the same file needs no repin, and unsupported version forms supersede nothing.  Ambiguous or missing candidates supersede nothing; the resolver raises for those where it applies.
+    """
+    current_raw = _wheel_entry_version(dep_value)
+    if current_raw is None:
+        return None
+    candidates = _wheelhouse_candidates(dependency_name, wheelhouse)
+    if len(candidates) != 1:
+        return None
+    candidate = candidates[0]
+    if candidate.name == Path(str(dep_value.get("path", ""))).name:
+        return None
+    candidate_raw = _wheel_filename_version(candidate.name)
+    if candidate_raw is None:
+        return None
+    if not _wheel_version_at_least(candidate_raw, current_raw):
+        return None
+    return candidate
+
+
+def _accepted_candidate_wheel(
+    dependency_name: str,
+    pin_values: list[Any],
+    wheelhouse: Path | None,
+) -> Path | None:
+    """Return the staged candidate accepted for every existing pin of a distribution.
+
+    One artifact decision per distribution: the candidate must order at or after every pinned wheel (the pinned file itself reuses trivially).  Anything else — missing, ambiguous, older than some pin, or an unsupported version form — accepts nothing.
+    """
+    candidates = _wheelhouse_candidates(dependency_name, wheelhouse)
+    if len(candidates) != 1:
+        return None
+    candidate = candidates[0]
+    candidate_raw = _wheel_filename_version(candidate.name)
+    if candidate_raw is None:
+        return None
+    for pin_value in pin_values:
+        if candidate.name == Path(str(pin_value.get("path", ""))).name:
+            continue
+        pinned_raw = _wheel_entry_version(pin_value)
+        if pinned_raw is None or not _wheel_version_at_least(candidate_raw, pinned_raw):
+            return None
+    return candidate
+
+
 def _has_unresolvable_path_dependency(
     install_path: Path,
     module_poetry_deps: Mapping[str, Any],
@@ -397,26 +446,81 @@ def _has_unresolvable_path_dependency(
     return False
 
 
-#: Distributions shipped from this repository whose module pyproject entries
-#: point at sibling paths that do not exist inside a generated project. Their
-#: published replacement is the lockstep release spec derived from the running
-#: core version.
-_LOCKSTEP_PATH_DEPENDENCIES: frozenset[str] = frozenset(
-    {"quickscale-core", "quickscale-ui"}
-)
+#: Distributions shipped from this repository whose module pyproject entries point at sibling paths that do not exist inside a generated project. Their published replacement is the lockstep release spec derived from the running core version.
+_LOCKSTEP_PATH_DEPENDENCIES: frozenset[str] = frozenset(LOCKSTEP_DISTRIBUTIONS)
+
+
+def _wheel_pin_form_enabled() -> bool:
+    """Return whether the sealed reader excuses the writer's wheel form."""
+    return "wheel_pin" in _adoption_sealed.SEALED_MODULE_MANAGED_EXCEPTIONS
 
 
 def _published_path_dependency_spec(dep_name: str) -> str | None:
     """Return the published spec for a monorepo path dependency (rule 39).
 
-    Module manifests list dependency names only, and a path-style dependency
-    (``quickscale-core`` or ``quickscale-ui``) is unresolvable inside a
-    generated project, so its replacement spec is the bounded lockstep release
-    spec derived from the running core version.  An unknown path dependency has
-    no published spec.
+    Module manifests list dependency names only, and a path-style dependency (``quickscale-core`` or ``quickscale-ui``) is unresolvable inside a generated project, so its replacement spec is the bounded lockstep release spec derived from the running core version.  An unknown path dependency has no published spec.
     """
-    if dep_name in _LOCKSTEP_PATH_DEPENDENCIES:
+    if (
+        dep_name in _LOCKSTEP_PATH_DEPENDENCIES
+        and "lockstep_pin" in _adoption_sealed.SEALED_MODULE_MANAGED_EXCEPTIONS
+    ):
         return _lockstep_pin(CORE_VERSION)
+    return None
+
+
+def _resolvable_path_override(
+    project_path: Path,
+    install_path: Path,
+    dep_name: str,
+    dep_value: Any,
+    wheelhouse: Path | None,
+    *,
+    on_prepare: Callable[[Path, bytes], None] | None = None,
+    on_publish: Callable[[Path, bytes], None] | None = None,
+    stage_dir: Path | None = None,
+    supersede_wheel_pins: bool,
+    project_dependencies: Mapping[str, Any] | None,
+    rejected_candidates: frozenset[str],
+) -> Any:
+    """Return the override for a resolvable path dependency, or ``None``.
+
+    A resolvable path stays untouched unless repin mode allows a staged candidate wheel to supersede an existing wheel pin (a version upgrade reaching a wheel-pinned project through its module trees).  One artifact decision governs the distribution: when the project already pins a wheel the candidate does not supersede (same file, or older than the pinned wheel), reuse that artifact instead of copying over it — the root pin decision already declined the candidate.
+    """
+    candidate = (
+        _superseding_candidate_wheel(dep_name, dep_value, wheelhouse)
+        if supersede_wheel_pins
+        else None
+    )
+    if candidate is None or dep_name in rejected_candidates:
+        return None
+    pinned_wheel = _pinned_wheel_file(
+        project_path, (project_dependencies or {}).get(dep_name), dep_name
+    )
+    if pinned_wheel is not None and _wheel_pin_form_enabled():
+        pinned_raw = _wheel_filename_version(pinned_wheel.name)
+        candidate_raw = _wheel_filename_version(candidate.name)
+        if (
+            pinned_raw is not None
+            and candidate_raw is not None
+            and (
+                candidate.name == pinned_wheel.name
+                or not _wheel_version_at_least(candidate_raw, pinned_raw)
+            )
+        ):
+            return {
+                "path": Path(os.path.relpath(pinned_wheel, install_path)).as_posix()
+            }
+    local_wheel = _dependency_io._resolve_local_wheel_dependency(
+        project_path,
+        install_path,
+        dep_name,
+        wheelhouse,
+        stage_dir=stage_dir,
+        on_prepare=on_prepare,
+        on_publish=on_publish,
+    )
+    if local_wheel is not None and _wheel_pin_form_enabled():
+        return local_wheel
     return None
 
 
@@ -429,26 +533,57 @@ def _build_path_dependency_overrides(
     on_prepare: Callable[[Path, bytes], None] | None = None,
     on_publish: Callable[[Path, bytes], None] | None = None,
     stage_dir: Path | None = None,
+    supersede_wheel_pins: bool = False,
+    project_dependencies: Mapping[str, Any] | None = None,
+    rejected_candidates: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     """Build replacement values for unresolvable path dependencies."""
     overrides: dict[str, Any] = {}
     for dep_name, dep_value in module_poetry_deps.items():
         dep_path = _resolve_declared_dependency_path(install_path, dep_value)
-        if dep_path is None or dep_path.exists():
+        if dep_path is None:
+            continue
+        if dep_path.exists():
+            override = _resolvable_path_override(
+                project_path,
+                install_path,
+                dep_name,
+                dep_value,
+                wheelhouse,
+                on_prepare=on_prepare,
+                on_publish=on_publish,
+                stage_dir=stage_dir,
+                supersede_wheel_pins=supersede_wheel_pins,
+                project_dependencies=project_dependencies,
+                rejected_candidates=rejected_candidates,
+            )
+            if override is not None:
+                overrides[dep_name] = override
             continue
 
-        local_wheel = _dependency_io._resolve_local_wheel_dependency(
-            project_path,
-            install_path,
-            dep_name,
-            wheelhouse,
-            stage_dir=stage_dir,
-            on_prepare=on_prepare,
-            on_publish=on_publish,
+        # An unresolvable module dependency reuses the wheel the project already pins when there is one: the project pin is the active artifact decision, so a candidate the root sync declined (older, same-name, or add-only mode) must never overwrite it here.
+        pinned_wheel = _pinned_wheel_file(
+            project_path, (project_dependencies or {}).get(dep_name), dep_name
         )
-        if local_wheel is not None:
-            overrides[dep_name] = local_wheel
+        if pinned_wheel is not None and _wheel_pin_form_enabled():
+            overrides[dep_name] = {
+                "path": Path(os.path.relpath(pinned_wheel, install_path)).as_posix()
+            }
             continue
+
+        if dep_name not in rejected_candidates:
+            local_wheel = _dependency_io._resolve_local_wheel_dependency(
+                project_path,
+                install_path,
+                dep_name,
+                wheelhouse,
+                stage_dir=stage_dir,
+                on_prepare=on_prepare,
+                on_publish=on_publish,
+            )
+            if local_wheel is not None and _wheel_pin_form_enabled():
+                overrides[dep_name] = local_wheel
+                continue
 
         spec = _published_path_dependency_spec(dep_name)
         if spec:
@@ -457,26 +592,42 @@ def _build_path_dependency_overrides(
 
 
 def _rewrite_dependency_lines(raw_toml: str, overrides: Mapping[str, Any]) -> str:
-    """Rewrite matching dependency assignment lines with override values."""
-    result_lines: list[str] = []
-    for line in raw_toml.splitlines():
-        stripped = line.strip()
-        matched = False
-        for dep_name, spec in overrides.items():
-            if stripped.startswith(f"{dep_name} =") or stripped.startswith(
-                f"{dep_name}="
-            ):
-                indent = line[: len(line) - len(line.lstrip())]
-                if isinstance(spec, str):
-                    rendered_spec = f'"{spec}"'
-                else:
-                    rendered_spec = _render_toml_literal(spec)
-                result_lines.append(f"{indent}{dep_name} = {rendered_spec}")
-                matched = True
-                break
-        if not matched:
-            result_lines.append(line)
-    return "\n".join(result_lines) + "\n"
+    """Rewrite matching dependency assignment lines with override values.
+
+    The rewrite itself is the reader's shared
+    ``rewrite_sealed_pin_lines`` (section-tracked canonical lines,
+    one final newline), so writer output and reader expectation
+    cannot drift; unsupported nested values still refuse here via
+    ``_render_toml_literal`` validation.  Overrides whose parsed
+    value already equals the installed pin are dropped before any
+    reconstruction — for every caller, not only the path patcher —
+    and when no line actually changes the input returns
+    byte-for-byte, so neither a same-value reformat nor a
+    final-newline-only edit is manufactured; in a mixed rewrite an
+    unchanged pin keeps its original line text.
+    """
+    for spec in overrides.values():
+        _render_toml_literal(spec)
+    try:
+        document = tomllib.loads(raw_toml)
+    except tomllib.TOMLDecodeError:
+        installed_dependencies: Mapping[str, Any] = {}
+    else:
+        tool = document.get("tool")
+        poetry = tool.get("poetry") if isinstance(tool, dict) else None
+        dependencies = poetry.get("dependencies") if isinstance(poetry, dict) else None
+        installed_dependencies = dependencies if isinstance(dependencies, dict) else {}
+    changed = {
+        dep_name: spec
+        for dep_name, spec in overrides.items()
+        if installed_dependencies.get(dep_name) != spec
+    }
+    if not changed:
+        return raw_toml
+    rewritten = _adoption_sealed.rewrite_sealed_pin_lines(raw_toml, changed)
+    if rewritten.splitlines() == raw_toml.splitlines():
+        return raw_toml
+    return rewritten
 
 
 def _patch_module_path_dependencies(
@@ -487,6 +638,8 @@ def _patch_module_path_dependencies(
     on_prepare: Callable[[Path, bytes], None] | None = None,
     on_publish: Callable[[Path, bytes], None] | None = None,
     stage_dir: Path | None = None,
+    supersede_wheel_pins: bool = False,
+    rejected_candidates: frozenset[str] = frozenset(),
 ) -> None:
     """Replace unresolvable path deps in embedded module pyproject.toml files.
 
@@ -497,6 +650,13 @@ def _patch_module_path_dependencies(
     or ``quickscale-ui`` pin — or a local wheel so that ``poetry lock`` can
     resolve it.
     """
+    project_pyproject_path = project_path / "pyproject.toml"
+    current_project_dependencies: Mapping[str, Any] = {}
+    if project_pyproject_path.exists():
+        current_project_dependencies = _dependency_io._load_poetry_dependencies(
+            project_pyproject_path,
+            _dependency_io._load_toml_file(project_pyproject_path),
+        )
     for module_name in sorted(module_options_by_name):
         install_path = _dependency_io.resolve_embedded_module_install_path(
             project_path, module_name
@@ -509,7 +669,16 @@ def _patch_module_path_dependencies(
             module_pyproject_path, module_pyproject
         )
 
-        if not _has_unresolvable_path_dependency(install_path, module_poetry_deps):
+        if not _has_unresolvable_path_dependency(
+            install_path, module_poetry_deps
+        ) and not (
+            supersede_wheel_pins
+            and any(
+                _superseding_candidate_wheel(dep_name, dep_value, wheelhouse)
+                is not None
+                for dep_name, dep_value in module_poetry_deps.items()
+            )
+        ):
             continue
 
         raw_toml = module_pyproject_path.read_text(encoding="utf-8")
@@ -521,7 +690,18 @@ def _patch_module_path_dependencies(
             stage_dir=stage_dir,
             on_prepare=on_prepare,
             on_publish=on_publish,
+            supersede_wheel_pins=supersede_wheel_pins,
+            project_dependencies=current_project_dependencies,
+            rejected_candidates=rejected_candidates,
         )
+        # An override equal to the parsed installed value changes no
+        # permitted pin, so it must not trigger the whole-file
+        # reconstruction (final newline included) at all.
+        overrides = {
+            dep_name: dep_value
+            for dep_name, dep_value in overrides.items()
+            if module_poetry_deps.get(dep_name) != dep_value
+        }
         if overrides:
             _write_validated_toml(
                 module_pyproject_path,

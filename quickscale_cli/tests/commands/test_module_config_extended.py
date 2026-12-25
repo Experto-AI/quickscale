@@ -872,7 +872,6 @@ class TestModuleWiringSpecs:
             {
                 "analytics": {
                     "posthog_api_key_env_var": "OPS_POSTHOG_API_KEY",
-                    "posthog_host_env_var": "OPS_POSTHOG_HOST",
                     "posthog_host": "https://eu.i.posthog.com",
                     "exclude_staff": True,
                     "anonymous_by_default": False,
@@ -886,7 +885,6 @@ class TestModuleWiringSpecs:
         assert settings["QS_ANALYTICS_ENABLED"] is True
         assert settings["QS_ANALYTICS_PROVIDER"] == "posthog"
         assert settings["QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR"] == "OPS_POSTHOG_API_KEY"
-        assert settings["QS_ANALYTICS_POSTHOG_HOST_ENV_VAR"] == "OPS_POSTHOG_HOST"
         assert settings["QS_ANALYTICS_POSTHOG_HOST"] == "https://eu.i.posthog.com"
         assert settings["QS_ANALYTICS_EXCLUDE_STAFF"] is True
         assert settings["QS_ANALYTICS_ANONYMOUS_BY_DEFAULT"] is False
@@ -906,7 +904,9 @@ class TestModuleWiringSpecs:
 
     def test_analytics_wiring_includes_module_owned_urls(self):
         """Analytics wiring should include the module-owned URL mount."""
-        specs = _build_specs({"analytics": {}})
+        specs = _build_specs(
+            {"analytics": {"posthog_host": "https://eu.i.posthog.com"}}
+        )
 
         assert specs["analytics"].url_includes == (
             ("analytics/", "quickscale_modules_analytics.urls"),
@@ -1269,8 +1269,8 @@ class TestFormsModuleConfig:
     @patch("quickscale_cli.commands.module_config.click.prompt")
     @patch("quickscale_cli.commands.module_config.click.confirm")
     def test_configure_forms_interactive(self, mock_confirm, mock_prompt):
-        mock_confirm.side_effect = [False, False, False]
-        mock_prompt.side_effect = [40, 25, "10/minute", 30]
+        mock_confirm.side_effect = [False, False, False, False]
+        mock_prompt.side_effect = [40, 25, 5, 7200, "10/minute", 30]
 
         config = MODULE_CONFIGURATOR_REGISTRY["forms"].configure(non_interactive=False)
 
@@ -1279,6 +1279,9 @@ class TestFormsModuleConfig:
             "submissions_per_page": 40,
             "per_page": 25,
             "spam_protection_enabled": False,
+            "signed_time_token_enabled": False,
+            "signed_time_token_min_age_seconds": 5,
+            "signed_time_token_max_age_seconds": 7200,
             "rate_limit": "10/minute",
             "retention_days": 30,
             "api_enabled": False,
@@ -1376,8 +1379,7 @@ class TestAnalyticsModuleConfig:
         assert config["enabled"] is True
         assert config["provider"] == "posthog"
         assert config["posthog_api_key_env_var"] == "POSTHOG_API_KEY"
-        assert config["posthog_host_env_var"] == "POSTHOG_HOST"
-        assert config["posthog_host"] == "https://us.i.posthog.com"
+        assert config["posthog_host"] == ""
         assert config["exclude_debug"] is True
         assert config["exclude_staff"] is False
         assert config["anonymous_by_default"] is True
@@ -1386,11 +1388,13 @@ class TestAnalyticsModuleConfig:
         assert "analytics" in MODULE_CONFIGURATOR_REGISTRY
 
         config = MODULE_CONFIGURATOR_REGISTRY["analytics"].configure(
-            non_interactive=True
+            non_interactive=True,
+            existing_config={"posthog_host": "https://eu.i.posthog.com"},
         )
 
         assert config["enabled"] is True
         assert config["provider"] == "posthog"
+        assert config["posthog_host"] == "https://eu.i.posthog.com"
         assert config["anonymous_by_default"] is True
 
     @patch("quickscale_cli.commands.module_config.click.prompt")
@@ -1401,7 +1405,6 @@ class TestAnalyticsModuleConfig:
         mock_prompt.side_effect = [
             "POSTHOG",
             "OPS_POSTHOG_API_KEY",
-            "OPS_POSTHOG_HOST",
             "eu.i.posthog.com/",
         ]
 
@@ -1412,7 +1415,6 @@ class TestAnalyticsModuleConfig:
         assert config["enabled"] is True
         assert config["provider"] == "posthog"
         assert config["posthog_api_key_env_var"] == "OPS_POSTHOG_API_KEY"
-        assert config["posthog_host_env_var"] == "OPS_POSTHOG_HOST"
         assert config["posthog_host"] == "https://eu.i.posthog.com"
         assert config["exclude_debug"] is True
         assert config["exclude_staff"] is False

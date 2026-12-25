@@ -4,9 +4,7 @@
 {% block title %}Blog Posts{% endblock %}
 
 {% block blog_content %}
-<div id="blog-root" aria-live="polite"
-     hx-target="#blog-root" hx-swap="innerHTML">
-    {% partialdef results inline %}
+<div id="blog-root">
     <div data-view="index" class="space-y-6">
         <section class="space-y-3">
             {% qs_badge variant="secondary" %}QuickScale blog{% endqs_badge %}
@@ -28,11 +26,10 @@
                 {% qs_empty %}
                     {% qs_empty_icon %}{% qs_icon "book-open" size=28 %}{% endqs_empty_icon %}
                     {% qs_empty_title %}No blog posts available.{% endqs_empty_title %}
-                    {% qs_empty_description %}Published posts appear here as soon as they are published.{% endqs_empty_description %}
+                    {% qs_empty_description %}Published posts with a routable slug appear here.{% endqs_empty_description %}
                 {% endqs_empty %}
             {% endif %}
         </div>
     </div>
-    {% endpartialdef %}
 </div>
 {% endblock %}

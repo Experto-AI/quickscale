@@ -5,11 +5,11 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 
 from django.conf import settings
-from django.core.cache import cache
+from django.db import transaction
 from django.db.utils import OperationalError, ProgrammingError
 
-from quickscale_modules_orgs.current_org import get_current_org_id
-
+from quickscale_modules_social import _cache
+from quickscale_modules_social._cache import organization_cache_keys
 from quickscale_modules_social._contracts import (
     SOCIAL_EMBEDS_CACHE_KEY,
     SocialEmbedResolution,
@@ -29,27 +29,10 @@ from quickscale_modules_social._settings import (
 from quickscale_modules_social.exceptions import SocialError
 from quickscale_modules_social.models import SocialEmbed, SocialLink
 
-_CACHE_MISS = object()
-
 #: The stable message a published embed record carries when its stored
 #: resolution failed.  The raw exception text stays on the model (and the
 #: admin); the public payload never echoes it (rule 9).
 _PUBLIC_RESOLUTION_ERROR = "Embed metadata could not be resolved."
-
-
-def _social_cache_key(base_key: str) -> str:
-    """Return an org-aware cache key when a tenant context is active.
-
-    Keys are partitioned by org identity so that one org's cached payload
-    is never served to another org.  When no tenant context is set (e.g.
-    before middleware resolves the org), the bare key is used — this
-    is the expected path for the System org public singleton after the
-    manifest layer has set the context.
-    """
-    org_id = get_current_org_id()
-    if org_id is None:
-        return base_key
-    return f"{base_key}:org:{org_id}"
 
 
 def _database_error_messages(exc: BaseException) -> tuple[str, ...]:
@@ -196,7 +179,17 @@ def invalidate_social_cache() -> None:
     tenant-scoped bulk invalidation API because tenant reads use org-partitioned
     cache keys.
     """
-    cache.delete_many([SOCIAL_LINKS_CACHE_KEY, SOCIAL_EMBEDS_CACHE_KEY])
+    _cache.invalidate_partitions((SOCIAL_LINKS_CACHE_KEY, SOCIAL_EMBEDS_CACHE_KEY))
+
+
+def invalidate_organization_cache(organization_id: object) -> None:
+    """Clear bare and organization-scoped social keys under partition locks.
+
+    This is social's declared organization-cache invalidation hook: the orgs
+    purge boundary collects it through ``organization_cache_invalidation_hooks``
+    so a fill serializes with purge and no pre-purge payload stays reachable.
+    """
+    _cache.invalidate_partitions(organization_cache_keys(organization_id))
 
 
 def _serialize_records(
@@ -367,6 +360,26 @@ def _embeds_payload(
     return payload
 
 
+def _cached_link_records(
+    cache_key: str,
+    ttl_seconds: int,
+) -> tuple[SocialLinkRecord, ...] | None:
+    payload = _cache.read_entry(cache_key, ttl_seconds)
+    if payload is None:
+        return None
+    return _load_link_records(payload)
+
+
+def _cached_embed_records(
+    cache_key: str,
+    ttl_seconds: int,
+) -> tuple[SocialEmbedRecord, ...] | None:
+    payload = _cache.read_entry(cache_key, ttl_seconds)
+    if payload is None:
+        return None
+    return _load_embed_records(payload)
+
+
 def list_published_social_links(
     runtime_settings: SocialRuntimeSettingsSnapshot | None = None,
 ) -> tuple[SocialLinkRecord, ...]:
@@ -380,32 +393,42 @@ def list_published_social_links(
     runtime_settings = runtime_settings or get_social_runtime_settings()
     if not runtime_settings.link_tree_enabled:
         return ()
-    cache_key = _social_cache_key(SOCIAL_LINKS_CACHE_KEY)
-    cached_payload = cache.get(cache_key, _CACHE_MISS)
-    records: tuple[SocialLinkRecord, ...] | None = (
-        None if cached_payload is _CACHE_MISS else _load_link_records(cached_payload)
-    )
+    cache_key = _cache.partition_key(SOCIAL_LINKS_CACHE_KEY)
+    records = _cached_link_records(cache_key, runtime_settings.cache_ttl_seconds)
     if records is None:
-        try:
-            records = tuple(
-                SocialLinkRecord.from_model(link)
-                for link in SocialLink.objects.filter(is_published=True).order_by(
-                    "display_order",
-                    "title",
-                    "pk",
-                )
+        with _cache.partition_locks(_cache.context_partition_keys()):
+            records = _cached_link_records(
+                cache_key, runtime_settings.cache_ttl_seconds
             )
-        except (OperationalError, ProgrammingError) as exc:
-            if _is_missing_social_table_error(
-                exc, table_name=SocialLink._meta.db_table
-            ):
-                return ()
-            raise
-        cache.set(
-            cache_key,
-            _serialize_records(records),
-            timeout=runtime_settings.cache_ttl_seconds,
-        )
+            if records is None:
+                generation, issued_at = _cache.begin_fill()
+                try:
+                    # The read runs in its own savepoint so a missing relation
+                    # rolls back to it and the classification below runs on a
+                    # usable transaction even inside the caller's org_scope.
+                    with transaction.atomic():
+                        records = tuple(
+                            SocialLinkRecord.from_model(link)
+                            for link in SocialLink.objects.filter(
+                                is_published=True
+                            ).order_by(
+                                "display_order",
+                                "title",
+                                "pk",
+                            )
+                        )
+                except (OperationalError, ProgrammingError) as exc:
+                    if _is_missing_social_table_error(
+                        exc, table_name=SocialLink._meta.db_table
+                    ):
+                        return ()
+                    raise
+                _cache.write_entry(
+                    cache_key,
+                    _serialize_records(records),
+                    generation=generation,
+                    issued_at=issued_at,
+                )
     filtered = [
         record
         for record in records
@@ -427,33 +450,43 @@ def list_published_social_embeds(
     runtime_settings = runtime_settings or get_social_runtime_settings()
     if not runtime_settings.embeds_enabled:
         return ()
-    cache_key = _social_cache_key(SOCIAL_EMBEDS_CACHE_KEY)
-    cached_payload = cache.get(cache_key, _CACHE_MISS)
-    records: tuple[SocialEmbedRecord, ...] | None = (
-        None if cached_payload is _CACHE_MISS else _load_embed_records(cached_payload)
-    )
+    cache_key = _cache.partition_key(SOCIAL_EMBEDS_CACHE_KEY)
+    records = _cached_embed_records(cache_key, runtime_settings.cache_ttl_seconds)
     if records is None:
-        try:
-            records = tuple(
-                SocialEmbedRecord.from_model(embed)
-                for embed in SocialEmbed.objects.filter(is_published=True).order_by(
-                    "display_order",
-                    "title",
-                    "pk",
-                )
+        with _cache.partition_locks(_cache.context_partition_keys()):
+            records = _cached_embed_records(
+                cache_key, runtime_settings.cache_ttl_seconds
             )
-        except (OperationalError, ProgrammingError) as exc:
-            if _is_missing_social_table_error(
-                exc,
-                table_name=SocialEmbed._meta.db_table,
-            ):
-                return ()
-            raise
-        cache.set(
-            cache_key,
-            _serialize_records(records),
-            timeout=runtime_settings.cache_ttl_seconds,
-        )
+            if records is None:
+                generation, issued_at = _cache.begin_fill()
+                try:
+                    # The read runs in its own savepoint so a missing relation
+                    # rolls back to it and the classification below runs on a
+                    # usable transaction even inside the caller's org_scope.
+                    with transaction.atomic():
+                        records = tuple(
+                            SocialEmbedRecord.from_model(embed)
+                            for embed in SocialEmbed.objects.filter(
+                                is_published=True
+                            ).order_by(
+                                "display_order",
+                                "title",
+                                "pk",
+                            )
+                        )
+                except (OperationalError, ProgrammingError) as exc:
+                    if _is_missing_social_table_error(
+                        exc,
+                        table_name=SocialEmbed._meta.db_table,
+                    ):
+                        return ()
+                    raise
+                _cache.write_entry(
+                    cache_key,
+                    _serialize_records(records),
+                    generation=generation,
+                    issued_at=issued_at,
+                )
     filtered = [
         record
         for record in records
@@ -535,21 +568,6 @@ def build_social_embeds_payload() -> dict[str, object]:
     )
 
 
-def organization_cache_keys(organization_id: object) -> tuple[str, ...]:
-    """Return social's organization-scoped cache keys for *organization_id*.
-
-    This is the rule 4 ``organization_cache_keys`` capability social declares:
-    a removal boundary collects it and clears every returned key, so the
-    boundary holds no knowledge of social's cache-key shapes.
-    """
-    return (
-        SOCIAL_LINKS_CACHE_KEY,
-        f"{SOCIAL_LINKS_CACHE_KEY}:org:{organization_id}",
-        SOCIAL_EMBEDS_CACHE_KEY,
-        f"{SOCIAL_EMBEDS_CACHE_KEY}:org:{organization_id}",
-    )
-
-
 def is_enabled() -> bool:
     """Return whether the module is enabled by ``QS_SOCIAL_ENABLED``.
 
@@ -559,9 +577,9 @@ def is_enabled() -> bool:
     return bool(settings.QS_SOCIAL_ENABLED)
 
 
-# ``invalidate_social_cache()`` intentionally stays out of ``__all__``: it only
-# clears bare keys and is unsafe to advertise as a tenant-aware bulk
-# invalidation API.
+# ``invalidate_social_cache()`` and ``invalidate_organization_cache()`` stay out
+# of ``__all__``: the former clears only bare keys and the latter is the
+# AppConfig-declared purge hook.
 __all__ = [
     "SocialConfigurationError",
     "SocialEmbedRecord",

@@ -154,6 +154,16 @@ for argument in args:
 
 with event_log.open("a", encoding="utf-8") as stream:
     stream.write(f"CALL {target} {' '.join(args)}\n")
+    try:
+        _starttime = (
+            Path(f"/proc/{os.getpid()}/stat")
+            .read_text(encoding="utf-8")
+            .rsplit(")", 1)[1]
+            .split()[19]
+        )
+    except (OSError, IndexError):
+        _starttime = "-"
+    stream.write(f"STARTMETA {target} {os.getpid()} {_starttime}\n")
     stream.write(f"START {target} {os.getpid()}\n")
     for key, value in (
         ("_QS_CI_COVERAGE_DIR", os.environ.get("_QS_CI_COVERAGE_DIR")),
@@ -185,7 +195,6 @@ FAKE_INTEGRATION = r"""#!/usr/bin/env bash
 set -euo pipefail
 event_log="${FAKE_CI_EVENT_LOG:?}"
 printf 'CALL integration %s\n' "$*" >> "$event_log"
-printf 'START integration %s\n' "$$" >> "$event_log"
 if [ -n "${FAKE_CI_INTEGRATION_PID_FILE:-}" ]; then
     printf '%s\n' "$$" > "$FAKE_CI_INTEGRATION_PID_FILE"
 fi
@@ -199,6 +208,9 @@ if [ -n "${FAKE_CI_INTEGRATION_TERM_DELAY:-}" ]; then
     }
     trap term_handler TERM
 fi
+integration_starttime=$(awk '{print $22}' "/proc/$$/stat" 2>/dev/null || printf '-')
+printf 'STARTMETA integration %s %s\n' "$$" "$integration_starttime" >> "$event_log"
+printf 'START integration %s\n' "$$" >> "$event_log"
 for name in _QS_BACKUPS_COVERAGE_DIR _QS_INTEGRATION_JOBS _QS_TEST_MODULE; do
     if [ -n "${!name:-}" ]; then
         printf 'ENV integration %s=%s\n' "$name" "${!name}" >> "$event_log"
@@ -442,6 +454,15 @@ def _wait_for_event(tmp_path: Path, marker: str, timeout: float = 10) -> list[st
 
 
 def _assert_pids_dead(events: list[str], *, target: str | None = None) -> None:
+    # The fake workers record their /proc start time (field 22) beside each
+    # START line, so the death wait identifies the owned process instead of
+    # trusting a bare numeric PID that the kernel may have recycled.
+    starttimes: dict[int, str] = {}
+    for event in events:
+        if event.startswith("STARTMETA "):
+            parts = event.split()
+            if len(parts) == 4:
+                starttimes[int(parts[2])] = parts[3]
     for event in events:
         if not event.startswith("START "):
             continue
@@ -449,21 +470,31 @@ def _assert_pids_dead(events: list[str], *, target: str | None = None) -> None:
         if target is not None and parts[1] != target:
             continue
         pid = int(parts[-1])
-        # A signalled child can take a moment to exit, and a reparented zombie
-        # still answers `kill -0`; poll briefly and treat zombies as dead.
+        expected_starttime = starttimes.get(pid)
+        # A signalled child can take a moment to exit, and a reparented
+        # zombie still answers `kill -0`; poll briefly and treat zombies
+        # (or a recycled PID) as dead. The bound stays at the prior five
+        # seconds: identity, not a wider tolerance, closes the reuse race.
         deadline = time.monotonic() + 5
-        while _pid_alive(pid) and time.monotonic() < deadline:
+        while _pid_alive(pid, expected_starttime) and time.monotonic() < deadline:
             time.sleep(0.05)
-        assert not _pid_alive(pid), f"{target or 'worker'} {pid} was left running"
+        assert not _pid_alive(pid, expected_starttime), (
+            f"{target or 'worker'} {pid} was left running"
+        )
 
 
-def _pid_alive(pid: int) -> bool:
+def _pid_alive(pid: int, starttime: str | None = None) -> bool:
     try:
         stat = Path(f"/proc/{pid}/stat").read_text()
     except OSError:
         with subprocess.Popen(["kill", "-0", str(pid)], stderr=subprocess.DEVNULL) as probe:
             return probe.wait() == 0
-    return stat.rsplit(")", 1)[1].split()[0] != "Z"
+    fields = stat.rsplit(")", 1)[1].split()
+    if fields[0] == "Z":
+        return False
+    if starttime not in (None, "-") and len(fields) > 19 and fields[19] != starttime:
+        return False
+    return True
 
 
 def test_focused_static_sites_require_devtools_and_full_sites_use_the_roster() -> None:
@@ -1073,7 +1104,15 @@ def test_signals_in_serial_foreground_mode_do_not_use_worker_trap(
 
     assert process.returncode == expected, (stdout, stderr)
     assert "static gate workers" not in stderr
-    _assert_pids_dead(_events(tmp_path), target="lint")
+    events = _events(tmp_path)
+    _assert_pids_dead(events, target="lint")
+    # communicate() can outwait a worker that missed the signal until its
+    # natural exit, so death alone does not prove signal termination: the
+    # fake worker writes END only after its full sleep completes.
+    lint_pid = next(int(event.split()[-1]) for event in events if event.startswith("START lint "))
+    assert f"END lint {lint_pid}" not in events, (
+        "lint worker exited naturally after missing the signal"
+    )
 
 
 @pytest.mark.parametrize(
@@ -2363,6 +2402,10 @@ def _retry_fixture(tmp_path: Path) -> tuple[Path, Path]:
     scripts = scratch / "scripts"
     scripts.mkdir(parents=True)
     shutil.copy2(SCRIPT.with_name("record_failures.py"), scripts / "record_failures.py")
+    shutil.copy2(
+        SCRIPT.with_name("_record_failures_replay.py"),
+        scripts / "_record_failures_replay.py",
+    )
     (scratch / ".quickscale").mkdir()
     (scratch / "Makefile").write_text(
         f"PYTHON := {sys.executable}\nMAKEFILE_ROOT := {scratch}/\n" + _retry_recipe(),
@@ -2826,6 +2869,7 @@ def test_retry_target_preserves_the_record_through_the_real_serial_coordinator(
             if time.monotonic() > deadline:
                 raise AssertionError("serial integration did not start")
             time.sleep(0.05)
+        _wait_for_event(tmp_path, "START integration ", timeout=30)
         events = _events(tmp_path)
         coverage_end = next(
             index for index, event in enumerate(events) if event.startswith("END test-cov ")
@@ -3106,7 +3150,12 @@ def _copy_stage_recording_repo(tmp_path: Path, *, with_integration_runner: bool 
     repo = tmp_path / "stage-recording-repo"
     scripts = repo / "scripts"
     scripts.mkdir(parents=True, exist_ok=True)
-    for name in ("check_ci_locally.sh", "record_failures.py", "_qs_jobs.sh"):
+    for name in (
+        "check_ci_locally.sh",
+        "record_failures.py",
+        "_record_failures_replay.py",
+        "_qs_jobs.sh",
+    ):
         shutil.copy2(SCRIPT.with_name(name), scripts / name)
     shutil.copy2(REGISTRY, scripts / "gate_registry.json")
     shutil.copy2(

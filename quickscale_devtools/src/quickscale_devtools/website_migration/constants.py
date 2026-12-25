@@ -1,5 +1,10 @@
 """Constants, path inventories, and static grammars for website migration."""
 
+from quickscale_core.generator.analytics_assets import (
+    READER_DECLARATION_RELATIVE_PATH,
+    READER_IMPLEMENTATION_RELATIVE_PATH,
+    READER_SHIM_RELATIVE_PATH,
+)
 from quickscale_core.generator.ci_environment import CI_ENVIRONMENT_RELATIVE_PATH
 from quickscale_core.generator.dev_proxy_routes import DEV_PROXY_ROUTES_RELATIVE_PATH
 from quickscale_core.generator.island_entries import ISLAND_ENTRIES_RELATIVE_PATH
@@ -62,6 +67,7 @@ FRESH_FIRST_IDENTITY_ROOT_FILES = (
     ".env",
     ".env.example",
     ".github/workflows/ci.yml",
+    ".railway/railway.py",
     "manage.py",
     "Dockerfile",
     "docker-compose.yml",
@@ -80,7 +86,6 @@ FRESH_FIRST_IDENTITY_ROOT_FILES = (
     "frontend/e2e/home.spec.ts",
     "frontend/e2e/public-pages.ts",
     "frontend/e2e/public-pages.spec.ts",
-    "frontend/src/analytics.ts",
     "templates/404.html",
     "templates/500.html",
     "templates/base.html",
@@ -158,7 +163,7 @@ FRESH_FIRST_COPY_MISSING_DIRS = ("frontend/src/pages",)
 FRESH_FIRST_MERGED_ROOT_FILES = ("pyproject.toml", "frontend/package.json")
 
 
-# The showcase_react theme's project-owned design layer (SA214 slice d). The
+# The showcase_react theme's project-owned design layer. The
 # migration ports the donor's design into this layer; upgrades and applies
 # never overwrite it, and it is the one design source for React and the
 # Django-rendered shell.
@@ -191,7 +196,8 @@ FRESH_FIRST_PROTECTED_PACKAGE_FILES = (
 # overwrite.  The theme's managed seam declaration, key manifest, and module
 # hooks, the managed Tailwind source list, the managed UI kit stylesheet, the
 # managed island registry, the managed dev-proxy route list, the managed CI
-# environment file, and the operations page are regenerated in the recipient
+# environment file, the operations page, and the managed analytics reader
+# pair and shim are regenerated in the recipient
 # by ``quickscale apply``/``quickscale update``, so donor content never belongs
 # over them.
 FRESH_FIRST_PROTECTED_ROOT_FILES = (
@@ -201,10 +207,13 @@ FRESH_FIRST_PROTECTED_ROOT_FILES = (
     DEV_PROXY_ROUTES_RELATIVE_PATH,
     CI_ENVIRONMENT_RELATIVE_PATH,
     OPERATIONS_PAGE_RELATIVE_PATH,
+    READER_IMPLEMENTATION_RELATIVE_PATH,
+    READER_DECLARATION_RELATIVE_PATH,
+    READER_SHIM_RELATIVE_PATH,
 )
 
 
-# ---- Donor-file classification inventory (SA214 slice b) ----
+# ---- Donor-file classification inventory ----
 # Every donor file lands in exactly one migration class. Build artifacts are
 # never carried between trees and are pruned from the donor walk; the tuples
 # below are path rules, not copy targets.
@@ -248,19 +257,26 @@ DONOR_ARTIFACT_NAMES: tuple[str, ...] = (
     "coverage.xml",
 )
 
-# Root files never carried between trees.  The retired Railway Config Files
+# Files never carried between trees.  The retired Railway Config Files
 # are listed here because Railway no longer reads them and the migration's
 # deployment-contract action has the operator delete any root copy.  A legacy
 # prompt-driven port left ``.migration_diff.json`` at the donor root; it is a
-# one-off diff report, not project source, so it is an artifact too.
+# one-off diff report, not project source, so it is an artifact too.  The cutover
+# snapshot ``.railway/.cac-migration.json`` records one deployment's former
+# Config File paths for undo there; it is recovery evidence for that site, not
+# project source to carry into a recipient.  Archived snapshots keep the same
+# ``.cac-migration.json`` suffix under their environment/service IDs, so the
+# suffix below classifies every documented archive layout as that evidence
+# wherever the operator retained it.
 DONOR_ARTIFACT_ROOT_FILES: tuple[str, ...] = (
     ".migration_diff.json",
+    ".railway/.cac-migration.json",
     "poetry.lock",
     "railway.json",
     "railway.toml",
 )
 
-DONOR_ARTIFACT_SUFFIXES: tuple[str, ...] = (".pyc", ".pyo")
+DONOR_ARTIFACT_SUFFIXES: tuple[str, ...] = (".cac-migration.json", ".pyc", ".pyo")
 
 DONOR_ENV_FILE_PREFIX = ".env."
 
@@ -355,14 +371,16 @@ INTENTIONALLY_UNMANAGED: tuple[str, ...] = (
     # ---- Frontend user-owned source files ----
     # Files under frontend/src/ are user-editable application code.  The
     # retired SPA sources are gone; the build-time stylesheet, Alpine entry
-    # and dormant analytics module remain user-owned.
+    # and the user-owned analytics init overrides remain user-owned.  The
+    # managed analytics reader pair and shim are regenerated files (see
+    # FRESH_FIRST_PROTECTED_ROOT_FILES), not user-owned sources.
     "frontend/src/index.css",
     "frontend/src/vite-env.d.ts",
-    "frontend/src/posthog-js.d.ts",
     "frontend/src/alpine.ts",
-    "frontend/src/analytics.ts",
+    "frontend/src/analyticsOverrides.ts",
     "frontend/src/islands/_defineIsland.tsx",
     "frontend/src/components/kit/",
+    "frontend/src/test/analytics.test.ts",
     "frontend/src/test/islands.test.tsx",
     "frontend/src/test/kitComponents.test.tsx",
     "frontend/e2e/island.spec.ts",

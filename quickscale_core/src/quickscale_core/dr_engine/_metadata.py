@@ -446,12 +446,34 @@ def _source_database_identity(
     database, while a documented proxy alias may give the privileged URL a
     different host.  The four components use the engine's connection
     normalization, and a later restore applies its own identity rule to them.
+    A blank port resolves through libpq's ``PGPORT`` environment default
+    (as the connection itself would) before the 5432 default, so the
+    recorded port is the effective endpoint port.  A libpq service
+    definition (inherited ``PGSERVICE``/``PGHOSTADDR`` or a Django
+    ``OPTIONS`` service) can redirect host, host address or port in ways this derivation
+    cannot see — even past explicit settings — so any service
+    configuration refuses rather than recording an unprovable identity.
     Credentials never enter the metadata.
     """
+    configured_port = str(connection_settings.get("PORT") or "").strip()
+    options = connection_settings.get("OPTIONS")
+    service_configured = any(
+        str(os.environ.get(name) or "").strip() for name in ("PGSERVICE", "PGHOSTADDR")
+    ) or (
+        isinstance(options, Mapping) and bool(str(options.get("service") or "").strip())
+    )
+    if service_configured:
+        raise _primitives.BackupConfigurationError(
+            "Backup identity refused because a libpq service configuration "
+            "(PGSERVICE, PGHOSTADDR or OPTIONS service) can redirect the "
+            "endpoint, so the effective endpoint cannot be proved; capture "
+            "without a service configuration or unset "
+            "PGSERVICE/PGHOSTADDR before capturing."
+        )
     return {
         "engine": str(connection_settings.get("ENGINE") or "").strip(),
         "host": str(connection_settings.get("HOST") or "").strip().lower(),
-        "port": str(connection_settings.get("PORT") or "").strip() or "5432",
+        "port": configured_port or os.environ.get("PGPORT", "").strip() or "5432",
         "name": str(connection_settings.get("NAME") or "").strip(),
     }
 
@@ -644,3 +666,57 @@ def _get_postgresql_18_guidance() -> str:
     )
 
     return _guidance()
+
+
+def _collect_artifact_module_versions(artifact: Any) -> dict[str, str] | None:
+    """Return the module versions recorded in the artifact's metadata, if any."""
+    metadata = getattr(artifact, "metadata_json", None)
+    if not isinstance(metadata, dict):
+        return None
+    recorded_versions = metadata.get("module_versions")
+    if not isinstance(recorded_versions, dict) or not recorded_versions:
+        return None
+    return {str(name): str(version) for name, version in recorded_versions.items()}
+
+
+def _collect_artifact_source_database_identity(
+    artifact: Any,
+) -> dict[str, str] | None:
+    """Return the non-secret source database identity recorded at capture."""
+    metadata = getattr(artifact, "metadata_json", None)
+    if not isinstance(metadata, dict):
+        return None
+    identity = metadata.get(SOURCE_DATABASE_IDENTITY_KEY)
+    if not isinstance(identity, dict) or not identity:
+        return None
+    return {str(name): str(value) for name, value in identity.items()}
+
+
+def _collect_artifact_source_purge_history(
+    artifact: Any,
+) -> list[dict[str, str]] | None:
+    """Return the source purge history recorded at capture, when present."""
+    metadata = getattr(artifact, "metadata_json", None)
+    if not isinstance(metadata, dict):
+        return None
+    history = metadata.get(SOURCE_PURGE_HISTORY_KEY)
+    if not isinstance(history, list):
+        return None
+    collected: list[dict[str, str]] = []
+    for record in history:
+        if not isinstance(record, dict):
+            return None
+        collected.append({str(name): str(value) for name, value in record.items()})
+    return collected
+
+
+def _recorded_dump_integrity(dump: Any) -> tuple[str, int | None]:
+    """Return the recorded checksum and size a dump copy must satisfy."""
+    checksum = str(getattr(dump, "checksum_sha256", "") or "").strip().lower()
+    size = getattr(dump, "size_bytes", None)
+    size_arg = (
+        size
+        if isinstance(size, int) and not isinstance(size, bool) and size > 0
+        else None
+    )
+    return checksum, size_arg

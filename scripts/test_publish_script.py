@@ -45,7 +45,12 @@ def _fake_poetry(bin_dir: Path) -> None:
                 print("https://test.pypi.org/legacy/")
             sys.exit(0)
         if args[:2] == ["env", "info"]:
-            print(os.environ["FAKE_VENV"])
+            selected = (
+                os.environ.get("VIRTUAL_ENV")
+                or os.environ.get("CONDA_PREFIX")
+                or os.environ["FAKE_VENV"]
+            )
+            print(selected)
             sys.exit(0)
         if args[:2] == ["run", "python"]:
             os.execv(sys.executable, [sys.executable, *args[2:]])
@@ -186,13 +191,40 @@ def _publish_repo(tmp_path: Path) -> tuple[Path, dict[str, str]]:
         ),
     )
     (scripts / "check_release_published.py").write_text(
-        "import os\n"
-        "import sys\n"
-        "log = os.environ.get('FAKE_PUBLISHED_CHECK_LOG')\n"
-        "if log:\n"
-        "    with open(log, 'a', encoding='utf-8') as handle:\n"
-        "        handle.write(' '.join(sys.argv[1:]) + '\\n')\n"
-        "sys.exit(int(os.environ.get('FAKE_PUBLISHED_CHECK_EXIT', '0')))\n",
+        textwrap.dedent(
+            """\
+            import json
+            import os
+            import sys
+            from pathlib import Path
+
+            log = os.environ.get('FAKE_PUBLISHED_CHECK_LOG')
+            if log:
+                with open(log, 'a', encoding='utf-8') as handle:
+                    handle.write(' '.join(sys.argv[1:]) + '\\n')
+            index_path = os.environ.get('FAKE_RELEASE_INDEX')
+            manifest_at = sys.argv.index('--manifest') if '--manifest' in sys.argv else -1
+            if index_path and manifest_at >= 0:
+                index = json.loads(Path(index_path).read_text(encoding='utf-8'))
+                manifest = json.loads(
+                    Path(sys.argv[manifest_at + 1]).read_text(encoding='utf-8')
+                )
+                failed = False
+                for entry in manifest['files']:
+                    digest = index.get(entry['name'])
+                    if digest is None:
+                        print(f"MISSING {entry['name']} is not indexed")
+                        failed = True
+                    elif digest != entry['sha256']:
+                        print(
+                            f"MISMATCH {entry['name']}: index SHA-256 {digest} "
+                            f"!= candidate {entry['sha256']}"
+                        )
+                        failed = True
+                sys.exit(1 if failed else 0)
+            sys.exit(int(os.environ.get('FAKE_PUBLISHED_CHECK_EXIT', '0')))
+            """
+        ),
         encoding="utf-8",
     )
 
@@ -231,6 +263,9 @@ def _publish_repo(tmp_path: Path) -> tuple[Path, dict[str, str]]:
             "FAKE_VENV": str(fake_venv),
         }
     )
+    env.pop("VIRTUAL_ENV", None)
+    env.pop("CONDA_PREFIX", None)
+    env.pop("CONDA_DEFAULT_ENV", None)
     return repo, env
 
 
@@ -312,6 +347,27 @@ def _alternate_candidate(repo: Path, tmp_path: Path) -> Path:
     violations = release_candidate.write_manifest(repo, dist, manifest)
     assert violations == []
     return alternate
+
+
+def _release_index(
+    tmp_path: Path,
+    manifest: Path,
+    *,
+    drop: str | None = None,
+    change: str | None = None,
+) -> Path:
+    """Write a fake index state (filename -> SHA-256) seeded from a manifest."""
+    index = {
+        entry["name"]: entry["sha256"]
+        for entry in json.loads(manifest.read_text(encoding="utf-8"))["files"]
+    }
+    if drop is not None:
+        index.pop(drop)
+    if change is not None:
+        index[change] = "0" * 64
+    path = tmp_path / "fake-release-index.json"
+    path.write_text(json.dumps(index), encoding="utf-8")
+    return path
 
 
 def test_build_writes_one_fresh_verified_candidate(tmp_path: Path) -> None:
@@ -454,6 +510,19 @@ def test_test_publishes_only_to_testpypi(tmp_path: Path) -> None:
     published = _published(tmp_path)
     assert len(published) == 2
     assert all("--repository testpypi" in line for line in published)
+    assert "Candidate files are present on TestPyPI with matching SHA-256 digests" in result.stdout
+    smoke = _smoke_lines(tmp_path)
+    assert len(smoke) == 1
+    checks = _published_checks(tmp_path)
+    assert len(checks) == 1
+    tokens = shlex.split(checks[0])
+    assert tokens[tokens.index("--index-url") + 1] == "https://test.pypi.org/pypi"
+    assert (
+        tokens[tokens.index("--manifest") + 1]
+        == (smoke[0].split("manifest=", 1)[1].split(" ", 1)[0])
+    )
+    assert tokens[tokens.index("--retries") + 1] == "5"
+    assert tokens[tokens.index("--retry-delay") + 1] == "30"
 
 
 def test_full_uses_one_candidate_for_both_indexes(tmp_path: Path) -> None:
@@ -505,6 +574,17 @@ def test_full_uses_one_candidate_for_both_indexes(tmp_path: Path) -> None:
     assert _publish_digests(published[0]) == _publish_digests(published[2])
     assert _publish_digests(published[1]) == _publish_digests(published[3])
     assert core_digests | cli_digests == _smoke_digests(tmp_path)
+    checks = _published_checks(tmp_path)
+    assert len(checks) == 2
+    testpypi_tokens = shlex.split(checks[0])
+    pypi_tokens = shlex.split(checks[1])
+    assert testpypi_tokens[testpypi_tokens.index("--index-url") + 1] == (
+        "https://test.pypi.org/pypi"
+    )
+    assert "--index-url" not in pypi_tokens
+    pinned = _smoke_lines(tmp_path)[0].split("manifest=", 1)[1].split(" ", 1)[0]
+    assert testpypi_tokens[testpypi_tokens.index("--manifest") + 1] == pinned
+    assert pypi_tokens[pypi_tokens.index("--manifest") + 1] == pinned
 
 
 def test_prod_verification_reconciles_the_published_candidate(tmp_path: Path) -> None:
@@ -557,6 +637,108 @@ def test_failed_published_verification_fails_the_manual_run(tmp_path: Path) -> N
     assert _published(tmp_path)
 
 
+def test_test_rejects_changed_same_name_testpypi_bytes(tmp_path: Path) -> None:
+    repo, env = _publish_repo(tmp_path)
+    manifest, dist = _supply(repo, tmp_path)
+    changed = json.loads(manifest.read_text(encoding="utf-8"))["files"][0]["name"]
+    env["FAKE_RELEASE_INDEX"] = str(_release_index(tmp_path, manifest, change=changed))
+
+    result = _run(
+        repo,
+        env,
+        "test",
+        "--manifest",
+        str(manifest),
+        "--dist-dir",
+        str(dist),
+    )
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert f"MISMATCH {changed}" in result.stdout
+    assert "Published-release verification failed against TestPyPI" in result.stdout
+    assert "Candidate files are present on TestPyPI with matching" not in result.stdout
+    published = _published(tmp_path)
+    assert len(published) == 2
+    assert all("--repository testpypi" in line for line in published)
+    assert len(_published_checks(tmp_path)) == 1
+
+
+def test_test_rejects_a_candidate_file_absent_from_the_testpypi_index(tmp_path: Path) -> None:
+    repo, env = _publish_repo(tmp_path)
+    manifest, dist = _supply(repo, tmp_path)
+    missing = json.loads(manifest.read_text(encoding="utf-8"))["files"][0]["name"]
+    env["FAKE_RELEASE_INDEX"] = str(_release_index(tmp_path, manifest, drop=missing))
+
+    result = _run(
+        repo,
+        env,
+        "test",
+        "--manifest",
+        str(manifest),
+        "--dist-dir",
+        str(dist),
+    )
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert f"MISSING {missing} is not indexed" in result.stdout
+    assert "Candidate files are present on TestPyPI with matching" not in result.stdout
+    assert len(_published(tmp_path)) == 2
+    assert len(_published_checks(tmp_path)) == 1
+
+
+def test_test_accepts_an_identical_skipped_retry_when_index_digests_match(
+    tmp_path: Path,
+) -> None:
+    repo, env = _publish_repo(tmp_path)
+    manifest, dist = _supply(repo, tmp_path)
+    env["FAKE_RELEASE_INDEX"] = str(_release_index(tmp_path, manifest))
+    env["FAKE_PUBLISH_SKIP_ZERO"] = "1"
+
+    result = _run(
+        repo,
+        env,
+        "test",
+        "--manifest",
+        str(manifest),
+        "--dist-dir",
+        str(dist),
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "already-present files" in result.stdout
+    assert "Candidate files are present on TestPyPI with matching SHA-256 digests" in result.stdout
+    assert len(_published_checks(tmp_path)) == 1
+
+
+def test_full_stops_before_the_production_prompt_when_testpypi_bytes_differ(
+    tmp_path: Path,
+) -> None:
+    repo, env = _publish_repo(tmp_path)
+    manifest, dist = _supply(repo, tmp_path)
+    changed = json.loads(manifest.read_text(encoding="utf-8"))["files"][0]["name"]
+    env["FAKE_RELEASE_INDEX"] = str(_release_index(tmp_path, manifest, change=changed))
+
+    result = _run(
+        repo,
+        env,
+        "full",
+        "--manifest",
+        str(manifest),
+        "--dist-dir",
+        str(dist),
+        stdin="\nyes\n",
+    )
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "You are about to publish to production PyPI" not in result.stdout
+    published = _published(tmp_path)
+    assert len(published) == 2
+    assert all("--repository testpypi" in line for line in published)
+    checks = _published_checks(tmp_path)
+    assert len(checks) == 1
+    assert "--index-url" in shlex.split(checks[0])
+
+
 def test_full_keeps_the_smoked_snapshot_when_the_source_changes(tmp_path: Path) -> None:
     repo, env = _publish_repo(tmp_path)
     env.update(
@@ -602,11 +784,16 @@ def test_full_keeps_the_snapshot_when_a_valid_workspace_candidate_replaces_it(
     smoke = _smoke_lines(tmp_path)
     assert len(smoke) == 1
     checks = _published_checks(tmp_path)
-    assert len(checks) == 1
-    tokens = shlex.split(checks[0])
-    assert (
-        tokens[tokens.index("--manifest") + 1] == smoke[0].split("manifest=", 1)[1].split(" ", 1)[0]
+    assert len(checks) == 2
+    pinned = smoke[0].split("manifest=", 1)[1].split(" ", 1)[0]
+    testpypi_tokens = shlex.split(checks[0])
+    pypi_tokens = shlex.split(checks[1])
+    assert testpypi_tokens[testpypi_tokens.index("--index-url") + 1] == (
+        "https://test.pypi.org/pypi"
     )
+    assert "--index-url" not in pypi_tokens
+    assert testpypi_tokens[testpypi_tokens.index("--manifest") + 1] == pinned
+    assert pypi_tokens[pypi_tokens.index("--manifest") + 1] == pinned
     published = _published(tmp_path)
     assert len(published) == 4
     assert _publish_digests(published[0]) == _publish_digests(published[2])
@@ -739,7 +926,11 @@ def test_candidate_python_fails_closed_without_smoke_dependencies(tmp_path: Path
     )
 
     assert "FAIL" in result.stdout
-    assert "packaging and poetry-core" in result.stderr
+    assert "importing packaging, poetry-core, markdown-it-py and mdit-py-plugins" in result.stderr
+    assert (
+        "Set PYTHON=<executable>, or install packaging, poetry-core, markdown-it-py, "
+        "mdit-py-plugins and readme-renderer[md]"
+    ) in result.stderr
 
 
 def test_poetry_python_reads_the_launcher_interpreter(tmp_path: Path) -> None:
@@ -1214,3 +1405,184 @@ def test_zero_exit_skip_is_reported_as_already_present(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     assert "already-present files" in result.stdout
     assert "Published quickscale_core to pypi" not in result.stdout
+
+
+def _member_test_repo(tmp_path: Path) -> tuple[Path, dict[str, str], Path]:
+    """Extend the publish fixture so run_tests traces Core, UI and CLI suites."""
+    repo, env = _publish_repo(tmp_path)
+    roots = []
+    for name, distribution, order, section in (
+        ("quickscale_core", "quickscale-core", 10, "core"),
+        ("quickscale_ui", "quickscale-ui", 20, "ui"),
+        ("quickscale_cli", "quickscale-cli", 30, "cli"),
+    ):
+        roots.append(
+            {
+                "name": name,
+                "distribution": distribution,
+                "release_order": order,
+                "section": section,
+                "source": f"{name}/src",
+                "tests": f"{name}/tests",
+                "version_file": None,
+                "version_style": None,
+                "excluded_from": {},
+            }
+        )
+        (repo / name / "tests").mkdir(parents=True, exist_ok=True)
+        source = repo / name / "src" / name
+        source.mkdir(parents=True, exist_ok=True)
+        (source / "__init__.py").write_text("", encoding="utf-8")
+    document = {"schema_version": 1, "description": "fixture", "packages": {"roots": roots}}
+    (repo / "scripts" / "gate_registry.json").write_text(json.dumps(document), encoding="utf-8")
+
+    py_log = tmp_path / "fake_python_log.log"
+    py_log.write_text("", encoding="utf-8")
+    venv_python = Path(env["FAKE_VENV"]) / "bin" / "python"
+    venv_python.unlink()
+    venv_python.write_text(
+        textwrap.dedent(
+            """\
+            #!/usr/bin/env bash
+            printf 'interpreter=%s cwd=%s args=%s pythonpath=%s\\n' "$0" "$PWD" \\
+                "$*" "${PYTHONPATH:-}" >> "$FAKE_PY_LOG"
+            if [[ "${1:-}" == "-m" && "${2:-}" == "pytest" ]]; then
+                exit 0
+            fi
+            exit 1
+            """
+        ),
+        encoding="utf-8",
+    )
+    venv_python.chmod(0o755)
+    env["FAKE_PY_LOG"] = str(py_log)
+    env.pop("PYTHON", None)
+    env.pop("PYTHONPATH", None)
+    return repo, env, py_log
+
+
+def _run_member_tests(repo: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    shell_code = textwrap.dedent(
+        f"""\
+        set -euo pipefail
+        source "{SCRIPTS_DIR / "publish.sh"}"
+        ROOT="{repo}"
+        run_tests
+        """
+    )
+    return subprocess.run(
+        ["bash", "-c", shell_code],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+
+def _ambient_pytest_lines(tmp_path: Path) -> list[str]:
+    return [line for line in _lines(tmp_path / "fake_poetry_log.log") if line.startswith("pytest ")]
+
+
+def _expected_trace_lines(repo: Path, env: dict[str, str]) -> list[str]:
+    venv_python = Path(env["FAKE_VENV"]) / "bin" / "python"
+    return [
+        (
+            f"interpreter={venv_python} cwd={repo}/quickscale_core "
+            f"args=-m pytest pythonpath={repo}/quickscale/src:"
+            f"{repo}/quickscale_core/src:{repo}/quickscale_cli/src"
+        ),
+        (f"interpreter={venv_python} cwd={repo} args=-m pytest quickscale_ui/tests -q pythonpath="),
+        (f"interpreter={venv_python} cwd={repo}/quickscale_cli args=-m pytest pythonpath="),
+    ]
+
+
+def test_run_tests_traces_the_root_interpreter_for_core_ui_and_cli(tmp_path: Path) -> None:
+    repo, env, py_log = _member_test_repo(tmp_path)
+
+    result = _run_member_tests(repo, env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _lines(py_log) == _expected_trace_lines(repo, env)
+    assert _ambient_pytest_lines(tmp_path) == []
+
+
+def test_run_tests_ignores_a_separate_python_override_for_member_suites(tmp_path: Path) -> None:
+    repo, env, py_log = _member_test_repo(tmp_path)
+    separate = tmp_path / "separate-python"
+    separate_log = tmp_path / "separate-python.log"
+    separate.write_text(
+        textwrap.dedent(
+            f"""\
+            #!/usr/bin/env bash
+            printf 'separate invoked: %s\\n' "$*" >> "{separate_log}"
+            exit 1
+            """
+        ),
+        encoding="utf-8",
+    )
+    separate.chmod(0o755)
+    env["PYTHON"] = str(separate)
+
+    result = _run_member_tests(repo, env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _lines(py_log) == _expected_trace_lines(repo, env)
+    assert not separate_log.exists()
+    assert _ambient_pytest_lines(tmp_path) == []
+
+
+def test_run_tests_ignores_an_unrelated_active_virtualenv(tmp_path: Path) -> None:
+    repo, env, py_log = _member_test_repo(tmp_path)
+    foreign_python = tmp_path / "foreign-venv" / "bin" / "python"
+    foreign_python.parent.mkdir(parents=True)
+    foreign_log = tmp_path / "foreign-python.log"
+    foreign_python.write_text(
+        textwrap.dedent(
+            f"""\
+            #!/usr/bin/env bash
+            printf 'foreign invoked: %s\\n' "$*" >> "{foreign_log}"
+            exit 1
+            """
+        ),
+        encoding="utf-8",
+    )
+    foreign_python.chmod(0o755)
+    env["VIRTUAL_ENV"] = str(tmp_path / "foreign-venv")
+    env["CONDA_PREFIX"] = str(tmp_path / "foreign-venv")
+    env["CONDA_DEFAULT_ENV"] = "foreign"
+
+    result = _run_member_tests(repo, env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _lines(py_log) == _expected_trace_lines(repo, env)
+    assert not foreign_log.exists()
+    assert _ambient_pytest_lines(tmp_path) == []
+
+
+def test_run_tests_resolves_a_relative_poetry_environment_at_the_root(tmp_path: Path) -> None:
+    repo, env, py_log = _member_test_repo(tmp_path)
+    relative_python = repo / ".venv" / "bin" / "python"
+    relative_python.parent.mkdir(parents=True)
+    shutil.copy(Path(env["FAKE_VENV"]) / "bin" / "python", relative_python)
+    env["FAKE_VENV"] = ".venv"
+
+    result = _run_member_tests(repo, env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    expected_env = dict(env)
+    expected_env["FAKE_VENV"] = str(repo / ".venv")
+    assert _lines(py_log) == _expected_trace_lines(repo, expected_env)
+    assert _ambient_pytest_lines(tmp_path) == []
+
+
+def test_run_tests_refuses_an_unresolvable_root_interpreter(tmp_path: Path) -> None:
+    repo, env, py_log = _member_test_repo(tmp_path)
+    env["FAKE_VENV"] = str(tmp_path / "missing-venv")
+
+    result = _run_member_tests(repo, env)
+
+    assert result.returncode == 1
+    assert "Cannot resolve the root Poetry interpreter" in result.stderr
+    assert _lines(py_log) == []
+    assert _ambient_pytest_lines(tmp_path) == []

@@ -200,12 +200,9 @@ def test_covered_module_blocks_stay_byte_identical() -> None:
         [
             "# QuickScale Analytics (managed)",
             "# Runtime PostHog variables for the backend analytics module.",
-            "# VITE_* variables are for fresh showcase_react generations or manual frontend adoption.",
-            "# Leave POSTHOG_HOST blank to fall back to https://us.i.posthog.com.",
+            "# Browser analytics reads the server-rendered config block; no build-time variables are used.",
+            "# Set modules.analytics.posthog_host in quickscale.yml; there is no host environment variable or fallback.",
             "POSTHOG_API_KEY=",
-            "POSTHOG_HOST=",
-            "VITE_POSTHOG_KEY=",
-            "VITE_POSTHOG_HOST=",
             "# End QuickScale Analytics",
         ]
     )

@@ -269,6 +269,38 @@ check_version_consistency() {
     fi
 }
 
+ROOT_TEST_PYTHON=""
+
+root_test_python() {
+    # Capture the interpreter Poetry selects at the repository root, before
+    # run_tests enters any member directory. Poetry resolves its project
+    # from the working directory, so a member-local `poetry run pytest`
+    # would use that member's environment (or none) instead of the root
+    # test environment. This deliberately ignores the caller's PYTHON and
+    # the smoke/build interpreter selection: PYTHON chooses the candidate
+    # smoke interpreter, which need not carry pytest. Fail closed when the
+    # root environment does not resolve instead of falling back to an
+    # ambient interpreter.
+    local env_path=""
+    # Poetry honors an unrelated active virtualenv or Conda environment
+    # over the project environment, so probe with those activations unset:
+    # Poetry then selects the environment owned by the project at $ROOT
+    # (re-selecting the root env itself when the activated env is the root
+    # env).
+    env_path="$(cd "$ROOT" && unset VIRTUAL_ENV CONDA_PREFIX CONDA_DEFAULT_ENV && poetry env info --path 2>/dev/null)"
+    # Poetry can report a relative environment path (for example ".venv"
+    # under VIRTUAL_ENV=.venv); anchor it at $ROOT while still here, because
+    # the captured interpreter must keep resolving inside member directories.
+    if [[ -n "$env_path" && "$env_path" != /* ]]; then
+        env_path="$ROOT/${env_path#./}"
+    fi
+    if [[ -z "$env_path" || ! -x "$env_path/bin/python" ]]; then
+        printf '[ERROR] Cannot resolve the root Poetry interpreter for member tests. Run publish.sh from the repository root Poetry environment (poetry env info --path must name an installed environment), then retry.\n' >&2
+        return 1
+    fi
+    ROOT_TEST_PYTHON="$env_path/bin/python"
+}
+
 run_tests() {
     ensure_release_roster
     log_info "Running tests for all release packages..."
@@ -285,25 +317,29 @@ run_tests() {
         exit 1
     fi
 
+    if [[ -n "$tests_list" ]] && ! root_test_python; then
+        exit 1
+    fi
+
     for tests_root in $tests_list; do
         package="${tests_root%%/*}"
         log_info "Testing $package..."
         if [[ "$package" == "quickscale_core" ]]; then
-            if (cd "$ROOT/$package" && PYTHONPATH="$repo_pythonpath${PYTHONPATH:+:$PYTHONPATH}" poetry run pytest); then
+            if (cd "$ROOT/$package" && PYTHONPATH="$repo_pythonpath${PYTHONPATH:+:$PYTHONPATH}" "$ROOT_TEST_PYTHON" -m pytest); then
                 log_success "$package tests passed"
             else
                 log_error "$package tests failed"
                 failed=1
             fi
         elif [[ "$package" == "quickscale_ui" ]]; then
-            if (cd "$ROOT" && poetry run pytest "$tests_root" -q); then
+            if (cd "$ROOT" && "$ROOT_TEST_PYTHON" -m pytest "$tests_root" -q); then
                 log_success "$package tests passed"
             else
                 log_error "$package tests failed"
                 failed=1
             fi
         else
-            if (cd "$ROOT/$package" && poetry run pytest); then
+            if (cd "$ROOT/$package" && "$ROOT_TEST_PYTHON" -m pytest); then
                 log_success "$package tests passed"
             else
                 log_error "$package tests failed"
@@ -711,6 +747,10 @@ build_candidate() {
         cp "$ROOT/$pkg"/dist/* "$CANDIDATE_DIST_DIR"/
     done
 
+    if ! run_repo_python -c 'import markdown_it, mdit_py_plugins, readme_renderer.markdown as _m; raise SystemExit(0 if _m.render("# Fixture") else 1)'; then
+        log_error "candidate creation needs markdown-it-py, mdit-py-plugins and readme-renderer[md] in the project environment (poetry run)"
+        exit 1
+    fi
     run_release_candidate write \
         --repo-root "$ROOT" \
         --dist-dir "$CANDIDATE_DIST_DIR" \
@@ -721,6 +761,10 @@ build_candidate() {
 }
 
 verify_candidate_manifest() {
+    if ! run_repo_python -c 'import markdown_it, mdit_py_plugins, readme_renderer.markdown as _m; raise SystemExit(0 if _m.render("# Fixture") else 1)'; then
+        log_error "candidate verification needs markdown-it-py, mdit-py-plugins and readme-renderer[md] in the project environment (poetry run)"
+        exit 1
+    fi
     if ! run_release_candidate verify \
             --repo-root "$ROOT" \
             --dist-dir "$CANDIDATE_DIST_DIR" \
@@ -818,7 +862,7 @@ PY
 
 interpreter_has_smoke_deps() {
     [[ "$1" != *" "* ]] \
-        && "$1" -c 'import packaging, poetry.core' >/dev/null 2>&1 \
+        && "$1" -c 'import packaging, poetry.core, markdown_it, mdit_py_plugins, readme_renderer.markdown as _m; raise SystemExit(0 if _m.render("# Fixture") else 1)' >/dev/null 2>&1 \
         && interpreter_meets_requires_python "$1"
 }
 
@@ -871,10 +915,10 @@ provision_smoke_python() {
             SMOKE_PYTHON_VENV=""
             return 1
         fi
-        printf '[INFO] Provisioning a temporary smoke interpreter with packaging and poetry-core...\n' >&2
+        printf '[INFO] Provisioning a temporary smoke interpreter with packaging, poetry-core, markdown-it-py, mdit-py-plugins and readme-renderer[md]...\n' >&2
         if "$base_path" -m venv "$SMOKE_PYTHON_VENV" >&2 \
             && "$SMOKE_PYTHON_VENV/bin/python" -m pip install --disable-pip-version-check \
-                --quiet packaging poetry-core >&2; then
+                --quiet packaging poetry-core markdown-it-py mdit-py-plugins readme-renderer[md] >&2; then
             candidate="$SMOKE_PYTHON_VENV/bin/python"
             if interpreter_has_smoke_deps "$candidate"; then
                 return 0
@@ -887,8 +931,9 @@ provision_smoke_python() {
 }
 
 candidate_python() {
-    # Candidate smoke needs one executable that can import packaging and
-    # poetry-core and satisfies the project requires-python range.  The
+    # Candidate smoke needs one executable that can import packaging,
+    # poetry-core, markdown-it-py, mdit-py-plugins and readme-renderer[md]
+    # (render-probed) and satisfies the project requires-python range.  The
     # selected path is returned in CANDIDATE_PYTHON so provisioning can keep
     # its temporary environment visible to this shell's cleanup trap.
     CANDIDATE_PYTHON=""
@@ -924,8 +969,8 @@ candidate_python() {
         return 0
     fi
 
-    printf '[ERROR] Candidate smoke needs an interpreter that imports packaging and poetry-core and satisfies the project requires-python range.\n' >&2
-    printf '[ERROR] Set PYTHON=<executable>, or install both for python3, then retry.\n' >&2
+    printf '[ERROR] Candidate smoke needs an interpreter that renders Markdown with readme-renderer[md] (importing packaging, poetry-core, markdown-it-py and mdit-py-plugins) and satisfies the project requires-python range.\n' >&2
+    printf '[ERROR] Set PYTHON=<executable>, or install packaging, poetry-core, markdown-it-py, mdit-py-plugins and readme-renderer[md] for python3, then retry.\n' >&2
     return 1
 }
 
@@ -993,7 +1038,22 @@ publish_to_testpypi() {
 
     publish_candidate "testpypi"
 
-    log_success "Candidate files are present on TestPyPI (already-present files were skipped)"
+    # Staging success must prove the indexed bytes are this candidate:
+    # Poetry skips already-present files, so a same-name file from an
+    # earlier attempt could differ from the smoked candidate. Reuse the
+    # hosted manifest verification against TestPyPI before reporting
+    # success or, in `full`, prompting for production. Identical retries
+    # pass because the verifier reconciles SHA-256 digests every attempt.
+    if [[ -z "$CANDIDATE_MANIFEST" ]]; then
+        log_error "TestPyPI verification needs the pinned candidate manifest; refusing to claim staging success."
+        exit 1
+    fi
+    log_info "Verifying candidate files on TestPyPI..."
+    if ! verify_published_release "https://test.pypi.org/pypi" "TestPyPI"; then
+        exit 1
+    fi
+
+    log_success "Candidate files are present on TestPyPI with matching SHA-256 digests"
 
     local version
     version=$(read_version)
@@ -1045,18 +1105,25 @@ publish_to_pypi() {
 verify_published_release() {
     # Post-publish gate: a generated project pins quickscale-core from the
     # module manifests, so shipping the CLI while that distribution is missing
-    # from PyPI breaks every `apply` run at `poetry lock`.  When this run
+    # from the index breaks every `apply` run at `poetry lock`.  When this run
     # selected a candidate, the same check reconciles every candidate filename
-    # and SHA-256 against PyPI, including a file an earlier attempt uploaded.
-    log_info "Verifying published releases on PyPI..."
+    # and SHA-256 against the index, including a file an earlier attempt
+    # uploaded.  The hosted publish workflow runs this verifier for both
+    # indexes; $1 is its --index-url (empty keeps the PyPI default) and $2
+    # names the index in diagnostics.
+    local index_url="${1:-}"
+    local index_name="${2:-PyPI}"
+    log_info "Verifying published releases on $index_name..."
     local -a verify_args=(
         --repo-root "$ROOT"
-        --retries 5
-        --retry-delay 30
     )
+    if [[ -n "$index_url" ]]; then
+        verify_args+=(--index-url "$index_url")
+    fi
     if [[ -n "$CANDIDATE_MANIFEST" ]]; then
         verify_args+=(--manifest "$CANDIDATE_MANIFEST")
     fi
+    verify_args+=(--retries 5 --retry-delay 30)
     if (cd "$ROOT" && poetry run python "$ROOT/scripts/check_release_published.py" \
             "${verify_args[@]}"); then
         if [[ -n "$CANDIDATE_MANIFEST" ]]; then
@@ -1066,7 +1133,7 @@ verify_published_release() {
         fi
         return 0
     fi
-    log_error "Published-release verification failed (see above)"
+    log_error "Published-release verification failed against $index_name (see above)"
     return 1
 }
 
@@ -1162,6 +1229,11 @@ Candidate input:
 
 Prerequisites:
   - Poetry installed and configured
+  - Candidate creation and verification need markdown-it-py, mdit-py-plugins
+    and readme-renderer[md] in the Poetry project environment (poetry run)
+  - Candidate smoke needs an interpreter importing packaging, poetry-core,
+    markdown-it-py, mdit-py-plugins and readme-renderer[md]; the script selects
+    an existing interpreter or provisions a temporary one
   - PyPI credentials configured:
       poetry config pypi-token.pypi <your-token>
       poetry config repositories.testpypi https://test.pypi.org/legacy/
@@ -1174,7 +1246,10 @@ Workflow:
   3. Automatically handles path dependencies (backs up, replaces, restores)
   4. Verifies the candidate manifest and its checksum companion
   5. Smokes the exact candidate artifacts
-  6. Publishes those same files to TestPyPI and/or PyPI
+  6. Publishes those same files to TestPyPI and/or PyPI; for test/full it
+     then verifies TestPyPI has every pinned distribution and each
+     candidate file's SHA-256 before reporting staging success or
+     prompting for PyPI
   7. For prod/full, verifies PyPI has every pinned distribution and each
      candidate file's SHA-256
 

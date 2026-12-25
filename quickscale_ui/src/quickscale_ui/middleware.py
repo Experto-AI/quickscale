@@ -10,7 +10,8 @@ Implements the design-system htmx rulebook
   login with ``?next=`` from htmx's ``HX-Current-URL`` header; a request that
   omits the header is rejected instead of guessing a target;
 * a 403 sends ``HX-Reswap: none`` and an out-of-band permission message, so
-  nothing swaps into the target.
+  nothing swaps into the target, and ``HX-Push-Url: false`` so the denied
+  request does not push its URL into history either.
 
 Place ``QuickScaleHtmxMiddleware`` after
 ``django_htmx.middleware.HtmxMiddleware`` (``request.htmx``) and after
@@ -36,6 +37,8 @@ from django.shortcuts import resolve_url
 from django.utils.cache import patch_vary_headers
 
 from quickscale_ui.htmx import (
+    HX_CURRENT_URL,
+    HX_HISTORY_RESTORE_REQUEST,
     HX_REQUEST,
     htmx_current_url,
     htmx_redirect,
@@ -88,6 +91,9 @@ class QuickScaleHtmxMiddleware:
         extra: tuple[_SyntheticMessage, ...] = ()
         if response.status_code == 403:
             response["HX-Reswap"] = "none"
+            # A denied request swaps only the permission message out of band;
+            # it must not push the requested URL into history either.
+            response["HX-Push-Url"] = "false"
             extra = (_SyntheticMessage(tags="error", text=_PERMISSION_MESSAGE),)
 
         if response.status_code in _BODYLESS_STATUSES:
@@ -96,6 +102,9 @@ class QuickScaleHtmxMiddleware:
             return response
         if is_history_restore_request(request) and not extra:
             # htmx asked for the full page; its template renders the region.
+            # The omitted OOB markup is itself a variant, so this unchanged
+            # response varies on the restore header too.
+            patch_vary_headers(response, (HX_REQUEST, HX_HISTORY_RESTORE_REQUEST))
             return response
         if 300 <= response.status_code < 400:
             # The browser follows the redirect and discards this body, so
@@ -125,10 +134,10 @@ class QuickScaleHtmxMiddleware:
                 "HX-Current-URL is required to build the login redirect for an "
                 "htmx request; the page URL cannot be inferred from the request."
             )
-            patch_vary_headers(rejected, (HX_REQUEST,))
+            patch_vary_headers(rejected, (HX_REQUEST, HX_CURRENT_URL))
             return rejected
         redirected = htmx_redirect(_with_next(login_url, target))
-        patch_vary_headers(redirected, (HX_REQUEST,))
+        patch_vary_headers(redirected, (HX_REQUEST, HX_CURRENT_URL))
         return redirected
 
     def _attach_messages(
@@ -139,10 +148,11 @@ class QuickScaleHtmxMiddleware:
     ) -> HttpResponse:
         pending = list(get_messages(request))
         if not pending and not extra:
+            patch_vary_headers(response, (HX_REQUEST, HX_HISTORY_RESTORE_REQUEST))
             return response
         markup = render_messages_region([*pending, *extra], oob=True)
         response.content += markup.encode(response.charset or "utf-8")
-        patch_vary_headers(response, (HX_REQUEST,))
+        patch_vary_headers(response, (HX_REQUEST, HX_HISTORY_RESTORE_REQUEST))
         return response
 
 

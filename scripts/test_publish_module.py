@@ -7,6 +7,8 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -1012,6 +1014,48 @@ class TestSealMechanics:
         assert "module_00" in capsys.readouterr().out
 
 
+def _disable_split_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep status tests hermetic: splits are faked, never cached on disk."""
+    monkeypatch.setattr(git_module, "resolve_head_commit", lambda runner: HEAD_SHA)
+    monkeypatch.setattr(git_module, "resolve_split_cache_dir", lambda head_sha, runner: None)
+
+
+def _patch_status_remote_batch(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    tags: dict[str, str],
+    branches: dict[str, str],
+    calls: list[list[str]] | None = None,
+) -> None:
+    """Replace the collector's single batched remote read with fixed maps."""
+
+    def batch(
+        version: str, modules: list[str], *, runner: object
+    ) -> tuple[dict[str, str], dict[str, str]]:
+        del version, runner
+        if calls is not None:
+            calls.append(list(modules))
+        return tags, branches
+
+    monkeypatch.setattr(git_module, "resolve_remote_seal_refs", batch)
+
+
+def _patch_status_surroundings(monkeypatch: pytest.MonkeyPatch, names: list[str]) -> None:
+    """Neutralize provenance/warning/inventory seams for one status pass."""
+    monkeypatch.setattr(core_module, "_list_modules", lambda: names)
+    monkeypatch.setattr(git_module, "_warn_uncommitted_changes", lambda runner: None)
+    monkeypatch.setattr(
+        status_module,
+        "_show_provenance_diagnostics",
+        lambda runner: True,
+    )
+    monkeypatch.setattr(
+        git_module,
+        "resolve_module_path",
+        lambda module: f"quickscale_modules/{module}",
+    )
+
+
 class TestSealCliAndStatus:
     @pytest.mark.parametrize("action", ["--seal", "--seal-all"])
     def test_seal_dispatch_rejects_version_mismatch_before_release_path(
@@ -1066,7 +1110,7 @@ class TestSealCliAndStatus:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Does not bypass the existing release-gate sentinel."""
+        """Does not bypass the existing release-authority gate sentinel."""
         (tmp_path / "VERSION").write_text(f"{VERSION}\n")
         (tmp_path / "quickscale_modules").mkdir()
         _patch_selector_surroundings(tmp_path, monkeypatch)
@@ -1158,22 +1202,19 @@ class TestSealCliAndStatus:
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         names = [f"module_{index:02d}" for index in range(12)]
-        monkeypatch.setattr(core_module, "_list_modules", lambda: names)
-        monkeypatch.setattr(git_module, "_warn_uncommitted_changes", lambda runner: None)
-        monkeypatch.setattr(
-            status_module,
-            "_show_provenance_diagnostics",
-            lambda runner: True,
-        )
-        monkeypatch.setattr(
-            status_module,
-            "_get_module_publish_state",
-            lambda module, runner: ("up-to-date", HEAD_SHA, HEAD_SHA, "remote-live"),
+        batch_calls: list[list[str]] = []
+        _patch_status_surroundings(monkeypatch, names)
+        _disable_split_cache(monkeypatch)
+        _patch_status_remote_batch(
+            monkeypatch,
+            tags=dict.fromkeys(names, HEAD_SHA),
+            branches=dict.fromkeys(names, HEAD_SHA),
+            calls=batch_calls,
         )
         monkeypatch.setattr(
             git_module,
-            "resolve_remote_ref",
-            lambda remote, ref, *, runner: HEAD_SHA,
+            "_get_local_split_sha",
+            lambda path, runner: HEAD_SHA,
         )
         monkeypatch.setattr(
             git_module,
@@ -1185,6 +1226,8 @@ class TestSealCliAndStatus:
         output = capsys.readouterr().out
         assert f"sealed@{VERSION}" in output
         assert all(name in output for name in names)
+        # Branches and seal tags for the whole pass come from one batched read.
+        assert batch_calls == [names]
 
     def test_status_offers_paste_ready_publish_command_with_observed_sha(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -1197,28 +1240,17 @@ class TestSealCliAndStatus:
         ``ls-remote`` value used to derive publication status.
         """
         stale_sha = "b" * 40
-        monkeypatch.setattr(core_module, "_list_modules", lambda: ["auth"])
-        monkeypatch.setattr(git_module, "_warn_uncommitted_changes", lambda runner: None)
-        monkeypatch.setattr(status_module, "_show_provenance_diagnostics", lambda runner: True)
-        monkeypatch.setattr(
-            git_module,
-            "resolve_module_path",
-            lambda module: f"quickscale_modules/{module}",
+        _patch_status_surroundings(monkeypatch, ["auth"])
+        _disable_split_cache(monkeypatch)
+        _patch_status_remote_batch(
+            monkeypatch,
+            tags={"auth": ""},
+            branches={"auth": HEAD_SHA},
         )
         monkeypatch.setattr(
             git_module,
             "_get_local_split_sha",
             lambda path, runner: stale_sha,
-        )
-        monkeypatch.setattr(
-            git_module,
-            "_observe_remote_branch_sha",
-            lambda module, runner: HEAD_SHA,
-        )
-        monkeypatch.setattr(
-            status_module,
-            "_get_module_seal_state",
-            lambda module, version, published_sha, runner: "unsealed",
         )
 
         publish_module._show_status(object(), version=VERSION)
@@ -1231,14 +1263,13 @@ class TestSealCliAndStatus:
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         """No origin or no network is distinct from a confirmed absent branch."""
-        monkeypatch.setattr(core_module, "_list_modules", lambda: ["auth"])
-        monkeypatch.setattr(git_module, "_warn_uncommitted_changes", lambda runner: None)
-        monkeypatch.setattr(status_module, "_show_provenance_diagnostics", lambda runner: True)
-        monkeypatch.setattr(
-            git_module,
-            "resolve_module_path",
-            lambda module: f"quickscale_modules/{module}",
-        )
+        _patch_status_surroundings(monkeypatch, ["auth"])
+        _disable_split_cache(monkeypatch)
+
+        def fail_batch(*args: object, **kwargs: object) -> tuple[dict[str, str], dict[str, str]]:
+            raise git_module.GitError("origin unreachable")
+
+        monkeypatch.setattr(git_module, "resolve_remote_seal_refs", fail_batch)
         monkeypatch.setattr(
             git_module,
             "_get_local_split_sha",
@@ -1249,11 +1280,12 @@ class TestSealCliAndStatus:
             "_observe_remote_branch_sha",
             lambda module, runner: None,
         )
-        monkeypatch.setattr(
-            status_module,
-            "_get_module_seal_state",
-            lambda module, version, published_sha, runner: "unsealed",
-        )
+
+        def fail_tag_resolve(remote: str, ref: str, **kwargs: object) -> str:
+            del remote, ref, kwargs
+            raise git_module.GitError("origin unreachable")
+
+        monkeypatch.setattr(git_module, "resolve_remote_ref", fail_tag_resolve)
 
         publish_module._show_status(object(), version=VERSION)
         output = capsys.readouterr().out
@@ -1283,20 +1315,16 @@ class TestSealCliAndStatus:
             "resolve_module_path",
             lambda module: f"quickscale_modules/{module}",
         )
+        _disable_split_cache(monkeypatch)
+        _patch_status_remote_batch(
+            monkeypatch,
+            tags={"auth": ""},
+            branches={"auth": ""},
+        )
         monkeypatch.setattr(
             git_module,
             "_get_local_split_sha",
             lambda path, runner: HEAD_SHA,
-        )
-        monkeypatch.setattr(
-            git_module,
-            "_observe_remote_branch_sha",
-            lambda module, runner: "",
-        )
-        monkeypatch.setattr(
-            status_module,
-            "_get_module_seal_state",
-            lambda module, version, published_sha, runner: "unsealed",
         )
 
         publish_module._show_status(object(), version=VERSION)
@@ -1369,6 +1397,230 @@ class TestSealCliAndStatus:
         with pytest.raises((publish_module.GitError, SystemExit)):
             publish_module._seal_all(VERSION, runner=object())
         assert calls == ["module_00", "module_01"]
+
+
+class _CommitTypeRunner:
+    """Thread-safe runner answering ``cat-file -t`` with a fixed object type."""
+
+    def __init__(self, kind: str = "commit") -> None:
+        self.kind = kind
+        self.calls: list[tuple[str, ...]] = []
+        self._lock = threading.Lock()
+
+    def run(self, args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        del kwargs
+        with self._lock:
+            self.calls.append(tuple(args))
+        return subprocess.CompletedProcess(
+            args=["git", *args], returncode=0, stdout=f"{self.kind}\n", stderr=""
+        )
+
+
+class TestStatusParallelAndCache:
+    """Status splits run concurrently; rows stay in frozen module order."""
+
+    def test_splits_run_in_parallel_and_rows_keep_module_order(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        names = ["auth", "blog", "crm"]
+        _patch_status_surroundings(monkeypatch, names)
+        _disable_split_cache(monkeypatch)
+        _patch_status_remote_batch(
+            monkeypatch,
+            tags=dict.fromkeys(names, ""),
+            branches=dict.fromkeys(names, HEAD_SHA),
+        )
+        # A barrier proves overlap: a serial pass would time out on it.  The
+        # reverse delays make later modules finish first.
+        barrier = threading.Barrier(len(names))
+        delays = {
+            "quickscale_modules/auth": 0.3,
+            "quickscale_modules/blog": 0.15,
+            "quickscale_modules/crm": 0.0,
+        }
+        split_calls: list[str] = []
+
+        def fake_split(path: str, runner: object) -> str:
+            del runner
+            barrier.wait(timeout=10)
+            time.sleep(delays[path])
+            split_calls.append(path)
+            return HEAD_SHA
+
+        monkeypatch.setattr(git_module, "_get_local_split_sha", fake_split)
+        # Control the worker budget instead of depending on the host's CPUs.
+        monkeypatch.setattr(os, "cpu_count", lambda: len(names))
+
+        publish_module._show_status(object(), version=VERSION)
+
+        output = capsys.readouterr().out
+        assert sorted(split_calls) == sorted(delays)
+        positions = [output.index(name) for name in names]
+        assert positions == sorted(positions)
+
+    def test_split_cache_reused_on_same_commit_and_missed_on_new_commit(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        names = ["auth", "blog"]
+        _patch_status_surroundings(monkeypatch, names)
+        _patch_status_remote_batch(
+            monkeypatch,
+            tags=dict.fromkeys(names, ""),
+            branches={
+                "auth": HEAD_SHA,
+                "blog": OTHER_SHA,
+            },
+        )
+        splits_by_path = {
+            "quickscale_modules/auth": HEAD_SHA,
+            "quickscale_modules/blog": OTHER_SHA,
+        }
+        trees_by_sha = {
+            HEAD_SHA: "tree:quickscale_modules/auth",
+            OTHER_SHA: "tree:quickscale_modules/blog",
+        }
+        split_calls: list[str] = []
+
+        def fake_split(path: str, runner: object) -> str:
+            del runner
+            split_calls.append(path)
+            return splits_by_path[path]
+
+        monkeypatch.setattr(git_module, "_get_local_split_sha", fake_split)
+        monkeypatch.setattr(
+            git_module,
+            "get_path_tree_sha",
+            lambda path, *args, **kwargs: f"tree:{path}",
+        )
+        monkeypatch.setattr(
+            git_module,
+            "get_tree_sha",
+            lambda commit, path=None, **kwargs: trees_by_sha[commit],
+        )
+        cache_root = tmp_path / "split-cache"
+        head = {"sha": HEAD_SHA}
+        monkeypatch.setattr(git_module, "resolve_head_commit", lambda runner: head["sha"])
+        monkeypatch.setattr(
+            git_module,
+            "resolve_split_cache_dir",
+            lambda head_sha, runner: cache_root / head_sha,
+        )
+        runner = _CommitTypeRunner()
+        # An undecodable entry is a miss: the first pass recomputes and finishes.
+        auth_cache_dir = cache_root / HEAD_SHA
+        auth_cache_dir.mkdir(parents=True)
+        (
+            auth_cache_dir / git_module._split_cache_key(HEAD_SHA, "quickscale_modules/auth")
+        ).write_bytes(b"\xff\xfe\n")
+
+        publish_module._show_status(runner, version=VERSION)
+        first_output = capsys.readouterr().out
+        assert len(split_calls) == 2
+        assert "up to date" in first_output
+
+        # Same commit: verified cache entries replace every split.
+        publish_module._show_status(runner, version=VERSION)
+        second_output = capsys.readouterr().out
+        assert len(split_calls) == 2
+        assert "up to date" in second_output
+
+        # A different source commit never reuses the previous commit's entries.
+        head["sha"] = PREVIOUS_COMMIT
+        publish_module._show_status(runner, version=VERSION)
+        capsys.readouterr()
+        assert len(split_calls) == 4
+
+    def test_split_cache_rejects_corrupt_and_wrong_tree_entries(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        cache_dir = tmp_path / "cache"
+        cache_dir.mkdir()
+        module_path = "quickscale_modules/auth"
+        cache_file = cache_dir / git_module._split_cache_key(HEAD_SHA, module_path)
+        trees_by_sha = {HEAD_SHA: "tree:quickscale_modules/auth", OTHER_SHA: "other-tree"}
+        monkeypatch.setattr(
+            git_module,
+            "get_path_tree_sha",
+            lambda path, *args, **kwargs: "tree:quickscale_modules/auth",
+        )
+        monkeypatch.setattr(
+            git_module,
+            "get_tree_sha",
+            lambda commit, path=None, **kwargs: trees_by_sha[commit],
+        )
+
+        commit_runner = _CommitTypeRunner()
+
+        cache_file.write_text("not-a-sha\n", encoding="utf-8")
+        assert (
+            git_module.read_cached_split_sha(cache_dir, HEAD_SHA, module_path, runner=commit_runner)
+            is None
+        )
+
+        cache_file.write_bytes(b"\xff\xfe\n")
+        assert (
+            git_module.read_cached_split_sha(cache_dir, HEAD_SHA, module_path, runner=commit_runner)
+            is None
+        )
+
+        cache_file.write_text(f"{OTHER_SHA}\n", encoding="utf-8")
+        assert (
+            git_module.read_cached_split_sha(cache_dir, HEAD_SHA, module_path, runner=commit_runner)
+            is None
+        )
+
+        # A bare tree SHA equals its own tree but is not a split commit.
+        cache_file.write_text(f"{HEAD_SHA}\n", encoding="utf-8")
+        assert (
+            git_module.read_cached_split_sha(
+                cache_dir, HEAD_SHA, module_path, runner=_CommitTypeRunner("tree")
+            )
+            is None
+        )
+        assert (
+            git_module.read_cached_split_sha(cache_dir, HEAD_SHA, module_path, runner=commit_runner)
+            == HEAD_SHA
+        )
+
+    def test_resolve_head_commit_validates_runner_output(self) -> None:
+        runner = _ScriptedGitRunner([_GitResponse(stdout=f"{HEAD_SHA}\n")])
+        assert git_module.resolve_head_commit(runner) == HEAD_SHA
+        assert runner.calls[0][0] == ("rev-parse", "HEAD")
+
+        failing = _ScriptedGitRunner([_GitResponse(returncode=128, stderr="no HEAD")])
+        with pytest.raises(git_module.GitError):
+            git_module.resolve_head_commit(failing)
+
+        ambiguous = _ScriptedGitRunner([_GitResponse(stdout=f"{HEAD_SHA}\n{OTHER_SHA}\n")])
+        with pytest.raises(git_module.GitError):
+            git_module.resolve_head_commit(ambiguous)
+
+    def test_resolve_split_cache_dir_uses_git_common_dir(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setattr(core_module, "_REPO_ROOT", tmp_path)
+
+        relative = _ScriptedGitRunner([_GitResponse(stdout=".git\n")])
+        assert git_module.resolve_split_cache_dir(HEAD_SHA, relative) == (
+            tmp_path / ".git" / "quickscale-split-cache" / HEAD_SHA
+        )
+        assert relative.calls[0][0] == ("rev-parse", "--git-common-dir")
+
+        common = tmp_path / "common"
+        absolute = _ScriptedGitRunner([_GitResponse(stdout=f"{common}\n")])
+        assert git_module.resolve_split_cache_dir(HEAD_SHA, absolute) == (
+            common / "quickscale-split-cache" / HEAD_SHA
+        )
+
+        failing = _ScriptedGitRunner([_GitResponse(returncode=128, stderr="not a repo")])
+        assert git_module.resolve_split_cache_dir(HEAD_SHA, failing) is None
+
+        unused = _ScriptedGitRunner([])
+        assert git_module.resolve_split_cache_dir("not-a-sha", unused) is None
+        assert unused.calls == []
 
 
 def _run_cli_with_bootstrap_sentinel(
@@ -1594,6 +1846,21 @@ class TestCliArgumentMatrix:
         assert inventory_calls == []
 
 
+def _standalone_make_environment() -> dict[str, str]:
+    """Return the environment without an outer Make's flags or target arguments."""
+    inherited = {
+        "MAKEFLAGS",
+        "MFLAGS",
+        "MAKELEVEL",
+        "MAKEOVERRIDES",
+        "GNUMAKEFLAGS",
+        "MODULE",
+        "VERSION",
+        "EXPECTED_REMOTE_SHA",
+    }
+    return {key: value for key, value in os.environ.items() if key not in inherited}
+
+
 class TestSealMakeInterfaces:
     @staticmethod
     def _make(*args: str) -> subprocess.CompletedProcess[str]:
@@ -1603,6 +1870,7 @@ class TestSealMakeInterfaces:
             capture_output=True,
             text=True,
             check=False,
+            env=_standalone_make_environment(),
         )
 
     @pytest.mark.parametrize(
@@ -1654,6 +1922,20 @@ class TestSealMakeInterfaces:
         assert expected_message in output
         assert "scripts/publish_module.sh" not in output
 
+    def test_make_harness_isolates_parent_make_arguments(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An outer Make's MODULE cannot satisfy the guards under test."""
+        monkeypatch.setenv("MODULE", "blog")
+        monkeypatch.setenv("MAKEFLAGS", " -- MODULE=blog")
+        for make, target in (
+            (self._make, "seal-module"),
+            (TestPublishMakeInterfaces._make, "publish-module"),
+        ):
+            result = make(target)
+            assert result.returncode != 0, target
+            assert "Error: MODULE is required" in result.stdout + result.stderr, target
+
     def test_make_seal_safety_warning_remains_and_no_unsafe_push_is_dispatched(self) -> None:
         """The source warning remains while GNU Make emits no broad tag push."""
         makefile = Path(__file__).resolve().parents[1] / "Makefile"
@@ -1669,7 +1951,7 @@ class TestSealMakeInterfaces:
 class TestPublishMakeInterfaces:
     @staticmethod
     def _make(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-        process_env = os.environ.copy()
+        process_env = _standalone_make_environment()
         if env is not None:
             process_env.update(env)
         return subprocess.run(
@@ -1974,32 +2256,17 @@ class TestPublishFastForward:
         monkeypatch: pytest.MonkeyPatch,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        monkeypatch.setattr(core_module, "_list_modules", lambda: [MODULE])
-        monkeypatch.setattr(git_module, "_warn_uncommitted_changes", lambda runner: None)
-        monkeypatch.setattr(
-            status_module,
-            "_show_provenance_diagnostics",
-            lambda runner: True,
-        )
-        monkeypatch.setattr(
-            git_module,
-            "resolve_module_path",
-            lambda module: f"quickscale_modules/{module}",
+        _patch_status_surroundings(monkeypatch, [MODULE])
+        _disable_split_cache(monkeypatch)
+        _patch_status_remote_batch(
+            monkeypatch,
+            tags={MODULE: ""},
+            branches={MODULE: OTHER_SHA},
         )
         monkeypatch.setattr(
             git_module,
             "_get_local_split_sha",
             lambda path, runner: HEAD_SHA,
-        )
-        monkeypatch.setattr(
-            git_module,
-            "_observe_remote_branch_sha",
-            lambda module, runner: OTHER_SHA,
-        )
-        monkeypatch.setattr(
-            status_module,
-            "_get_module_seal_state",
-            lambda module, version, published_sha, runner: "unsealed",
         )
 
         publish_module._show_status(object(), version=VERSION)

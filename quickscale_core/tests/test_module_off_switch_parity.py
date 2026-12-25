@@ -37,10 +37,18 @@ def _shipped_adapter(module_name: str) -> Adapter:
     return module.get_manifest_adapter()
 
 
-def parity_violations(adapter: Adapter) -> list[str]:
-    """Return the wiring an off spec drops relative to its on spec."""
-    off = adapter({"enabled": False}, project_package="parity_probe")
-    on = adapter({"enabled": True}, project_package="parity_probe")
+def parity_violations(
+    adapter: Adapter, profile: dict[str, Any] | None = None
+) -> list[str]:
+    """Return the wiring an off spec drops relative to its on spec.
+
+    *profile* carries the same secondary options into both branches, so a
+    configuration-dependent projection is compared under one configured
+    profile instead of defaults only.
+    """
+    configured = dict(profile or {})
+    off = adapter({**configured, "enabled": False}, project_package="parity_probe")
+    on = adapter({**configured, "enabled": True}, project_package="parity_probe")
     violations: list[str] = []
     missing_apps = [app for app in on.apps if app not in off.apps]
     if missing_apps:
@@ -62,7 +70,31 @@ def test_shipped_module_set_is_closed_world() -> None:
 @pytest.mark.parametrize("module_name", _module_names())
 def test_off_keeps_apps_and_middleware(module_name: str) -> None:
     """Every shipped adapter keeps its apps and middleware while off."""
-    assert parity_violations(_shipped_adapter(module_name)) == []
+    # Analytics' enabled default requires a configured host; carry it in
+    # both branches so the on spec can build at all.
+    profile = (
+        {"posthog_host": "https://eu.i.posthog.com"}
+        if module_name == "analytics"
+        else None
+    )
+    assert parity_violations(_shipped_adapter(module_name), profile) == []
+
+
+def test_configured_notifications_profile_retains_anymail_while_off() -> None:
+    """A configured live profile retains its provider map while off.
+
+    The profile is a valid non-default live Resend configuration, identical
+    in both branches except for the switch: no apps, middleware, or
+    settings keys may be dropped when the module is switched off.
+    """
+    profile = {
+        "sender_name": "Ops",
+        "sender_email": "ops@example.com",
+        "resend_domain": "mg.example.com",
+        "resend_api_key_env_var": "OPS_RESEND_API_KEY",
+    }
+
+    assert parity_violations(_shipped_adapter("notifications"), profile) == []
 
 
 def test_parity_comparison_detects_a_dropping_adapter() -> None:

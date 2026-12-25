@@ -11,24 +11,19 @@ merge_strategy: append
   import shim only.
 
 # Adaptive
-[include](#shared)
+[include](#scout)
 
-# Plan
-[include](#shared)
-
-# Codebase Discovery
-[include](#shared)
-
-# External Research
-[include](#shared)
-
-# Implement
-[include](#shared)
 - Changes in this package are version pin updates in `pyproject.toml` only. Anything beyond a version bump requires a scope question first.
 
-# Quality Gate
-[include](#shared)
-- This package has minimal test coverage by design — it contains no implementation to test.
+[include](#gates)
 
-# Change Review
+# Scout
 [include](#shared)
+
+# Review
+[include](#shared)
+
+[include](#gates)
+
+# Gates
+- This package has minimal test coverage by design — it contains no implementation to test.

@@ -1264,6 +1264,210 @@ class TestContractVintageInDiagnostics:
         assert cv["content_check_failure_count"] == 0
         assert cv["content_check_failures"] == []
 
+    def test_diagnostics_report_a_recorded_package_step_whose_proof_was_downgraded(
+        self, tmp_path, monkeypatch
+    ):
+        """Status re-adjudicates a recorded package step against its lock."""
+        import quickscale_cli.commands.contract_vintage as _contract_vintage
+        from quickscale_core.manifest.schema import ProjectContractStep
+
+        step = ProjectContractStep(
+            id="fixture-package",
+            minimum="0.89.0",
+            title="Temporary package step",
+            step_class="package",
+            manual_adoption_steps=["Adopt the change."],
+            package_minimum="0.90.0",
+        )
+        monkeypatch.setattr(
+            _contract_vintage, "load_declared_project_steps", lambda: (step,)
+        )
+        state_dir = tmp_path / ".quickscale"
+        state_dir.mkdir()
+        (state_dir / "state.yml").write_text(
+            "version: '1'\n"
+            "project:\n  slug: x\n  package: x\n  theme: showcase_react\n"
+            "  project_contract: '0.89.0'\n"
+            "  adopted_contract_steps: ['fixture-package']\n"
+            "modules: {}\n"
+        )
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'quickscale-core = ">=0.89.0,<0.92.0"\n'
+            'quickscale-ui = ">=0.89.0,<0.92.0"\n',
+            encoding="utf-8",
+        )
+        (tmp_path / "poetry.lock").write_text(
+            '[[package]]\nname = "quickscale-core"\nversion = "0.89.0"\n'
+            '[[package]]\nname = "quickscale-ui"\nversion = "0.91.0"\n',
+            encoding="utf-8",
+        )
+        bin_dir = tmp_path / ".venv" / "bin"
+        bin_dir.mkdir(parents=True)
+        script = bin_dir / "python"
+        script.write_text(
+            "#!/bin/sh\n"
+            'printf "%s\\n" '
+            '\'{"quickscale-core": "0.89.0", "quickscale-ui": "0.91.0"}\'\n',
+            encoding="utf-8",
+        )
+        script.chmod(0o755)
+
+        from quickscale_core.schema.state_schema import StateManager
+
+        sm = StateManager(tmp_path)
+        psm = ProjectStateManager(tmp_path)
+        state = sm.load()
+        state_bytes = (tmp_path / ".quickscale" / "state.yml").read_bytes()
+
+        result = _compute_drift_diagnostics(tmp_path, state, psm, sm)
+
+        assert (tmp_path / ".quickscale" / "state.yml").read_bytes() == state_bytes
+        cv = result["contract_vintage"]
+        assert cv["content_check_failure_count"] == 0
+        assert cv["package_proof_failure_count"] == 1
+        failures = cv["package_proof_failures"]
+        assert [entry["id"] for entry in failures] == ["fixture-package"]
+        reason = failures[0]["targets"][0]["reason"]
+        assert "quickscale-core locked version 0.89.0 is below" in reason
+        # The recorded id is reported, never rewritten by a status read.
+        reloaded = sm.load()
+        assert reloaded.project.adopted_contract_steps == ["fixture-package"]
+
+    def test_diagnostics_report_no_package_proof_failure_when_effective_state_holds(
+        self, tmp_path, monkeypatch
+    ):
+        """A recorded package step at the effective pin is not drift."""
+        import quickscale_cli.commands.contract_vintage as _contract_vintage
+        from quickscale_core.manifest.schema import ProjectContractStep
+
+        step = ProjectContractStep(
+            id="fixture-package",
+            minimum="0.89.0",
+            title="Temporary package step",
+            step_class="package",
+            manual_adoption_steps=["Adopt the change."],
+            package_minimum="0.90.0",
+        )
+        monkeypatch.setattr(
+            _contract_vintage, "load_declared_project_steps", lambda: (step,)
+        )
+        state_dir = tmp_path / ".quickscale"
+        state_dir.mkdir()
+        (state_dir / "state.yml").write_text(
+            "version: '1'\n"
+            "project:\n  slug: x\n  package: x\n  theme: showcase_react\n"
+            "  project_contract: '0.89.0'\n"
+            "  adopted_contract_steps: ['fixture-package']\n"
+            "modules: {}\n"
+        )
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.14,<3.15"\n'
+            'quickscale-core = ">=0.90.0,<0.91.0"\n'
+            'quickscale-ui = ">=0.90.0,<0.91.0"\n',
+            encoding="utf-8",
+        )
+        (tmp_path / "poetry.lock").write_text(
+            '[[package]]\nname = "quickscale-core"\nversion = "0.90.0"\n'
+            '[[package]]\nname = "quickscale-ui"\nversion = "0.90.0"\n',
+            encoding="utf-8",
+        )
+        bin_dir = tmp_path / ".venv" / "bin"
+        bin_dir.mkdir(parents=True)
+        script = bin_dir / "python"
+        script.write_text(
+            "#!/bin/sh\n"
+            'printf "%s\\n" '
+            '\'{"quickscale-core": "0.90.0", "quickscale-ui": "0.90.0"}\'\n',
+            encoding="utf-8",
+        )
+        script.chmod(0o755)
+
+        from quickscale_core.schema.state_schema import StateManager
+
+        sm = StateManager(tmp_path)
+        psm = ProjectStateManager(tmp_path)
+        state = sm.load()
+
+        result = _compute_drift_diagnostics(tmp_path, state, psm, sm)
+
+        cv = result["contract_vintage"]
+        assert cv["package_proof_failure_count"] == 0
+        assert cv["package_proof_failures"] == []
+
+    def test_display_names_a_recorded_package_proof_failure(self, capsys):
+        """Text status names the recorded package step and its proof failure."""
+
+        _status_display._display_contract_vintage(
+            {
+                "contract_vintage": {
+                    "project_step_count": 1,
+                    "project_steps_behind": [],
+                    "module_count": 0,
+                    "content_check_failures": [],
+                    "package_proof_failures": [
+                        {
+                            "id": "fixture-package",
+                            "targets": [
+                                {
+                                    "path": "poetry.lock",
+                                    "reason": (
+                                        "quickscale-core locked version 0.89.0 "
+                                        "is below package_minimum 0.90.0"
+                                    ),
+                                }
+                            ],
+                        }
+                    ],
+                }
+            }
+        )
+
+        output = capsys.readouterr().out
+        assert "Recorded package steps failing their effective pin proof: 1" in output
+        assert "fixture-package" in output
+        assert "below package_minimum" in output
+        assert "recorded step id is kept" in output
+        # Recorded ids are not current satisfaction while the proof fails.
+        assert "1/1 recorded — 1 recorded package step(s) failing" in output
+        assert "1/1 satisfied" not in output
+
+    def test_display_mixed_state_does_not_count_failed_package_proof(self, capsys):
+        """A behind step plus a failed recorded package step satisfies neither."""
+
+        _status_display._display_contract_vintage(
+            {
+                "contract_vintage": {
+                    "project_contract": "0.91.0",
+                    "project_step_count": 2,
+                    "project_steps_behind": [
+                        {
+                            "id": "fixture-behind",
+                            "class": "manual",
+                            "minimum": "0.91.0",
+                            "title": "Temporary step",
+                            "manual_adoption_steps": [],
+                        }
+                    ],
+                    "module_count": 0,
+                    "content_check_failures": [],
+                    "package_proof_failures": [
+                        {
+                            "id": "fixture-package",
+                            "targets": [{"path": "poetry.lock", "reason": "stale"}],
+                        }
+                    ],
+                }
+            }
+        )
+
+        output = capsys.readouterr().out
+        assert "0/2 satisfied" in output
+        assert "1 recorded package step(s) failing effective pin proof" in output
+        assert "1/2 satisfied" not in output
+
 
 class TestFacadePatchTargets:
     """The facade keeps patch targets effective across the split modules."""

@@ -19,7 +19,7 @@ from django.urls import reverse
 from django.utils.xmlutils import SimplerXMLGenerator
 from django.views import View
 
-from .models import Listing
+from .models import Listing, _ROUTABLE_SLUG_PATTERN
 from .views import ListingsPublicReadMixin
 
 SITEMAP_NAMESPACE = "http://www.sitemaps.org/schemas/sitemap/0.9"
@@ -40,7 +40,10 @@ class ListingSitemapView(ListingsPublicReadMixin, View):
 
         self._add_url(xml, request, reverse(self.index_url_name))
 
-        listings = self.model.objects.filter(status=self.model.Status.PUBLISHED)
+        listings = self.model.objects.filter(
+            status=self.model.Status.PUBLISHED,
+            slug__regex=_ROUTABLE_SLUG_PATTERN,
+        )
         for listing in listings:
             self._add_url(
                 xml,

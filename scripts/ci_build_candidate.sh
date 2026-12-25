@@ -6,8 +6,10 @@
 # `make ci-github`.  prepare_publish.py rewrites each package's pyproject.toml
 # for the build and restores it afterwards, so a local caller passes a scratch
 # copy of the tree as --root, never the working checkout.  --python names the
-# interpreter that runs the repository tooling and must import `packaging`:
-# the hosted job passes its setup-python interpreter, `make ci-github` the
+# interpreter that runs the repository tooling; it must import `packaging`,
+# `markdown-it-py`, `mdit-py-plugins` and render Markdown with
+# `readme-renderer[md]` (every caller probes or provisions that set).  The
+# hosted job passes its setup-python interpreter, `make ci-github` the
 # project environment's.
 #
 # Usage: scripts/ci_build_candidate.sh --root <tree> --python <executable>

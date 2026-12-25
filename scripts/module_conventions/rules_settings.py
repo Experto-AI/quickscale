@@ -68,12 +68,15 @@ from scripts.module_conventions._settings_senders import (
 from scripts.module_conventions._settings_snapshots import (
     _COERCION_BUILTINS,
     _RULE_42_EXPORTED_SNAPSHOT,
+    _SCALAR_COERCION_BUILTINS,
     _call_builds_settings_snapshot,
     _class_defines_from_settings,
     _intra_module_import_names,
     _is_direct_setting_read,
     _returns_settings_snapshot,
+    _scalar_wrapped_reads,
     _settings_snapshot_names,
+    _snapshot_factory_calls,
     _snapshot_scan_violations,
 )
 from scripts.module_conventions.core import (
@@ -156,6 +159,15 @@ from scripts.module_conventions.url_options import (
 # the private sibling's scan.
 _RULE_43_BEST_EFFORT_MODULES = frozenset({"analytics"})
 
+# Rule 3's scalar-wrapper clause rolls out module by module: a listed
+# module's ordinary readers reject bool/float/int/str wrappers over a
+# manifest-typed read, exactly as rule 42 already does inside snapshot
+# factories. The table stays in this rule-37-exempt facade and is passed
+# into the private sibling's scan; a module joins by being named here once
+# its readers are direct, and the gate drops the table when every module
+# is listed.
+_RULE_3_SCALAR_MODULES = frozenset({"blog", "billing"})
+
 #: The rule 40 harness re-exports every name the pre-split module published,
 #: private helpers included: existing import paths (``registry``,
 #: ``check_module_conventions``, the control cases) keep resolving through this
@@ -167,6 +179,8 @@ __all__ = (
     "SETTING_SUFFIX_TYPES",
     "_COERCION_BUILTINS",
     "_RULE_42_EXPORTED_SNAPSHOT",
+    "_SCALAR_COERCION_BUILTINS",
+    "_RULE_3_SCALAR_MODULES",
     "_RULE_43_BEST_EFFORT_MODULES",
     "_RULE_43_SETTINGS_ATTRIBUTE",
     "_adapter_default_throttle_rates_violations",
@@ -188,7 +202,9 @@ __all__ = (
     "_other_module_service_imports",
     "_reference_module_name",
     "_returns_settings_snapshot",
+    "_scalar_wrapped_reads",
     "_settings_snapshot_names",
+    "_snapshot_factory_calls",
     "rule_12_manifest_options",
     "rule_1_settings_names",
     "rule_30_settings_composition",
@@ -247,7 +263,9 @@ def rule_3_settings_reads(corpus: Corpus) -> list[str]:
     and reads no setting through ``getattr(settings, ...)``; the module's
     ``tests/settings.py`` defines every manifest option's setting.  A reader
     never re-inspects a declared setting's type at runtime (an ``isinstance``
-    branch over the read or a local alias of it is a coercion surface).  An
+    branch over the read or a local alias of it is a coercion surface, and for
+    the modules in ``_RULE_3_SCALAR_MODULES`` a scalar wrapper over a
+    manifest-typed read or alias of it is the same surface).  An
     option's default lives only in the manifest, so a module-source
     ``*DEFAULT*`` constant, function default, ``or`` fallback, or
     ``x if configured is not None else <literal>`` fallback that repeats one
@@ -258,7 +276,7 @@ def rule_3_settings_reads(corpus: Corpus) -> list[str]:
     for module in corpus.modules:
         declared = _declared_settings(module)
         violations.extend(_tests_settings_violations(module))
-        violations.extend(_read_violations(module, declared))
+        violations.extend(_read_violations(module, declared, _RULE_3_SCALAR_MODULES))
         violations.extend(_duplicated_default_violations(module))
     return violations
 

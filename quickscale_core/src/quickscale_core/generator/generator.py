@@ -1,5 +1,6 @@
 """Project generator implementation"""
 
+import hashlib
 import os
 import shutil
 import subprocess
@@ -48,6 +49,21 @@ REACT_THEME_SHARED_DJANGO_TEMPLATES: tuple[str, ...] = (
     "common/templates/admin/index.html.j2",
     "common/templates/admin/app_index.html.j2",
 )
+
+
+def railway_partial_name(project_slug: str) -> str:
+    """Return the Railway-valid IaC partial name for *project_slug*.
+
+    Railway limits partial names to 64 characters while supported project
+    slugs are unbounded, so a slug past the limit keeps its first 55
+    characters and gains an 8-character hash suffix: the result stays
+    within the limit and distinct long slugs sharing a prefix still
+    diverge.  A slug within the limit is its own partial name.
+    """
+    if len(project_slug) <= 64:
+        return project_slug
+    digest = hashlib.sha256(project_slug.encode("utf-8")).hexdigest()[:8]
+    return f"{project_slug[:55]}-{digest}"
 
 
 class ProjectGenerator:
@@ -320,6 +336,19 @@ class ProjectGenerator:
             render_dev_proxy_routes,
         )
 
+        # The generated ``.railway/railway.py`` declares the project
+        # contract's typed Railway service settings as Python IaC.  The
+        # contract block is their single source; the template renders these
+        # values and no hand-copied literal.
+        from quickscale_core.manifest.loader import load_project_contract_vintage
+
+        railway_settings = load_project_contract_vintage().railway
+        if railway_settings is None:
+            raise ValueError(
+                "The packaged project contract declares no Railway service "
+                "settings, so the generator cannot emit .railway/railway.py."
+            )
+
         island_entries = load_declared_islands(self.selected_modules)
 
         # The generated project's user-owned root files carry module-declared
@@ -360,6 +389,10 @@ class ProjectGenerator:
             # Contract value the generated operations guide renders (the one
             # authored Stripe API version constant; no hand-copied literal).
             "stripe_api_version": STRIPE_API_VERSION,
+            # Typed Railway service settings the generated
+            # ``.railway/railway.py`` declares (see the lazy load above).
+            "railway_settings": railway_settings,
+            "railway_partial": railway_partial_name(project_slug),
             # Runtime DB role (RLS enforcement — NOSUPERUSER, NOBYPASSRLS)
             **runtime_db_template_context(package_name),
             # Managed CI environment file: the module-owned non-live
@@ -390,6 +423,13 @@ class ProjectGenerator:
             "module_ci_steps": project_blocks.ci_steps,
             "module_ci_jobs": project_blocks.ci_jobs,
             "module_compose_environment": project_blocks.compose_environment,
+            # Core-owned frontend regions: the constant install and
+            # build-output bodies the CLI sync renders.
+            "compose_frontend_install": project_blocks.compose_frontend_install,
+            "dockerfile_frontend_install": project_blocks.dockerfile_frontend_install,
+            "dockerfile_frontend_build_output": (
+                project_blocks.dockerfile_frontend_build_output
+            ),
             # The generated serving launcher and guides strip the platform
             # URLs plus every shipped module's declared maintenance
             # credentials; no core template names a module's variable.

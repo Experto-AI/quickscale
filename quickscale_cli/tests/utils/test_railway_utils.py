@@ -9,10 +9,12 @@ from unittest.mock import Mock, patch
 import pytest
 
 from quickscale_cli.utils._railway_cli import (
+    RailwayLinkState,
     _compare_versions,
     check_railway_cli_version,
     deploy_railway_service,
     get_railway_cli_version,
+    get_railway_link_state,
     get_railway_project_info,
     install_railway_cli,
     is_npm_installed,
@@ -25,14 +27,18 @@ from quickscale_cli.utils._railway_cli import (
     set_railway_variables_batch,
     upgrade_railway_cli,
 )
-from quickscale_cli.utils._railway_project import (
+from quickscale_cli.utils._railway_poetry import (
     check_poetry_lock_consistency,
-    check_uncommitted_changes,
     fix_poetry_lock,
+)
+from quickscale_cli.utils._railway_project import (
+    check_uncommitted_changes,
     generate_django_secret_key,
     get_app_service_name,
     get_deployment_url,
     get_railway_variables,
+    get_railway_variable_definition,
+    has_railway_link_marker,
     link_database_to_service,
     verify_dockerfile,
     verify_no_railway_config_file,
@@ -120,13 +126,13 @@ class TestCheckRailwayCliVersion:
             mock_run.return_value = Mock(returncode=0, stdout="railway 3.0.0")
             assert check_railway_cli_version("3.0.0") is True
 
-    def test_default_minimum_requires_the_api_command(self):
-        """The deploy needs railway api, shipped from 5.77.1."""
+    def test_default_minimum_requires_the_config_command(self):
+        """The deploy needs railway config IaC, verified from 5.78.0."""
         with patch("subprocess.run") as mock_run:
-            mock_run.return_value = Mock(returncode=0, stdout="railway 5.77.1")
+            mock_run.return_value = Mock(returncode=0, stdout="railway 5.78.0")
             assert check_railway_cli_version() is True
         with patch("subprocess.run") as mock_run:
-            mock_run.return_value = Mock(returncode=0, stdout="railway 5.77.0")
+            mock_run.return_value = Mock(returncode=0, stdout="railway 5.77.1")
             assert check_railway_cli_version() is False
 
     def test_version_check_fails_on_error(self):
@@ -257,6 +263,74 @@ class TestIsRailwayProjectInitialized:
         with patch.object(_railway_cli, "run_railway_command", return_value=completed):
             with pytest.raises(ValueError, match="was not an object"):
                 is_railway_project_initialized()
+
+
+class TestGetRailwayLinkState:
+    """The shared apply link read separates confirmed absence from unknown."""
+
+    def test_linked_at_explicit_path_reads_status_there(self, tmp_path):
+        completed = Mock(returncode=0, stdout='{"id": "project-1"}')
+        with patch.object(
+            _railway_cli, "run_railway_command", return_value=completed
+        ) as runner:
+            assert get_railway_link_state(tmp_path) is RailwayLinkState.LINKED
+
+        runner.assert_called_once_with(["status", "--json"], timeout=10, cwd=tmp_path)
+
+    def test_initialized_at_explicit_path_reads_status_there(self, tmp_path):
+        completed = Mock(returncode=0, stdout='{"id": "project-1"}')
+        with patch.object(
+            _railway_cli, "run_railway_command", return_value=completed
+        ) as runner:
+            assert is_railway_project_initialized(tmp_path) is True
+
+        runner.assert_called_once_with(["status", "--json"], timeout=10, cwd=tmp_path)
+
+    def test_explicit_unlinked_report_is_confirmed_absence(self, tmp_path):
+        completed = Mock(returncode=1, stdout="", stderr="No linked project found.")
+        with patch.object(_railway_cli, "run_railway_command", return_value=completed):
+            assert get_railway_link_state(tmp_path) is RailwayLinkState.UNLINKED
+
+    def test_timeout_is_unknown(self, tmp_path):
+        with patch.object(
+            _railway_cli, "run_railway_command", side_effect=TimeoutError("t")
+        ):
+            assert get_railway_link_state(tmp_path) is RailwayLinkState.UNKNOWN
+
+    def test_unreadable_failure_is_unknown(self, tmp_path):
+        completed = Mock(returncode=1, stdout="", stderr="Network unreachable")
+        with patch.object(_railway_cli, "run_railway_command", return_value=completed):
+            assert get_railway_link_state(tmp_path) is RailwayLinkState.UNKNOWN
+
+    @pytest.mark.parametrize("stdout", ["not json", "{}", "[]"])
+    def test_unreadable_success_payload_is_unknown(self, tmp_path, stdout):
+        completed = Mock(returncode=0, stdout=stdout)
+        with patch.object(_railway_cli, "run_railway_command", return_value=completed):
+            assert get_railway_link_state(tmp_path) is RailwayLinkState.UNKNOWN
+
+    def test_missing_cli_without_marker_is_unknown(self, tmp_path):
+        # The link record lives in the CLI's user configuration and survives
+        # the executable leaving PATH, so absence cannot be confirmed.
+        with patch.object(
+            _railway_cli,
+            "run_railway_command",
+            side_effect=FileNotFoundError("Railway CLI not found"),
+        ):
+            assert get_railway_link_state(tmp_path) is RailwayLinkState.UNKNOWN
+
+    def test_unauthenticated_cli_without_marker_is_unknown(self, tmp_path):
+        # The CLI 5.x link record survives a logout, so an unauthenticated
+        # read cannot confirm absence even beside no marker.
+        completed = Mock(returncode=1, stdout="", stderr="Unauthorized. Please login")
+        with patch.object(_railway_cli, "run_railway_command", return_value=completed):
+            assert get_railway_link_state(tmp_path) is RailwayLinkState.UNKNOWN
+
+    def test_unauthenticated_cli_beside_marker_is_unknown(self, tmp_path):
+        completed = Mock(returncode=1, stdout="", stderr="Unauthorized. Please login")
+        with patch.object(_railway_cli, "run_railway_command", return_value=completed):
+            state = get_railway_link_state(tmp_path)
+
+        assert state is RailwayLinkState.UNKNOWN
 
 
 class TestGetRailwayProjectInfo:
@@ -1193,6 +1267,37 @@ class TestGetRailwayVariablesJson:
             result = _get_railway_variables_json(["variables", "--service", "myapp"])
             assert result == {"KEY1": "value1", "KEY2": "value2"}
 
+    def test_sealed_json_null_value_stays_unreadable(self):
+        """A sealed variable (JSON null) is None, never the string "None"."""
+        with patch(
+            "quickscale_cli.utils._railway_cli.run_railway_command",
+        ) as mock_run:
+            mock_run.return_value = Mock(
+                returncode=0, stdout='{"DEBUG": null, "BLOG_THEME": "midnight"}'
+            )
+            from quickscale_cli.utils._railway_project import (
+                _get_railway_variables_json,
+            )
+
+            result = _get_railway_variables_json(["variables", "--service", "myapp"])
+            assert result == {"DEBUG": None, "BLOG_THEME": "midnight"}
+
+    def test_sealed_list_json_null_value_stays_unreadable(self):
+        """List-form sealed entries also stay None rather than "None"."""
+        with patch(
+            "quickscale_cli.utils._railway_cli.run_railway_command",
+        ) as mock_run:
+            mock_run.return_value = Mock(
+                returncode=0,
+                stdout='[{"name": "DEBUG", "value": null}]',
+            )
+            from quickscale_cli.utils._railway_project import (
+                _get_railway_variables_json,
+            )
+
+            result = _get_railway_variables_json(["variables", "--service", "myapp"])
+            assert result == {"DEBUG": None}
+
     def test_non_zero_return_returns_none(self):
         """Test that non-zero returncode returns None (CLI doesn't support --json)."""
         with patch(
@@ -1436,6 +1541,147 @@ class TestVerifyNoRailwayConfigFile:
             assert "Permission denied" in error_msg
 
 
+class TestHasRailwayLinkMarker:
+    """An IaC-only .railway directory is not a legacy link marker."""
+
+    def test_no_directory_is_unlinked(self, tmp_path):
+        assert has_railway_link_marker(tmp_path) is False
+
+    def test_generated_iac_file_alone_is_unlinked(self, tmp_path):
+        railway_dir = tmp_path / ".railway"
+        railway_dir.mkdir()
+        (railway_dir / "railway.py").write_text("# iaC\n", encoding="utf-8")
+
+        assert has_railway_link_marker(tmp_path) is False
+
+    def test_iac_support_files_alone_are_unlinked(self, tmp_path):
+        railway_dir = tmp_path / ".railway"
+        railway_dir.mkdir()
+        (railway_dir / "railway.py").write_text("# iaC\n", encoding="utf-8")
+        (railway_dir / "README.md").write_text("# Railway\n", encoding="utf-8")
+        (railway_dir / ".cac-migration.json").write_text("{}\n", encoding="utf-8")
+
+        assert has_railway_link_marker(tmp_path) is False
+
+    def test_id_named_cutover_archive_alone_is_unlinked(self, tmp_path):
+        railway_dir = tmp_path / ".railway"
+        railway_dir.mkdir()
+        (railway_dir / "railway.py").write_text("# iaC\n", encoding="utf-8")
+        (railway_dir / "production-app.cac-migration.json").write_text(
+            "{}\n", encoding="utf-8"
+        )
+
+        assert has_railway_link_marker(tmp_path) is False
+
+    def test_evaluator_bytecode_cache_alone_is_unlinked(self, tmp_path):
+        railway_dir = tmp_path / ".railway"
+        cache_dir = railway_dir / "__pycache__"
+        cache_dir.mkdir(parents=True)
+        (railway_dir / "railway.py").write_text("# iaC\n", encoding="utf-8")
+        (cache_dir / "railway.cpython-314.pyc").write_bytes(b"bytecode")
+
+        assert has_railway_link_marker(tmp_path) is False
+
+    def test_a_legacy_entry_still_counts_as_linked(self, tmp_path):
+        railway_dir = tmp_path / ".railway"
+        railway_dir.mkdir()
+        (railway_dir / "railway.py").write_text("# iaC\n", encoding="utf-8")
+        (railway_dir / "legacy-link").write_text("{}\n", encoding="utf-8")
+
+        assert has_railway_link_marker(tmp_path) is True
+
+    def test_an_empty_directory_keeps_the_historical_meaning(self, tmp_path):
+        (tmp_path / ".railway").mkdir()
+
+        assert has_railway_link_marker(tmp_path) is True
+
+
+class TestGetRailwayVariableDefinition:
+    """The unrendered read proves stored definitions, not resolved values."""
+
+    def _payload(self, value):
+        import json as _json
+
+        return Mock(
+            returncode=0,
+            stdout=_json.dumps(
+                {
+                    "data": {
+                        "variables": {
+                            "OTHER": "x",
+                            "DATABASE_URL": value,
+                        }
+                    }
+                }
+            ),
+            stderr="",
+        )
+
+    def test_returns_the_stored_reference(self):
+        with patch.object(
+            _railway_project._railway_cli,
+            "run_railway_command",
+            return_value=self._payload("${{Postgres.DATABASE_URL}}"),
+        ) as run:
+            definition = get_railway_variable_definition(
+                "project-id", "environment-id", "service-id", "DATABASE_URL"
+            )
+
+        assert definition == "${{Postgres.DATABASE_URL}}"
+        args = run.call_args.args[0]
+        assert args[:2] == ["api", "--variables"]
+        assert '"projectId":"project-id"' in args[2]
+        assert "unrendered: true" in args[-1]
+        assert "edges" not in args[-1]
+
+    def test_returns_a_distinct_resolved_value_as_stored(self):
+        with patch.object(
+            _railway_project._railway_cli,
+            "run_railway_command",
+            return_value=self._payload("postgresql://host/db"),
+        ):
+            definition = get_railway_variable_definition(
+                "project-id", "environment-id", "service-id", "DATABASE_URL"
+            )
+
+        assert definition == "postgresql://host/db"
+
+    def test_absent_or_sealed_variable_is_none(self):
+        with patch.object(
+            _railway_project._railway_cli,
+            "run_railway_command",
+            return_value=self._payload(None),
+        ):
+            assert (
+                get_railway_variable_definition(
+                    "project-id", "environment-id", "service-id", "DATABASE_URL"
+                )
+                is None
+            )
+        with patch.object(
+            _railway_project._railway_cli,
+            "run_railway_command",
+            return_value=self._payload("x"),
+        ):
+            assert (
+                get_railway_variable_definition(
+                    "project-id", "environment-id", "service-id", "MISSING"
+                )
+                is None
+            )
+
+    def test_malformed_output_refuses(self):
+        with patch.object(
+            _railway_project._railway_cli,
+            "run_railway_command",
+            return_value=Mock(returncode=0, stdout="not json", stderr=""),
+        ):
+            with pytest.raises(ValueError, match="non-JSON"):
+                get_railway_variable_definition(
+                    "project-id", "environment-id", "service-id", "DATABASE_URL"
+                )
+
+
 class TestVerifyDockerfile:
     """Tests for verify_dockerfile function."""
 
@@ -1650,6 +1896,43 @@ class TestCheckPoetryLockConsistency:
         assert is_consistent is False
         assert "not found" in message.lower()
         assert "poetry lock" in message.lower()
+
+    def test_unreadable_pyproject_refuses_before_poetry(self, tmp_path, monkeypatch):
+        """A read error at the probe boundary refuses instead of invoking Poetry."""
+        from quickscale_core.utils.regular_file import ProjectInputError
+
+        monkeypatch.chdir(tmp_path)
+        pyproject = tmp_path / "pyproject.toml"
+        pyproject.write_text('[tool.poetry.dependencies]\npython = "^3.14"')
+        poetry_lock = tmp_path / "poetry.lock"
+        poetry_lock.write_text("")
+
+        with (
+            patch(
+                "quickscale_cli.utils._railway_project.read_regular_bytes",
+                side_effect=ProjectInputError("Permission denied"),
+            ),
+            patch("subprocess.run") as mock_run,
+        ):
+            is_consistent, message = check_poetry_lock_consistency()
+
+        assert is_consistent is False
+        assert "Error reading pyproject.toml" in message
+        mock_run.assert_not_called()
+
+    def test_admitted_context_uses_project_metadata_seam(self, tmp_path):
+        """The baseline metadata patch seam also governs the admitted copy."""
+        from quickscale_cli.utils._railway_poetry import _write_poetry_context
+
+        pyproject = b'[project]\nname = "x"\nreadme = "README.md"\n'
+        with patch(
+            "quickscale_cli.utils._railway_project._poetry_metadata_paths",
+            return_value=(),
+        ) as mock_paths:
+            _write_poetry_context(tmp_path, pyproject, {"README.md": b"hello"})
+
+        mock_paths.assert_called_once_with(pyproject)
+        assert not (tmp_path / "README.md").exists()
 
     def test_poetry_not_available(self, tmp_path, monkeypatch):
         """Test when poetry command is not available."""

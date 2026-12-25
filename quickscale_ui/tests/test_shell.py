@@ -192,6 +192,59 @@ def test_shell_banner_is_inert_without_a_request() -> None:
     assert html == ""
 
 
+def test_public_config_renders_declared_blocks(monkeypatch) -> None:
+    """Declared providers render one JSON block each; ``None`` skips."""
+    seen: dict[str, str] = {}
+
+    def collect(name: str):
+        seen["name"] = name
+        return (
+            lambda request: ("demo-block", '{"enabled":true}'),
+            lambda request: None,
+        )
+
+    monkeypatch.setattr("quickscale_core.runtime.collect_capabilities", collect)
+
+    html = render("{% load qs_ui %}{% qs_public_config %}")
+
+    assert seen["name"] == "public_config_blocks"
+    assert html == (
+        '<script type="application/json" id="demo-block">{"enabled":true}</script>'
+    )
+
+
+def test_public_config_rejects_duplicate_block_ids(monkeypatch) -> None:
+    """Two providers claiming one block id fail instead of shadowing."""
+    monkeypatch.setattr(
+        "quickscale_core.runtime.collect_capabilities",
+        lambda name: (
+            lambda request: ("dup", "{}"),
+            lambda request: ("dup", "{}"),
+        ),
+    )
+
+    with pytest.raises(TemplateSyntaxError, match="duplicate block id 'dup'"):
+        render("{% load qs_ui %}{% qs_public_config %}")
+
+
+def test_public_config_rejects_malformed_provider_results(monkeypatch) -> None:
+    """A provider not returning None or an id/payload pair fails loudly."""
+    monkeypatch.setattr(
+        "quickscale_core.runtime.collect_capabilities",
+        lambda name: (lambda request: ("only-id",),),
+    )
+
+    with pytest.raises(TemplateSyntaxError, match="must return None or"):
+        render("{% load qs_ui %}{% qs_public_config %}")
+
+
+def test_public_config_is_inert_without_providers(monkeypatch) -> None:
+    """No installed module declares a block: the shell renders nothing."""
+    monkeypatch.setattr("quickscale_core.runtime.collect_capabilities", lambda name: ())
+
+    assert render("{% load qs_ui %}{% qs_public_config %}") == ""
+
+
 def test_kit_settings_export_the_shell_wiring() -> None:
     """The generated settings import these stable names, not copied internals."""
     assert KIT_APPS == ("quickscale_ui", "django_htmx", "django_vite")

@@ -340,6 +340,75 @@ def test_radio_group_requires_a_legend() -> None:
         render("{% load qs_ui %}{% qs_radio_group %}{% endqs_radio_group %}")
 
 
+def test_scalar_controls_render_describedby_and_invalid_state() -> None:
+    html = render(
+        "{% load qs_ui %}"
+        '{% qs_input name="name" id="id_name" invalid=True '
+        'describedby="id_name_helptext id_name_error" %}'
+        '{% qs_textarea name="bio" id="id_bio" invalid=True '
+        'describedby="id_bio_error" %}Bio{% endqs_textarea %}'
+        '{% qs_select name="plan" id="id_plan" invalid=True '
+        'describedby="id_plan_error" %}<option>Free</option>{% endqs_select %}'
+        '{% qs_checkbox name="terms" id="id_terms" invalid=True '
+        'describedby="id_terms_error" %}Agree{% endqs_checkbox %}'
+    )
+    assert 'aria-describedby="id_name_helptext id_name_error"' in html
+    assert 'aria-describedby="id_bio_error"' in html
+    assert 'aria-describedby="id_plan_error"' in html
+    assert 'aria-describedby="id_terms_error"' in html
+    assert html.count('aria-invalid="true"') == 4
+
+
+def test_radio_group_describes_the_fieldset_and_radios_flag_invalid() -> None:
+    html = render(
+        "{% load qs_ui %}"
+        '{% qs_radio_group legend="Frequency" '
+        'describedby="id_frequency_helptext id_frequency_error" %}'
+        '{% qs_radio name="frequency" value="daily" invalid=True %}Daily'
+        "{% endqs_radio %}"
+        '{% qs_radio name="frequency" value="weekly" invalid=True %}Weekly'
+        "{% endqs_radio %}"
+        "{% endqs_radio_group %}"
+    )
+    assert (
+        '<fieldset class="qs-radio-group" '
+        'aria-describedby="id_frequency_helptext id_frequency_error">' in html
+    )
+    assert html.count('aria-invalid="true"') == 2
+
+
+def test_describedby_refuses_anything_but_id_tokens() -> None:
+    with pytest.raises(TemplateSyntaxError, match="invalid describedby"):
+        render(
+            "{% load qs_ui %}{% qs_input name=x describedby=bad %}",
+            bad='id_x" onclick="alert(1)',
+        )
+    with pytest.raises(TemplateSyntaxError, match="invalid describedby"):
+        render(
+            "{% load qs_ui %}{% qs_input name=x describedby=bad %}",
+            bad="1starts-with-digit",
+        )
+
+
+def test_field_help_and_errors_render_the_kit_contract() -> None:
+    html = render(
+        "{% load qs_ui %}"
+        '{% qs_field_help id="id_name_helptext" %}Your full name.'
+        "{% endqs_field_help %}"
+        '{% qs_field_errors id="id_name_error" %}'
+        "{% qs_alert_description %}This field is required."
+        "{% endqs_alert_description %}"
+        "{% endqs_field_errors %}"
+    )
+    assert (
+        '<div class="qs-field-help" id="id_name_helptext">Your full name.</div>' in html
+    )
+    assert (
+        '<div class="qs-alert qs-alert-error" role="alert" id="id_name_error">' in html
+    )
+    assert '<div class="qs-alert-description">This field is required.</div>' in html
+
+
 def test_pagination_renders_links_current_and_disabled() -> None:
     html = render(
         "{% load qs_ui %}"

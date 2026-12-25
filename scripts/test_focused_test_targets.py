@@ -292,10 +292,6 @@ def test_website_migration_iterate_executes_with_literal_path_arguments(
     ]
 
 
-def test_release_gate_does_not_repeat_ci_e2e_privileged_lane() -> None:
-    assert "make test-bypassrls" not in _recipe("release-gate")
-
-
 def test_integration_focus_disables_the_module_coverage_gate() -> None:
     """The per-module mean-coverage check is as meaningless on a subset."""
     recipe = _recipe("test-integration", "K=test_example")
@@ -693,6 +689,7 @@ case "$tests_dir" in
 esac
 printf '%s|%s\\n' "$section" "$*" >> "$FAKE_UNIT_ARGS"
 printf '%s|%s\\n' "$section" "${COVERAGE_FILE:-none}" >> "$FAKE_UNIT_COVERAGE"
+printf 'started test in %s\\n' "$section"
 printf 'start %s %s\\n' "$section" "$$" >> "$FAKE_UNIT_EVENTS"
 if [ -n "${FAKE_UNIT_SLEEP:-}" ]; then
     sleep "$FAKE_UNIT_SLEEP"
@@ -934,6 +931,10 @@ def _persisted_retry_fixture(tmp_path: Path, records: list[dict]) -> tuple[Path,
         REPO_ROOT / "scripts" / "record_failures.py",
         fixture / "scripts" / "record_failures.py",
     )
+    shutil.copy2(
+        REPO_ROOT / "scripts" / "_record_failures_replay.py",
+        fixture / "scripts" / "_record_failures_replay.py",
+    )
     record_dir = fixture / ".quickscale"
     record_dir.mkdir()
     (record_dir / "last-failures.json").write_text(
@@ -1047,6 +1048,10 @@ def test_retry_replays_a_repaired_collection_error_via_the_stage(
     shutil.copy2(
         REPO_ROOT / "scripts" / "record_failures.py",
         fixture / "scripts" / "record_failures.py",
+    )
+    shutil.copy2(
+        REPO_ROOT / "scripts" / "_record_failures_replay.py",
+        fixture / "scripts" / "_record_failures_replay.py",
     )
     tests_dir = fixture / "quickscale_core" / "tests"
     tests_dir.mkdir(parents=True)
@@ -1432,7 +1437,7 @@ def test_wiring_fixture_ignores_inherited_section_selectors(
 
 
 def test_make_sigterm_stops_the_section_workers(tmp_path: Path) -> None:
-    """Cancelling the make process group must not leave pytest workers behind."""
+    """Cancelling the make process group stops all workers and keeps their logs."""
     fixture = _unit_fixture(tmp_path)
     process = subprocess.Popen(
         ["make", "test-unit", "PYTEST_XDIST_WORKERS=10"],
@@ -1452,28 +1457,104 @@ def test_make_sigterm_stops_the_section_workers(tmp_path: Path) -> None:
         time.sleep(0.05)
     worker_pids = [int(line.split()[2]) for line in events.read_text(encoding="utf-8").splitlines()]
     os.killpg(process.pid, signal.SIGTERM)
-    process.communicate(timeout=30)
+    _, stderr = process.communicate(timeout=30)
     deadline = time.monotonic() + 10
     alive = worker_pids
     while alive and time.monotonic() < deadline:
         alive = [pid for pid in worker_pids if Path(f"/proc/{pid}").exists()]
         time.sleep(0.05)
     assert not alive, f"section workers survived make's signal: {alive}"
-    assert not list(tmp_path.glob("quickscale-unit-sections.*"))
+    assert process.returncode != 0
+    (logs,) = tmp_path.glob("quickscale-unit-sections.*")
+    assert str(logs) in stderr
+    for section in ("core", "cli", "ui"):
+        assert f"started test in {section}" in stderr
+        assert f"started test in {section}" in (logs / f"log_{section}").read_text()
     assert not list(tmp_path.glob("quickscale-unit-failed.*"))
 
 
-def test_release_gate_skip_flag_drops_only_ci_e2e_covered_lanes() -> None:
-    full = _recipe("release-gate")
-    skipped = _recipe("release-gate", "SKIP_STEPS_COVERED_BY_CI_E2E=1")
-    for lane in ("test-integration", "typecheck", "test-e2e", "quality"):
-        assert f"make {lane}" in full
-        assert f"make {lane}" not in skipped
-    for kept in (
-        "release-check-module-seals",
-        "test_module_migration_topology.py",
-        "test_all_module_initial_migrations_apply_from_embedded_sources",
-        "make ui-snapshots",
-    ):
-        assert kept in full
-        assert kept in skipped
+# --- Validation tier targets ------------------------------------------------
+
+
+def test_check_change_without_t_runs_only_check_fast() -> None:
+    recipe = _recipe("check-change")
+    assert "make check-fast QUIET=1" in recipe
+    # The focused pytest line stays behind an empty-T guard: nothing else runs.
+    assert "[ -n '' ]" in recipe
+
+
+def test_check_change_quoted_node_id_stays_one_literal_argument() -> None:
+    node = 'tests/test_example.py::test_case["two words"]'
+    recipe = _recipe("check-change", f"T={node}")
+    assert f"[ -n '{node}' ]" in recipe
+    assert f"--no-cov '{node}'" in recipe
+
+
+def test_check_change_with_t_runs_one_focused_pytest_node() -> None:
+    recipe = _recipe("check-change", "T=scripts/test_example.py::test_node")
+    assert "make check-fast QUIET=1" in recipe
+    assert (
+        "-m pytest --tb=short "
+        "-m \"not e2e\" -o addopts= --no-cov 'scripts/test_example.py::test_node'"
+    ) in recipe
+
+
+def test_check_change_focused_leg_executes_through_default_python_launcher() -> None:
+    """The default Poetry launcher must pass the pytest argv without re-parsing it."""
+    result = subprocess.run(
+        [
+            "make",
+            "check-change",
+            "MAKE=true",
+            "T=scripts/test_check_fast.py::test_adaptive_tiers_match_validation_policy",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=180,
+        env=_environment(
+            extra={
+                "PYTHON": "poetry run python",
+                "PYTEST_ADDOPTS": "-p no:cacheprovider",
+            }
+        ),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "1 passed" in result.stdout
+
+
+def test_check_change_make_syntax_in_t_is_literal_data() -> None:
+    # The marker appears only inside the two literal recipe occurrences
+    # (guard and pytest argument); an execution during Make's export
+    # expansion would print it a third time.
+    literal = "$(info QS_MARKER_SHOULD_NOT_PRINT)scripts/test_x.py"
+    recipe = _recipe("check-change", f"T={literal}")
+    # Guard, flag check, and pytest argument carry it literally; an export
+    # expansion would print the marker a fourth time.
+    assert recipe.count(literal) == 3
+    assert recipe.count("QS_MARKER_SHOULD_NOT_PRINT") == 3
+
+
+def test_check_change_rejects_a_flag_shaped_t() -> None:
+    recipe = _recipe("check-change", "T=--version")
+    assert "must not be a flag" in recipe
+
+
+def test_check_task_recipe_reaches_the_task_planner_with_explicit_values() -> None:
+    recipe = _recipe("check-task", "SECTIONS=cli", "MODULE=blog")
+    assert "scripts/check_fast.py" in recipe
+    assert "--task" in recipe
+    assert "--sections 'cli'" in recipe
+    assert "--module 'blog'" in recipe
+
+
+def test_check_release_recipe_dispatches_the_driver_release_mode() -> None:
+    assert "scripts/ci_github.sh --release" in _recipe("check-release")
+
+
+@pytest.mark.parametrize("target", ["check-change", "check-task", "check-release"])
+def test_no_validation_tier_target_invokes_a_publish_step(target: str) -> None:
+    """Seal freshness and the pre-tag check stay publish steps, never tier lanes."""
+    recipe = _recipe(target)
+    assert "release-tag-check" not in recipe
+    assert "release-check-module-seals" not in recipe

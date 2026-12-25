@@ -241,6 +241,46 @@ def test_view_private_header_is_preserved(request_factory: RequestFactory) -> No
 
 
 @pytest.mark.parametrize(
+    "explicit",
+    [
+        "no-cache",
+        "no-cache, max-age=0, must-revalidate",
+        "public, no-cache",
+    ],
+)
+@override_settings(**CACHING_ON)
+def test_view_no_cache_header_is_never_made_public(
+    request_factory: RequestFactory, explicit: str
+) -> None:
+    def view(request: HttpRequest) -> HttpResponse:
+        response = rendered()
+        response["Cache-Control"] = explicit
+        return response
+
+    response = public_cache(view)(anonymous_request(request_factory))
+
+    assert cache_control(response) == PRIVATE_CACHE_CONTROL
+
+
+@override_settings(**CACHING_ON)
+def test_deferred_view_no_cache_header_stays_private(
+    request_factory: RequestFactory,
+) -> None:
+    request = anonymous_request(request_factory)
+
+    def view(request: HttpRequest) -> TemplateResponse:
+        response = TemplateResponse(request, "htmx/page.html")
+        response["Cache-Control"] = "no-cache"
+        return response
+
+    response = public_cache(view)(request)
+
+    assert cache_control(response) == "no-cache"
+    response.render()
+    assert cache_control(response) == PRIVATE_CACHE_CONTROL
+
+
+@pytest.mark.parametrize(
     "path",
     [
         "/accounts/login/",

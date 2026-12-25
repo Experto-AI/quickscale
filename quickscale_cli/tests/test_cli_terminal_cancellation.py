@@ -28,6 +28,7 @@ from click.testing import CliRunner
 import quickscale_cli.commands._module_update as _module_update
 import quickscale_cli.commands._plan_new_project as _plan_new_project
 import quickscale_cli.commands.plan_selection as _plan_selection
+import quickscale_cli.commands._remove_plan as _remove_plan
 import quickscale_cli.commands.remove_command as _remove_command
 from quickscale_cli.commands._module_push import push
 from quickscale_cli.commands._module_update import update
@@ -319,16 +320,6 @@ _REVIEWED_PROMPTS = (
         "Declining after a missing lock file cancels the deployment.",
         "test_deploy_railway_terminal_decline_exits_aborted",
     ),
-    ReviewedPrompt(
-        "deploy railway",
-        "_deploy_service_config.py",
-        "_announce_clear",
-        "'Authorize the Railway Config File path clear with the evidence above?'",
-        1,
-        _TERMINAL,
-        "Declining the Config File cutover authorization leaves the path unchanged and cancels the deployment.",
-        "test_deploy_railway_terminal_decline_exits_aborted",
-    ),
 )
 
 
@@ -530,7 +521,7 @@ def test_remove_terminal_decline_exits_aborted(cli_runner: CliRunner) -> None:
             return_value=SimpleNamespace(state=None),
         ),
         patch.object(
-            _remove_command,
+            _remove_plan,
             "_check_module_exists",
             return_value=(True, True, None),
         ),
@@ -584,6 +575,11 @@ def test_deploy_railway_terminal_decline_exits_aborted(
         ),
     ):
         with cli_runner.isolated_filesystem():
+            iac_dir = Path(".railway")
+            iac_dir.mkdir()
+            (iac_dir / "railway.py").write_text(
+                'service("myapp", start="./start.sh")\n', encoding="utf-8"
+            )
             result = cli_runner.invoke(
                 railway, ["--project-name", "myapp"], input="n\n"
             )

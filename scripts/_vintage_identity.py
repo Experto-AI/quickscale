@@ -2,18 +2,21 @@
 Per-step project-contract identity for the step-identity rule.
 
 An adopted project step's id certifies the evidence it declared: its class, its
-content/hash check (every target and its optionality), and a package step's
-minimum pin.  This sibling owns the digests and the identity violations.  The
-facade and the staged walkers hand it the compared declaration bodies, so a
-changed evidence body cannot keep its id and a project that already recorded
-the old id is asked to adopt the new evidence.
+content/hash check (every target and its optionality), a package step's
+minimum pin, and a lockstep dependency witness's minimum release threshold.
+This sibling owns the digests and the identity violations.  The facade and the
+staged walkers hand it the compared declaration bodies, so a changed evidence
+body cannot keep its id and a project that already recorded the old id is
+asked to adopt the new evidence.
 
-A prose-only edit (title, adoption steps, or minimum) keeps its id only with
-the step's explicit ``prose_only: true`` marker, the reviewed claim that the
-edit changes no evidence.  The marker never excuses a change to the semantic
-projection.  The rule is bounded by the declaration's ``step_identity_since``
-field, mirroring the runtime-watch and step-class boundaries: history reviewed
-under the earlier id-only and class rules stays exempt.
+A prose-only edit (title, adoption steps, or any other minimum) keeps its id
+only with the step's explicit ``prose_only: true`` marker, the reviewed claim
+that the edit changes no evidence.  The marker never excuses a change to the
+semantic projection.  The structured-evidence marker is part of that
+projection too, so adding, removing, or changing it needs a new id and
+``prose_only`` cannot excuse it.  The rule applies when either compared declaration
+carries ``step_identity_since``, mirroring the runtime-watch and step-class
+boundaries.
 
 The facade imports these names from this defining sibling, never through the
 facade (decisions.md, Split-Facade Seams).
@@ -24,25 +27,32 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
+from pathlib import Path
 
-import yaml
-from _vintage_git import (
-    VintageError,
-    _file_at_commit,
-    _git,
-    _path_exists_in_index,
+from _vintage_declaration import (
+    DECLARATION_PATH,
+    _any_declaration_path,
+    _declaration_exists_in_index,
+    _declaration_paths_at,
 )
 from _vintage_manifest import (
-    DECLARATION_PATH,
+    DIRECT_UPGRADE_FLOOR_FIELD,
     DeclaredStep,
     Violation,
+    _cached_tag_commit,
     _declared_step_bodies_at,
+    _dotted_version,
+    _effective_floor,
     _index_declared_step_bodies,
+    _published_tag_steps,
+    _release_of_step,
+    _step_minimum,
+    _superseded_bare_ids,
 )
+from _vintage_module_runtime import _content_check_target_entries
 
 #: Declaration key that activates the per-step identity rule.
 STEP_IDENTITY_FIELD = "step_identity_since"
-_STEP_IDENTITY_BASELINES: dict[str, str | None] = {}
 
 
 def _canonical_digest(value: object) -> str:
@@ -51,26 +61,54 @@ def _canonical_digest(value: object) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _lockstep_release_threshold(step: DeclaredStep) -> object:
+    """Return the release threshold a lockstep witness reads from ``minimum``."""
+    check = step.content_check
+    if not isinstance(check, dict):
+        return None
+    if not any(
+        isinstance(target, dict) and target.get("toml_lockstep_dependency") is not None
+        for target in _content_check_target_entries(check)
+    ):
+        return None
+    if not isinstance(step.body, dict):
+        return None
+    return step.body.get("minimum")
+
+
 def _semantic_step_digest(step: DeclaredStep) -> str:
     """
     Return the digest of the evidence a step id certifies.
 
     The semantic projection is the class, the content/hash check with every
-    target and its optionality, and a package step's minimum pin.  Prose
+    target and its optionality, a package step's minimum pin, any supersession
+    list, the structured-evidence marker, and — for a lockstep dependency
+    witness — the ``minimum`` release that witness enforces.  Other prose
     fields (title, adoption steps, minimum) stay outside it: they describe
-    the change but do not decide what an adopting project must carry.
+    the change but do not decide what an adopting project must carry.  An
+    absent marker and an explicit ``false`` digest identically, mirroring
+    the loader's historical unmarked reading.
     """
-    return _canonical_digest(
-        {
-            "class": step.step_class,
-            "content_check": step.content_check,
-            "package_minimum": step.package_minimum,
-        }
-    )
+    projection: dict[str, object] = {
+        "class": step.step_class,
+        "content_check": step.content_check,
+        "package_minimum": step.package_minimum,
+        "supersedes": step.supersedes,
+        "structured_evidence": step.structured_evidence is True,
+    }
+    lockstep_release = _lockstep_release_threshold(step)
+    if lockstep_release is not None:
+        projection["lockstep_release"] = lockstep_release
+    return _canonical_digest(projection)
 
 
 def _step_body_digest(step: DeclaredStep) -> str:
-    """Return the digest of the whole step body except the prose-only marker."""
+    """
+    Return the digest of the whole step body except the prose-only marker.
+
+    ``body`` already excludes ``order``, so relocating a step into its
+    release file (which adds ``order``) does not read as an edit.
+    """
     return _canonical_digest(step.body)
 
 
@@ -87,9 +125,10 @@ def _step_identity_violations(
     A step is compared only against the compared revisions that declare the
     same id; a body inherited unchanged from one of them is not authored here
     (merge resolutions).  A change to the semantic projection — class, check,
-    targets, optionality, or package minimum — needs a new id.  A prose-only
-    change may keep its id only with the step's explicit ``prose_only: true``
-    marker, which is the reviewed claim that the edit changes no evidence.
+    targets, optionality, package minimum, supersession, structured-evidence
+    marker, or a lockstep witness's release threshold — needs a new id.  A prose-only change may
+    keep its id only with the step's explicit ``prose_only: true`` marker,
+    which is the reviewed claim that the edit changes no evidence.
     """
     parent_ids: set[str] = set()
     for steps in before:
@@ -124,55 +163,247 @@ def _step_identity_violations(
                 (DECLARATION_PATH,),
                 reason=(
                     f"step {step_id} changed its class, check, targets, or "
-                    "optionality without a new step id"
+                    "optionality, or its structured-evidence marker, "
+                    "without a new step id"
                 ),
             )
         )
     return violations
 
 
-def _identity_subject(commit: str) -> str:
-    """Return the subject line used in an identity violation."""
-    return _git("show", "-s", "--format=%s", commit).strip()
+def _minimum_version_tuple(step: DeclaredStep) -> tuple[int, ...] | None:
+    """Return one step's minimum as a dotted tuple, ignoring any suffix."""
+    raw = _step_minimum(step)
+    if not isinstance(raw, str) or not raw:
+        return None
+    return _dotted_version(raw.split("-")[0])
 
 
-def _ordinary_commit_identity_violations(
+def _supersession_violations(
+    *,
     commit: str,
-    parent: str | None,
-    paths: tuple[str, ...],
-    enabled: bool,
+    subject: str,
+    steps: Mapping[str, DeclaredStep],
 ) -> list[Violation]:
-    """Return identity violations for one non-merge commit."""
-    if not enabled or DECLARATION_PATH not in paths:
-        return []
-    return _step_identity_violations(
-        commit=commit,
-        subject=_identity_subject(commit),
-        before=((_declared_step_bodies_at(parent),) if parent is not None else ()),
-        after=_declared_step_bodies_at(commit),
-    )
+    """
+    Reject malformed supersession lists in the compared declaration.
+
+    Mirrors the loader's supersession graph (unknown, self, duplicate,
+    double-superseded, too-early, and cyclic entries refuse) so the
+    gate and the runtime reader refuse the same declarations in range
+    and staged modes alike, inherited declarations included.  Entries
+    resolve first by exact ``<minimum>/<id>`` version key, then by bare
+    legacy id, and double supersession is tracked in declaration order,
+    so the second superseder refuses whichever side authors it.  A
+    successor issued with no ``supersedes`` entry at all is not
+    malformed; it simply leaves its predecessor active alongside it,
+    which the reader's pending derivation shows.
+    """
+    minimums = {step_id: _minimum_version_tuple(step) for step_id, step in steps.items()}
+    version_keys: dict[str, str] = {}
+    for step_id, step in steps.items():
+        minimum = _step_minimum(step)
+        if isinstance(minimum, str) and minimum:
+            version_keys[f"{minimum}/{step_id}"] = step_id
+
+    def resolve(entry: str) -> str | None:
+        if entry in version_keys:
+            return version_keys[entry]
+        return entry if entry in steps else None
+
+    def violation(reason: str) -> Violation:
+        return Violation(commit, subject, (DECLARATION_PATH,), reason=reason)
+
+    violations: list[Violation] = []
+    claimed: dict[str, str] = {}
+    graph: dict[str, tuple[str, ...]] = {}
+    for step_id, step in steps.items():
+        present = isinstance(step.body, dict) and "supersedes" in step.body
+        if not present:
+            graph[step_id] = ()
+            continue
+        raw = step.supersedes
+        if (
+            raw is None
+            or not isinstance(raw, list)
+            or not raw
+            or any(not isinstance(entry, str) or not entry for entry in raw)
+        ):
+            violations.append(violation(f"new step {step_id} declares malformed supersedes"))
+            graph[step_id] = ()
+            continue
+        authored_seen: set[str] = set()
+        resolved: list[str] = []
+        for entry in raw:
+            if entry in authored_seen:
+                violations.append(violation(f"new step {step_id} supersedes repeats {entry!r}"))
+                continue
+            authored_seen.add(entry)
+            target = resolve(entry)
+            if target is None:
+                violations.append(
+                    violation(f"new step {step_id} supersedes unknown step {entry!r}")
+                )
+                continue
+            if target == step_id:
+                violations.append(violation(f"new step {step_id} cannot supersede itself"))
+                continue
+            if target in resolved:
+                violations.append(violation(f"new step {step_id} supersedes repeats {entry!r}"))
+                continue
+            if target in claimed and claimed[target] != step_id:
+                violations.append(
+                    violation(
+                        f"step {target!r} is superseded by both {claimed[target]!r} and {step_id!r}"
+                    )
+                )
+                continue
+            own = minimums.get(step_id)
+            theirs = minimums.get(target)
+            if own is not None and theirs is not None and own < theirs:
+                violations.append(violation(f"new step {step_id} supersedes {entry!r} too early"))
+                continue
+            claimed[target] = step_id
+            resolved.append(target)
+        graph[step_id] = tuple(resolved)
+
+    reported_cycles: set[frozenset[str]] = set()
+    finished: set[str] = set()
+    for start in sorted(step_id for step_id, edges in graph.items() if edges):
+        stack: list[tuple[str, int]] = [(start, 0)]
+        path: list[str] = []
+        while stack:
+            node, child_index = stack[-1]
+            if child_index == 0:
+                if node in path:
+                    cycle = frozenset(path[path.index(node) :])
+                    if cycle not in reported_cycles:
+                        reported_cycles.add(cycle)
+                        violations.append(violation(f"supersession cycle includes {node!r}"))
+                    stack.pop()
+                    continue
+                if node in finished:
+                    stack.pop()
+                    continue
+                path.append(node)
+            edges = graph.get(node, ())
+            if child_index < len(edges):
+                stack[-1] = (node, child_index + 1)
+                stack.append((edges[child_index], 0))
+                continue
+            finished.add(node)
+            path.pop()
+            stack.pop()
+    return violations
 
 
-def _merge_commit_identity_violations(
+def _published_at_head(stem: str, head_rev: str | tuple[str, ...] | None) -> bool:
+    """Return whether ``stem``'s tag is published at any of ``head_rev``."""
+    tag = _cached_tag_commit(stem)
+    if tag is None:
+        return False
+    if head_rev is None:
+        return True
+    from _vintage_git import _is_ancestor  # noqa: PLC0415
+
+    heads = (head_rev,) if isinstance(head_rev, str) else head_rev
+    return any(_is_ancestor(tag, rev) for rev in heads)
+
+
+#: Obligations filed into a published release before that release had a
+#: split file; they stay declared and are not retroactive violations.
+_GRANDFATHERED_PUBLISHED_APPENDS = frozenset({("0.90.0", "starter-rendering-readme-guidance")})
+
+
+def _published_tag_violations(
     commit: str,
-    parents: tuple[str, ...],
-    resolution_paths: tuple[str, ...],
-    enabled: bool,
+    subject: str,
+    after: dict[str, DeclaredStep],
+    *,
+    identity_since: object = None,
+    floor: object = None,
+    head_rev: str | tuple[str, ...] | None = None,
+    before_ids: set[str] | None = None,
+    tracked_stems: set[str] | None = None,
 ) -> list[Violation]:
-    """Return identity violations for one merge resolution."""
-    if not enabled or DECLARATION_PATH not in resolution_paths:
+    """
+    Return violations against published tag snapshots.
+
+    Every step a tagged release shipped keeps its release key: removing it
+    without a superseding step, or moving it under another release, is a
+    released edit.  Semantic identity compares against the tag snapshot for
+    releases at or after ``identity_since``.
+    """
+    snapshot = _published_tag_steps(floor, identity_since, head_rev)
+    if not snapshot:
         return []
-    return _step_identity_violations(
-        commit=commit,
-        subject=_identity_subject(commit),
-        before=tuple(_declared_step_bodies_at(parent) for parent in parents),
-        after=_declared_step_bodies_at(commit),
-    )
+    superseded = _superseded_bare_ids(after)
+    violations: list[Violation] = []
+    for (stem, bare), _tag_step in sorted(snapshot.items()):
+        head_step = after.get(bare)
+        if head_step is None:
+            if bare not in superseded:
+                violations.append(
+                    Violation(
+                        commit,
+                        subject,
+                        (DECLARATION_PATH,),
+                        reason=f"published step {stem}/{bare} removed without a superseding step",
+                    )
+                )
+            continue
+        if _release_of_step(head_step) != stem:
+            violations.append(
+                Violation(
+                    commit,
+                    subject,
+                    (DECLARATION_PATH,),
+                    reason=(
+                        f"published step {stem}/{bare} moved to "
+                        f"{_release_of_step(head_step)}/{bare}"
+                    ),
+                )
+            )
+    if before_ids is not None and tracked_stems:
+        for bare, step in sorted(after.items()):
+            stem = _release_of_step(step)
+            if (
+                bare not in before_ids
+                and stem is not None
+                and stem in tracked_stems
+                and (stem, bare) not in _GRANDFATHERED_PUBLISHED_APPENDS
+                and _published_at_head(stem, head_rev)
+                and _cached_tag_commit(stem) != head_rev
+            ):
+                violations.append(
+                    Violation(
+                        commit,
+                        subject,
+                        (DECLARATION_PATH,),
+                        reason=f"new step {stem}/{bare} filed in a published release",
+                    )
+                )
+    since = _dotted_version(identity_since)
+    if since is not None:
+        before_bodies = {
+            bare: step
+            for (stem, bare), step in snapshot.items()
+            if (_dotted_version(stem) or ()) >= since
+        }
+        if before_bodies:
+            violations.extend(
+                _step_identity_violations(
+                    commit=commit, subject=subject, before=(before_bodies,), after=after
+                )
+            )
+    return violations
 
 
 def _staged_identity_checked(revisions: tuple[str, ...]) -> bool:
-    """Return whether either compared revision's history carries the rule."""
-    return any(_step_identity_introduction(revision) is not None for revision in revisions)
+    """Return whether either compared revision's index declaration carries the rule."""
+    from _vintage_manifest import _declaration_field_at  # noqa: PLC0415
+
+    return any(_declaration_field_at(revision, STEP_IDENTITY_FIELD) for revision in revisions)
 
 
 def _staged_identity_violations(
@@ -183,57 +414,40 @@ def _staged_identity_violations(
     """Return identity violations for the staged index."""
     if (
         not enabled
-        or DECLARATION_PATH not in changed_paths
-        or not _path_exists_in_index(DECLARATION_PATH)
+        or not _any_declaration_path(changed_paths)
+        or not _declaration_exists_in_index()
     ):
         return []
-    return _step_identity_violations(
+    before_bodies = tuple(_declared_step_bodies_at(revision) for revision in revisions)
+    after_bodies = _index_declared_step_bodies()
+    violations = _step_identity_violations(
         commit="index",
         subject="staged changes",
-        before=tuple(_declared_step_bodies_at(revision) for revision in revisions),
-        after=_index_declared_step_bodies(),
+        before=before_bodies,
+        after=after_bodies,
     )
+    from _vintage_manifest import _declaration_value_at, _index_declaration_value  # noqa: PLC0415
 
-
-def _declares_step_identity(commit: str) -> bool:
-    """Return whether the declaration at ``commit`` activates the identity rule."""
-    content = _file_at_commit(commit, DECLARATION_PATH)
-    if not content:
-        return False
-    try:
-        data = yaml.safe_load(content)
-    except yaml.YAMLError as error:
-        raise VintageError(f"cannot parse {DECLARATION_PATH} at {commit[:12]}: {error}") from None
-    if not isinstance(data, dict):
-        raise VintageError(f"{DECLARATION_PATH} at {commit[:12]} must be a mapping")
-    return STEP_IDENTITY_FIELD in data
-
-
-def _step_identity_introduction(head: str) -> str | None:
-    """
-    Earliest commit reachable from ``head`` whose declaration carries the identity rule.
-
-    The rule is not retroactive: history reviewed under the id-only and class
-    rules stays exempt, so a release range can still pass.  The field is read
-    from the declaration bytes, so deleting it later cannot silence
-    enforcement.
-    """
-    cached = _STEP_IDENTITY_BASELINES.get(head)
-    if cached is not None or head in _STEP_IDENTITY_BASELINES:
-        return cached
-    output = _git(
-        "log",
-        "--reverse",
-        "--full-history",
-        "--format=%H",
-        head,
-        "--",
-        DECLARATION_PATH,
+    since_values = [_index_declaration_value(STEP_IDENTITY_FIELD)]
+    since_values.extend(
+        _declaration_value_at(revision, STEP_IDENTITY_FIELD) for revision in revisions
     )
-    baseline: str | None = None
-    for sha in output.splitlines():
-        if sha and _declares_step_identity(sha):
-            baseline = sha
-            break
-    _STEP_IDENTITY_BASELINES[head] = baseline
-    return baseline
+    identity_since = next((value for value in since_values if value is not None), None)
+    violations.extend(
+        _published_tag_violations(
+            "index",
+            "staged changes",
+            after_bodies,
+            identity_since=identity_since,
+            head_rev=revisions,
+            before_ids=set().union(*(set(b) for b in before_bodies)) if before_bodies else set(),
+            tracked_stems={
+                Path(path).stem
+                for revision in revisions
+                for path in _declaration_paths_at(revision)
+            }
+            | ({_effective_floor("HEAD")} if _effective_floor("HEAD") else set()),
+            floor=_effective_floor("HEAD") or _index_declaration_value(DIRECT_UPGRADE_FLOOR_FIELD),
+        )
+    )
+    return violations

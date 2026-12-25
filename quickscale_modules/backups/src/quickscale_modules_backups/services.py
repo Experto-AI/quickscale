@@ -9,7 +9,6 @@ live here. Engine-pure orchestration logic belongs in
 
 from __future__ import annotations
 
-import logging
 import subprocess
 import sys
 from datetime import timedelta
@@ -109,6 +108,7 @@ from quickscale_core.runtime import (  # noqa: F401
     _write_json_file,
     build_backup_filename,
     build_backup_snapshot_report,
+    catalog_maintenance_lease,
     clear_backup_snapshot_rollback_pin,
     create_backup,
     delete_artifact_files,
@@ -119,6 +119,7 @@ from quickscale_core.runtime import (  # noqa: F401
     record_backup_snapshot_verification,
     report_backup_snapshot,
     require_maintenance_credentials,
+    restore_admission,
     restore_admin_uploaded_backup,
     restore_backup_artifact,
     restore_backup_source,
@@ -128,14 +129,11 @@ from quickscale_core.runtime import (  # noqa: F401
 )
 
 from django.conf import settings
-from django.db import transaction
 from django.utils import timezone as django_timezone
 
-import quickscale_modules_backups._admin_upload as _admin_upload
+import quickscale_modules_backups._restore_dispatch as _restore_dispatch
 
 from quickscale_modules_backups.models import BackupArtifact, BackupPolicy
-
-logger = logging.getLogger(__name__)
 
 
 def is_enabled() -> bool:
@@ -304,20 +302,42 @@ def _atomic_claim_restore(artifact: BackupArtifact) -> bool:
     in-memory *artifact* is also refreshed so the caller can inspect the
     current status to surface an appropriate reason.
 
-    Callers **must** snapshot ``artifact.status``, ``restore_started_at``,
-    and ``restore_error`` *before* calling this function if they need to
-    roll back on a subsequent spawn failure.
+    A successful claim records its exact before-image on the artifact as
+    ``_backup_pre_claim_state``; compensation must use that claim-captured
+    state rather than pre-call model fields that validation may have changed.
     """
+    current = (
+        BackupArtifact.objects.filter(pk=artifact.pk)
+        .values("status", "restore_started_at", "restore_error", "updated_at")
+        .first()
+    )
+    if current is None or current["status"] not in _ARTIFACT_RESTORE_CLAIMABLE_STATUSES:
+        artifact.refresh_from_db()
+        return False
     now = django_timezone.now()
     updated = BackupArtifact.objects.filter(
         pk=artifact.pk,
-        status__in=_ARTIFACT_RESTORE_CLAIMABLE_STATUSES,
+        status=current["status"],
+        restore_started_at=current["restore_started_at"],
+        restore_error=current["restore_error"],
+        updated_at=current["updated_at"],
     ).update(
         status=BackupArtifact.Status.RESTORING,
         restore_started_at=now,
         restore_error="",
         updated_at=now,
     )
+    if updated:
+        setattr(
+            artifact,
+            "_backup_pre_claim_state",
+            (
+                current["status"],
+                current["restore_started_at"],
+                current["restore_error"],
+                current["updated_at"],
+            ),
+        )
     artifact.refresh_from_db()
     return updated > 0
 
@@ -362,14 +382,10 @@ def _get_manage_py() -> str:
     raise BackupError("manage.py could not be resolved")
 
 
-def _stage_and_resolve_admin_upload(
+def _stage_admin_upload(
     uploaded_file: Any,
-) -> tuple[Path, StagedAdminRestoreUpload, Any]:
-    """Stage one uploaded file and resolve it to its trusted artifact row.
-
-    On failure the staging directory is removed before the error propagates;
-    on success the caller owns the returned staging directory.
-    """
+) -> tuple[Path, StagedAdminRestoreUpload]:
+    """Stage one uploaded file into a private temporary directory."""
     try:
         staging_directory = Path(mkdtemp(prefix="quickscale-backups-admin-upload-"))
     except OSError as exc:
@@ -379,17 +395,13 @@ def _stage_and_resolve_admin_upload(
             uploaded_file,
             staging_directory=staging_directory,
         )
-        trusted_artifact = _resolve_admin_uploaded_restore_artifact(
-            checksum_sha256=staged_upload.checksum_sha256,
-            size_bytes=staged_upload.size_bytes,
-        )
     except OSError as exc:
         _cleanup_admin_restore_upload_directory(staging_directory)
         raise BackupError(f"Failed to stage the restore artifact: {exc}") from exc
     except Exception:
         _cleanup_admin_restore_upload_directory(staging_directory)
         raise
-    return staging_directory, staged_upload, trusted_artifact
+    return staging_directory, staged_upload
 
 
 def _guard_trusted_admin_upload(
@@ -419,42 +431,6 @@ def _guard_trusted_admin_upload(
         raise BackupRestoreBlocked(
             "Confirmation must exactly match the backup filename."
         )
-
-
-def _persist_trusted_admin_upload(
-    staged_upload: StagedAdminRestoreUpload,
-    trusted_artifact: Any,
-) -> None:
-    """Copy the staged upload to the authoritative directory and persist it."""
-    # Always remap to a trusted path under
-    # get_local_backup_directory().  Ignore any unsafe persisted
-    # local_path — persist only after a successful copy.
-    policy_snapshot = load_policy_snapshot()
-    local_dir = get_local_backup_directory(policy_snapshot)
-    try:
-        # Owner-only, as dr_engine creates the capture directories.
-        local_dir.mkdir(parents=True, exist_ok=True)
-        local_dir.chmod(0o700)
-    except OSError as exc:
-        raise BackupError(f"Failed to materialize the restore artifact: {exc}") from exc
-    local_path = local_dir / trusted_artifact.filename
-
-    # Crash-safe copy — copy to a securely
-    # created unique temp file under the target directory (mkstemp
-    # prevents symlink pre-seeding attacks), then atomically replace into
-    # place so that a copy failure never destroys the existing local
-    # artifact.
-    if staged_upload.local_path.resolve() != local_path.resolve():
-        _admin_upload._copy_admin_upload_crash_safe(
-            staged_upload.local_path,
-            local_path,
-            local_dir,
-        )
-
-    # Persist local_path only after a successful copy so a failed copy
-    # does not leave a dangling path on the artifact.
-    trusted_artifact.local_path = str(local_path)
-    trusted_artifact.save(update_fields=["local_path", "updated_at"])
 
 
 def prepare_admin_uploaded_restore_artifact(
@@ -494,16 +470,64 @@ def prepare_admin_uploaded_restore_artifact(
         job selected it.
     """
     _require_admin_maintenance_scope("Backup admin restore upload")
-    staging_directory, staged_upload, trusted_artifact = (
-        _stage_and_resolve_admin_upload(uploaded_file)
-    )
+    staging_directory, staged_upload = _stage_admin_upload(uploaded_file)
+    trusted_artifact: BackupArtifact | None = None
     try:
-        _guard_trusted_admin_upload(trusted_artifact, confirmation)
-        _persist_trusted_admin_upload(staged_upload, trusted_artifact)
+        with restore_admission(
+            artifact_resolver=lambda: _resolve_admin_uploaded_restore_artifact(
+                checksum_sha256=staged_upload.checksum_sha256,
+                size_bytes=staged_upload.size_bytes,
+            ),
+            artifact_revalidator=lambda: _resolve_admin_uploaded_restore_artifact(
+                checksum_sha256=staged_upload.checksum_sha256,
+                size_bytes=staged_upload.size_bytes,
+            ),
+            dry_run=False,
+        ) as (_lease, resolved_artifact):
+            trusted_artifact = cast(BackupArtifact, resolved_artifact)
+            _guard_trusted_admin_upload(trusted_artifact, confirmation)
+            _restore_dispatch.persist_trusted_admin_upload(
+                staged_upload,
+                trusted_artifact,
+                load_policy_snapshot=load_policy_snapshot,
+                get_local_backup_directory=get_local_backup_directory,
+            )
     finally:
         _cleanup_admin_restore_upload_directory(staging_directory)
 
-    return cast(BackupArtifact, trusted_artifact)
+    return trusted_artifact
+
+
+def _dispatch_admin_uploaded_restore(
+    uploaded_file: Any,
+    *,
+    confirmation: str,
+) -> None:
+    """Admit, persist, claim and schedule one uploaded admin restore."""
+    _require_admin_maintenance_scope("Backup admin restore dispatch")
+    staging_directory, staged_upload = _stage_admin_upload(uploaded_file)
+    try:
+        _restore_dispatch.dispatch_uploaded_restore_admitted(
+            resolve_artifact=lambda: _resolve_admin_uploaded_restore_artifact(
+                checksum_sha256=staged_upload.checksum_sha256,
+                size_bytes=staged_upload.size_bytes,
+            ),
+            revalidate_artifact=lambda: _resolve_admin_uploaded_restore_artifact(
+                checksum_sha256=staged_upload.checksum_sha256,
+                size_bytes=staged_upload.size_bytes,
+            ),
+            guard=lambda artifact: _guard_trusted_admin_upload(artifact, confirmation),
+            persist=lambda artifact: _restore_dispatch.persist_trusted_admin_upload(
+                staged_upload,
+                artifact,
+                load_policy_snapshot=load_policy_snapshot,
+                get_local_backup_directory=get_local_backup_directory,
+            ),
+            get_manage_py=_get_manage_py,
+            claim_fn=_atomic_claim_restore,
+        )
+    finally:
+        _cleanup_admin_restore_upload_directory(staging_directory)
 
 
 def dispatch_background_restore(
@@ -511,111 +535,22 @@ def dispatch_background_restore(
     *,
     confirmation: str,
 ) -> None:
-    """Claim *artifact* for restore, then launch the child after commit.
+    """Admit, claim and schedule a background restore after commit.
 
-    The Status.RESTORING claim is persisted synchronously so concurrent
-    submissions are excluded immediately.  The destructive
-    ``quickscale_backups_restore`` child is launched from
-    :func:`django.db.transaction.on_commit`: a caller transaction that rolls
-    back discards the callback and starts no child, while the outermost commit
-    launches it exactly once.  This local ordering fix is not a durable
-    cross-process delivery protocol.
-
-    A spawn failure is logged and rolls the claim back to its pre-claim state
-    (when the claim is still the one this call made), preserving prior
-    ``restore_started_at`` / ``restore_error`` metadata, and raises
-    :class:`BackupError`.  The artifact is therefore claimable again and the
-    failure surfaces from the callback or the caller's commit.
-
-    Parameters
-    ----------
-    artifact :
-        The backup artifact to restore.  Must be in a claimable status
-        (READY / VALIDATED / FAILED / RESTORED).
-    confirmation :
-        Exact artifact filename to pass as ``--confirm`` to the management
-        command.
-
-    Raises
-    ------
-    BackupRestoreBlocked
-        When the artifact cannot be claimed for restore (already claimed
-        by another request, or deleted between eligibility check and claim).
-    BackupError
-        When the child cannot be spawned, or before the claim when this is the
-        serving web process.  In a caller transaction a spawn error surfaces
-        from the commit, after the claim rollback is persisted.
+    Admission covers the claim, never the uploaded file or child launch; the
+    child starts on commit only after the parent's lease is released.  The
+    dispatched child receives the persisted claim as ``--claim-started-at``
+    and records lifecycle writes only while its claim still matches.  A spawn
+    failure rolls the claim back and re-raises ``BackupError``.
     """
     _require_admin_maintenance_scope("Backup admin restore dispatch")
     manage_py = _get_manage_py()
-
-    # Snapshot pre-claim state so a spawn failure can roll the claim back
-    # cleanly, preserving prior restore_started_at and restore_error on retry
-    # from FAILED / RESTORED.
-    pre_spawn_status = artifact.status
-    pre_spawn_restore_started_at = artifact.restore_started_at
-    pre_spawn_restore_error = artifact.restore_error
-
-    # Atomic compare-and-swap — concurrent submissions
-    # for the same artifact cannot both dispatch Popen.
-    if not _atomic_claim_restore(artifact):
-        if artifact.status == BackupArtifact.Status.DELETED:
-            raise BackupRestoreBlocked(
-                "Deleted backup artifacts cannot be restored from admin."
-            )
-        raise BackupRestoreBlocked(
-            "This backup artifact is currently being "
-            "restored. Wait for the restore to "
-            "complete before retrying."
-        )
-
-    claimed_restore_started_at = artifact.restore_started_at
-
-    def _launch_restore_child() -> None:
-        """Start the restore child after the claim's transaction commits."""
-        try:
-            subprocess.Popen(  # noqa: S603 - fixed argv list, shell disabled
-                [
-                    sys.executable,
-                    manage_py,
-                    "quickscale_backups_restore",
-                    str(artifact.pk),
-                    "--confirm",
-                    confirmation,
-                    "--local-only",
-                ],
-                close_fds=True,
-            )
-        except Exception as exc:
-            logger.exception(
-                "Failed to dispatch background restore for artifact %s",
-                artifact.pk,
-            )
-            # Roll back only the claim this call made; a concurrent terminal
-            # update must win over a late spawn failure.
-            updated = BackupArtifact.objects.filter(
-                pk=artifact.pk,
-                status=BackupArtifact.Status.RESTORING,
-                restore_started_at=claimed_restore_started_at,
-            ).update(
-                status=pre_spawn_status,
-                restore_started_at=pre_spawn_restore_started_at,
-                restore_error=pre_spawn_restore_error,
-                updated_at=django_timezone.now(),
-            )
-            try:
-                artifact.refresh_from_db()
-            except BackupArtifact.DoesNotExist:
-                pass
-            if updated == 0:
-                logger.warning(
-                    "Restore claim for artifact %s changed before the spawn "
-                    "failure could be recorded",
-                    artifact.pk,
-                )
-            raise BackupError(f"Failed to dispatch background restore: {exc}") from exc
-
-    transaction.on_commit(_launch_restore_child)
+    _restore_dispatch.dispatch_background_restore(
+        artifact,
+        confirmation=confirmation,
+        manage_py=manage_py,
+        claim_fn=_atomic_claim_restore,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -737,6 +672,8 @@ def is_restore_stale(artifact: BackupArtifact) -> bool:
 def reset_stale_restore(artifact: BackupArtifact) -> None:
     """Reset a stranded ``Status.RESTORING`` artifact to ``Status.FAILED``.
 
+    The reset runs under the catalog-maintenance boundary so prune
+    retention and deletion admission observe one consistent status.
     Uses a database-level compare-and-swap (CAS) so a concurrently
     finishing child process never has its terminal status overwritten.
     Only resets artifacts whose ``restore_started_at`` exceeds the stale
@@ -759,39 +696,40 @@ def reset_stale_restore(artifact: BackupArtifact) -> None:
         When the artifact is not ``Status.RESTORING``, or when the restore
         is still within the stale threshold.
     """
-    # Early guard: reject non-RESTORING artifacts immediately so the
-    # restore_error format string below never receives None
-    # restore_started_at.
-    if artifact.status != BackupArtifact.Status.RESTORING:
-        artifact.refresh_from_db()
-        raise BackupRestoreBlocked(
-            "Only backup artifacts with status 'Restoring...' can be reset."
-        )
-
-    threshold = django_timezone.now() - timedelta(
-        minutes=STALE_RESTORE_THRESHOLD_MINUTES
-    )
-    now = django_timezone.now()
-    updated = BackupArtifact.objects.filter(
-        pk=artifact.pk,
-        status=BackupArtifact.Status.RESTORING,
-        restore_started_at__lt=threshold,
-    ).update(
-        status=BackupArtifact.Status.FAILED,
-        restore_error=(
-            "Restore reset: the child process likely died or was killed. "
-            f"Artifact was stranded in Status.RESTORING since "
-            f"{artifact.restore_started_at:%Y-%m-%d %H:%M:%S} UTC."
-        ),
-        updated_at=now,
-    )
-    artifact.refresh_from_db()
-    if updated == 0:
+    with catalog_maintenance_lease():
+        # Early guard: reject non-RESTORING artifacts immediately so the
+        # restore_error format string below never receives None
+        # restore_started_at.
         if artifact.status != BackupArtifact.Status.RESTORING:
+            artifact.refresh_from_db()
             raise BackupRestoreBlocked(
                 "Only backup artifacts with status 'Restoring...' can be reset."
             )
-        raise BackupRestoreBlocked(
-            "This backup artifact's restore is still in progress — "
-            "restore_started_at is within the 30-minute stale threshold."
+
+        threshold = django_timezone.now() - timedelta(
+            minutes=STALE_RESTORE_THRESHOLD_MINUTES
         )
+        now = django_timezone.now()
+        updated = BackupArtifact.objects.filter(
+            pk=artifact.pk,
+            status=BackupArtifact.Status.RESTORING,
+            restore_started_at__lt=threshold,
+        ).update(
+            status=BackupArtifact.Status.FAILED,
+            restore_error=(
+                "Restore reset: the child process likely died or was killed. "
+                f"Artifact was stranded in Status.RESTORING since "
+                f"{artifact.restore_started_at:%Y-%m-%d %H:%M:%S} UTC."
+            ),
+            updated_at=now,
+        )
+        artifact.refresh_from_db()
+        if updated == 0:
+            if artifact.status != BackupArtifact.Status.RESTORING:
+                raise BackupRestoreBlocked(
+                    "Only backup artifacts with status 'Restoring...' can be reset."
+                )
+            raise BackupRestoreBlocked(
+                "This backup artifact's restore is still in progress — "
+                "restore_started_at is within the 30-minute stale threshold."
+            )

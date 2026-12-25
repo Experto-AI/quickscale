@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from quickscale_core.generator.project_blocks import strip_managed_region_content
+from quickscale_core.generator.runtime_pins import LOCKSTEP_DISTRIBUTIONS
 
 import quickscale_cli.commands._module_update_journal as _module_update_journal
 from quickscale_cli.commands._module_update_index import (
@@ -48,8 +49,10 @@ def _is_digest_input(path: Path) -> bool:
 
 
 def _path_digest(path: Path) -> str:
-    """Return a stable digest of a file's bytes or a directory's file tree."""
+    """Return a digest of a file, its link text, or a directory's file tree."""
     try:
+        if path.is_symlink():
+            return _module_update_journal._digest_bytes(os.fsencode(os.readlink(path)))
         if not path.exists():
             return "absent"
         if path.is_file():
@@ -85,17 +88,12 @@ def _commit_path_digest(project_path: Path, commit: str, relative: str) -> str:
         return "absent"
     entry_type = kind.stdout.strip()
     if entry_type == "blob":
-        blob = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-            ["git", "cat-file", "blob", f"{commit}:{relative}"],  # noqa: S607
-            cwd=project_path,
-            capture_output=True,
-            check=False,
-        )
-        if blob.returncode != 0:
+        payload = _commit_path_bytes(project_path, commit, relative)
+        if payload is None:
             raise _module_update_journal._UpdateJournalError(
                 f"Cannot read the recorded baseline of {relative!r}."
             )
-        return "blob256:" + hashlib.sha256(blob.stdout).hexdigest()
+        return _module_update_journal._digest_bytes(payload)
     if entry_type == "tree":
         listing = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
             [  # noqa: S607 - PATH-resolved executable by design
@@ -173,13 +171,12 @@ def _commit_root_digest(project_path: Path, commit: str) -> str | None:
 def _ignored_files_under(project_path: Path, relative: str) -> list[str]:
     """Return ignored, untracked files under *relative*.
 
-    ``git status`` hides ignored files, so a resume that recursively deletes a
-    restored root must inspect them separately; bytecode is regenerated and is
-    not operator content.
+    ``git status`` hides ignored files, so a resume that recursively deletes a restored root must inspect them separately; bytecode is regenerated and is not operator content.
     """
     result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
         [  # noqa: S607 - PATH-resolved executable by design
             "git",
+            "--no-optional-locks",
             "ls-files",
             "--others",
             "--ignored",
@@ -258,7 +255,7 @@ def _blob_digest(project_path: Path, blob: str) -> str | None:
 
 #: Distributions whose monorepo module declaration is a path dependency that a
 #: generated project replaces with its published lockstep spec or local wheel.
-_LOCKSTEP_PATH_DEPENDENCIES = frozenset({"quickscale-core", "quickscale-ui"})
+_LOCKSTEP_PATH_DEPENDENCIES = frozenset(LOCKSTEP_DISTRIBUTIONS)
 
 
 def _poetry_dependencies(document: dict[str, Any]) -> dict[str, Any] | None:
@@ -296,11 +293,7 @@ def _commit_path_bytes(project_path: Path, commit: str, relative: str) -> bytes 
 
 
 def _target_with_baseline_pin(target: bytes, baseline: bytes) -> bytes | None:
-    """Return the target document with the baseline's lockstep pins.
-
-    A pull preserves the project's committed pin, so the post-pull image is
-    the target's exact bytes with only those lockstep dependency lines replaced.
-    """
+    """Return the target document with the baseline's lockstep pins replaced."""
     try:
         baseline_document = tomllib.loads(baseline.decode("utf-8"))
     except UnicodeDecodeError, tomllib.TOMLDecodeError:
@@ -396,13 +389,10 @@ def _module_pyproject_images(
 ) -> tuple[set[str], str, str, bytes | None]:
     """Return the owned module pin images, their path and the baseline image.
 
-    The pre-update pin is always owned (a pull preserves it).  A live
-    ``pyproject.toml`` whose content token is the journal's recorded intent is
-    owned too, which is what lets a paused dependency repin resume.  The path
-    follows the writer's resolved install path, so a supported nested layout is
-    recognized exactly like a root-level one.  The baseline image is returned
-    separately so a caller can distinguish the pre-update pin from a recorded
-    post-pull repin.
+    The pre-update pin is always owned; a live pin matching the
+    journal's recorded intent is owned too.  The path follows the
+    writer's resolved install path, and the baseline image is returned
+    separately so a caller can distinguish it from a recorded repin.
     """
     module_name = Path(module_prefix).name
     relative = "pyproject.toml"
@@ -421,6 +411,19 @@ def _module_pyproject_images(
     pin_relative = f"{module_prefix}/{relative}"
     allowed: set[str] = set()
     baseline = _commit_path_digest(project_path, pre_update_head, pin_relative)
+    if baseline == "absent":
+        # A tree entry proves the pin existed but its blob is unreadable.
+        listing = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            ["git", "ls-tree", "-z", pre_update_head, "--", pin_relative],  # noqa: S607
+            cwd=project_path,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if listing.returncode != 0 or listing.stdout.strip():
+            raise _module_update_journal._UpdateJournalError(
+                f"Cannot read the recorded baseline of {pin_relative!r}."
+            )
     baseline_bytes = _commit_path_bytes(project_path, pre_update_head, pin_relative)
     if baseline != "absent":
         allowed.add(baseline)
@@ -622,7 +625,7 @@ def _region_restore_safe(project_path: Path, relative: str) -> bool:
     """
     current_path = project_path / relative
     worktree = (
-        current_path.read_text(encoding="utf-8") if current_path.is_file() else None
+        current_path.read_bytes().decode("utf-8") if current_path.is_file() else None
     )
     staged = _read_index_text(project_path, relative)
     if staged is None:
@@ -638,9 +641,11 @@ def _region_restore_safe(project_path: Path, relative: str) -> bool:
         and staged_mode != worktree_mode
     ):
         return False
-    return strip_managed_region_content(worktree) == strip_managed_region_content(
-        staged
-    )
+    # A CRLF worktree over a Git-normalized LF index holds the same outside
+    # content; compare endings-normalized projections so clean files stay safe.
+    return strip_managed_region_content(
+        worktree.replace("\r\n", "\n")
+    ) == strip_managed_region_content(staged.replace("\r\n", "\n"))
 
 
 def _tracking_modes_owned(

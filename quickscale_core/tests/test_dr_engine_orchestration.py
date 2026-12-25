@@ -11,11 +11,13 @@ import quickscale_core.dr_engine._report as _report
 import quickscale_core.dr_engine._metadata as _metadata
 import quickscale_core.dr_engine._capture as _capture
 import quickscale_core.dr_engine._prune as _prune
+import quickscale_core.dr_engine.adapter as _adapter
 
+import hashlib
 import json
 import os
 import uuid
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,6 +25,10 @@ from unittest.mock import MagicMock, call, patch
 
 import pytest
 
+from quickscale_core.dr_engine._capture_outcome import (
+    _capture_dump_details_from_error,
+    _capture_failure_stage_from_error,
+)
 from quickscale_core.dr_engine._connection import ResolvedBackupConnection
 from quickscale_core.dr_engine.primitives import (
     BackupConfigurationError,
@@ -207,8 +213,10 @@ class TestMetadataOrchestration:
         }
 
     def test_source_database_identity_names_the_database_without_credentials(
-        self,
+        self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        for name in ("PGPORT", "PGSERVICE", "PGHOSTADDR"):
+            monkeypatch.delenv(name, raising=False)
         identity = _metadata._source_database_identity(
             {
                 "ENGINE": "django.db.backends.postgresql",
@@ -846,6 +854,10 @@ class TestCaptureResumeOrchestration:
                 return_value=snapshot,
             ),
             patch(
+                "quickscale_core.dr_engine._state.get_backup_snapshot",
+                return_value=snapshot,
+            ),
+            patch(
                 "quickscale_core.dr_engine.persistence.create_artifact",
                 return_value=artifact,
             ),
@@ -931,7 +943,7 @@ class TestCaptureResumeOrchestration:
         assert "snapshot preparation failed" in snapshot.failure_note
         save_snapshot.assert_called_once()
 
-    def test_create_backup_metadata_failure_cleans_snapshot_root_and_marks_state(
+    def test_create_backup_metadata_failure_retains_readable_dump_and_marks_state(
         self, tmp_path: Path
     ) -> None:
         snapshot = _snapshot(status="pending", local_root_path=str(tmp_path / "snap"))
@@ -967,10 +979,6 @@ class TestCaptureResumeOrchestration:
                 return_value=dump_result,
             ),
             patch(
-                "quickscale_core.dr_engine._primitives._compute_sha256",
-                return_value="checksum",
-            ),
-            patch(
                 "quickscale_core.dr_engine._metadata._collect_module_versions",
                 return_value={},
             ),
@@ -990,18 +998,57 @@ class TestCaptureResumeOrchestration:
                 "quickscale_core.dr_engine.persistence.save_snapshot"
             ) as save_snapshot,
         ):
-            with pytest.raises(BackupError, match="Snapshot capture failed"):
+            with pytest.raises(BackupError, match="Snapshot capture failed") as caught:
                 _capture.create_backup(policy=_policy(), now=_NOW)
 
-        assert not root.exists()
+        expected_checksum = hashlib.sha256(b"{}").hexdigest()
+        assert dump_path.read_bytes() == b"{}"
+        assert _capture_dump_details_from_error(caught.value) == {
+            "filename": "dump.json",
+            "local_path": str(dump_path),
+            "backup_format": "json",
+            "size_bytes": 2,
+            "checksum_sha256": expected_checksum,
+        }
+        message = str(caught.value)
+        assert "hash unavailable" not in message
+        assert "not restore-eligible" in message
+        assert "Remove it manually" in message
+        stage = _capture_failure_stage_from_error(caught.value)
+        assert stage is not None
+        assert "database dump metadata failed" in stage
+        assert "Remove it manually" in stage
         assert snapshot.status == "failed"
-        assert "snapshot preparation failed" in snapshot.failure_note
+        assert snapshot.failure_note == (
+            "snapshot preparation failed: database dump metadata recording failed"
+        )
+        assert "hash unavailable" not in snapshot.failure_note
         create_artifact.assert_not_called()
         save_snapshot.assert_called_once()
 
+        # A retry refuses the retained dump without touching its bytes.
+        with pytest.raises(BackupError, match="migration identity was recorded"):
+            _capture._resume_new_artifact(
+                snapshot,
+                dump_path.parent,
+                engine="django.db.backends.sqlite3",
+                database_name="db",
+                resolved_policy=_policy(),
+                shell_runner=None,
+                initiated_by=None,
+                trigger="manual",
+                now=_NOW,
+                backup_connection=MagicMock(),
+            )
+
+        assert dump_path.read_bytes() == b"{}"
+        assert hashlib.sha256(dump_path.read_bytes()).hexdigest() == expected_checksum
+
     def test_create_backup_records_source_purge_history_and_identity(
-        self, tmp_path: Path
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        for name in ("PGPORT", "PGSERVICE", "PGHOSTADDR"):
+            monkeypatch.delenv(name, raising=False)
         snapshot = _snapshot(status="pending", local_root_path=str(tmp_path / "snap"))
         artifact = _artifact(
             local_path=str(tmp_path / "snap" / "database" / "dump.json")
@@ -1073,6 +1120,10 @@ class TestCaptureResumeOrchestration:
             ),
             patch(
                 "quickscale_core.dr_engine.persistence.create_snapshot",
+                return_value=snapshot,
+            ),
+            patch(
+                "quickscale_core.dr_engine._state.get_backup_snapshot",
                 return_value=snapshot,
             ),
             patch(
@@ -1361,6 +1412,328 @@ class TestCaptureResumeOrchestration:
         metadata = create_artifact.call_args.kwargs["metadata_json"]
         assert metadata["source_purge_history"] == []
         assert metadata["source_database_identity"]["name"] == "db"
+
+    def test_resume_new_artifact_metadata_failure_retains_readable_dump(
+        self, tmp_path: Path
+    ) -> None:
+        snapshot = _snapshot(local_root_path=str(tmp_path / "snap"))
+        database_directory = tmp_path / "snap" / "database"
+        database_directory.mkdir(parents=True)
+        dump_path = database_directory / "dump.json"
+
+        def _write_dump(*args: object, **kwargs: object) -> tuple[object, ...]:
+            del args, kwargs
+            dump_path.write_text("{}")
+            return (dump_path, "json", dump_path.name, None, None, None, None)
+
+        with (
+            patch("django.db", _db()),
+            patch(
+                "quickscale_core.dr_engine._metadata._collect_source_purge_history",
+                return_value=[],
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._create_database_dump",
+                side_effect=_write_dump,
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._collect_module_versions",
+                return_value={},
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._collect_module_migration_hashes",
+                return_value={},
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._collect_project_migration_hashes",
+                side_effect=BackupConfigurationError("project hash unavailable"),
+            ),
+            patch("django.get_version", return_value="5.2"),
+            patch("django.conf.settings", SimpleNamespace(QS_APP_VERSION="dev")),
+            patch(
+                "quickscale_core.dr_engine.persistence.create_artifact"
+            ) as create_artifact,
+            patch("quickscale_core.dr_engine.persistence.save_snapshot"),
+        ):
+            with pytest.raises(
+                BackupConfigurationError, match="metadata recording failed"
+            ) as caught:
+                _capture._resume_new_artifact(
+                    snapshot,
+                    database_directory,
+                    engine="django.db.backends.sqlite3",
+                    database_name="db",
+                    resolved_policy=_policy(),
+                    shell_runner=None,
+                    initiated_by=None,
+                    trigger="manual",
+                    now=_NOW,
+                    backup_connection=MagicMock(),
+                )
+
+            # A retry refuses the retained dump without touching its bytes.
+            with pytest.raises(BackupError, match="migration identity was recorded"):
+                _capture._resume_new_artifact(
+                    snapshot,
+                    database_directory,
+                    engine="django.db.backends.sqlite3",
+                    database_name="db",
+                    resolved_policy=_policy(),
+                    shell_runner=None,
+                    initiated_by=None,
+                    trigger="manual",
+                    now=_NOW,
+                    backup_connection=MagicMock(),
+                )
+
+        expected_checksum = hashlib.sha256(b"{}").hexdigest()
+        assert dump_path.read_bytes() == b"{}"
+        assert _capture_dump_details_from_error(caught.value) == {
+            "filename": "dump.json",
+            "local_path": str(dump_path),
+            "backup_format": "json",
+            "size_bytes": 2,
+            "checksum_sha256": expected_checksum,
+        }
+        message = str(caught.value)
+        assert "project hash unavailable" not in message
+        assert isinstance(caught.value.__cause__, BackupConfigurationError)
+        assert "not restore-eligible" in message
+        assert "Remove it manually" in message
+        assert "now-empty snapshot directory" in message
+        assert snapshot.status == "failed"
+        assert snapshot.failure_note == (
+            "snapshot preparation failed: database dump metadata recording failed"
+        )
+        assert "project hash unavailable" not in snapshot.failure_note
+        create_artifact.assert_not_called()
+
+    def test_resume_retry_reports_retained_dump_refusal(self, tmp_path: Path) -> None:
+        root = tmp_path / "snap"
+        dump_path = root / "database" / "dump.json"
+        dump_path.parent.mkdir(parents=True)
+        dump_path.write_bytes(b"{}")
+        snapshot = _snapshot(
+            status="failed",
+            local_root_path=str(root),
+            failure_note="snapshot preparation failed: hash unavailable",
+        )
+        with (
+            patch(
+                "quickscale_core.dr_engine._state.get_backup_snapshot",
+                return_value=snapshot,
+            ),
+            patch(
+                "quickscale_core.dr_engine._paths._build_snapshot_capture_resume_policy",
+                return_value=_policy(),
+            ),
+            patch(
+                "quickscale_core.dr_engine._policy._validate_policy_snapshot_internal",
+                return_value=[],
+            ),
+            patch(
+                "quickscale_core.dr_engine._capture._get_resume_media_issue",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._get_source_environment",
+                return_value="local",
+            ),
+            patch(
+                "quickscale_core.dr_engine._paths._build_snapshot_lock_directory",
+                return_value=tmp_path,
+            ),
+            patch(
+                "quickscale_core.dr_engine._lock._backup_creation_lock",
+                return_value=nullcontext(),
+            ),
+            patch("quickscale_core.dr_engine.persistence.refresh_snapshot"),
+            patch(
+                "quickscale_core.dr_engine._policy._load_active_policy_snapshot",
+                return_value=_policy(),
+            ),
+            patch("django.utils.timezone.now", return_value=_NOW),
+            patch("django.db", _db()),
+        ):
+            report = _adapter.capture_snapshot(
+                trigger="manual", resume_snapshot_id="snap-001"
+            )
+
+        assert report["capture_outcome"] == "failed"
+        assert "capture a new snapshot instead" in report["capture_failure"]
+        assert (
+            "before a readable database dump was retained"
+            not in report["capture_failure"]
+        )
+        assert dump_path.read_bytes() == b"{}"
+
+    def test_resume_new_artifact_metadata_failure_withholds_unclassified_error(
+        self, tmp_path: Path
+    ) -> None:
+        snapshot = _snapshot(local_root_path=str(tmp_path / "snap"))
+        database_directory = tmp_path / "snap" / "database"
+        database_directory.mkdir(parents=True)
+        dump_path = database_directory / "dump.json"
+
+        def _write_dump(*args: object, **kwargs: object) -> tuple[object, ...]:
+            del args, kwargs
+            dump_path.write_text("{}")
+            return (dump_path, "json", dump_path.name, None, None, None, None)
+
+        with (
+            patch("django.db", _db()),
+            patch(
+                "quickscale_core.dr_engine._metadata._collect_source_purge_history",
+                return_value=[],
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._create_database_dump",
+                side_effect=_write_dump,
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._collect_module_versions",
+                return_value={},
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._collect_module_migration_hashes",
+                side_effect=OSError("raw fs detail"),
+            ),
+            patch("django.get_version", return_value="5.2"),
+            patch("django.conf.settings", SimpleNamespace(QS_APP_VERSION="dev")),
+            patch("quickscale_core.dr_engine.persistence.save_snapshot"),
+            patch(
+                "quickscale_core.dr_engine.persistence.create_artifact"
+            ) as create_artifact,
+        ):
+            with pytest.raises(
+                BackupConfigurationError, match="metadata recording failed"
+            ) as caught:
+                _capture._resume_new_artifact(
+                    snapshot,
+                    database_directory,
+                    engine="django.db.backends.sqlite3",
+                    database_name="db",
+                    resolved_policy=_policy(),
+                    shell_runner=None,
+                    initiated_by=None,
+                    trigger="manual",
+                    now=_NOW,
+                    backup_connection=MagicMock(),
+                )
+
+        assert "raw fs detail" not in str(caught.value)
+        assert isinstance(caught.value.__cause__, OSError)
+        stage = _capture_failure_stage_from_error(caught.value)
+        assert stage is not None
+        assert "database dump metadata failed" in stage
+        assert "Remove it manually" in stage
+        assert "raw fs detail" not in stage
+        assert _capture_dump_details_from_error(caught.value) == {
+            "filename": "dump.json",
+            "local_path": str(dump_path),
+            "backup_format": "json",
+            "size_bytes": 2,
+            "checksum_sha256": hashlib.sha256(b"{}").hexdigest(),
+        }
+        assert dump_path.read_bytes() == b"{}"
+        assert snapshot.failure_note == (
+            "snapshot preparation failed: database dump metadata recording failed"
+        )
+        report = _report.build_backup_snapshot_report(snapshot, now=_NOW)
+        assert "raw fs detail" not in report["failure_note"]
+        create_artifact.assert_not_called()
+
+    def test_resume_metadata_failure_report_withholds_raw_diagnostics(
+        self, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "snap"
+        database_directory = root / "database"
+        database_directory.mkdir(parents=True)
+        dump_path = database_directory / "dump.json"
+        snapshot = _snapshot(status="pending", local_root_path=str(root))
+
+        def _write_dump(*args: object, **kwargs: object) -> tuple[object, ...]:
+            del args, kwargs
+            dump_path.write_text("{}")
+            return (dump_path, "json", dump_path.name, None, None, None, None)
+
+        with (
+            patch(
+                "quickscale_core.dr_engine._state.get_backup_snapshot",
+                return_value=snapshot,
+            ),
+            patch(
+                "quickscale_core.dr_engine._paths._build_snapshot_capture_resume_policy",
+                return_value=_policy(),
+            ),
+            patch(
+                "quickscale_core.dr_engine._policy._validate_policy_snapshot_internal",
+                return_value=[],
+            ),
+            patch(
+                "quickscale_core.dr_engine._capture._get_resume_media_issue",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._get_source_environment",
+                return_value="local",
+            ),
+            patch(
+                "quickscale_core.dr_engine._paths._build_snapshot_lock_directory",
+                return_value=tmp_path,
+            ),
+            patch(
+                "quickscale_core.dr_engine._lock._backup_creation_lock",
+                return_value=nullcontext(),
+            ),
+            patch("quickscale_core.dr_engine.persistence.refresh_snapshot"),
+            patch(
+                "quickscale_core.dr_engine._policy._load_active_policy_snapshot",
+                return_value=_policy(),
+            ),
+            patch("django.utils.timezone.now", return_value=_NOW),
+            patch("django.db", _db()),
+            patch(
+                "quickscale_core.dr_engine._metadata._source_database_identity",
+                return_value={},
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._collect_source_purge_history",
+                return_value=[],
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._create_database_dump",
+                side_effect=_write_dump,
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._collect_module_versions",
+                return_value={},
+            ),
+            patch(
+                "quickscale_core.dr_engine._metadata._collect_module_migration_hashes",
+                side_effect=BackupConfigurationError(
+                    "[Errno 13] Permission denied: '/srv/app/migrations'"
+                ),
+            ),
+            patch("django.get_version", return_value="5.2"),
+            patch("django.conf.settings", SimpleNamespace(QS_APP_VERSION="dev")),
+            patch(
+                "quickscale_core.dr_engine.persistence.create_artifact"
+            ) as create_artifact,
+            patch("quickscale_core.dr_engine.persistence.save_snapshot"),
+        ):
+            report = _adapter.capture_snapshot(
+                trigger="manual", resume_snapshot_id="snap-001"
+            )
+
+        assert report["capture_outcome"] == "failed"
+        assert "Permission denied" not in report["capture_failure"]
+        assert "/srv/app/migrations" not in report["capture_failure"]
+        assert "Remove it manually" in report["capture_failure"]
+        assert report["authoritative_dump"]["status"] == "unrecorded"
+        assert report["authoritative_dump"]["local_path"] == str(dump_path)
+        assert dump_path.read_bytes() == b"{}"
+        create_artifact.assert_not_called()
 
     def test_resume_success_reuses_valid_dump_and_clears_failure_state(
         self, tmp_path: Path
@@ -1714,6 +2087,57 @@ class TestReportsAndProvenance:
         assert report["sidecar_payload_errors"] == {"bad.json": "bad json"}
         assert load.call_count == 2
 
+    def test_report_verification_absence_classification(self, tmp_path: Path) -> None:
+        """Genuine verification absence is empty; recorded absence errors."""
+        from quickscale_core.dr_engine._errors import BackupSidecarNotFoundError
+
+        artifact = _artifact(local_path=str(tmp_path / "dump.json"), status="ready")
+        filename = "promotion-verification.json"
+
+        def _build(snapshot: object) -> dict[str, object]:
+            with (
+                patch(
+                    "quickscale_core.dr_engine._report"
+                    "._build_snapshot_full_backup_contract",
+                    return_value={"status": "complete"},
+                ),
+                patch(
+                    "quickscale_core.dr_engine._sidecar._load_snapshot_sidecar_payload",
+                    side_effect=BackupSidecarNotFoundError(
+                        f"Snapshot sidecar not found: {filename}"
+                    ),
+                ),
+            ):
+                return _report.build_backup_snapshot_report(
+                    snapshot,
+                    now=_NOW,
+                    sidecar_payloads=(filename,),
+                )
+
+        absent_snapshot = _snapshot(
+            status="ready",
+            local_root_path=str(tmp_path),
+            authoritative_dump=artifact,
+            child_descriptors_json={"sidecars": {}},
+        )
+        absent = _build(absent_snapshot)
+        assert filename not in absent["sidecar_payloads"]
+        assert filename not in absent["sidecar_payload_errors"]
+
+        recorded_snapshot = _snapshot(
+            status="ready",
+            local_root_path=str(tmp_path),
+            authoritative_dump=artifact,
+            child_descriptors_json={
+                "sidecars": {filename: {"checksum_sha256": "recorded-checksum"}}
+            },
+        )
+        recorded = _build(recorded_snapshot)
+        assert filename not in recorded["sidecar_payloads"]
+        assert (
+            "recorded local generation" in recorded["sidecar_payload_errors"][filename]
+        )
+
     def test_report_wrapper_resolves_snapshot_and_preserves_call_contract(self) -> None:
         snapshot = _snapshot()
         with (
@@ -1738,6 +2162,145 @@ class TestReportsAndProvenance:
 
 
 class TestPruneAndDelete:
+    @pytest.fixture(autouse=True)
+    def _inject_catalog_boundary(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Inject the shared catalog boundary into pure-mock prune tests."""
+        from quickscale_core.dr_engine import _lock
+
+        @contextmanager
+        def lease(*_args: object, **_kwargs: object) -> object:
+            yield object()
+
+        monkeypatch.setattr(_lock, "catalog_maintenance_lease", lease)
+
+    def test_prune_refuses_before_reads_when_the_boundary_is_busy(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from quickscale_core.dr_engine import _lock
+        from quickscale_core.dr_engine._lock import BackupLockError
+
+        def busy(*_args: object, **_kwargs: object) -> object:
+            raise BackupLockError("backup maintenance is busy")
+
+        monkeypatch.setattr(_lock, "catalog_maintenance_lease", busy)
+        with (
+            patch(
+                "quickscale_core.dr_engine.persistence.iter_expired_snapshots"
+            ) as snapshots,
+            patch(
+                "quickscale_core.dr_engine.persistence.iter_expired_unlinked_artifacts"
+            ) as artifacts,
+        ):
+            for dry_run in (True, False):
+                with pytest.raises(BackupLockError, match="backup maintenance is busy"):
+                    _prune.prune_expired_backups(
+                        policy=_policy(),
+                        now=_NOW,
+                        dry_run=dry_run,
+                    )
+
+        snapshots.assert_not_called()
+        artifacts.assert_not_called()
+
+    def test_prune_orphan_delete_reuses_the_held_boundary(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from quickscale_core.dr_engine import _lock
+
+        entered: list[str] = []
+
+        @contextmanager
+        def counting(*_args: object, **_kwargs: object) -> object:
+            entered.append("enter")
+            try:
+                yield object()
+            finally:
+                entered.append("exit")
+
+        monkeypatch.setattr(_lock, "catalog_maintenance_lease", counting)
+        orphan = _artifact(deleted_at=None)
+        with (
+            patch(
+                "quickscale_core.dr_engine.persistence.iter_expired_snapshots",
+                return_value=[],
+            ),
+            patch(
+                "quickscale_core.dr_engine.persistence.iter_expired_unlinked_artifacts",
+                return_value=[orphan],
+            ),
+            patch(
+                "quickscale_core.dr_engine.persistence.get_newest_live_snapshot",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_core.dr_engine.persistence.get_newest_live_artifact",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_core.dr_engine.persistence.iter_retained_snapshots",
+                return_value=[],
+            ),
+            patch(
+                "quickscale_core.dr_engine._state._get_authoritative_snapshot_for_artifact",
+                return_value=None,
+            ),
+            patch("quickscale_core.dr_engine.persistence.save_artifact"),
+            patch("django.utils.timezone.now", return_value=_NOW),
+        ):
+            assert _prune.prune_expired_backups(policy=_policy(), now=_NOW) == 1
+
+        assert entered == ["enter", "exit"]
+        assert orphan.status == "deleted"
+
+    def test_prune_protects_actively_restoring_unlinked_artifact(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        claimed = _artifact(pk=41, status="restoring")
+        plain = _artifact(pk=42, status="pending")
+        tombstoned = _artifact(pk=43, status="deleted")
+        with (
+            patch(
+                "quickscale_core.dr_engine.persistence.iter_expired_unlinked_artifacts",
+                return_value=[claimed, plain, tombstoned],
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore_boundary."
+                "artifact_storage_owner_is_foreign",
+                return_value=False,
+            ),
+        ):
+            eligible = _prune._eligible_expired_artifacts(_NOW)
+
+        assert eligible == [plain, tombstoned]
+
+    def test_delete_unlinked_refuses_busy_owner_before_tombstone(
+        self, tmp_path: Path
+    ) -> None:
+        from quickscale_core.dr_engine._lock import BackupLockError
+
+        local_path = tmp_path / "owner-busy.dump"
+        local_path.write_text("dump")
+        artifact = _artifact(local_path=str(local_path), remote_key="busy-key")
+        with (
+            patch(
+                "quickscale_core.dr_engine._state._get_authoritative_snapshot_for_artifact",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore_boundary.storage_owner_boundary_lease",
+                side_effect=BackupLockError("owner busy"),
+            ),
+            patch(
+                "quickscale_core.dr_engine.persistence.save_artifact"
+            ) as save_artifact,
+        ):
+            with pytest.raises(BackupLockError, match="owner busy"):
+                _prune.delete_artifact_files(artifact, policy=_policy())
+
+        save_artifact.assert_not_called()
+        assert artifact.status == "pending"
+        assert local_path.exists()
+
     def test_delete_linked_snapshot_removes_files_remote_keys_and_marks_children(
         self, tmp_path: Path
     ) -> None:
@@ -1763,6 +2326,9 @@ class TestPruneAndDelete:
             patch(
                 "quickscale_core.dr_engine.persistence.save_snapshot"
             ) as save_snapshot,
+            patch(
+                "quickscale_core.dr_engine.persistence.save_artifact"
+            ) as save_artifact,
         ):
             _prune.delete_artifact_files(
                 artifact, policy=_policy(), remote_deleter=deleter
@@ -1779,6 +2345,11 @@ class TestPruneAndDelete:
         assert snapshot.child_descriptors_json["database"]["status"] == "deleted"
         assert snapshot.child_descriptors_json["sidecars"]["env"]["status"] == "deleted"
         save_snapshot.assert_called_once()
+        save_artifact.assert_called_once_with(
+            artifact, update_fields=["status", "deleted_at", "updated_at"]
+        )
+        assert artifact.status == "deleted"
+        assert artifact.deleted_at is not None
 
     def test_delete_unlinked_artifact_removes_local_and_remote_files(
         self, tmp_path: Path
@@ -1787,9 +2358,12 @@ class TestPruneAndDelete:
         local_path.write_text("dump")
         artifact = _artifact(local_path=str(local_path), remote_key="orphan-key")
         deleter = MagicMock()
-        with patch(
-            "quickscale_core.dr_engine._state._get_authoritative_snapshot_for_artifact",
-            return_value=None,
+        with (
+            patch(
+                "quickscale_core.dr_engine._state._get_authoritative_snapshot_for_artifact",
+                return_value=None,
+            ),
+            patch("quickscale_core.dr_engine.persistence.save_artifact"),
         ):
             _prune.delete_artifact_files(
                 artifact, policy=_policy(), remote_deleter=deleter
@@ -1805,7 +2379,11 @@ class TestPruneAndDelete:
             snapshot_id="pinned", has_active_rollback_pin=lambda now=None: True
         )
         expired = _snapshot(
-            snapshot_id="expired", has_active_rollback_pin=lambda now=None: False
+            snapshot_id="expired",
+            has_active_rollback_pin=lambda now=None: False,
+            child_descriptors_json={
+                "database": {"remote_key": "snapshots/expired/database.dump"}
+            },
         )
         expired.authoritative_dump = _artifact(deleted_at=None)
         orphan = _artifact(deleted_at=None)
@@ -1828,11 +2406,15 @@ class TestPruneAndDelete:
                 return_value=None,
             ),
             patch(
+                "quickscale_core.dr_engine.persistence.iter_retained_snapshots",
+                return_value=[],
+            ),
+            patch(
                 "quickscale_core.dr_engine._remote._delete_snapshot_storage",
                 side_effect=lambda *_args, **_kwargs: events.append("snapshot"),
             ),
             patch(
-                "quickscale_core.dr_engine._prune.delete_artifact_files",
+                "quickscale_core.dr_engine._prune._delete_artifact_files_under_lease",
                 side_effect=lambda *_args, **_kwargs: events.append("orphan"),
             ),
             patch(
@@ -1849,8 +2431,9 @@ class TestPruneAndDelete:
 
         assert count == 2
         assert events == [
-            "snapshot",
             "save-snapshot",
+            "snapshot",
+            "save-artifact",
             "save-artifact",
             "orphan",
             "save-artifact",
@@ -1886,10 +2469,14 @@ class TestPruneAndDelete:
                 return_value=None,
             ),
             patch(
+                "quickscale_core.dr_engine.persistence.iter_retained_snapshots",
+                return_value=[],
+            ),
+            patch(
                 "quickscale_core.dr_engine._remote._delete_snapshot_storage"
             ) as delete_storage,
             patch(
-                "quickscale_core.dr_engine._prune.delete_artifact_files"
+                "quickscale_core.dr_engine._prune._delete_artifact_files_under_lease"
             ) as delete_files,
             patch(
                 "quickscale_core.dr_engine.persistence.save_snapshot"
@@ -1939,6 +2526,10 @@ class TestPruneAndDelete:
                 "quickscale_core.dr_engine.persistence.get_newest_live_artifact",
                 return_value=None,
             ),
+            patch(
+                "quickscale_core.dr_engine.persistence.iter_retained_snapshots",
+                return_value=[],
+            ),
             patch("django.utils.timezone.now", return_value=_NOW),
         ):
             assert _prune.prune_expired_backups(now=_NOW, dry_run=True) == 0
@@ -1946,6 +2537,67 @@ class TestPruneAndDelete:
 
             assert _prune.prune_expired_backups(now=_NOW) == 0
             ensure_default.assert_called_once_with()
+
+    def test_prune_ignores_a_dump_with_no_catalog_row(self, tmp_path: Path) -> None:
+        root = tmp_path / "snap-001"
+        dump_path = root / "database" / "dump.json"
+        dump_path.parent.mkdir(parents=True)
+        dump_path.write_bytes(b"{}")
+        expected_checksum = hashlib.sha256(b"{}").hexdigest()
+        # The actual state a metadata failure leaves behind once expired:
+        # a failed snapshot row with no linked dump whose root retains the
+        # uncataloged dump. Prune must skip it, not refuse the whole pass.
+        failed_snapshot = _snapshot(
+            snapshot_id="snap-001",
+            status="failed",
+            local_root_path=str(root),
+            failure_note="snapshot preparation failed: hash unavailable",
+            has_active_rollback_pin=lambda now=None: False,
+        )
+        orphan = _artifact(deleted_at=None)
+        with (
+            patch(
+                "quickscale_core.dr_engine.persistence.iter_expired_snapshots",
+                return_value=[failed_snapshot],
+            ),
+            patch(
+                "quickscale_core.dr_engine.persistence.iter_expired_unlinked_artifacts",
+                return_value=[orphan],
+            ),
+            patch(
+                "quickscale_core.dr_engine.persistence.get_newest_live_snapshot",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_core.dr_engine.persistence.get_newest_live_artifact",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_core.dr_engine.persistence.iter_retained_snapshots",
+                return_value=[],
+            ),
+            patch(
+                "quickscale_core.dr_engine._remote._delete_snapshot_storage"
+            ) as delete_storage,
+            patch(
+                "quickscale_core.dr_engine._state._get_authoritative_snapshot_for_artifact",
+                return_value=None,
+            ),
+            patch("quickscale_core.dr_engine.persistence.save_snapshot"),
+            patch("quickscale_core.dr_engine.persistence.save_artifact"),
+            patch("django.utils.timezone.now", return_value=_NOW),
+        ):
+            assert (
+                _prune.prune_expired_backups(policy=_policy(), now=_NOW, dry_run=True)
+                == 1
+            )
+            assert _prune.prune_expired_backups(policy=_policy(), now=_NOW) == 1
+
+        delete_storage.assert_not_called()
+        assert orphan.status == "deleted"
+        assert failed_snapshot.status == "failed"
+        assert dump_path.read_bytes() == b"{}"
+        assert hashlib.sha256(dump_path.read_bytes()).hexdigest() == expected_checksum
 
     def test_prune_uses_retention_cutoff_and_does_not_delete_pinned_remote(
         self,
@@ -1967,6 +2619,10 @@ class TestPruneAndDelete:
             patch(
                 "quickscale_core.dr_engine.persistence.get_newest_live_artifact",
                 return_value=None,
+            ),
+            patch(
+                "quickscale_core.dr_engine.persistence.iter_retained_snapshots",
+                return_value=[],
             ),
             patch("django.utils.timezone.now", return_value=_NOW),
         ):
@@ -1990,6 +2646,9 @@ class TestPruneAndDelete:
             pk=3,
             snapshot_id="expired",
             has_active_rollback_pin=lambda now=None: False,
+            child_descriptors_json={
+                "database": {"remote_key": "snapshots/expired/database.dump"}
+            },
         )
         expired.authoritative_dump = _artifact(pk=30, deleted_at=None)
         with (
@@ -2008,6 +2667,10 @@ class TestPruneAndDelete:
             patch(
                 "quickscale_core.dr_engine.persistence.get_newest_live_artifact",
                 return_value=newest_dump,
+            ),
+            patch(
+                "quickscale_core.dr_engine.persistence.iter_retained_snapshots",
+                return_value=[],
             ),
             patch(
                 "quickscale_core.dr_engine._state._get_authoritative_snapshot_for_artifact",
@@ -2064,6 +2727,9 @@ class TestPruneAndDelete:
             pk=1,
             snapshot_id="oldest-expired",
             has_active_rollback_pin=lambda now=None: False,
+            child_descriptors_json={
+                "database": {"remote_key": "snapshots/oldest/database.dump"}
+            },
         )
         oldest.authoritative_dump = _artifact(pk=10, deleted_at=None)
         with (
@@ -2082,6 +2748,10 @@ class TestPruneAndDelete:
             patch(
                 "quickscale_core.dr_engine.persistence.get_newest_live_artifact",
                 return_value=failed_dump,
+            ),
+            patch(
+                "quickscale_core.dr_engine.persistence.iter_retained_snapshots",
+                return_value=[],
             ),
             patch(
                 "quickscale_core.dr_engine._state._get_authoritative_snapshot_for_artifact",

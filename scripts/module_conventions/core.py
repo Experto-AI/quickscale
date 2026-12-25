@@ -225,7 +225,6 @@ CREDENTIAL_REFERENCE_NAMES: tuple[str, ...] = (
     "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY",
     "POSTHOG_API_KEY",
-    "POSTHOG_HOST",
     "RESEND_API_KEY",
     "STRIPE_PUBLISHABLE_KEY",
     "STRIPE_SECRET_KEY",
@@ -234,7 +233,6 @@ CREDENTIAL_REFERENCE_NAMES: tuple[str, ...] = (
 VENDOR_CREDENTIAL_DEFAULTS: dict[str, dict[str, str]] = {
     "analytics": {
         "posthog_api_key_env_var": "POSTHOG_API_KEY",
-        "posthog_host_env_var": "POSTHOG_HOST",
     },
     "billing": {
         "publishable_key_env_var": "STRIPE_PUBLISHABLE_KEY",

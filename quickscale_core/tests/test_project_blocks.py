@@ -15,8 +15,12 @@ from quickscale_core.generator.project_blocks import (
     CI_STEPS_REGION_TITLE,
     CI_TEST_ENV_REGION_TITLE,
     CI_WORKFLOW_RELATIVE_PATH,
+    COMPOSE_FRONTEND_INSTALL_REGION_TITLE,
     COMPOSE_REGION_TITLE,
     COMPOSE_RELATIVE_PATH,
+    DOCKERFILE_FRONTEND_BUILD_OUTPUT_REGION_TITLE,
+    DOCKERFILE_FRONTEND_INSTALL_REGION_TITLE,
+    DOCKERFILE_RELATIVE_PATH,
     MAKEFILE_RELATIVE_PATH,
     MAKE_REGION_TITLE,
     REGION_FILE_MISSING,
@@ -95,6 +99,29 @@ def test_render_empty_selection_has_no_module_content() -> None:
     assert content.ci_steps == ""
     assert content.ci_jobs == ""
     assert content.compose_environment == ""
+    # The core-owned Compose frontend body renders for every module selection.
+    assert content.compose_frontend_install.startswith(
+        "# Use corepack without `enable` because this container runs as non-root.\n"
+    )
+    assert 'command: sh -c "corepack pnpm install --no-frozen-lockfile ' in (
+        content.compose_frontend_install
+    )
+    assert "--config.fetch-retries=5 && corepack pnpm run build" in (
+        content.compose_frontend_install
+    )
+    # The core-owned Dockerfile bodies render for every module selection.
+    assert content.dockerfile_frontend_install.startswith(
+        "COPY frontend/package.json frontend/pnpm-lock.yaml "
+        "frontend/pnpm-workspace.yaml ./frontend/\n"
+    )
+    assert "timeout 600 pnpm install" in content.dockerfile_frontend_install
+    assert "--config.fetch-retries=5" in content.dockerfile_frontend_install
+    assert "--frozen-lockfile" in content.dockerfile_frontend_install
+    assert (
+        "COPY --from=frontend-builder --chown=django:django "
+        "/app/static/frontend /app/static/frontend"
+        in content.dockerfile_frontend_build_output
+    )
 
 
 def test_unknown_project_token_fails() -> None:
@@ -134,10 +161,22 @@ def _seed_files(root: Path) -> None:
     )
     (root / COMPOSE_RELATIVE_PATH).write_text(
         "services:\n"
+        "  frontend:\n"
+        f"    # QuickScale {COMPOSE_FRONTEND_INSTALL_REGION_TITLE} (managed)\n"
+        f"    # End QuickScale {COMPOSE_FRONTEND_INSTALL_REGION_TITLE}\n"
         "  backend:\n"
         "    environment:\n"
         f"      # QuickScale {COMPOSE_REGION_TITLE} (managed)\n"
         f"      # End QuickScale {COMPOSE_REGION_TITLE}\n"
+    )
+    (root / DOCKERFILE_RELATIVE_PATH).write_text(
+        "FROM node:24.22.1-slim as frontend-builder\n"
+        f"# QuickScale {DOCKERFILE_FRONTEND_INSTALL_REGION_TITLE} (managed)\n"
+        f"# End QuickScale {DOCKERFILE_FRONTEND_INSTALL_REGION_TITLE}\n"
+        "COPY . /app\n"
+        f"# QuickScale {DOCKERFILE_FRONTEND_BUILD_OUTPUT_REGION_TITLE} (managed)\n"
+        f"# End QuickScale {DOCKERFILE_FRONTEND_BUILD_OUTPUT_REGION_TITLE}\n"
+        "USER django\n"
     )
 
 
@@ -149,6 +188,7 @@ def test_sync_splices_content_at_the_marker_indentation(tmp_path: Path) -> None:
 
     assert list(result.changed) == [
         CI_WORKFLOW_RELATIVE_PATH,
+        DOCKERFILE_RELATIVE_PATH,
         MAKEFILE_RELATIVE_PATH,
         COMPOSE_RELATIVE_PATH,
     ]
@@ -161,6 +201,17 @@ def test_sync_splices_content_at_the_marker_indentation(tmp_path: Path) -> None:
     assert "  tenant-isolation:" in workflow
     compose = (tmp_path / COMPOSE_RELATIVE_PATH).read_text()
     assert "      - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY:-}" in compose
+    assert (
+        '    command: sh -c "corepack pnpm install --no-frozen-lockfile '
+        "--config.fetch-retries=5" in compose
+    )
+    dockerfile = (tmp_path / DOCKERFILE_RELATIVE_PATH).read_text()
+    assert "COPY . /app\n" in dockerfile
+    assert "timeout 600 pnpm install" in dockerfile
+    assert (
+        "COPY --from=frontend-builder --chown=django:django "
+        "/app/static/frontend /app/static/frontend" in dockerfile
+    )
 
 
 def test_sync_is_idempotent(tmp_path: Path) -> None:
@@ -236,6 +287,38 @@ def test_restore_managed_region_content_preserves_outside_edits() -> None:
     assert "QS_MODULE_PHONY := new" not in restored
 
 
+def test_restore_reterminates_an_lf_baseline_body_to_the_crlf_current() -> None:
+    """A CRLF current file gains no LF body lines from an LF baseline."""
+    from quickscale_core.generator.project_blocks import (
+        restore_managed_region_content,
+    )
+
+    baseline = (
+        "USER_LINE := original\n"
+        "# QuickScale module make targets (managed)\n"
+        "QS_MODULE_PHONY := old\n"
+        "# End QuickScale module make targets\n"
+        "USER_TAIL := original\n"
+    )
+    current = (
+        "USER_LINE := operator-edit\r\n"
+        "# QuickScale module make targets (managed)\r\n"
+        "QS_MODULE_PHONY := new\r\n"
+        "# End QuickScale module make targets\r\n"
+        "USER_TAIL := keep-operator-tail\r\n"
+    )
+
+    restored = restore_managed_region_content(current, baseline)
+
+    assert restored == (
+        "USER_LINE := operator-edit\r\n"
+        "# QuickScale module make targets (managed)\r\n"
+        "QS_MODULE_PHONY := old\r\n"
+        "# End QuickScale module make targets\r\n"
+        "USER_TAIL := keep-operator-tail\r\n"
+    )
+
+
 def test_restore_managed_region_content_refuses_a_marker_mismatch() -> None:
     from quickscale_core.generator.project_blocks import (
         ProjectBlockRegionError,
@@ -273,7 +356,8 @@ def test_region_inspection_reports_each_marker_state(tmp_path: Path) -> None:
         for inspection in inspections
         if inspection.relative_path == COMPOSE_RELATIVE_PATH
     ]
-    assert compose_states == [REGION_FILE_MISSING]
+    # Both Compose regions (module environment and frontend install) are gone.
+    assert compose_states == [REGION_FILE_MISSING, REGION_FILE_MISSING]
 
 
 def test_region_body_excludes_the_marker_lines() -> None:
@@ -288,3 +372,233 @@ def test_region_body_excludes_the_marker_lines() -> None:
 
     assert region_body_from_text(text, region) == "RENDERED := content"
     assert region_body_from_text("no markers\n", region) is None
+
+
+def test_sync_preserves_custom_dockerfile_lines_around_the_regions(
+    tmp_path: Path,
+) -> None:
+    """Custom lines outside the markers survive a Dockerfile region sync."""
+    dockerfile = tmp_path / DOCKERFILE_RELATIVE_PATH
+    dockerfile.write_text(
+        "# custom before\n"
+        f"# QuickScale {DOCKERFILE_FRONTEND_INSTALL_REGION_TITLE} (managed)\n"
+        "stale install body\n"
+        f"# End QuickScale {DOCKERFILE_FRONTEND_INSTALL_REGION_TITLE}\n"
+        "# custom between\n"
+        "COPY . /app\n"
+        f"# QuickScale {DOCKERFILE_FRONTEND_BUILD_OUTPUT_REGION_TITLE} (managed)\n"
+        "stale output body\n"
+        f"# End QuickScale {DOCKERFILE_FRONTEND_BUILD_OUTPUT_REGION_TITLE}\n"
+        "# custom after\n",
+        encoding="utf-8",
+    )
+    content = render_project_block_content([], package_name="demo")
+
+    result = sync_project_block_regions(tmp_path, content)
+
+    assert result.changed == (DOCKERFILE_RELATIVE_PATH,)
+    updated = dockerfile.read_text(encoding="utf-8")
+    assert updated.startswith("# custom before\n")
+    assert "# custom between\nCOPY . /app\n" in updated
+    assert updated.endswith("# custom after\n")
+    assert "stale install body" not in updated
+    assert "stale output body" not in updated
+    assert sync_project_block_regions(tmp_path, content).changed == ()
+
+
+def test_sync_leaves_a_markerless_dockerfile_untouched(tmp_path: Path) -> None:
+    """A Dockerfile with no marker pair is reported and left byte-identical."""
+    dockerfile = tmp_path / DOCKERFILE_RELATIVE_PATH
+    original = b"FROM python:3.14\n# operator-owned Dockerfile\n"
+    dockerfile.write_bytes(original)
+    content = render_project_block_content([], package_name="demo")
+
+    result = sync_project_block_regions(tmp_path, content)
+
+    assert result.changed == ()
+    assert [
+        (marker.relative_path, marker.title) for marker in result.missing_markers
+    ] == [
+        (DOCKERFILE_RELATIVE_PATH, DOCKERFILE_FRONTEND_INSTALL_REGION_TITLE),
+        (
+            DOCKERFILE_RELATIVE_PATH,
+            DOCKERFILE_FRONTEND_BUILD_OUTPUT_REGION_TITLE,
+        ),
+    ]
+    assert dockerfile.read_bytes() == original
+
+
+def test_sync_fails_on_a_half_present_dockerfile_marker_pair(tmp_path: Path) -> None:
+    """A lone Dockerfile start marker refuses instead of half-syncing."""
+    dockerfile = tmp_path / DOCKERFILE_RELATIVE_PATH
+    dockerfile.write_text(
+        f"# QuickScale {DOCKERFILE_FRONTEND_INSTALL_REGION_TITLE} (managed)\n"
+        "COPY frontend/package.json ./frontend/\n",
+        encoding="utf-8",
+    )
+    content = render_project_block_content([], package_name="demo")
+
+    with pytest.raises(ProjectBlockRegionError, match="must carry exactly one"):
+        sync_project_block_regions(tmp_path, content)
+
+
+def test_sync_preserves_crlf_outside_a_changed_dockerfile_region(
+    tmp_path: Path,
+) -> None:
+    """A CRLF Dockerfile keeps CRLF bytes on unchanged lines when a body changes."""
+    dockerfile = tmp_path / DOCKERFILE_RELATIVE_PATH
+    lines = [
+        "# custom before",
+        f"# QuickScale {DOCKERFILE_FRONTEND_INSTALL_REGION_TITLE} (managed)",
+        "stale install body",
+        f"# End QuickScale {DOCKERFILE_FRONTEND_INSTALL_REGION_TITLE}",
+        "# custom between stays CRLF",
+        f"# QuickScale {DOCKERFILE_FRONTEND_BUILD_OUTPUT_REGION_TITLE} (managed)",
+        "stale output body",
+        f"# End QuickScale {DOCKERFILE_FRONTEND_BUILD_OUTPUT_REGION_TITLE}",
+        "# custom after",
+    ]
+    dockerfile.write_bytes(("\r\n".join(lines) + "\r\n").encode("utf-8"))
+    content = render_project_block_content([], package_name="demo")
+
+    result = sync_project_block_regions(tmp_path, content)
+
+    assert result.changed == (DOCKERFILE_RELATIVE_PATH,)
+    updated = dockerfile.read_bytes()
+    assert b"# custom before\r\n" in updated
+    assert b"# custom between stays CRLF\r\n" in updated
+    assert updated.endswith(b"# custom after\r\n")
+    assert b"stale install body" not in updated
+    assert b"stale output body" not in updated
+    assert updated.count(b"\n") == updated.count(b"\r\n")
+
+
+def test_sync_preserves_custom_compose_lines_around_the_frontend_region(
+    tmp_path: Path,
+) -> None:
+    """Custom lines outside the markers survive a Compose frontend sync."""
+    compose = tmp_path / COMPOSE_RELATIVE_PATH
+    compose.write_text(
+        "services:\n"
+        "  frontend:\n"
+        "    # custom before\n"
+        f"    # QuickScale {COMPOSE_FRONTEND_INSTALL_REGION_TITLE} (managed)\n"
+        "    stale command body\n"
+        f"    # End QuickScale {COMPOSE_FRONTEND_INSTALL_REGION_TITLE}\n"
+        "    # custom after the region\n"
+        "  backend:\n"
+        "    environment:\n"
+        f"      # QuickScale {COMPOSE_REGION_TITLE} (managed)\n"
+        f"      # End QuickScale {COMPOSE_REGION_TITLE}\n",
+        encoding="utf-8",
+    )
+    content = render_project_block_content([], package_name="demo")
+
+    result = sync_project_block_regions(tmp_path, content)
+
+    assert result.changed == (COMPOSE_RELATIVE_PATH,)
+    updated = compose.read_text(encoding="utf-8")
+    assert "    # custom before\n" in updated
+    assert "    # custom after the region\n" in updated
+    assert "stale command body" not in updated
+    assert (
+        '    command: sh -c "corepack pnpm install --no-frozen-lockfile '
+        "--config.fetch-retries=5" in updated
+    )
+    assert sync_project_block_regions(tmp_path, content).changed == ()
+
+
+def test_sync_leaves_a_compose_without_frontend_markers_untouched(
+    tmp_path: Path,
+) -> None:
+    """A Compose file with no frontend pair is reported and left byte-identical."""
+    compose = tmp_path / COMPOSE_RELATIVE_PATH
+    original = (
+        "services:\n"
+        "  frontend:\n"
+        '    command: sh -c "corepack pnpm install --no-frozen-lockfile '
+        '--config.fetch-retries=5"\n'
+        "  backend:\n"
+        "    environment:\n"
+        f"      # QuickScale {COMPOSE_REGION_TITLE} (managed)\n"
+        f"      # End QuickScale {COMPOSE_REGION_TITLE}\n"
+    )
+    compose.write_text(original, encoding="utf-8")
+    content = render_project_block_content([], package_name="demo")
+
+    result = sync_project_block_regions(tmp_path, content)
+
+    assert result.changed == ()
+    assert [
+        (marker.relative_path, marker.title) for marker in result.missing_markers
+    ] == [(COMPOSE_RELATIVE_PATH, COMPOSE_FRONTEND_INSTALL_REGION_TITLE)]
+    assert compose.read_text(encoding="utf-8") == original
+
+
+def test_sync_fails_on_a_half_present_compose_frontend_marker_pair(
+    tmp_path: Path,
+) -> None:
+    """A lone Compose frontend start marker refuses instead of half-syncing."""
+    compose = tmp_path / COMPOSE_RELATIVE_PATH
+    compose.write_text(
+        "services:\n"
+        "  frontend:\n"
+        f"    # QuickScale {COMPOSE_FRONTEND_INSTALL_REGION_TITLE} (managed)\n"
+        '    command: sh -c "corepack pnpm install"\n',
+        encoding="utf-8",
+    )
+    content = render_project_block_content([], package_name="demo")
+
+    with pytest.raises(ProjectBlockRegionError, match="must carry exactly one"):
+        sync_project_block_regions(tmp_path, content)
+
+
+def test_sync_preserves_crlf_outside_a_changed_compose_frontend_region(
+    tmp_path: Path,
+) -> None:
+    """A CRLF Compose keeps CRLF bytes on unchanged lines when a body changes."""
+    compose = tmp_path / COMPOSE_RELATIVE_PATH
+    lines = [
+        "services:",
+        "  frontend:",
+        "    # custom before",
+        f"    # QuickScale {COMPOSE_FRONTEND_INSTALL_REGION_TITLE} (managed)",
+        "    stale command body",
+        f"    # End QuickScale {COMPOSE_FRONTEND_INSTALL_REGION_TITLE}",
+        "    # custom after stays CRLF",
+        "  backend:",
+    ]
+    compose.write_bytes(("\r\n".join(lines) + "\r\n").encode("utf-8"))
+    content = render_project_block_content([], package_name="demo")
+
+    result = sync_project_block_regions(tmp_path, content)
+
+    assert result.changed == (COMPOSE_RELATIVE_PATH,)
+    updated = compose.read_bytes()
+    assert b"    # custom before\r\n" in updated
+    assert b"    # custom after stays CRLF\r\n" in updated
+    assert b"stale command body" not in updated
+    assert b"--config.fetch-retries=5" in updated
+    assert updated.count(b"\n") == updated.count(b"\r\n")
+
+
+def test_restore_compose_frontend_region_reterminates_to_crlf_current() -> None:
+    """Recovery restores the Compose frontend body without mixing endings."""
+    from quickscale_core.generator.project_blocks import (
+        restore_managed_region_content,
+    )
+
+    title = COMPOSE_FRONTEND_INSTALL_REGION_TITLE
+    baseline = (
+        "services:\n"
+        "  frontend:\n"
+        f"    # QuickScale {title} (managed)\n"
+        "    command: baseline\n"
+        f"    # End QuickScale {title}\n"
+    )
+    current = baseline.replace("baseline", "operator edit").replace("\n", "\r\n")
+
+    restored = restore_managed_region_content(current, baseline)
+
+    assert restored == baseline.replace("\n", "\r\n")
+    assert "operator edit" not in restored

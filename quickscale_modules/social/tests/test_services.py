@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import threading
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict
 from typing import TypeVar, cast
 
 import pytest
 from django.core.cache import cache
+from django.core.cache.backends.base import DEFAULT_TIMEOUT
 from django.core.exceptions import ValidationError
 from django.db.utils import OperationalError, ProgrammingError
 from django.test import override_settings
 
+import quickscale_modules_social._cache as social_cache
 import quickscale_modules_social.services as social_services
 from quickscale_modules_social._contracts import (
     SOCIAL_EMBEDS_CACHE_KEY,
@@ -63,6 +68,23 @@ def _reset_org_context() -> None:
     from quickscale_modules_orgs.current_org import set_current_org_id
 
     set_current_org_id(None)
+
+
+def _cache_entry(
+    records: list[dict[str, object]],
+    *,
+    generation: str = "generation-1",
+    issued_at: float | None = None,
+) -> dict[str, object]:
+    return {
+        "generation": generation,
+        "issued_at": time.time() if issued_at is None else issued_at,
+        "records": records,
+    }
+
+
+def _org_cache_key(base_key: str, org_id: object) -> str:
+    return f"{base_key}:org:{org_id}"
 
 
 def test_get_social_runtime_settings_reads_declared_values_directly() -> None:
@@ -157,10 +179,14 @@ def test_list_published_social_links_recovers_from_corrupt_cache_payload(org) ->
     _activate_org_context(org.id)
     try:
         records = list_published_social_links()
-        cached_payload = cache.get(org_cache_key)
+        cached_envelope = cast(dict[str, object], cache.get(org_cache_key))
 
         assert [record.provider_name for record in records] == ["linkedin"]
-        assert cached_payload == [
+        assert set(cached_envelope) == {"generation", "issued_at", "records"}
+        assert isinstance(cached_envelope["generation"], str)
+        assert len(cached_envelope["generation"]) == 32
+        assert isinstance(cached_envelope["issued_at"], (int, float))
+        assert cached_envelope["records"] == [
             {
                 "id": records[0].id,
                 "title": "QuickScale on LinkedIn",
@@ -176,6 +202,7 @@ def test_list_published_social_links_recovers_from_corrupt_cache_payload(org) ->
         _reset_org_context()
 
 
+@django_db
 def test_build_social_link_tree_payload_uses_empty_state_for_missing_table(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -197,6 +224,7 @@ def test_build_social_link_tree_payload_uses_empty_state_for_missing_table(
     assert cache.get(SOCIAL_LINKS_CACHE_KEY) is None
 
 
+@django_db
 def test_list_published_social_links_reraises_unrelated_database_faults(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -295,9 +323,11 @@ def test_list_published_social_embeds_recovers_from_non_list_cache_payload(
     _activate_org_context(org.id)
     try:
         records = list_published_social_embeds()
-        cached_payload = cast(list[dict[str, object]], cache.get(org_cache_key))
+        cached_envelope = cast(dict[str, object], cache.get(org_cache_key))
+        cached_payload = cast(list[dict[str, object]], cached_envelope["records"])
 
         assert [record.provider_name for record in records] == ["youtube"]
+        assert set(cached_envelope) == {"generation", "issued_at", "records"}
         assert cached_payload[0]["id"] == records[0].id
         assert cached_payload[0]["provider_name"] == "youtube"
         assert (
@@ -327,7 +357,11 @@ def test_list_published_social_embeds_sanitizes_cached_resolution_text(org) -> N
     org_cache_key = f"{SOCIAL_EMBEDS_CACHE_KEY}:org:{org.id}"
     cached_records = [asdict(record) for record in records]
     cached_records[0]["resolution_error"] = "sentinel-stored-error"
-    cache.set(org_cache_key, cached_records, timeout=300)
+    cache.set(
+        org_cache_key,
+        _cache_entry(cached_records, generation="generation-stale"),
+        timeout=None,
+    )
 
     _activate_org_context(org.id)
     try:
@@ -483,7 +517,11 @@ def test_social_models_enforce_guardrails_and_invalidate_cache(
     """Social models should validate runtime guardrails and clear their cache keys."""
     _activate_org_context(org.id)
     try:
-        cache.set(SOCIAL_LINKS_CACHE_KEY, ["stale"], timeout=300)
+        cache.set(
+            SOCIAL_LINKS_CACHE_KEY,
+            _cache_entry([{"id": "stale"}]),
+            timeout=None,
+        )
         with django_capture_on_commit_callbacks(execute=True):
             link = SocialLink.objects.create(
                 title="QuickScale on YouTube",
@@ -495,7 +533,11 @@ def test_social_models_enforce_guardrails_and_invalidate_cache(
 
         assert cache.get(SOCIAL_LINKS_CACHE_KEY) is None
 
-        cache.set(SOCIAL_LINKS_CACHE_KEY, ["stale"], timeout=300)
+        cache.set(
+            SOCIAL_LINKS_CACHE_KEY,
+            _cache_entry([{"id": "stale"}]),
+            timeout=None,
+        )
         with django_capture_on_commit_callbacks(execute=True):
             link.delete()
 
@@ -547,7 +589,8 @@ def test_rolled_back_save_keeps_the_cache_entry(org) -> None:
 
     _activate_org_context(org.id)
     try:
-        cache.set(SOCIAL_LINKS_CACHE_KEY, ["fresh"], timeout=300)
+        seeded = _cache_entry([{"id": "fresh"}])
+        cache.set(SOCIAL_LINKS_CACHE_KEY, seeded, timeout=None)
 
         class _Rollback(Exception):
             pass
@@ -563,7 +606,7 @@ def test_rolled_back_save_keeps_the_cache_entry(org) -> None:
                 )
                 raise _Rollback
 
-        assert cache.get(SOCIAL_LINKS_CACHE_KEY) == ["fresh"], (
+        assert cache.get(SOCIAL_LINKS_CACHE_KEY) == seeded, (
             "a rolled-back save must not purge the cache"
         )
 
@@ -720,6 +763,7 @@ def test_build_social_embeds_payload_freezes_enabled_and_disabled_semantics(
         _reset_org_context()
 
 
+@django_db
 def test_build_social_embeds_payload_uses_empty_state_for_missing_table(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -739,6 +783,74 @@ def test_build_social_embeds_payload_uses_empty_state_for_missing_table(
     assert payload["total_embeds"] == 0
     assert payload["error"] is None
     assert cache.get(SOCIAL_EMBEDS_CACHE_KEY) is None
+
+
+@contextmanager
+def _missing_social_table(
+    model: type[SocialLink] | type[SocialEmbed],
+) -> Iterator[None]:
+    """Hide a Social table so its reads raise a real missing-relation error.
+
+    The rename commits before the caller enters ``org_scope`` and is restored
+    in ``finally`` whatever the caller observes, mirroring a database where
+    the module table was never migrated.
+    """
+    from django.db import connection
+
+    table_name = model._meta.db_table
+    hidden_name = f"{table_name}__hidden"
+    quote = connection.ops.quote_name
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"ALTER TABLE {quote(table_name)} RENAME TO {quote(hidden_name)}"
+        )
+    try:
+        yield
+    finally:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"ALTER TABLE {quote(hidden_name)} RENAME TO {quote(table_name)}"
+            )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_missing_social_link_table_inside_org_scope_returns_empty_and_stays_usable(
+    org,
+) -> None:
+    """A genuinely missing link relation degrades inside org_scope, leaving it usable."""
+    from quickscale_modules_orgs.current_org import org_scope
+    from quickscale_modules_orgs.models import Organization
+
+    cache.delete(SOCIAL_LINKS_CACHE_KEY)
+    cache.delete(_org_cache_key(SOCIAL_LINKS_CACHE_KEY, org.id))
+    with _missing_social_table(SocialLink), org_scope(org):
+        payload = build_social_link_tree_payload()
+
+        assert payload["status"] == SOCIAL_STATUS_EMPTY
+        assert payload["enabled"] is True
+        assert payload["links"] == []
+        assert payload["error"] is None
+        assert Organization.objects.filter(pk=org.pk).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_missing_social_embed_table_inside_org_scope_returns_empty_and_stays_usable(
+    org,
+) -> None:
+    """A genuinely missing embed relation degrades inside org_scope, leaving it usable."""
+    from quickscale_modules_orgs.current_org import org_scope
+    from quickscale_modules_orgs.models import Organization
+
+    cache.delete(SOCIAL_EMBEDS_CACHE_KEY)
+    cache.delete(_org_cache_key(SOCIAL_EMBEDS_CACHE_KEY, org.id))
+    with _missing_social_table(SocialEmbed), org_scope(org):
+        payload = build_social_embeds_payload()
+
+        assert payload["status"] == SOCIAL_STATUS_EMPTY
+        assert payload["enabled"] is True
+        assert payload["embeds"] == []
+        assert payload["error"] is None
+        assert Organization.objects.filter(pk=org.pk).exists()
 
 
 def test_build_social_payloads_report_missing_configuration_explicitly(
@@ -1169,3 +1281,1508 @@ def test_is_enabled_reads_the_module_enabled_setting() -> None:
         assert social_services.is_enabled() is True
     with override_settings(QS_SOCIAL_ENABLED=False):
         assert social_services.is_enabled() is False
+
+
+# ---------------------------------------------------------------------------
+# Cache envelope, TTL, invalidation and concurrency controls
+# ---------------------------------------------------------------------------
+
+
+def _wait_for_advisory_waiters(
+    lock_key: int,
+    expected: int,
+    *,
+    timeout: float = 30.0,
+) -> bool:
+    from django.db import connection
+
+    unsigned = lock_key & ((1 << 64) - 1)
+    classid = unsigned >> 32
+    objid = unsigned & 0xFFFF_FFFF
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' "
+                "AND NOT granted AND classid = %s AND objid = %s",
+                [classid, objid],
+            )
+            (waiting,) = cursor.fetchone()
+        if waiting >= expected:
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def _start_social_thread(
+    name: str,
+    org_id: object,
+    target: Callable[[], object],
+    outcomes: dict[str, object],
+) -> threading.Thread:
+    from django.db import connections
+
+    def run() -> None:
+        _activate_org_context(org_id)
+        try:
+            outcomes[name] = target()
+        except BaseException as exc:
+            outcomes[name] = exc
+        finally:
+            _reset_org_context()
+            connections.close_all()
+
+    thread = threading.Thread(target=run, name=name, daemon=True)
+    thread.start()
+    return thread
+
+
+def _record_query_threads(
+    monkeypatch: pytest.MonkeyPatch,
+    model: type[SocialLink] | type[SocialEmbed],
+) -> list[str]:
+    original_filter = model.objects.filter
+    names: list[str] = []
+    lock = threading.Lock()
+
+    def spy_filter(*args: object, **kwargs: object) -> object:
+        with lock:
+            names.append(threading.current_thread().name)
+        return original_filter(*args, **kwargs)
+
+    monkeypatch.setattr(model.objects, "filter", spy_filter)
+    return names
+
+
+@contextmanager
+def _temporary_database_cache(
+    table_name: str,
+    *,
+    max_entries: int = 300,
+    cull_frequency: int = 2,
+):
+    from django.db import connection
+    from django.test import override_settings
+
+    quote = connection.ops.quote_name
+    with connection.cursor() as cursor:
+        cursor.execute(f"DROP TABLE IF EXISTS {quote(table_name)}")
+        cursor.execute(
+            f"CREATE TABLE {quote(table_name)} ("
+            '"cache_key" varchar(255) NOT NULL PRIMARY KEY, '
+            '"value" text NOT NULL, '
+            '"expires" timestamp with time zone NOT NULL)'
+        )
+    try:
+        with override_settings(
+            CACHES={
+                "default": {
+                    "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+                    "LOCATION": table_name,
+                    "OPTIONS": {
+                        "MAX_ENTRIES": max_entries,
+                        "CULL_FREQUENCY": cull_frequency,
+                    },
+                }
+            }
+        ):
+            yield
+    finally:
+        with connection.cursor() as cursor:
+            cursor.execute(f"DROP TABLE IF EXISTS {quote(table_name)}")
+
+
+def _cache_table_count(table_name: str) -> int:
+    from django.db import connection
+
+    with connection.cursor() as cursor:
+        cursor.execute(f"SELECT COUNT(*) FROM {connection.ops.quote_name(table_name)}")
+        (count,) = cursor.fetchone()
+    return int(count)
+
+
+@django_db
+def test_list_published_social_links_refreshes_expired_entry_under_overridden_ttl(
+    org,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Read expiry comes from issued_at against the configured runtime TTL."""
+    _activate_org_context(org.id)
+    try:
+        SocialLink.objects.create(
+            title="TTL Link",
+            provider_name="",
+            url="https://www.linkedin.com/company/ttl-link/",
+            display_order=10,
+            organization=org,
+        )
+        clock = [1000.0]
+        monkeypatch.setattr(social_cache, "_now", lambda: clock[0])
+        cache_key = _org_cache_key(SOCIAL_LINKS_CACHE_KEY, org.id)
+        original_filter = SocialLink.objects.filter
+        calls: list[object] = []
+
+        def counting_filter(*args: object, **kwargs: object) -> object:
+            calls.append(args)
+            return original_filter(*args, **kwargs)
+
+        monkeypatch.setattr(SocialLink.objects, "filter", counting_filter)
+        with override_settings(QS_SOCIAL_CACHE_TTL_SECONDS=30):
+            first_records = list_published_social_links()
+            first_envelope = cast(dict[str, object], cache.get(cache_key))
+            assert len(calls) == 1
+            calls.clear()
+            clock[0] = 1029.0
+            assert [record.title for record in list_published_social_links()] == [
+                "TTL Link"
+            ]
+            assert calls == []
+            clock[0] = 1030.0
+            assert [record.title for record in list_published_social_links()] == [
+                "TTL Link"
+            ]
+            assert len(calls) == 1
+            second_envelope = cast(dict[str, object], cache.get(cache_key))
+        assert [record.title for record in first_records] == ["TTL Link"]
+        assert second_envelope["generation"] != first_envelope["generation"]
+        assert second_envelope["issued_at"] == 1030.0
+    finally:
+        _reset_org_context()
+
+
+@django_db
+def test_invalidate_social_cache_clears_only_bare_partitions() -> None:
+    """The compatibility helper clears bare keys and leaves org partitions."""
+    org_key = _org_cache_key(
+        SOCIAL_LINKS_CACHE_KEY, "00000000-0000-0000-0000-000000000042"
+    )
+    for key in (SOCIAL_LINKS_CACHE_KEY, SOCIAL_EMBEDS_CACHE_KEY, org_key):
+        cache.set(key, _cache_entry([]), timeout=None)
+
+    social_services.invalidate_social_cache()
+
+    assert cache.get(SOCIAL_LINKS_CACHE_KEY) is None
+    assert cache.get(SOCIAL_EMBEDS_CACHE_KEY) is None
+    assert cache.get(org_key) is not None
+
+
+@django_db
+def test_invalidate_organization_cache_clears_bare_and_target_org_partitions() -> None:
+    """Social's purge hook clears its own four partitions for one organization."""
+    org_a = "00000000-0000-0000-0000-000000000042"
+    org_b = "00000000-0000-0000-0000-000000000043"
+    target_keys = (
+        SOCIAL_LINKS_CACHE_KEY,
+        _org_cache_key(SOCIAL_LINKS_CACHE_KEY, org_a),
+        SOCIAL_EMBEDS_CACHE_KEY,
+        _org_cache_key(SOCIAL_EMBEDS_CACHE_KEY, org_a),
+    )
+    other_keys = (
+        _org_cache_key(SOCIAL_LINKS_CACHE_KEY, org_b),
+        _org_cache_key(SOCIAL_EMBEDS_CACHE_KEY, org_b),
+    )
+    for key in (*target_keys, *other_keys):
+        cache.set(key, _cache_entry([]), timeout=None)
+
+    social_services.invalidate_organization_cache(org_a)
+
+    for key in target_keys:
+        assert cache.get(key) is None
+    for key in other_keys:
+        assert cache.get(key) is not None
+
+
+def _stale_fill_race(
+    monkeypatch: pytest.MonkeyPatch,
+    org: object,
+    *,
+    seed_legacy: bool,
+) -> tuple[
+    list[tuple[str, str]],
+    list[tuple[str, object]],
+    dict[str, object],
+    str,
+]:
+    from django.core.cache import caches
+    from django.db import connections, transaction
+
+    partition_key = f"{SOCIAL_LINKS_CACHE_KEY}:org:{org.id}"  # type: ignore[attr-defined]
+    link = SocialLink.objects.create(
+        title="Race Link",
+        provider_name="",
+        url="https://www.linkedin.com/company/race-link/",
+        display_order=10,
+        organization=org,  # type: ignore[arg-type]
+    )
+    if seed_legacy:
+        cache.set(partition_key, [{"legacy": True}], timeout=300)
+
+    events: list[tuple[str, str]] = []
+    set_calls: list[tuple[str, object]] = []
+    event_lock = threading.Lock()
+    old_store_paused = threading.Event()
+    release_old_store = threading.Event()
+    outcomes: dict[str, object] = {}
+    backend = caches["default"]
+
+    original_write = social_cache.write_entry
+
+    def paused_write(
+        partition_key_value: str,
+        records: list[dict[str, object]],
+        *,
+        generation: str,
+        issued_at: float,
+    ) -> None:
+        if threading.current_thread().name == "old-fill":
+            old_store_paused.set()
+            assert release_old_store.wait(timeout=60)
+        original_write(
+            partition_key_value,
+            records,
+            generation=generation,
+            issued_at=issued_at,
+        )
+        with event_lock:
+            events.append(("store", threading.current_thread().name))
+
+    monkeypatch.setattr(social_cache, "write_entry", paused_write)
+
+    backend_cls = type(backend)
+    original_set = backend_cls.set
+
+    def spy_set(
+        self: object,
+        write_key: str,
+        value: object,
+        timeout: object = DEFAULT_TIMEOUT,
+        version: object = None,
+    ) -> object:
+        with event_lock:
+            set_calls.append((threading.current_thread().name, timeout))
+        return original_set(self, write_key, value, timeout, version)
+
+    monkeypatch.setattr(backend_cls, "set", spy_set)
+
+    original_delete_many = backend_cls.delete_many
+
+    def spy_delete_many(
+        self: object,
+        keys: object,
+        version: object = None,
+    ) -> object:
+        result = original_delete_many(self, keys, version)
+        with event_lock:
+            events.append(("delete", threading.current_thread().name))
+        return result
+
+    monkeypatch.setattr(backend_cls, "delete_many", spy_delete_many)
+
+    original_delete = backend_cls.delete
+
+    def spy_delete(
+        self: object,
+        key: str,
+        version: object = None,
+    ) -> object:
+        result = original_delete(self, key, version)
+        with event_lock:
+            events.append(("delete_one", threading.current_thread().name))
+        return result
+
+    monkeypatch.setattr(backend_cls, "delete", spy_delete)
+
+    old_thread = _start_social_thread(
+        "old-fill",
+        org.id,
+        list_published_social_links,
+        outcomes,  # type: ignore[attr-defined]
+    )
+    try:
+        assert old_store_paused.wait(timeout=60), (
+            "old fill never paused before its store"
+        )
+
+        def withdraw() -> None:
+            _activate_org_context(org.id)  # type: ignore[attr-defined]
+            try:
+                with transaction.atomic():
+                    row = SocialLink.objects.get(pk=link.pk)
+                    row.is_published = False
+                    row.save(update_fields=["is_published"])
+            except BaseException as exc:
+                outcomes["withdrawal"] = exc
+            finally:
+                _reset_org_context()
+                connections.close_all()
+
+        withdrawal_thread = threading.Thread(
+            target=withdraw, name="withdrawal", daemon=True
+        )
+        withdrawal_thread.start()
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if not SocialLink.objects.filter(pk=link.pk, is_published=True).exists():
+                break
+            time.sleep(0.02)
+        else:
+            raise AssertionError("withdrawal never committed its row change")
+        link_lock_key = social_cache._advisory_lock_key(partition_key)
+        assert _wait_for_advisory_waiters(link_lock_key, 1), (
+            "withdrawal invalidation never waited on the fill lock"
+        )
+        fresh_thread = _start_social_thread(
+            "fresh-fill",
+            org.id,
+            list_published_social_links,
+            outcomes,  # type: ignore[attr-defined]
+        )
+        embeds_lock_key = social_cache._advisory_lock_key(
+            f"{SOCIAL_EMBEDS_CACHE_KEY}:org:{org.id}"  # type: ignore[attr-defined]
+        )
+        assert _wait_for_advisory_waiters(embeds_lock_key, 1), (
+            "fresh fill never waited on the fill lock"
+        )
+        assert fresh_thread.is_alive()
+    finally:
+        release_old_store.set()
+        old_thread.join(timeout=60)
+        if "withdrawal_thread" in locals():
+            withdrawal_thread.join(timeout=60)
+        if "fresh_thread" in locals():
+            fresh_thread.join(timeout=60)
+    assert not old_thread.is_alive()
+    if "withdrawal_thread" in locals():
+        assert not withdrawal_thread.is_alive()
+    if "fresh_thread" in locals():
+        assert not fresh_thread.is_alive()
+    return events, set_calls, outcomes, partition_key
+
+
+@pytest.mark.django_db(transaction=True)
+def test_stale_fill_serializes_with_withdrawal_invalidation_and_fresh_fill(
+    org,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A paused fill's store precedes invalidation and a fresh current fill."""
+    _activate_org_context(org.id)
+    try:
+        events, set_calls, outcomes, partition_key = _stale_fill_race(
+            monkeypatch, org, seed_legacy=False
+        )
+        assert "withdrawal" not in outcomes
+        old_records = cast(tuple[object, ...], outcomes["old-fill"])
+        assert [getattr(record, "title") for record in old_records] == ["Race Link"]
+        assert outcomes["fresh-fill"] == ()
+        assert [event for event in events if event[0] == "store"] == [
+            ("store", "old-fill"),
+            ("store", "fresh-fill"),
+        ]
+        delete_events = [event for event in events if event[0].startswith("delete")]
+        assert {name for _, name in delete_events} == {"withdrawal"}
+        assert ("delete", "withdrawal") in delete_events
+        first_delete = min(
+            index for index, event in enumerate(events) if event[0].startswith("delete")
+        )
+        assert (
+            events.index(("store", "old-fill"))
+            < first_delete
+            < events.index(("store", "fresh-fill"))
+        )
+        assert set_calls == [("old-fill", None), ("fresh-fill", None)]
+        envelope = cast(dict[str, object], cache.get(partition_key))
+        assert envelope["records"] == []
+
+        def fail_query(*args: object, **kwargs: object) -> object:
+            raise AssertionError("a cache hit must not query SocialLink")
+
+        monkeypatch.setattr(SocialLink.objects, "filter", fail_query)
+        assert list_published_social_links() == ()
+    finally:
+        _reset_org_context()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_legacy_entry_replaced_by_single_store_without_fill_delete(
+    org,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A legacy entry is replaced under the lock with no fill-side delete."""
+    _activate_org_context(org.id)
+    try:
+        events, set_calls, outcomes, partition_key = _stale_fill_race(
+            monkeypatch, org, seed_legacy=True
+        )
+        assert "withdrawal" not in outcomes
+        old_records = cast(tuple[object, ...], outcomes["old-fill"])
+        assert [getattr(record, "title") for record in old_records] == ["Race Link"]
+        assert outcomes["fresh-fill"] == ()
+        assert [event for event in events if event[0] == "store"] == [
+            ("store", "old-fill"),
+            ("store", "fresh-fill"),
+        ]
+        delete_events = [event for event in events if event[0].startswith("delete")]
+        assert {name for _, name in delete_events} == {"withdrawal"}
+        assert ("delete", "withdrawal") in delete_events
+        first_delete = min(
+            index for index, event in enumerate(events) if event[0].startswith("delete")
+        )
+        assert (
+            events.index(("store", "old-fill"))
+            < first_delete
+            < events.index(("store", "fresh-fill"))
+        )
+        assert set_calls == [("old-fill", None), ("fresh-fill", None)]
+        envelope = cast(dict[str, object], cache.get(partition_key))
+        assert envelope["records"] == []
+
+        def fail_query(*args: object, **kwargs: object) -> object:
+            raise AssertionError("a cache hit must not query SocialLink")
+
+        monkeypatch.setattr(SocialLink.objects, "filter", fail_query)
+        assert list_published_social_links() == ()
+    finally:
+        _reset_org_context()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_locmem_capacity_delayed_reader_returns_warm_hit_without_write_or_cull(
+    org,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A delayed LocMem reader rechecks under the lock and writes nothing."""
+    from django.core.cache import caches
+
+    _activate_org_context(org.id)
+    try:
+        SocialLink.objects.create(
+            title="Capacity Link",
+            provider_name="",
+            url="https://www.linkedin.com/company/capacity-link/",
+            display_order=10,
+            organization=org,
+        )
+        with override_settings(
+            CACHES={
+                "default": {
+                    "BACKEND": ("django.core.cache.backends.locmem.LocMemCache"),
+                    "LOCATION": "social-capacity-test",
+                    "OPTIONS": {"MAX_ENTRIES": 2, "CULL_FREQUENCY": 2},
+                }
+            }
+        ):
+            backend = caches["default"]
+            cache.set("capacity-dummy-1", "v1", timeout=None)
+            cache.set("capacity-dummy-2", "v2", timeout=None)
+            assert len(backend._cache) == 2
+            assert (backend._max_entries, backend._cull_frequency) == (2, 2)
+
+            delayed_paused = threading.Event()
+            release_delayed = threading.Event()
+            outcomes: dict[str, object] = {}
+            writes: list[str] = []
+            culls: list[str] = []
+            configs: dict[str, tuple[object, object]] = {}
+            original_write = social_cache.write_entry
+
+            def spy_write(
+                partition_key_value: str,
+                records: list[dict[str, object]],
+                *,
+                generation: str,
+                issued_at: float,
+            ) -> None:
+                writes.append(threading.current_thread().name)
+                original_write(
+                    partition_key_value,
+                    records,
+                    generation=generation,
+                    issued_at=issued_at,
+                )
+
+            backend_cls = type(backend)
+            original_cull = backend_cls._cull
+
+            def spy_cull(self: object) -> None:
+                culls.append(threading.current_thread().name)
+                original_cull(self)
+
+            original_partition_locks = social_cache.partition_locks
+
+            @contextmanager
+            def paused_locks(partition_keys: object):
+                if threading.current_thread().name == "delayed-reader":
+                    delayed_paused.set()
+                    assert release_delayed.wait(timeout=60)
+                with original_partition_locks(partition_keys):  # type: ignore[arg-type]
+                    yield
+
+            def delayed_target() -> object:
+                thread_backend = caches["default"]
+                configs["delayed-reader"] = (
+                    thread_backend._max_entries,
+                    thread_backend._cull_frequency,
+                )
+                return list_published_social_links()
+
+            monkeypatch.setattr(social_cache, "write_entry", spy_write)
+            monkeypatch.setattr(backend_cls, "_cull", spy_cull)
+            monkeypatch.setattr(social_cache, "partition_locks", paused_locks)
+            query_threads = _record_query_threads(monkeypatch, SocialLink)
+
+            delayed_thread = _start_social_thread(
+                "delayed-reader", org.id, delayed_target, outcomes
+            )
+            assert delayed_paused.wait(timeout=60)
+            fresh_records = list_published_social_links()
+            assert [record.title for record in fresh_records] == ["Capacity Link"]
+            partition_key = _org_cache_key(SOCIAL_LINKS_CACHE_KEY, org.id)
+            warmed = cast(dict[str, object], cache.get(partition_key))
+            assert warmed["records"][0]["title"] == "Capacity Link"
+            assert delayed_thread.is_alive()
+            release_delayed.set()
+            delayed_thread.join(timeout=60)
+            assert not delayed_thread.is_alive()
+            delayed_records = cast(tuple[object, ...], outcomes["delayed-reader"])
+            assert [getattr(record, "title") for record in delayed_records] == [
+                "Capacity Link"
+            ]
+            assert writes == [threading.current_thread().name]
+            assert culls == [threading.current_thread().name]
+            assert len(backend._cache) == 2
+            assert configs["delayed-reader"] == (2, 2)
+            assert "delayed-reader" not in query_threads
+            assert cache.get(partition_key) == warmed
+            backend.clear()
+    finally:
+        _reset_org_context()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_database_cache_max_entries_fill_is_single_write_and_cache_hit(
+    org,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A fresh fill at MAX_ENTRIES writes once without culling and then hits."""
+    _activate_org_context(org.id)
+    try:
+        SocialLink.objects.create(
+            title="DB Cache Link",
+            provider_name="",
+            url="https://www.linkedin.com/company/db-cache-link/",
+            display_order=10,
+            organization=org,
+        )
+        table = "qs_social_test_db_cache_max"
+        with _temporary_database_cache(table, max_entries=2):
+            cache.set("seed-1", "v1", timeout=None)
+            cache.set("seed-2", "v2", timeout=None)
+            assert _cache_table_count(table) == 2
+            writes: list[str] = []
+            original_write = social_cache.write_entry
+
+            def spy_write(
+                partition_key_value: str,
+                records: list[dict[str, object]],
+                *,
+                generation: str,
+                issued_at: float,
+            ) -> None:
+                writes.append(threading.current_thread().name)
+                original_write(
+                    partition_key_value,
+                    records,
+                    generation=generation,
+                    issued_at=issued_at,
+                )
+
+            monkeypatch.setattr(social_cache, "write_entry", spy_write)
+            records = list_published_social_links()
+            assert [record.title for record in records] == ["DB Cache Link"]
+            assert writes == [threading.current_thread().name]
+            assert _cache_table_count(table) == 3
+            assert cache.get("seed-1") == "v1"
+            assert cache.get("seed-2") == "v2"
+            partition_key = _org_cache_key(SOCIAL_LINKS_CACHE_KEY, org.id)
+            envelope = cast(dict[str, object], cache.get(partition_key))
+            assert envelope["records"][0]["title"] == "DB Cache Link"
+
+            def fail_query(*args: object, **kwargs: object) -> object:
+                raise AssertionError("a cache hit must not query SocialLink")
+
+            monkeypatch.setattr(SocialLink.objects, "filter", fail_query)
+            assert [record.title for record in list_published_social_links()] == [
+                "DB Cache Link"
+            ]
+    finally:
+        _reset_org_context()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_database_cache_max_entries_delayed_reader_hits_without_cull(
+    org,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A delayed DatabaseCache reader rechecks under the lock without culling."""
+    _activate_org_context(org.id)
+    try:
+        SocialLink.objects.create(
+            title="Delayed DB Cache Link",
+            provider_name="",
+            url="https://www.linkedin.com/company/delayed-db-cache-link/",
+            display_order=10,
+            organization=org,
+        )
+        table = "qs_social_test_db_cache_delayed"
+        with _temporary_database_cache(table, max_entries=2):
+            cache.set("seed-1", "v1", timeout=None)
+            cache.set("seed-2", "v2", timeout=None)
+            assert _cache_table_count(table) == 2
+
+            delayed_paused = threading.Event()
+            release_delayed = threading.Event()
+            outcomes: dict[str, object] = {}
+            writes: list[str] = []
+            original_write = social_cache.write_entry
+
+            def spy_write(
+                partition_key_value: str,
+                records: list[dict[str, object]],
+                *,
+                generation: str,
+                issued_at: float,
+            ) -> None:
+                writes.append(threading.current_thread().name)
+                original_write(
+                    partition_key_value,
+                    records,
+                    generation=generation,
+                    issued_at=issued_at,
+                )
+
+            original_partition_locks = social_cache.partition_locks
+
+            @contextmanager
+            def paused_locks(partition_keys: object):
+                if threading.current_thread().name == "delayed-reader":
+                    delayed_paused.set()
+                    assert release_delayed.wait(timeout=60)
+                with original_partition_locks(partition_keys):  # type: ignore[arg-type]
+                    yield
+
+            monkeypatch.setattr(social_cache, "write_entry", spy_write)
+            monkeypatch.setattr(social_cache, "partition_locks", paused_locks)
+            query_threads = _record_query_threads(monkeypatch, SocialLink)
+
+            delayed_thread = _start_social_thread(
+                "delayed-reader", org.id, list_published_social_links, outcomes
+            )
+            assert delayed_paused.wait(timeout=60)
+            fresh_thread = _start_social_thread(
+                "fresh-fill", org.id, list_published_social_links, outcomes
+            )
+            fresh_thread.join(timeout=60)
+            assert not fresh_thread.is_alive()
+            fresh_records = cast(tuple[object, ...], outcomes["fresh-fill"])
+            assert [getattr(record, "title") for record in fresh_records] == [
+                "Delayed DB Cache Link"
+            ]
+            assert _cache_table_count(table) == 3
+            assert cache.get("seed-1") == "v1"
+            assert cache.get("seed-2") == "v2"
+            partition_key = _org_cache_key(SOCIAL_LINKS_CACHE_KEY, org.id)
+            warmed = cast(dict[str, object], cache.get(partition_key))
+            assert delayed_thread.is_alive()
+            release_delayed.set()
+            delayed_thread.join(timeout=60)
+            assert not delayed_thread.is_alive()
+            delayed_records = cast(tuple[object, ...], outcomes["delayed-reader"])
+            assert [getattr(record, "title") for record in delayed_records] == [
+                "Delayed DB Cache Link"
+            ]
+            assert writes == ["fresh-fill"]
+            assert _cache_table_count(table) == 3
+            assert cache.get("seed-1") == "v1"
+            assert cache.get("seed-2") == "v2"
+            assert cache.get(partition_key) == warmed
+            assert query_threads == ["fresh-fill"]
+    finally:
+        _reset_org_context()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_database_cache_fill_inside_org_scope_holds_lock_until_outer_commit(
+    org,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A fill inside org_scope keeps its xact lock and cache row to outer commit."""
+    from django.db import connections, transaction
+    from quickscale_modules_orgs.current_org import org_scope
+
+    _activate_org_context(org.id)
+    try:
+        link = SocialLink.objects.create(
+            title="Outer Scope Link",
+            provider_name="",
+            url="https://www.linkedin.com/company/outer-scope-link/",
+            display_order=10,
+            organization=org,
+        )
+        table = "qs_social_test_db_cache_scope"
+        with _temporary_database_cache(table, max_entries=50):
+            partition_key = _org_cache_key(SOCIAL_LINKS_CACHE_KEY, org.id)
+            lock_key = social_cache._global_backend_lock_key()
+            outer_filled = threading.Event()
+            release_outer = threading.Event()
+            outcomes: dict[str, object] = {}
+
+            def outer_fill() -> None:
+                try:
+                    with org_scope(org):
+                        outcomes["outer"] = list_published_social_links()
+                        outer_filled.set()
+                        assert release_outer.wait(timeout=60)
+                except BaseException as exc:
+                    outcomes["outer"] = exc
+                finally:
+                    connections.close_all()
+
+            outer_thread = threading.Thread(
+                target=outer_fill, name="outer-fill", daemon=True
+            )
+            outer_thread.start()
+
+            def withdraw() -> None:
+                _activate_org_context(org.id)
+                try:
+                    with transaction.atomic():
+                        row = SocialLink.objects.get(pk=link.pk)
+                        row.is_published = False
+                        row.save(update_fields=["is_published"])
+                except BaseException as exc:
+                    outcomes["withdrawal"] = exc
+                finally:
+                    _reset_org_context()
+                    connections.close_all()
+
+            withdrawal_thread = threading.Thread(
+                target=withdraw, name="withdrawal", daemon=True
+            )
+            try:
+                assert outer_filled.wait(timeout=60)
+                assert _cache_table_count(table) == 0
+                withdrawal_thread.start()
+                deadline = time.monotonic() + 30
+                while time.monotonic() < deadline:
+                    if not SocialLink.objects.filter(
+                        pk=link.pk, is_published=True
+                    ).exists():
+                        break
+                    time.sleep(0.02)
+                else:
+                    raise AssertionError("withdrawal never committed its row change")
+                assert _wait_for_advisory_waiters(lock_key, 1), (
+                    "withdrawal invalidation never waited on the outer xact lock"
+                )
+                assert withdrawal_thread.is_alive()
+            finally:
+                release_outer.set()
+                outer_thread.join(timeout=60)
+                withdrawal_thread.join(timeout=60)
+
+            assert not outer_thread.is_alive()
+            assert not withdrawal_thread.is_alive()
+            outer_records = outcomes.get("outer")
+            assert not isinstance(outer_records, BaseException), outer_records
+            typed_outer = cast(tuple[object, ...], outer_records)
+            assert [getattr(record, "title") for record in typed_outer] == [
+                "Outer Scope Link"
+            ]
+            assert "withdrawal" not in outcomes
+            assert cache.get(partition_key) is None
+            fresh = list_published_social_links()
+            assert fresh == ()
+            envelope = cast(dict[str, object], cache.get(partition_key))
+            assert envelope["records"] == []
+
+            def fail_query(*args: object, **kwargs: object) -> object:
+                raise AssertionError("a cache hit must not query SocialLink")
+
+            monkeypatch.setattr(SocialLink.objects, "filter", fail_query)
+            assert list_published_social_links() == ()
+    finally:
+        _reset_org_context()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_warmed_current_entry_survives_delayed_expired_reader(
+    org,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A delayed expired reader rechecks under the lock and keeps the warm entry."""
+    _activate_org_context(org.id)
+    try:
+        SocialLink.objects.create(
+            title="Warmed Link",
+            provider_name="",
+            url="https://www.linkedin.com/company/warmed-link/",
+            display_order=10,
+            organization=org,
+        )
+        partition_key = _org_cache_key(SOCIAL_LINKS_CACHE_KEY, org.id)
+        cache.set(
+            partition_key,
+            _cache_entry(
+                [{"old": True}],
+                generation="expired",
+                issued_at=time.time() - 10_000,
+            ),
+            timeout=None,
+        )
+        delayed_paused = threading.Event()
+        release_delayed = threading.Event()
+        outcomes: dict[str, object] = {}
+        writes: list[str] = []
+        original_write = social_cache.write_entry
+
+        def spy_write(
+            partition_key_value: str,
+            records: list[dict[str, object]],
+            *,
+            generation: str,
+            issued_at: float,
+        ) -> None:
+            writes.append(threading.current_thread().name)
+            original_write(
+                partition_key_value,
+                records,
+                generation=generation,
+                issued_at=issued_at,
+            )
+
+        original_partition_locks = social_cache.partition_locks
+
+        @contextmanager
+        def paused_locks(partition_keys: object):
+            if threading.current_thread().name == "delayed-reader":
+                delayed_paused.set()
+                assert release_delayed.wait(timeout=60)
+            with original_partition_locks(partition_keys):  # type: ignore[arg-type]
+                yield
+
+        monkeypatch.setattr(social_cache, "write_entry", spy_write)
+        monkeypatch.setattr(social_cache, "partition_locks", paused_locks)
+        query_threads = _record_query_threads(monkeypatch, SocialLink)
+
+        delayed_thread = _start_social_thread(
+            "delayed-reader", org.id, list_published_social_links, outcomes
+        )
+        assert delayed_paused.wait(timeout=60)
+        fresh_records = list_published_social_links()
+        assert [record.title for record in fresh_records] == ["Warmed Link"]
+        warmed = cast(dict[str, object], cache.get(partition_key))
+        assert warmed["generation"] != "expired"
+        assert warmed["records"][0]["title"] == "Warmed Link"
+        assert delayed_thread.is_alive()
+        release_delayed.set()
+        delayed_thread.join(timeout=60)
+        assert not delayed_thread.is_alive()
+        delayed_records = cast(tuple[object, ...], outcomes["delayed-reader"])
+        assert [getattr(record, "title") for record in delayed_records] == [
+            "Warmed Link"
+        ]
+        assert writes == [threading.current_thread().name]
+        assert "delayed-reader" not in query_threads
+        assert cache.get(partition_key) == warmed
+
+        def fail_query(*args: object, **kwargs: object) -> object:
+            raise AssertionError("a cache hit must not query SocialLink")
+
+        monkeypatch.setattr(SocialLink.objects, "filter", fail_query)
+        assert [record.title for record in list_published_social_links()] == [
+            "Warmed Link"
+        ]
+    finally:
+        _reset_org_context()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_purge_organization_serializes_cold_fill_and_leaves_no_pre_purge_payload(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cold fill paused at publication cannot leave a pre-purge payload."""
+    from io import StringIO
+
+    from django.conf import settings
+    from django.core.management import call_command
+
+    from quickscale_modules_orgs.models import Organization
+
+    monkeypatch.setattr(settings, "BASE_DIR", tmp_path, raising=False)
+    organization = Organization.objects.create(
+        name="Purge Cache Race",
+        slug="purge-cache-race",
+    )
+    _activate_org_context(organization.id)
+    try:
+        SocialLink.objects.create(
+            title="Pre Purge Link",
+            provider_name="",
+            url="https://www.linkedin.com/company/pre-purge-link/",
+            display_order=10,
+            organization=organization,
+        )
+        partition_key = _org_cache_key(SOCIAL_LINKS_CACHE_KEY, organization.id)
+        cache.delete(partition_key)
+        cache.delete(SOCIAL_LINKS_CACHE_KEY)
+        paused = threading.Event()
+        release = threading.Event()
+        outcomes: dict[str, object] = {}
+        original_write = social_cache.write_entry
+
+        def pausing_write(
+            partition_key_value: str,
+            records: list[dict[str, object]],
+            *,
+            generation: str,
+            issued_at: float,
+        ) -> None:
+            if threading.current_thread().name == "cold-fill":
+                paused.set()
+                assert release.wait(timeout=60)
+            original_write(
+                partition_key_value,
+                records,
+                generation=generation,
+                issued_at=issued_at,
+            )
+
+        monkeypatch.setattr(social_cache, "write_entry", pausing_write)
+        fill_thread = _start_social_thread(
+            "cold-fill",
+            organization.id,
+            list_published_social_links,
+            outcomes,
+        )
+
+        def purge() -> None:
+            try:
+                from django.db import connections
+
+                try:
+                    call_command(
+                        "quickscale_orgs_purge_organization",
+                        organization_id=str(organization.pk),
+                        confirm=str(organization.pk),
+                        stdout=StringIO(),
+                        stderr=StringIO(),
+                        verbosity=0,
+                    )
+                finally:
+                    connections.close_all()
+            except BaseException as exc:
+                outcomes["purge"] = exc
+
+        purge_thread = threading.Thread(target=purge, name="purge", daemon=True)
+        try:
+            assert paused.wait(timeout=60), "cold fill never paused before publication"
+            purge_thread.start()
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                if not Organization.objects.filter(pk=organization.pk).exists():
+                    break
+                time.sleep(0.02)
+            else:
+                raise AssertionError("purge never committed its database changes")
+            assert _wait_for_advisory_waiters(
+                social_cache._advisory_lock_key(
+                    f"{SOCIAL_EMBEDS_CACHE_KEY}:org:{organization.id}"
+                ),
+                1,
+            ), "purge invalidation never waited on the cold-fill lock"
+            assert purge_thread.is_alive()
+        finally:
+            release.set()
+            fill_thread.join(timeout=60)
+            purge_thread.join(timeout=60)
+
+        assert not fill_thread.is_alive()
+        assert not purge_thread.is_alive()
+        assert "purge" not in outcomes
+        fill_records = cast(tuple[object, ...], outcomes["cold-fill"])
+        assert [getattr(record, "title") for record in fill_records] == [
+            "Pre Purge Link"
+        ]
+        assert cache.get(partition_key) is None
+        assert cache.get(SOCIAL_LINKS_CACHE_KEY) is None
+        assert cache.get(SOCIAL_EMBEDS_CACHE_KEY) is None
+
+        query_threads = _record_query_threads(monkeypatch, SocialLink)
+        assert list_published_social_links() == ()
+        assert query_threads == [threading.current_thread().name]
+        envelope = cast(dict[str, object], cache.get(partition_key))
+        assert envelope["records"] == []
+    finally:
+        _reset_org_context()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_invalidation_interrupted_before_and_after_delete_is_retry_safe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A kill before or after invalidation's single delete leaves a retryable state."""
+    from django.core.cache import caches
+
+    key = "quickscale_social:links:test-interrupted-delete"
+    backend = caches["default"]
+    original_delete_many = backend.delete_many
+
+    def fail_before_delete(*args: object, **kwargs: object) -> object:
+        raise RuntimeError("killed before delete")
+
+    cache.set(key, _cache_entry([{"old": True}]), timeout=None)
+    monkeypatch.setattr(backend, "delete_many", fail_before_delete)
+    with pytest.raises(RuntimeError, match="killed before delete"):
+        social_cache.invalidate_partitions((key,))
+    assert cache.get(key) is not None
+
+    monkeypatch.setattr(backend, "delete_many", original_delete_many)
+    social_cache.invalidate_partitions((key,))
+    assert cache.get(key) is None
+
+    cache.set(key, _cache_entry([{"old": True}]), timeout=None)
+
+    def fail_after_delete(keys: object, version: object = None) -> object:
+        original_delete_many(keys, version)
+        raise RuntimeError("killed after delete")
+
+    monkeypatch.setattr(backend, "delete_many", fail_after_delete)
+    with pytest.raises(RuntimeError, match="killed after delete"):
+        social_cache.invalidate_partitions((key,))
+    assert cache.get(key) is None
+
+    monkeypatch.setattr(backend, "delete_many", original_delete_many)
+    social_cache.invalidate_partitions((key,))
+    assert cache.get(key) is None
+
+
+@pytest.mark.django_db(transaction=True)
+def test_reader_composing_both_partitions_in_org_scope_serializes_with_purge(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Links then embeds fills in one org_scope complete with purge, no deadlock."""
+    from io import StringIO
+
+    from django.conf import settings
+    from django.core.management import call_command
+    from django.db import connections
+    from quickscale_modules_orgs.current_org import org_scope
+    from quickscale_modules_orgs.models import Organization
+
+    monkeypatch.setattr(settings, "BASE_DIR", tmp_path, raising=False)
+    organization = Organization.objects.create(
+        name="Purge Lock Cycle",
+        slug="purge-lock-cycle",
+    )
+    _activate_org_context(organization.id)
+    try:
+        SocialLink.objects.create(
+            title="Pre Purge Link",
+            provider_name="",
+            url="https://www.linkedin.com/company/pre-purge-cycle-link/",
+            display_order=10,
+            organization=organization,
+        )
+        SocialEmbed.objects.create(
+            title="Pre Purge Embed",
+            provider_name="",
+            url="https://www.youtube.com/shorts/cycle123",
+            display_order=10,
+            organization=organization,
+        )
+        link_key = _org_cache_key(SOCIAL_LINKS_CACHE_KEY, organization.id)
+        embed_key = _org_cache_key(SOCIAL_EMBEDS_CACHE_KEY, organization.id)
+        for key in (
+            SOCIAL_LINKS_CACHE_KEY,
+            SOCIAL_EMBEDS_CACHE_KEY,
+            link_key,
+            embed_key,
+        ):
+            cache.delete(key)
+        first_fill_done = threading.Event()
+        release_reader = threading.Event()
+        outcomes: dict[str, object] = {}
+
+        def reader() -> None:
+            try:
+                with org_scope(organization):
+                    links = list_published_social_links()
+                    first_fill_done.set()
+                    assert release_reader.wait(timeout=60)
+                    embeds = list_published_social_embeds()
+                outcomes["reader"] = (links, embeds)
+            except BaseException as exc:
+                outcomes["reader"] = exc
+            finally:
+                connections.close_all()
+
+        def purge() -> None:
+            try:
+                try:
+                    call_command(
+                        "quickscale_orgs_purge_organization",
+                        organization_id=str(organization.pk),
+                        confirm=str(organization.pk),
+                        stdout=StringIO(),
+                        stderr=StringIO(),
+                        verbosity=0,
+                    )
+                finally:
+                    connections.close_all()
+            except BaseException as exc:
+                outcomes["purge"] = exc
+
+        reader_thread = threading.Thread(target=reader, name="reader", daemon=True)
+        reader_thread.start()
+        purge_thread = threading.Thread(target=purge, name="purge", daemon=True)
+        try:
+            assert first_fill_done.wait(timeout=60), "reader never completed links fill"
+            purge_thread.start()
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                if not Organization.objects.filter(pk=organization.pk).exists():
+                    break
+                time.sleep(0.02)
+            else:
+                raise AssertionError("purge never committed its database changes")
+            assert _wait_for_advisory_waiters(
+                social_cache._advisory_lock_key(embed_key), 1
+            ), "purge invalidation never waited on the reader's partition locks"
+            assert purge_thread.is_alive()
+            assert reader_thread.is_alive()
+        finally:
+            release_reader.set()
+            reader_thread.join(timeout=60)
+            purge_thread.join(timeout=60)
+
+        assert not reader_thread.is_alive()
+        assert not purge_thread.is_alive()
+        assert "purge" not in outcomes
+        reader_outcome = outcomes["reader"]
+        assert not isinstance(reader_outcome, BaseException), reader_outcome
+        links, embeds = cast(
+            tuple[tuple[object, ...], tuple[object, ...]], reader_outcome
+        )
+        assert [getattr(record, "title") for record in links] == ["Pre Purge Link"]
+        assert embeds == ()
+        assert cache.get(link_key) is None
+        assert cache.get(embed_key) is None
+        assert cache.get(SOCIAL_LINKS_CACHE_KEY) is None
+        assert cache.get(SOCIAL_EMBEDS_CACHE_KEY) is None
+
+        query_threads = _record_query_threads(monkeypatch, SocialLink)
+        assert list_published_social_links() == ()
+        assert query_threads == [threading.current_thread().name]
+        envelope = cast(dict[str, object], cache.get(link_key))
+        assert envelope["records"] == []
+        assert list_published_social_links() == ()
+        assert query_threads == [threading.current_thread().name]
+    finally:
+        _reset_org_context()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_database_cache_composed_reader_and_purge_complete_without_deadlock(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Real DatabaseCache composed reader and purge complete without row deadlock."""
+    from io import StringIO
+
+    from django.conf import settings
+    from django.core.management import call_command
+    from django.db import connections
+    from quickscale_modules_orgs.current_org import org_scope
+    from quickscale_modules_orgs.models import Organization
+
+    monkeypatch.setattr(settings, "BASE_DIR", tmp_path, raising=False)
+    organization = Organization.objects.create(
+        name="DB Cache Purge Cycle",
+        slug="db-cache-purge-cycle",
+    )
+    _activate_org_context(organization.id)
+    try:
+        SocialLink.objects.create(
+            title="DB Pre Purge Link",
+            provider_name="",
+            url="https://www.linkedin.com/company/db-pre-purge-link/",
+            display_order=10,
+            organization=organization,
+        )
+        SocialEmbed.objects.create(
+            title="DB Pre Purge Embed",
+            provider_name="",
+            url="https://www.youtube.com/shorts/dbcycle1",
+            display_order=10,
+            organization=organization,
+        )
+        table = "qs_social_test_db_cache_purge_cycle"
+        with _temporary_database_cache(table, max_entries=50):
+            link_key = _org_cache_key(SOCIAL_LINKS_CACHE_KEY, organization.id)
+            embed_key = _org_cache_key(SOCIAL_EMBEDS_CACHE_KEY, organization.id)
+            expired_issued_at = time.time() - 10_000
+            cache.set(
+                link_key,
+                _cache_entry(
+                    [{"old": "link"}],
+                    generation="old-link",
+                    issued_at=expired_issued_at,
+                ),
+                timeout=None,
+            )
+            cache.set(
+                embed_key,
+                _cache_entry(
+                    [{"old": "embed"}],
+                    generation="old-embed",
+                    issued_at=expired_issued_at,
+                ),
+                timeout=None,
+            )
+            first_fill_done = threading.Event()
+            release_reader = threading.Event()
+            outcomes: dict[str, object] = {}
+
+            def reader() -> None:
+                try:
+                    with org_scope(organization):
+                        links = list_published_social_links()
+                        first_fill_done.set()
+                        assert release_reader.wait(timeout=60)
+                        embeds = list_published_social_embeds()
+                    outcomes["reader"] = (links, embeds)
+                except BaseException as exc:
+                    outcomes["reader"] = exc
+                finally:
+                    connections.close_all()
+
+            def purge() -> None:
+                try:
+                    try:
+                        call_command(
+                            "quickscale_orgs_purge_organization",
+                            organization_id=str(organization.pk),
+                            confirm=str(organization.pk),
+                            stdout=StringIO(),
+                            stderr=StringIO(),
+                            verbosity=0,
+                        )
+                    finally:
+                        connections.close_all()
+                except BaseException as exc:
+                    outcomes["purge"] = exc
+
+            reader_thread = threading.Thread(target=reader, name="reader", daemon=True)
+            purge_thread = threading.Thread(target=purge, name="purge", daemon=True)
+            try:
+                reader_thread.start()
+                assert first_fill_done.wait(timeout=60), (
+                    "reader never completed the links fill"
+                )
+                purge_thread.start()
+                deadline = time.monotonic() + 60
+                while time.monotonic() < deadline:
+                    if not Organization.objects.filter(pk=organization.pk).exists():
+                        break
+                    if "purge" in outcomes:
+                        break
+                    if not reader_thread.is_alive() or not purge_thread.is_alive():
+                        break
+                    time.sleep(0.02)
+                else:
+                    raise AssertionError("purge never committed its database changes")
+                assert "purge" not in outcomes, outcomes.get("purge")
+                assert "reader" not in outcomes, outcomes.get("reader")
+                assert _wait_for_advisory_waiters(
+                    social_cache._global_backend_lock_key(), 1
+                ), "purge invalidation never waited on the database-cache backend lock"
+                assert purge_thread.is_alive()
+                assert reader_thread.is_alive()
+            finally:
+                release_reader.set()
+                reader_thread.join(timeout=60)
+                purge_thread.join(timeout=60)
+
+            assert not reader_thread.is_alive()
+            assert not purge_thread.is_alive()
+            assert "purge" not in outcomes, outcomes.get("purge")
+            reader_outcome = outcomes["reader"]
+            assert not isinstance(reader_outcome, BaseException), reader_outcome
+            links, embeds = cast(
+                tuple[tuple[object, ...], tuple[object, ...]], reader_outcome
+            )
+            assert [getattr(record, "title") for record in links] == [
+                "DB Pre Purge Link"
+            ]
+            assert embeds == ()
+            assert cache.get(link_key) is None
+            assert cache.get(embed_key) is None
+            assert cache.get(SOCIAL_LINKS_CACHE_KEY) is None
+            assert cache.get(SOCIAL_EMBEDS_CACHE_KEY) is None
+
+            query_threads = _record_query_threads(monkeypatch, SocialLink)
+            assert list_published_social_links() == ()
+            assert query_threads == [threading.current_thread().name]
+            envelope = cast(dict[str, object], cache.get(link_key))
+            assert envelope["records"] == []
+            assert list_published_social_links() == ()
+            assert query_threads == [threading.current_thread().name]
+    finally:
+        _reset_org_context()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_database_cache_cull_serializes_cross_org_composed_readers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two org readers crossing a DatabaseCache cull complete without deadlock."""
+    from django.db import connections
+    from quickscale_modules_orgs.current_org import org_scope
+    from quickscale_modules_orgs.models import Organization
+
+    org_a = Organization.objects.create(name="Cull Org A", slug="cull-org-a")
+    org_b = Organization.objects.create(name="Cull Org B", slug="cull-org-b")
+    _activate_org_context(org_a.id)
+    try:
+        SocialLink.objects.create(
+            title="Cull A Link",
+            provider_name="",
+            url="https://www.linkedin.com/company/cull-a-link/",
+            display_order=10,
+            organization=org_a,
+        )
+        SocialEmbed.objects.create(
+            title="Cull A Embed",
+            provider_name="",
+            url="https://www.youtube.com/shorts/cullA1",
+            display_order=10,
+            organization=org_a,
+        )
+    finally:
+        _reset_org_context()
+    _activate_org_context(org_b.id)
+    try:
+        SocialLink.objects.create(
+            title="Cull B Link",
+            provider_name="",
+            url="https://www.linkedin.com/company/cull-b-link/",
+            display_order=10,
+            organization=org_b,
+        )
+        SocialEmbed.objects.create(
+            title="Cull B Embed",
+            provider_name="",
+            url="https://www.youtube.com/shorts/cullB1",
+            display_order=10,
+            organization=org_b,
+        )
+    finally:
+        _reset_org_context()
+    table = "qs_social_test_db_cache_cull"
+    with _temporary_database_cache(table, max_entries=2, cull_frequency=0):
+        a_link_key = _org_cache_key(SOCIAL_LINKS_CACHE_KEY, org_a.id)
+        a_embed_key = _org_cache_key(SOCIAL_EMBEDS_CACHE_KEY, org_a.id)
+        expired_issued_at = time.time() - 10_000
+        cache.set(
+            a_link_key,
+            _cache_entry(
+                [{"old": "a-link"}],
+                generation="old-a-link",
+                issued_at=expired_issued_at,
+            ),
+            timeout=None,
+        )
+        cache.set(
+            a_embed_key,
+            _cache_entry(
+                [{"old": "a-embed"}],
+                generation="old-a-embed",
+                issued_at=expired_issued_at,
+            ),
+            timeout=None,
+        )
+        assert _cache_table_count(table) == 2
+        a_first_done = threading.Event()
+        release_a = threading.Event()
+        outcomes: dict[str, object] = {}
+
+        def reader_a() -> None:
+            try:
+                with org_scope(org_a):
+                    links = list_published_social_links()
+                    a_first_done.set()
+                    assert release_a.wait(timeout=60)
+                    embeds = list_published_social_embeds()
+                outcomes["a"] = (links, embeds)
+            except BaseException as exc:
+                outcomes["a"] = exc
+            finally:
+                connections.close_all()
+
+        def reader_b() -> None:
+            try:
+                with org_scope(org_b):
+                    links = list_published_social_links()
+                    embeds = list_published_social_embeds()
+                outcomes["b"] = (links, embeds)
+            except BaseException as exc:
+                outcomes["b"] = exc
+            finally:
+                connections.close_all()
+
+        a_thread = threading.Thread(target=reader_a, name="reader-a", daemon=True)
+        b_thread = threading.Thread(target=reader_b, name="reader-b", daemon=True)
+        global_lock_key = social_cache._global_backend_lock_key()
+        try:
+            a_thread.start()
+            assert a_first_done.wait(timeout=60), "reader A never finished links fill"
+            b_thread.start()
+            assert _wait_for_advisory_waiters(global_lock_key, 1), (
+                "reader B never waited on the database-cache backend lock"
+            )
+            assert b_thread.is_alive()
+        finally:
+            release_a.set()
+            a_thread.join(timeout=60)
+            b_thread.join(timeout=60)
+
+        assert not a_thread.is_alive()
+        assert not b_thread.is_alive()
+        for label in ("a", "b"):
+            assert label in outcomes, label
+            assert not isinstance(outcomes[label], BaseException), outcomes[label]
+        a_links, a_embeds = cast(
+            tuple[tuple[object, ...], tuple[object, ...]], outcomes["a"]
+        )
+        assert [getattr(record, "title") for record in a_links] == ["Cull A Link"]
+        assert [getattr(record, "title") for record in a_embeds] == ["Cull A Embed"]
+        b_links, b_embeds = cast(
+            tuple[tuple[object, ...], tuple[object, ...]], outcomes["b"]
+        )
+        assert [getattr(record, "title") for record in b_links] == ["Cull B Link"]
+        assert [getattr(record, "title") for record in b_embeds] == ["Cull B Embed"]
+
+        cache.clear()
+        _activate_org_context(org_a.id)
+        query_threads = _record_query_threads(monkeypatch, SocialLink)
+        assert [record.title for record in list_published_social_links()] == [
+            "Cull A Link"
+        ]
+        assert query_threads == [threading.current_thread().name]
+        assert [record.title for record in list_published_social_links()] == [
+            "Cull A Link"
+        ]
+        assert query_threads == [threading.current_thread().name]
+    _reset_org_context()

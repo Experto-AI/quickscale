@@ -1,11 +1,13 @@
 """Apply generation defers its lock only when candidate wheels are staged."""
 
 import os
+import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from quickscale_cli.commands._generation import _generate_project
+from quickscale_core import __version__ as CORE_VERSION
 
 
 def _config() -> Mock:
@@ -20,7 +22,7 @@ def _config() -> Mock:
 def _write_lockstep_wheels(wheelhouse: Path) -> Path:
     wheelhouse.mkdir()
     for name in ("quickscale_core", "quickscale_ui"):
-        (wheelhouse / f"{name}-0.90.0-py3-none-any.whl").write_bytes(b"")
+        (wheelhouse / f"{name}-{CORE_VERSION}-py3-none-any.whl").write_bytes(b"")
     return wheelhouse
 
 
@@ -99,7 +101,7 @@ def test_explicit_wheelhouse_without_both_wheels_is_refused(
     """An unusable explicit wheelhouse is rejected before the scaffold exists."""
     wheelhouse = tmp_path / "wheelhouse"
     wheelhouse.mkdir()
-    (wheelhouse / "quickscale_core-0.90.0-py3-none-any.whl").write_bytes(b"")
+    (wheelhouse / f"quickscale_core-{CORE_VERSION}-py3-none-any.whl").write_bytes(b"")
     monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
     monkeypatch.delenv("QS_SKIP_POETRY_LOCK", raising=False)
 
@@ -170,6 +172,41 @@ def test_incompatible_staged_wheelhouse_keeps_the_lock(tmp_path, monkeypatch) ->
     assert seen["skip"] is None
 
 
+def test_lockless_generation_records_the_skip_marker(tmp_path, monkeypatch) -> None:
+    """A skipped lock step is recorded on the project; a locked one is not."""
+    wheelhouse = _write_lockstep_wheels(tmp_path / "wheelhouse")
+    monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
+    monkeypatch.delenv("QS_SKIP_POETRY_LOCK", raising=False)
+
+    with patch("quickscale_core.generator.ProjectGenerator") as generator_cls:
+        generator_cls.return_value.generate.side_effect = lambda *args, **kwargs: (
+            _capture_skip({})
+        )
+        assert _generate_project(_config(), tmp_path / "myapp") is True
+
+    assert (tmp_path / "myapp" / ".quickscale" / "poetry-lock-skipped.lock").is_file()
+    assert not (tmp_path / "myapp" / "poetry.lock").exists()
+
+
+def test_locked_generation_records_no_skip_marker(tmp_path, monkeypatch) -> None:
+    """Generation that produced a lock leaves no skip marker behind."""
+    monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
+    monkeypatch.setenv("QS_SKIP_POETRY_LOCK", "1")
+
+    def _generate_with_lock(*args, **kwargs) -> None:
+        output_path = Path(args[1])
+        output_path.mkdir(parents=True, exist_ok=True)
+        (output_path / "poetry.lock").write_text("", encoding="utf-8")
+
+    with patch("quickscale_core.generator.ProjectGenerator") as generator_cls:
+        generator_cls.return_value.generate.side_effect = _generate_with_lock
+        assert _generate_project(_config(), tmp_path / "myapp") is True
+
+    assert not (
+        tmp_path / "myapp" / ".quickscale" / "poetry-lock-skipped.lock"
+    ).exists()
+
+
 def test_without_a_wheelhouse_generation_keeps_its_lock(tmp_path, monkeypatch) -> None:
     """Ordinary generation keeps the fail-closed lock path."""
     monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
@@ -184,3 +221,35 @@ def test_without_a_wheelhouse_generation_keeps_its_lock(tmp_path, monkeypatch) -
         assert _generate_project(_config(), tmp_path / "myapp") is True
 
     assert seen["skip"] is None
+
+
+def test_skip_marker_stays_out_of_git_history(tmp_path, monkeypatch) -> None:
+    """The marker matches the generated ``.quickscale/*.lock`` ignore pattern."""
+    wheelhouse = _write_lockstep_wheels(tmp_path / "wheelhouse")
+    monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
+    monkeypatch.delenv("QS_SKIP_POETRY_LOCK", raising=False)
+
+    def _generate_without_lock(*args, **kwargs) -> None:
+        output_path = Path(args[1])
+        output_path.mkdir(parents=True, exist_ok=True)
+        (output_path / ".gitignore").write_text(
+            ".quickscale/*.lock\n", encoding="utf-8"
+        )
+
+    with patch("quickscale_core.generator.ProjectGenerator") as generator_cls:
+        generator_cls.return_value.generate.side_effect = _generate_without_lock
+        assert _generate_project(_config(), tmp_path / "myapp") is True
+
+    project = tmp_path / "myapp"
+    assert (project / ".quickscale" / "poetry-lock-skipped.lock").is_file()
+    subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=project, check=True)
+    tracked = subprocess.run(
+        ["git", "ls-files"],
+        cwd=project,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert ".gitignore" in tracked
+    assert "poetry-lock-skipped" not in tracked

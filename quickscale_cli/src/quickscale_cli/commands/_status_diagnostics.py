@@ -23,10 +23,14 @@ from quickscale_core.schema.state_schema import (
 
 
 import quickscale_core.project_state_hashes as _project_state_hashes
-from quickscale_cli.commands._contract_vintage_support import check_contract_vintage
-from quickscale_cli.commands.contract_vintage import (
+from quickscale_cli.commands._contract_vintage_support import (
+    check_contract_vintage,
     load_declared_project_steps,
+    load_direct_upgrade_floor,
+)
+from quickscale_cli.commands.contract_vintage import (
     recorded_step_content_failures,
+    recorded_step_package_proof_failures,
 )
 import quickscale_cli.commands._status_context as _status_context
 import quickscale_core.config as _config
@@ -241,6 +245,9 @@ def _compute_drift_diagnostics(
     * ``version_drift`` — version disagreements between state and config.
     * ``contract_vintage.content_check_failures`` — recorded manual steps
       whose declared content/hash check no longer verifies.
+    * ``contract_vintage.package_proof_failures`` — recorded package steps
+      whose current declared/locked/installed pin state no longer proves
+      them.
     * ``template_overrides`` — project files that shadow an embedded module's
       template, and likely misplaced copies under a module's app label or
       package name.
@@ -299,6 +306,7 @@ def _compute_drift_diagnostics(
         adopted_steps=(
             state.project.adopted_contract_steps if state is not None else None
         ),
+        direct_upgrade_floor=load_direct_upgrade_floor(),
     )
     content_check_failures = recorded_step_content_failures(state, project_path)
     failures_by_step: dict[str, list[dict[str, str]]] = {}
@@ -311,6 +319,17 @@ def _compute_drift_diagnostics(
         for step_id, targets in failures_by_step.items()
     ]
     contract_vintage["content_check_failure_count"] = len(failures_by_step)
+    package_proof_failures = recorded_step_package_proof_failures(state, project_path)
+    package_failures_by_step: dict[str, list[dict[str, str]]] = {}
+    for failure in package_proof_failures:
+        package_failures_by_step.setdefault(failure.step_id, []).append(
+            {"path": failure.path, "reason": failure.reason}
+        )
+    contract_vintage["package_proof_failures"] = [
+        {"id": step_id, "targets": targets}
+        for step_id, targets in package_failures_by_step.items()
+    ]
+    contract_vintage["package_proof_failure_count"] = len(package_failures_by_step)
     contract_vintage["has_state"] = state is not None
 
     return {

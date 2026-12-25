@@ -1,14 +1,16 @@
 """Focused regressions for the generated project's test entrypoints."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
 from jinja2 import Environment, FileSystemLoader
-import yaml
 
 import quickscale_core
 from quickscale_core.generator.runtime_database import runtime_db_template_context
+from quickscale_core.manifest.loader import load_project_contract_vintage
 from quickscale_core.generator.runtime_pins import (
     DJANGO_CI_MATRIX_VERSION,
     DJANGO_CONSTRAINT,
@@ -57,6 +59,9 @@ def _render(template_name: str, **overrides: object) -> str:
             "module_ci_steps": blocks.ci_steps,
             "module_ci_jobs": blocks.ci_jobs,
             "module_compose_environment": blocks.compose_environment,
+            "compose_frontend_install": blocks.compose_frontend_install,
+            "dockerfile_frontend_install": blocks.dockerfile_frontend_install,
+            "dockerfile_frontend_build_output": blocks.dockerfile_frontend_build_output,
         }
     )
     return environment.get_template(template_name).render(context)
@@ -232,12 +237,11 @@ def test_generated_lighthouse_lane_uses_median_public_page_budgets() -> None:
 
 def test_lighthouse_adoption_step_names_every_generated_lane_file() -> None:
     """An existing project's adoption instructions list every lane file it copies."""
-    core_dir = Path(quickscale_core.__file__).resolve().parent
-    contract = yaml.safe_load(
-        (core_dir / "data" / "project_contract.yml").read_text(encoding="utf-8")
+    declaration = load_project_contract_vintage()
+    steps = {step.id: step for step in declaration.steps}
+    adoption = "\n".join(
+        steps["sa401b-generated-lighthouse-budgets"].manual_adoption_steps
     )
-    steps = {step["id"]: step for step in contract["steps"]}
-    adoption = "\n".join(steps["sa401b-generated-lighthouse-budgets"]["adoption_steps"])
 
     for path in (
         ".github/workflows/ci.yml",
@@ -471,3 +475,33 @@ def test_generated_performance_budget_accepts_the_development_stylesheet() -> No
     assert asset_violations(
         stylesheet, debug=True, frontend_origin="http://127.0.0.1:5173"
     )
+
+
+def test_generated_performance_budget_accounts_for_the_orgs_marker_query() -> None:
+    """Orgs-enabled budgets allow the guard's one read; no-orgs budgets stay exact."""
+    output = _render("tests/test_performance_budgets.py.j2")
+    namespace: dict[str, Any] = {}
+    exec(compile(output, "tests/test_performance_budgets.py", "exec"), namespace)
+    assert namespace["MAX_QUERIES"]["/accounts/login/"] == 0
+
+    budgets_seen: list[int] = []
+
+    @contextmanager
+    def fake_assert_max_num_queries(budget: int) -> Iterator[None]:
+        budgets_seen.append(budget)
+        yield
+
+    class _Client:
+        def get(self, _path: str) -> SimpleNamespace:
+            return SimpleNamespace(status_code=200)
+
+    namespace["resolve"] = lambda _path: object()
+    query_budget_test = cast(Any, namespace["test_public_page_query_budget"])
+    for module_middleware, expected in (
+        (["quickscale_modules_orgs.middleware.RestoreMaintenanceMiddleware"], 1),
+        ([], 0),
+    ):
+        namespace["settings"] = SimpleNamespace(MODULE_MIDDLEWARE=module_middleware)
+        budgets_seen.clear()
+        query_budget_test(_Client(), fake_assert_max_num_queries, "/accounts/login/")
+        assert budgets_seen == [expected]

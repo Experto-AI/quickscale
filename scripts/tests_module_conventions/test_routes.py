@@ -154,6 +154,146 @@ def test_url_prefix_collision_control() -> None:
     assert checker.rule_7_urls(_corpus(_chain_same_prefix(_golden_module("alpha")))) == []
 
 
+def _with_url_includes(module, *pairs: tuple[str, str]):
+    """Replace one module's manifest URL includes with *pairs*."""
+    manifest = copy.deepcopy(module.manifest)
+    for projection in manifest["derivation"]["wiring_projections"]:
+        if projection.get("wiring_field") == "url_includes":
+            projection["expression"]["value"] = [list(pair) for pair in pairs]
+    return replace(module, manifest=manifest)
+
+
+def _extra_urlconf(route: str, name: str) -> str:
+    """Return a small module URLconf declaring one named route."""
+    return (
+        '"""Additional module routes."""\n\n'
+        "from django.urls import path\n\n"
+        "from . import views\n\n"
+        "urlpatterns = [\n"
+        f"    path({route!r}, views.IndexView.as_view(), name={name!r}),\n"
+        "]\n"
+    )
+
+
+def test_nested_route_ownership_control() -> None:
+    """Rule 41: shared prefixes accept distinct routes and reject duplicates."""
+    chained = _with_url_includes(
+        _with_files(
+            _golden_module(),
+            **{"profile_urls.py": _extra_urlconf("profile/", "profile")},
+        ),
+        ("accounts/", "quickscale_modules_demo.urls"),
+        ("accounts/", "quickscale_modules_demo.profile_urls"),
+    )
+    assert checker.rule_7_urls(_corpus(chained)) == []
+
+    duplicate_path = _with_url_includes(
+        _with_files(
+            _golden_module(),
+            **{"extra_urls.py": _extra_urlconf("", "extra_index")},
+        ),
+        ("accounts/", "quickscale_modules_demo.urls"),
+        ("accounts/", "quickscale_modules_demo.extra_urls"),
+    )
+    violations = checker.rule_7_urls(_corpus(duplicate_path))
+    assert any(
+        "duplicate route path 'accounts/'" in violation
+        and "'extra_index'" in violation
+        and "'index'" in violation
+        for violation in violations
+    )
+
+
+def test_inline_include_route_ownership_control() -> None:
+    """Rule 41: an inline include keeps its parent prefix while checking paths."""
+
+    def _with_urls(urls: str):
+        return _with_url_includes(
+            _with_files(_golden_module(), urls=urls),
+            ("accounts/", "quickscale_modules_demo.urls"),
+        )
+
+    header = (
+        "from django.urls import include, path\n\n"
+        "from . import views\n\n"
+        'app_name = "quickscale_demo"\n\n'
+        "urlpatterns = [\n"
+    )
+    duplicate = _with_urls(
+        header
+        + "    path('profile/', views.IndexView.as_view(), name='profile'),\n"
+        + "    path('profile/', include([\n"
+        + "        path('', views.IndexView.as_view(), name='nested_profile')\n"
+        + "    ])),\n"
+        + "]\n"
+    )
+    violations = checker.rule_7_urls(_corpus(duplicate))
+    assert any(
+        "duplicate route path 'accounts/profile/'" in violation and "'nested_profile'" in violation
+        for violation in violations
+    )
+    distinct = _with_urls(
+        header
+        + "    path('edit/', views.IndexView.as_view(), name='edit'),\n"
+        + "    path('profile/', include([\n"
+        + "        path('edit/', views.IndexView.as_view(), name='profile_edit')\n"
+        + "    ])),\n"
+        + "]\n"
+    )
+    assert checker.rule_7_urls(_corpus(distinct)) == []
+    tuple_duplicate = _with_urls(
+        header
+        + "    path('profile/', views.IndexView.as_view(), name='profile'),\n"
+        + "    path('profile/', include((\n"
+        + "        (path('', views.IndexView.as_view(), name='nested_tuple_profile'),),\n"
+        + "        'quickscale_demo',\n"
+        + "    ))),\n"
+        + "]\n"
+    )
+    tuple_violations = checker.rule_7_urls(_corpus(tuple_duplicate))
+    assert any(
+        "duplicate route path 'accounts/profile/'" in violation
+        and "'nested_tuple_profile'" in violation
+        for violation in tuple_violations
+    )
+    tuple_distinct = _with_urls(
+        header
+        + "    path('edit/', views.IndexView.as_view(), name='edit'),\n"
+        + "    path('profile/', include((\n"
+        + "        (path('edit/', views.IndexView.as_view(), name='profile_edit_tuple'),),\n"
+        + "        'quickscale_demo',\n"
+        + "    ))),\n"
+        + "]\n"
+    )
+    assert checker.rule_7_urls(_corpus(tuple_distinct)) == []
+
+
+def test_nested_target_mount_ownership_control() -> None:
+    """Rule 41: a module URLconf may not include a manifest target again."""
+    nested = _with_url_includes(
+        _with_files(
+            _golden_module(),
+            urls=(
+                "from django.urls import include, path\n\n"
+                "from . import views\n\n"
+                'app_name = "quickscale_demo"\n\n'
+                "urlpatterns = [\n"
+                "    path('', include('vendor.urls')),\n"
+                "    path('profile/', views.IndexView.as_view(), name='profile'),\n"
+                "]\n"
+            ),
+        ),
+        ("accounts/", "vendor.urls"),
+        ("accounts/", "quickscale_modules_demo.urls"),
+    )
+    violations = checker.rule_7_urls(_corpus(nested))
+    assert any(
+        "URL mount 'accounts/' to target 'vendor.urls' is repeated" in violation
+        for violation in violations
+    )
+    assert checker.rule_7_urls(_corpus(_golden_module())) == []
+
+
 @pytest.mark.parametrize("targets", [("vendor.urls", "alpha.urls"), ("alpha.urls", "vendor.urls")])
 @pytest.mark.parametrize("duplicate_index", [0, 1])
 @pytest.mark.parametrize("chain_bucket", ["pre", "post", "split"])
@@ -1821,6 +1961,216 @@ def test_router_list_route_without_pagination_fails() -> None:
     assert any(
         "WidgetViewSet" in violation and "must paginate" in violation
         for violation in _violations(checker.rule_9_http_apis, unpaginated)
+    )
+
+
+def test_router_get_action_collection_controls() -> None:
+    """Rule 9 discovers router GET actions and pages them in the action (gap 77)."""
+    module = _golden_module()
+    urls = (
+        "from django.urls import include, path\n"
+        "from rest_framework.routers import DefaultRouter\n\n"
+        "from . import views\n\n"
+        'app_name = "quickscale_demo"\n\n'
+        "router = DefaultRouter()\n"
+        'router.register(r"widgets", views.WidgetViewSet, basename="widget")\n\n'
+        "urlpatterns = [path('api/', include(router.urls))]\n"
+    )
+    unpaginated_envelope = (
+        "from quickscale_core.runtime import PlainListPagination\n"
+        "from rest_framework.decorators import action\n"
+        "from rest_framework.response import Response\n"
+        "from rest_framework.viewsets import ModelViewSet\n\n\n"
+        "class DemoPagination(PlainListPagination):\n"
+        "    page_size_setting = 'QUICKSCALE_DEMO_PER_PAGE'\n\n\n"
+        "class WidgetViewSet(ModelViewSet):\n"
+        "    queryset = []\n"
+        "    pagination_class = DemoPagination\n\n"
+        "    @action(detail=True, methods=['get'])\n"
+        "    def notes(self, request, pk=None):\n"
+        "        notes = Widget.objects.filter(owner=request.user).order_by("
+        "'-created_at', 'pk')\n"
+        "        return Response({'items': [item.name for item in notes]})\n"
+    )
+
+    def _module_with(views: str):
+        return _with_files(module, urls=urls, views=views)
+
+    ordered_unpaged = _module_with(unpaginated_envelope)
+    assert any(
+        "WidgetViewSet.notes" in violation and "must paginate" in violation
+        for violation in _violations(checker.rule_9_http_apis, ordered_unpaged)
+    )
+
+    bare_list = _module_with(
+        unpaginated_envelope.replace(
+            "return Response({'items': [item.name for item in notes]})",
+            "return Response([item.name for item in notes])",
+        )
+    )
+    assert any(
+        "WidgetViewSet.notes" in violation and "must paginate" in violation
+        for violation in _violations(checker.rule_9_http_apis, bare_list)
+    )
+
+    serializer_envelope = _module_with(
+        unpaginated_envelope.replace(
+            "        return Response({'items': [item.name for item in notes]})\n",
+            "        serializer = WidgetSerializer(notes, many=True)\n"
+            "        return Response({'items': serializer.data})\n",
+        )
+    )
+    assert any(
+        "WidgetViewSet.notes" in violation and "must paginate" in violation
+        for violation in _violations(checker.rule_9_http_apis, serializer_envelope)
+    )
+
+    unused_page = _module_with(
+        unpaginated_envelope.replace(
+            "        return Response({'items': [item.name for item in notes]})\n",
+            "        paginator = DemoPagination()\n"
+            "        page = paginator.paginate_queryset(notes, request, view=self)\n"
+            "        return Response({'items': [item.name for item in notes]})\n",
+        )
+    )
+    assert any(
+        "WidgetViewSet.notes" in violation and "must paginate" in violation
+        for violation in _violations(checker.rule_9_http_apis, unused_page)
+    )
+
+    paginated_action = _module_with(
+        unpaginated_envelope.replace(
+            "        return Response({'items': [item.name for item in notes]})\n",
+            "        paginator = DemoPagination()\n"
+            "        page = paginator.paginate_queryset(notes, request, view=self)\n"
+            "        serializer = WidgetSerializer(page, many=True)\n"
+            "        return paginator.get_paginated_response(serializer.data)\n",
+        )
+    )
+    assert _violations(checker.rule_9_http_apis, paginated_action) == []
+
+    paginated_envelope = _module_with(
+        unpaginated_envelope.replace(
+            "        return Response({'items': [item.name for item in notes]})\n",
+            "        paginator = DemoPagination()\n"
+            "        page = paginator.paginate_queryset(notes, request, view=self)\n"
+            "        serializer = WidgetSerializer(page, many=True)\n"
+            "        return Response({'items': serializer.data})\n",
+        )
+    )
+    assert any(
+        "WidgetViewSet.notes" in violation and "must paginate" in violation
+        for violation in _violations(checker.rule_9_http_apis, paginated_envelope)
+    )
+
+    body_variable_envelope = _module_with(
+        unpaginated_envelope.replace(
+            "        return Response({'items': [item.name for item in notes]})\n",
+            "        body = {'items': [item.name for item in notes]}\n"
+            "        return Response(body)\n",
+        )
+    )
+    assert any(
+        "WidgetViewSet.notes" in violation and "must paginate" in violation
+        for violation in _violations(checker.rule_9_http_apis, body_variable_envelope)
+    )
+
+    keyword_body_envelope = _module_with(
+        unpaginated_envelope.replace(
+            "        return Response({'items': [item.name for item in notes]})\n",
+            "        return Response(data={'items': [item.name for item in notes]})\n",
+        )
+    )
+    assert any(
+        "WidgetViewSet.notes" in violation and "must paginate" in violation
+        for violation in _violations(checker.rule_9_http_apis, keyword_body_envelope)
+    )
+
+    paginated_keyword_response = _module_with(
+        unpaginated_envelope.replace(
+            "        return Response({'items': [item.name for item in notes]})\n",
+            "        paginator = DemoPagination()\n"
+            "        page = paginator.paginate_queryset(notes, request, view=self)\n"
+            "        serializer = WidgetSerializer(page, many=True)\n"
+            "        return paginator.get_paginated_response(data=serializer.data)\n",
+        )
+    )
+    assert _violations(checker.rule_9_http_apis, paginated_keyword_response) == []
+
+    for helper_call in (
+        "return paginator.get_paginated_response({'items': serializer.data})\n",
+        "return paginator.get_paginated_response(data={'items': serializer.data})\n",
+    ):
+        envelope_via_helper = _module_with(
+            unpaginated_envelope.replace(
+                "        return Response({'items': [item.name for item in notes]})\n",
+                "        paginator = DemoPagination()\n"
+                "        page = paginator.paginate_queryset(notes, request, view=self)\n"
+                "        serializer = WidgetSerializer(page, many=True)\n"
+                f"        {helper_call}",
+            )
+        )
+        assert any(
+            "WidgetViewSet.notes" in violation and "must paginate" in violation
+            for violation in _violations(checker.rule_9_http_apis, envelope_via_helper)
+        )
+
+    composite_document = _module_with(
+        unpaginated_envelope.replace(
+            "        return Response({'items': [item.name for item in notes]})\n",
+            "        return Response({'items': [], 'total': 0, 'detail': {}})\n",
+        )
+    )
+    assert _violations(checker.rule_9_http_apis, composite_document) == []
+
+    post_only_action = _module_with(
+        unpaginated_envelope.replace("methods=['get']", "methods=['post']")
+    )
+    assert _violations(checker.rule_9_http_apis, post_only_action) == []
+
+    for helper_call in (
+        "return Response({'items': page})\n",
+        "return paginator.get_paginated_response({'items': page})\n",
+        "return paginator.get_paginated_response(data={'items': page})\n",
+    ):
+        direct_page_envelope = _module_with(
+            unpaginated_envelope.replace(
+                "        return Response({'items': [item.name for item in notes]})\n",
+                "        paginator = DemoPagination()\n"
+                "        page = paginator.paginate_queryset(notes, request, view=self)\n"
+                f"        {helper_call}",
+            )
+        )
+        assert any(
+            "WidgetViewSet.notes" in violation and "must paginate" in violation
+            for violation in _violations(checker.rule_9_http_apis, direct_page_envelope)
+        )
+
+    bare_page = _module_with(
+        unpaginated_envelope.replace(
+            "        return Response({'items': [item.name for item in notes]})\n",
+            "        paginator = DemoPagination()\n"
+            "        page = paginator.paginate_queryset(notes, request, view=self)\n"
+            "        return Response(page)\n",
+        )
+    )
+    assert _violations(checker.rule_9_http_apis, bare_page) == []
+
+    positional_post_action = _module_with(
+        unpaginated_envelope.replace(
+            "@action(detail=True, methods=['get'])", "@action(['post'], detail=True)"
+        )
+    )
+    assert _violations(checker.rule_9_http_apis, positional_post_action) == []
+
+    positional_get_action = _module_with(
+        unpaginated_envelope.replace(
+            "@action(detail=True, methods=['get'])", "@action(['get'], detail=True)"
+        )
+    )
+    assert any(
+        "WidgetViewSet.notes" in violation and "must paginate" in violation
+        for violation in _violations(checker.rule_9_http_apis, positional_get_action)
     )
 
 

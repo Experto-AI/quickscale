@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NoReturn, cast
+from urllib.parse import urlparse
 
 import click
 
@@ -36,15 +37,24 @@ import quickscale_cli.commands._types as _types
 import quickscale_core.apply.steps.types as _types_2
 import quickscale_core.apply.steps as _steps
 import quickscale_cli.commands._state as _state
+import quickscale_cli.commands._state_snapshot as _state_snapshot
 import quickscale_cli.commands._context as _context
 import quickscale_core.schema.state_schema as _state_schema
 import quickscale_cli.commands._config as _config
 import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands.apply_support as _apply_support
 import quickscale_cli.commands._git_ops as _git_ops
-import quickscale_cli.utils._railway_cli as _railway_cli
-import quickscale_cli.utils._railway_project as _railway_project
+import quickscale_cli.utils._railway_api as _railway_api
 import quickscale_core.contracts.module_options as _module_options
+
+from quickscale_cli.commands._finalize_railway import (
+    _clear_railway_deploy_marker as _clear_railway_deploy_marker,
+    _exec_step_railway_deploy as _exec_step_railway_deploy,
+    _legacy_railway_guidance as _legacy_railway_guidance,
+    _reconcile_ambiguous_railway_deploy as _reconcile_ambiguous_railway_deploy,
+    _refuse_ambiguous_railway_deploy as _refuse_ambiguous_railway_deploy,
+    _refuse_legacy_railway_ambiguity as _refuse_legacy_railway_ambiguity,
+)
 
 
 def _display_next_steps_impl(
@@ -215,30 +225,52 @@ def _display_analytics_next_steps(modules: Mapping[str, Any]) -> None:
         posthog_api_key_env_var = str(
             analytics_options.get("posthog_api_key_env_var") or ""
         )
-        posthog_host_env_var = str(analytics_options.get("posthog_host_env_var") or "")
         posthog_host = str(analytics_options.get("posthog_host") or "")
-        click.echo("  PostHog dashboard: https://app.posthog.com")
         click.echo(
-            "  Live events: https://app.posthog.com/project/<project-id>/activity/explore"
+            f"  Set runtime Railway service variable: `{posthog_api_key_env_var}`."
         )
+        if posthog_host:
+            click.echo(f"  PostHog host from quickscale.yml: {posthog_host}.")
+            parsed_host = urlparse(posthog_host)
+            hostname = parsed_host.hostname or parsed_host.path.split("/")[0]
+            if hostname.endswith(".i.posthog.com") and hostname.count(".") >= 3:
+                dashboard_host = f"{hostname.split('.')[0]}.posthog.com"
+                dashboard_authority = dashboard_host
+            else:
+                dashboard_host = hostname
+                try:
+                    port = parsed_host.port
+                except ValueError:
+                    port = None
+                dashboard_authority = (
+                    f"{hostname}:{port}" if port is not None else hostname
+                )
+            if dashboard_host:
+                dashboard_url = (
+                    f"{parsed_host.scheme or 'https'}://{dashboard_authority}"
+                )
+                click.echo(f"  PostHog dashboard: {dashboard_url}")
+                click.echo(
+                    f"  Live events: {dashboard_url}"
+                    "/project/<project-id>/activity/explore"
+                )
+        else:
+            click.echo(
+                "  Set `modules.analytics.posthog_host` in quickscale.yml; "
+                "there is no host environment variable or fallback."
+            )
         click.echo(
-            "  Set runtime Railway service variables: "
-            f"`{posthog_api_key_env_var}` and optionally `{posthog_host_env_var}`."
-        )
-        click.echo(
-            f"  Leave `{posthog_host_env_var}` blank to fall back to {posthog_host}."
-        )
-        click.echo(
-            "  Set build-time `VITE_POSTHOG_KEY` and `VITE_POSTHOG_HOST` only for "
-            "fresh `showcase_react` generations or manual frontend adoption."
+            "  Browser analytics reads the server-rendered analytics config "
+            "block; no build-time PostHog variables are used."
         )
         click.echo(
             "  Existing React and HTML theme files remain user-owned; quickscale apply "
             "does not rewrite them for analytics."
         )
         click.echo(
-            "  If you enforce CSP or referrer-policy restrictions, allow outbound "
-            "requests to your configured PostHog API host."
+            "  The generated CSP derives its exact PostHog origins from "
+            "`posthog_host`; delete any hand-written PostHog origins when "
+            "adopting them."
         )
         return
     click.echo(
@@ -327,7 +359,7 @@ def _abort_after_post_embed_failure(
     checkpoint_tree_id: str,
     failed_step: str,
     reason: str,
-) -> None:
+) -> NoReturn:
     """Persist the resume pointer before aborting post-embed failures.
 
     Applied state was already written to ``.quickscale/state.yml`` by the
@@ -376,6 +408,12 @@ def _finalize_apply_state(
         )
 
     def _clear_recovery() -> None:
+        # A deferred clear leaves the flag-bearing ledger for the locked
+        # sequence (_steps_lock) to remove only after adoption recording
+        # is durable, so an interruption after this save stays resumable.
+        if getattr(ctx, "defer_recovery_clear", False) is True:
+            ctx.recovery_clear_deferred = True
+            return
         _state._clear_apply_recovery_state(ctx.output_path)
 
     step_ctx = _context._build_step_context(ctx, state_snapshot=post_embed_state)
@@ -416,7 +454,7 @@ def _exec_step_post_embed_snapshot(
     step_ctx = _context._build_step_context(ctx, embedded_modules=embedded_modules)
 
     def _build_snapshot() -> QuickScaleState | None:
-        return _state._build_project_state_snapshot(
+        return _state_snapshot._build_project_state_snapshot(
             ctx.output_path,
             ctx.qs_config,
             ctx.existing_state,
@@ -458,52 +496,18 @@ def _exec_step_apply_mutable_config(ctx: ApplyContext) -> None:
     _steps.step_apply_mutable_config(step_ctx)
 
 
-def _exec_step_railway_deploy(
-    ctx: ApplyContext,
-    post_embed_state: QuickScaleState,
-    *,
-    checkpoint_tree_id: str,
-) -> None:
-    """Adapter for step 14 (Railway deploy).
-
-    Raises ``click.Abort`` on failure via ``_abort_after_post_embed_failure``.
-    """
-    is_railway_linked = (ctx.output_path / ".railway").is_dir()
-
-    def _deploy_fn(
-        project_path: Path,
-        service_name: str,
-    ) -> Any:
-        return _railway_cli.deploy_railway_service(
-            project_path=project_path,
-            service_name=service_name,
-        )
-
-    step_ctx = _context._build_step_context(ctx, state_snapshot=post_embed_state)
-
-    outcome = _steps.step_railway_deploy(
-        step_ctx,
-        is_railway_linked=is_railway_linked,
-        deploy_railway_fn=_deploy_fn,
-        get_service_name_fn=_railway_project.get_app_service_name,
-    )
-
-    if not outcome.success:
-        _abort_after_post_embed_failure(
-            ctx,
-            checkpoint_tree_id=checkpoint_tree_id,
-            failed_step="railway deploy",
-            reason=str(outcome.message),
-        )
-
-
 def _confirm_destructive_remote_phase(
     *,
     should_auto_start_docker: bool,
     should_run_local_migrations: bool,
     non_interactive: bool = False,
+    railway_target: _railway_api.RailwayLink | None = None,
 ) -> None:
     """Display the destructive/remote banner and confirm before steps 11-16.
+
+    When *railway_target* is given (the target this invocation's intent
+    bound), the Railway bullet names that project, environment and service
+    so the operator approves the actual target, not a conditional deploy.
 
     Silently returns when ``_AF5_DESTRUCTIVE_CONFIRM_BYPASS`` is set (test
     mode).  Raises ``click.Abort`` when the operator declines.
@@ -525,7 +529,20 @@ def _confirm_destructive_remote_phase(
         click.echo("  • Run database migrations (local)")
     else:
         click.echo("  • Database migrations step (no migration path configured)")
-    click.echo("  • Trigger Railway deployment (if Railway-linked)")
+    if railway_target is not None:
+        click.echo(
+            "  • Trigger Railway deployment to "
+            f"{railway_target.service_name!r} in environment "
+            f"{railway_target.environment_name!r} of project "
+            f"{railway_target.project_id} (checked live; IaC projects "
+            "deploy via 'quickscale deploy railway')"
+        )
+    else:
+        click.echo(
+            "  • Trigger Railway deployment when the project is linked to "
+            "Railway (checked live; IaC projects deploy via "
+            "'quickscale deploy railway')"
+        )
     click.echo("  • Finalize authoritative apply state")
     click.echo("  • Display next steps\n")
     _interaction.confirm_or_cancel(

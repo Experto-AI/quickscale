@@ -96,6 +96,13 @@ def test_rejects_retired_reads_in_shipped_templates() -> None:
     )
 
 
+def test_contract_steps_release_files_skip_the_retired_name_scan() -> None:
+    violations = _violations(
+        core_files={"data/contract_steps/0.87.0.yml": 'legacy: "QUICKSCALE_DEBUG"\n'},
+    )
+    assert violations == []
+
+
 def test_rejects_non_environment_placeholders_as_product_names() -> None:
     violations = _violations(
         script_files={"probe.py": "import os\n\nVALUE = os.getenv('QS_REDIRECT')\n"},

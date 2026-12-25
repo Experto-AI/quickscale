@@ -160,13 +160,15 @@ PUBLICATION_ALLOWLIST: dict[str, tuple[str, ...]] = {
 NON_PUBLICATION_MAKE_TARGETS = frozenset(
     {
         "check",
+        "check-change",
+        "check-release",
+        "check-task",
         "ci",
         "ci-e2e",
         "isolation-conformance",
         "lint",
         "lint-frontend",
         "quality",
-        "release-gate",
         "test-ci-local-parallel",
         "test-cov",
         "test-e2e",

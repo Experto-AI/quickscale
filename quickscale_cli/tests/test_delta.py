@@ -6,7 +6,12 @@ from quickscale_core.schema.config_schema import (
     ProjectConfig,
     QuickScaleConfig,
 )
-from quickscale_core.schema.delta import compute_delta, format_delta
+from quickscale_core.schema.delta import (
+    ConfigDelta,
+    ModuleConfigDelta,
+    compute_delta,
+    format_delta,
+)
 from quickscale_core.schema.state_schema import (
     ModuleState,
     ProjectState,
@@ -172,6 +177,49 @@ class TestComputeDelta:
         assert delta.old_theme == "showcase_html"
         assert delta.new_theme == "showcase_react"
 
+    def test_delta_package_only_change(self):
+        """A package-only edit is a change, never a match"""
+        config = QuickScaleConfig(
+            version="1",
+            project=ProjectConfig(
+                slug="myapp",
+                package="renamedapp",
+                theme="showcase_react",
+            ),
+            modules={
+                "auth": ModuleConfig(name="auth", options={}),
+            },
+            docker=DockerConfig(start=True, build=True),
+        )
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(slug="myapp", package="myapp", theme="showcase_react"),
+            modules={
+                "auth": ModuleState(name="auth", options={}),
+            },
+        )
+
+        delta = compute_delta(config, state)
+
+        assert delta.has_changes is True
+        assert delta.modules_to_add == []
+        assert delta.modules_to_remove == []
+        assert set(delta.modules_unchanged) == {"auth"}
+        assert delta.theme_changed is False
+        assert delta.package_changed is True
+        assert delta.old_package == "myapp"
+        assert delta.new_package == "renamedapp"
+
+    def test_config_delta_positional_config_deltas_binding_preserved(self):
+        """The eighth positional argument stays the config-deltas map"""
+        module_delta = ModuleConfigDelta(module_name="auth")
+        delta = ConfigDelta(
+            True, ["blog"], [], [], False, None, None, {"auth": module_delta}
+        )
+
+        assert delta.config_deltas == {"auth": module_delta}
+        assert delta.package_changed is False
+
     def test_delta_multiple_changes(self):
         """Test delta computation with multiple changes"""
         # Desired config
@@ -320,3 +368,29 @@ class TestFormatDelta:
         assert "showcase_html" in formatted
         assert "showcase_react" in formatted
         assert "WARNING" in formatted
+
+    def test_format_package_change(self):
+        """Test formatting delta with a package-only change"""
+        config = QuickScaleConfig(
+            version="1",
+            project=ProjectConfig(
+                slug="myapp",
+                package="renamedapp",
+                theme="showcase_react",
+            ),
+            modules={},
+            docker=DockerConfig(start=True, build=True),
+        )
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(slug="myapp", package="myapp", theme="showcase_react"),
+            modules={},
+        )
+        delta = compute_delta(config, state)
+
+        formatted = format_delta(delta)
+
+        assert "Changes to apply:" in formatted
+        assert "Package: myapp → renamedapp" in formatted
+        assert "WARNING" in formatted
+        assert "No changes detected" not in formatted

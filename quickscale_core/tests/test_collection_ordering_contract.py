@@ -15,7 +15,9 @@ The rejecting control is a CRM-contact-style view ordering by two names
 through DRF's raw ``OrderingFilter``; the accepting controls are the shipped
 tree (CRM's tag name is unique per organization; orgs orders its membership
 queryset by ``organization_id`` in its service) and the explicit fixtures
-below.
+below.  A nested router action that pages its queryset is shape-checked by
+Rule 9's HTTP API discovery; this contract proves the ordering of the paged
+queryset, not the envelope the action answers.
 """
 
 from __future__ import annotations
@@ -623,6 +625,37 @@ class ContactViewSet(ModelViewSet):
         'notes = contact.notes.all().order_by("-created_at", "pk")',
     )
     assert _violations({"crm": {"views.py": accepted}}) == []
+
+
+def test_nested_action_paginated_ordering_is_accepted() -> None:
+    """A nested action paging its ordered queryset passes this ordering contract."""
+    views = """
+from rest_framework.decorators import action
+from rest_framework.response import Response
+from rest_framework.viewsets import ModelViewSet
+
+
+class DemoPagination:
+    pass
+
+
+class ContactViewSet(ModelViewSet):
+    pagination_class = DemoPagination
+    ordering = ["pk"]
+
+    @action(detail=True, methods=["get", "post"])
+    def notes(self, request, pk=None):
+        contact = self.get_object()
+        if request.method == "GET":
+            notes = contact.notes.all().order_by("-created_at", "pk")
+            paginator = DemoPagination()
+            page = paginator.paginate_queryset(notes, request, view=self)
+            serializer = NoteSerializer(page, many=True)
+            return paginator.get_paginated_response(serializer.data)
+        serializer = NoteSerializer(data=request.data)
+        return Response(serializer.data, status=201)
+"""
+    assert _violations({"crm": {"views.py": views}}) == []
 
 
 def test_keyword_paginate_call_is_checked() -> None:

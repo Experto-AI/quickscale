@@ -8,13 +8,13 @@ watched runtime set is derived from ``quickscale_core.runtime``'s public module
 tree at each compared revision, so a behavior change in a public runtime module
 is a generated-project contract change while a private (``_``-prefixed) module
 refactor is not.  The facade imports these names from this defining sibling,
-never through the facade (decisions.md, Split-Facade Seams).  Behavior is
-unchanged from the pre-split module except for the runtime derivation added by
-the runtime-watch rule.
+never through the facade (decisions.md, Split-Facade Seams).
 """
 
 from __future__ import annotations
 
+import ast
+import hashlib
 import io
 import json
 import os
@@ -22,18 +22,19 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from _vintage_git import (
     REPO_ROOT,
     VintageError,
-    _first_parent,
     _git,
     _git_bytes,
     _path_exists_in_index,
     _tree_entry_exists,
 )
+from _vintage_manifest import _cached
 
 TEMPLATE_ROOT = "quickscale_core/src/quickscale_core/generator/templates/"
 GENERATOR_PACKAGE_ROOT = "quickscale_core/src/quickscale_core/generator/"
@@ -47,10 +48,21 @@ _EMIT_SOURCES_SNIPPET = (
     "mapping = get_generator_emission_mapping(Path(sys.argv[1]))\n"
     "print(json.dumps({'package': quickscale_core.__file__, 'mapping': mapping}))\n"
 )
-_WATCHED_TEMPLATE_PATHS: frozenset[str] | None = None
+_WATCHED_TEMPLATE_PATHS: dict[None, frozenset[str]] = {}
 _EMITTED_TEMPLATE_SOURCES_AT: dict[str, frozenset[str]] = {}
 _REVISION_EMISSION_MAPPINGS: dict[str, dict[str, str] | None] = {}
 _RUNTIME_PUBLIC_PATHS_AT: dict[str, frozenset[str]] = {}
+
+
+@contextmanager
+def _extracted_tree(commit: str, prefix: str) -> Iterator[tuple[Path, Path]]:
+    """Yield ``(extraction_root, prefix_path)`` for ``prefix`` archived from ``commit``."""
+    archive = _git_bytes("archive", "--format=tar", commit, "--", prefix)
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as tar:
+            tar.extractall(root, filter="data")
+        yield root, root / prefix
 
 
 def _emitted_sources_from_mapping(mapping: dict[str, str]) -> frozenset[str]:
@@ -83,8 +95,8 @@ def _watched_template_paths() -> frozenset[str]:
     second edit here.  A derivation failure is a gate input error, never a
     pass.
     """
-    global _WATCHED_TEMPLATE_PATHS
-    if _WATCHED_TEMPLATE_PATHS is None:
+
+    def produce() -> frozenset[str]:
         template_root = REPO_ROOT / TEMPLATE_ROOT
         if not template_root.is_dir():
             raise VintageError(
@@ -96,8 +108,9 @@ def _watched_template_paths() -> frozenset[str]:
             raise VintageError(
                 "the generator emission mapping is empty; cannot derive the watched template set"
             )
-        _WATCHED_TEMPLATE_PATHS = _emitted_sources_from_mapping(mapping)
-    return _WATCHED_TEMPLATE_PATHS
+        return _emitted_sources_from_mapping(mapping)
+
+    return _cached(_WATCHED_TEMPLATE_PATHS, None, produce)
 
 
 def _emitted_template_sources_at(commit: str) -> frozenset[str]:
@@ -109,20 +122,16 @@ def _emitted_template_sources_at(commit: str) -> frozenset[str]:
     tree questions: which templates the current mapping would emit from the
     revision's tree.
     """
-    cached = _EMITTED_TEMPLATE_SOURCES_AT.get(commit)
-    if cached is not None:
-        return cached
-    sources: frozenset[str] = frozenset()
-    if _tree_entry_exists(commit, TEMPLATE_ROOT):
-        archive = _git_bytes("archive", "--format=tar", commit, "--", TEMPLATE_ROOT)
-        with tempfile.TemporaryDirectory() as tmp:
-            with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as tar:
-                tar.extractall(tmp, filter="data")
-            archived_root = Path(tmp) / TEMPLATE_ROOT
-            if archived_root.is_dir():
-                sources = _emitted_sources_from_mapping(_generator_emission_mapping(archived_root))
-    _EMITTED_TEMPLATE_SOURCES_AT[commit] = sources
-    return sources
+
+    def produce() -> frozenset[str]:
+        if not _tree_entry_exists(commit, TEMPLATE_ROOT):
+            return frozenset()
+        with _extracted_tree(commit, TEMPLATE_ROOT) as (_extracted_root, archived_root):
+            if not archived_root.is_dir():
+                return frozenset()
+            return _emitted_sources_from_mapping(_generator_emission_mapping(archived_root))
+
+    return _cached(_EMITTED_TEMPLATE_SOURCES_AT, commit, produce)
 
 
 def _revision_emission_mapping(commit: str) -> dict[str, str] | None:
@@ -136,64 +145,57 @@ def _revision_emission_mapping(commit: str) -> dict[str, str] | None:
     fail direction rather than the revision blocking on a tool failure it
     cannot fix from the outside.
     """
-    if commit in _REVISION_EMISSION_MAPPINGS:
-        return _REVISION_EMISSION_MAPPINGS[commit]
-    result: dict[str, str] | None = None
-    if _tree_entry_exists(commit, PACKAGE_ROOT):
+
+    def produce() -> dict[str, str] | None:
+        if not _tree_entry_exists(commit, PACKAGE_ROOT):
+            return None
         try:
-            archive = _git_bytes("archive", "--format=tar", commit, "--", PACKAGE_ROOT)
-        except VintageError:
-            result = None
-        else:
-            try:
-                with tempfile.TemporaryDirectory() as tmp:
-                    root = Path(tmp)
-                    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as tar:
-                        tar.extractall(root, filter="data")
-                    package_src = root / PACKAGE_ROOT
-                    templates_root = package_src / "generator" / "templates"
-                    if templates_root.is_dir():
-                        env = dict(os.environ)
-                        env["PYTHONPATH"] = str(package_src.parent)
-                        completed = subprocess.run(
-                            [
-                                sys.executable,
-                                "-c",
-                                _EMIT_SOURCES_SNIPPET,
-                                str(templates_root),
-                            ],
-                            cwd=tmp,
-                            env=env,
-                            capture_output=True,
-                            text=True,
-                            timeout=120,
-                            check=False,
-                        )
-                        if completed.returncode == 0:
-                            payload = json.loads(completed.stdout)
-                            mapping = payload.get("mapping") if isinstance(payload, dict) else None
-                            resolved = payload.get("package") if isinstance(payload, dict) else None
-                            # The extraction must be the package that ran: a
-                            # namespace fallback to an installed copy would
-                            # compare the wrong generator.
-                            if (
-                                isinstance(mapping, dict)
-                                and isinstance(resolved, str)
-                                and Path(resolved).resolve().is_relative_to(root.resolve())
-                                and all(
-                                    isinstance(key, str) and isinstance(value, str)
-                                    for key, value in mapping.items()
-                                )
-                            ):
-                                result = {
-                                    emitted: template_rel
-                                    for emitted, template_rel in mapping.items()
-                                    if not template_rel.startswith("<dynamic:")
-                                }
-            except OSError, subprocess.SubprocessError, json.JSONDecodeError:
-                result = None
-    _REVISION_EMISSION_MAPPINGS[commit] = result
-    return result
+            with _extracted_tree(commit, PACKAGE_ROOT) as (root, package_src):
+                templates_root = package_src / "generator" / "templates"
+                if not templates_root.is_dir():
+                    return None
+                env = dict(os.environ)
+                env["PYTHONPATH"] = str(package_src.parent)
+                completed = subprocess.run(
+                    [
+                        sys.executable,
+                        "-c",
+                        _EMIT_SOURCES_SNIPPET,
+                        str(templates_root),
+                    ],
+                    cwd=root,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                    check=False,
+                )
+                if completed.returncode != 0:
+                    return None
+                payload = json.loads(completed.stdout)
+                mapping = payload.get("mapping") if isinstance(payload, dict) else None
+                resolved = payload.get("package") if isinstance(payload, dict) else None
+                # The extraction must be the package that ran: a namespace
+                # fallback to an installed copy would compare the wrong generator.
+                if (
+                    isinstance(mapping, dict)
+                    and isinstance(resolved, str)
+                    and Path(resolved).resolve().is_relative_to(root.resolve())
+                    and all(
+                        isinstance(key, str) and isinstance(value, str)
+                        for key, value in mapping.items()
+                    )
+                ):
+                    return {
+                        emitted: template_rel
+                        for emitted, template_rel in mapping.items()
+                        if not template_rel.startswith("<dynamic:")
+                    }
+                return None
+        except VintageError, OSError, subprocess.SubprocessError, json.JSONDecodeError:
+            return None
+
+    return _cached(_REVISION_EMISSION_MAPPINGS, commit, produce)
 
 
 def _revision_emitted_sources(commit: str) -> frozenset[str]:
@@ -210,24 +212,21 @@ def _revision_emitted_sources(commit: str) -> frozenset[str]:
     return _emitted_sources_from_mapping(mapping)
 
 
-def _revision_emission_mapping_changed(commit: str) -> bool:
+def _revision_emission_mapping_changed(before_rev: str, after_rev: str) -> bool:
     """
-    Return whether the revision's own generator emits a different file set.
+    Return whether two revisions' own generators emit different file sets.
 
     Both revisions are evaluated with their own generator package, so a code
     change that adds, removes, or reroutes an emitted output is a contract
     change even when no template path changed.  A revision whose package
     cannot be executed falls back to comparing template trees with the
-    checked-out mapping, so an unrelated commit cannot be blocked by a tool
+    checked-out mapping, so an unrelated change cannot be blocked by a tool
     failure.
     """
-    parent = _first_parent(commit)
-    if parent is None:
-        return False
-    before = _revision_emission_mapping(parent)
-    after = _revision_emission_mapping(commit)
+    before = _revision_emission_mapping(before_rev)
+    after = _revision_emission_mapping(after_rev)
     if before is None or after is None:
-        return _emitted_template_sources_at(parent) != _emitted_template_sources_at(commit)
+        return _emitted_template_sources_at(before_rev) != _emitted_template_sources_at(after_rev)
     return before != after
 
 
@@ -268,6 +267,100 @@ def _template_contract_paths(
     )
 
 
+#: The generator module whose constants carry the core-rendered frontend
+#: region bodies, and the templates that render them, per surface.
+PROJECT_BLOCKS_PATH = f"{GENERATOR_PACKAGE_ROOT}project_blocks.py"
+DOCKERFILE_TEMPLATE_PATH = f"{TEMPLATE_ROOT}Dockerfile.j2"
+COMPOSE_TEMPLATE_PATH = f"{TEMPLATE_ROOT}docker-compose.yml.j2"
+_DOCKERFILE_BODY_NAMES = (
+    "_DOCKERFILE_FRONTEND_INSTALL_BODY",
+    "_DOCKERFILE_FRONTEND_BUILD_OUTPUT_BODY",
+)
+_COMPOSE_BODY_NAMES = ("_COMPOSE_FRONTEND_INSTALL_BODY",)
+_CORE_REGION_BODIES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (DOCKERFILE_TEMPLATE_PATH, _DOCKERFILE_BODY_NAMES),
+    (COMPOSE_TEMPLATE_PATH, _COMPOSE_BODY_NAMES),
+)
+
+
+def _region_bodies(text: str | None, names: tuple[str, ...]) -> tuple[str | None, ...]:
+    """Return the named region body constants declared in *text*."""
+    if text is None:
+        return (None,) * len(names)
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        return (f"<unparseable:{digest}>",) * len(names)
+    values: dict[str, str] = {}
+    for node in tree.body:
+        targets: list[ast.expr] = []
+        value: ast.expr | None = None
+        if isinstance(node, ast.Assign):
+            targets = list(node.targets)
+            value = node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets = [node.target]
+            value = node.value
+        if not isinstance(value, ast.Constant) or not isinstance(value.value, str):
+            continue
+        for target in targets:
+            if isinstance(target, ast.Name) and target.id in names:
+                values[target.id] = value.value
+    return tuple(values.get(name) for name in names)
+
+
+def _dockerfile_region_bodies(text: str | None) -> tuple[str | None, ...]:
+    """Return the Dockerfile region body constants declared in *text*."""
+    return _region_bodies(text, _DOCKERFILE_BODY_NAMES)
+
+
+def _core_region_body_contract_paths(
+    paths: tuple[str, ...],
+    *,
+    before_texts: Iterable[str | None],
+    after_text: str | None,
+    emitted_paths: Iterable[str],
+) -> tuple[str, ...]:
+    """
+    Return each core-rendered surface's template path whose body changed.
+
+    The frontend-region bodies live in ``project_blocks.py`` constants,
+    not in their templates, so a body-only edit changes the emitted file
+    and its region sync without touching any watched template.  Yielding
+    the rendering template path makes both derivations classify it as
+    that surface's contract surface.
+    """
+    if PROJECT_BLOCKS_PATH not in paths:
+        return ()
+    emitted = frozenset(emitted_paths)
+    befores = tuple(before_texts)
+    changed: list[str] = []
+    for template_path, names in _CORE_REGION_BODIES:
+        if template_path not in emitted:
+            continue
+        after = _region_bodies(after_text, names)
+        if any(_region_bodies(text, names) != after for text in befores):
+            changed.append(template_path)
+    return tuple(changed)
+
+
+def _dockerfile_body_contract_paths(
+    paths: tuple[str, ...],
+    *,
+    before_texts: Iterable[str | None],
+    after_text: str | None,
+    emitted: bool,
+) -> tuple[str, ...]:
+    """Return the Dockerfile template path when a Dockerfile region body changed."""
+    return _core_region_body_contract_paths(
+        paths,
+        before_texts=before_texts,
+        after_text=after_text,
+        emitted_paths=(DOCKERFILE_TEMPLATE_PATH,) if emitted else (),
+    )
+
+
 def _generator_paths(paths: tuple[str, ...]) -> tuple[str, ...]:
     """Return the generator code paths: the package minus template sources."""
     return tuple(
@@ -290,11 +383,11 @@ def _is_public_runtime_module(path: str) -> bool:
     if not path.startswith(RUNTIME_PACKAGE_ROOT):
         return False
     parts = path[len(RUNTIME_PACKAGE_ROOT) :].split("/")
-    if not parts or parts[-1] == "" or not parts[-1].endswith(".py"):
-        return False
-    if any(not part or part.startswith("_") for part in parts[:-1]):
-        return False
-    return parts[-1] == "__init__.py" or not parts[-1].startswith("_")
+    return (
+        parts[-1].endswith(".py")
+        and not any(not part or part.startswith("_") for part in parts[:-1])
+        and (parts[-1] == "__init__.py" or not parts[-1].startswith("_"))
+    )
 
 
 def _runtime_public_paths_at(commit: str) -> frozenset[str]:
@@ -306,13 +399,12 @@ def _runtime_public_paths_at(commit: str) -> frozenset[str]:
     instead of relying on the checked-out package layout.  A Git failure
     raises :class:`VintageError`: a gate input error is never a pass.
     """
-    cached = _RUNTIME_PUBLIC_PATHS_AT.get(commit)
-    if cached is not None:
-        return cached
-    output = _git("ls-tree", "-r", "--name-only", commit, "--", RUNTIME_PACKAGE_ROOT)
-    sources = frozenset(path for path in output.splitlines() if _is_public_runtime_module(path))
-    _RUNTIME_PUBLIC_PATHS_AT[commit] = sources
-    return sources
+
+    def produce() -> frozenset[str]:
+        output = _git("ls-tree", "-r", "--name-only", commit, "--", RUNTIME_PACKAGE_ROOT)
+        return frozenset(path for path in output.splitlines() if _is_public_runtime_module(path))
+
+    return _cached(_RUNTIME_PUBLIC_PATHS_AT, commit, produce)
 
 
 def _emitted_in_revisions(path: str, revisions: tuple[str | None, ...]) -> bool:
@@ -333,16 +425,14 @@ def _runtime_contract_paths_between(
     """
     Watched public runtime modules changed between ``before`` and ``after``.
 
-    ``before`` names the compared parent revisions (empty for a root commit)
-    and ``after`` the revision whose tree the change produces.  The reduction
-    keeps the ordinary and merge walkers one call wide; the staged walkers
-    pass their own before/after predicates because the index is not a revision.
+    ``before`` names the compared revision(s) and ``after`` the revision
+    whose tree the change produces.  The reduction keeps range and staged
+    callers one call wide; the staged walkers pass their own after predicate
+    because the index is not a revision.
     """
     return _runtime_contract_paths(
         paths,
-        present_before=lambda path: any(
-            path in _runtime_public_paths_at(revision) for revision in before
-        ),
+        before_revisions=before,
         present_after=lambda path: path in _runtime_public_paths_at(after),
     )
 
@@ -358,18 +448,14 @@ def _runtime_contract_paths_staged(
     which carries a newly staged module even though no revision does yet.
     """
     return _runtime_contract_paths(
-        paths,
-        present_before=lambda path: any(
-            path in _runtime_public_paths_at(revision) for revision in revisions
-        ),
-        present_after=_path_exists_in_index,
+        paths, before_revisions=revisions, present_after=_path_exists_in_index
     )
 
 
 def _runtime_contract_paths(
     paths: tuple[str, ...],
     *,
-    present_before: Callable[[str], bool],
+    before_revisions: tuple[str, ...],
     present_after: Callable[[str], bool],
 ) -> tuple[str, ...]:
     """
@@ -385,7 +471,11 @@ def _runtime_contract_paths(
     return tuple(
         path
         for path in paths
-        if _is_public_runtime_module(path) and (present_before(path) or present_after(path))
+        if _is_public_runtime_module(path)
+        and (
+            any(path in _runtime_public_paths_at(revision) for revision in before_revisions)
+            or present_after(path)
+        )
     )
 
 
@@ -402,22 +492,19 @@ def _destinations_for_template_paths(
     only a contract path when a mapping named it, so the caller's class
     derivation stays honest rather than inventing a destination.
     """
+    sources = {path[len(TEMPLATE_ROOT) :] for path in paths if path.startswith(TEMPLATE_ROOT)}
     destinations: set[str] = set()
     for revision in revisions:
         mapping = _revision_emission_mapping(revision) if revision is not None else None
         if mapping is None:
             continue
-        for path in paths:
-            if not path.startswith(TEMPLATE_ROOT):
-                continue
-            source = path[len(TEMPLATE_ROOT) :]
-            destinations.update(
-                emitted for emitted, emitted_source in mapping.items() if emitted_source == source
-            )
+        destinations.update(
+            emitted for emitted, emitted_source in mapping.items() if emitted_source in sources
+        )
     return tuple(sorted(destinations))
 
 
-def _mapping_changed_destinations(commit: str) -> tuple[str, ...]:
+def _mapping_changed_destinations(before_rev: str, after_rev: str) -> tuple[str, ...]:
     """
     Return the destinations a generator mapping change adds, removes, or reroutes.
 
@@ -426,11 +513,8 @@ def _mapping_changed_destinations(commit: str) -> tuple[str, ...]:
     path changed.  An unavailable mapping returns no destinations and leaves
     the class undecidable; the caller then checks only the declared shape.
     """
-    parent = _first_parent(commit)
-    if parent is None:
-        return ()
-    before = _revision_emission_mapping(parent)
-    after = _revision_emission_mapping(commit)
+    before = _revision_emission_mapping(before_rev)
+    after = _revision_emission_mapping(after_rev)
     if before is None or after is None:
         return ()
     return tuple(

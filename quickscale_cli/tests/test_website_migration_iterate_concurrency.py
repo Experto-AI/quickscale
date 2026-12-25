@@ -74,14 +74,15 @@ def test_iterate_holds_the_admission_lock_through_the_fresh_first_workflow(
     _install_subprocess_stub(monkeypatch, template=template)
     original_execute = execution._execute_fresh_first
 
-    def assert_locked(report: object) -> object:
+    def assert_locked(report: object, *, lock_fd: int | None = None) -> object:
+        assert isinstance(lock_fd, int)
         descriptor = os.open(lock_path, os.O_RDWR)
         try:
             with pytest.raises(BlockingIOError):
                 fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         finally:
             os.close(descriptor)
-        return original_execute(report)
+        return original_execute(report, lock_fd=lock_fd)
 
     monkeypatch.setattr(execution, "_execute_fresh_first", assert_locked)
     report = run_website_migration(

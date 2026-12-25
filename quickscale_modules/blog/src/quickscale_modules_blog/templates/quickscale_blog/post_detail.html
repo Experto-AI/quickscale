@@ -16,10 +16,12 @@
         {% if post.category or post.tags.all %}
             <div class="flex flex-wrap items-center gap-2">
                 {% if post.category %}
-                    {% qs_badge variant="outline" %}<a class="hover:underline" href="{% url 'quickscale_blog:category_list' post.category.slug %}">{{ post.category.name }}</a>{% endqs_badge %}
+                    {% url 'quickscale_blog:category_list' post.category.slug as category_url %}
+                    {% qs_badge variant="outline" %}{% if category_url %}<a class="hover:underline" href="{{ category_url }}">{{ post.category.name }}</a>{% else %}{{ post.category.name }}{% endif %}{% endqs_badge %}
                 {% endif %}
                 {% for tag in post.tags.all %}
-                    {% qs_badge variant="outline" %}<a class="hover:underline" href="{% url 'quickscale_blog:tag_list' tag.slug %}">{{ tag.name }}</a>{% endqs_badge %}
+                    {% url 'quickscale_blog:tag_list' tag.slug as tag_url %}
+                    {% qs_badge variant="outline" %}{% if tag_url %}<a class="hover:underline" href="{{ tag_url }}">{{ tag.name }}</a>{% else %}{{ tag.name }}{% endif %}{% endqs_badge %}
                 {% endfor %}
             </div>
         {% endif %}
@@ -28,7 +30,9 @@
     {% if post.featured_image %}
         {% qs_card %}
             {% qs_card_content %}
-                <img class="w-full rounded-md object-cover" src="{{ post.get_featured_image_url }}" alt="{{ post.featured_image_alt }}">
+                <div class="blog-prose-featured">
+                    <img class="w-full rounded-md object-cover" src="{{ post.get_featured_image_url }}" alt="{{ post.featured_image_alt }}">
+                </div>
             {% endqs_card_content %}
         {% endqs_card %}
     {% endif %}

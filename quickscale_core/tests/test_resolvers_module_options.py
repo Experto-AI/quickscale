@@ -445,10 +445,7 @@ class TestProjectedSettingNames:
         [
             (
                 "analytics",
-                (
-                    "QS_ANALYTICS_POSTHOG_API_KEY",
-                    "QS_ANALYTICS_POSTHOG_HOST_OVERRIDE",
-                ),
+                ("QS_ANALYTICS_POSTHOG_API_KEY",),
             ),
             (
                 "billing",

@@ -7,7 +7,7 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
-from quickscale_cli.commands import _remove_recovery
+from quickscale_cli.commands import _remove_recovery, _remove_recovery_publish
 from quickscale_cli.commands.remove_command import (
     _check_module_exists,
     _regenerate_managed_wiring_after_removal,
@@ -326,7 +326,7 @@ class TestRemoveTransactionalFailures:
 
         package_dir = tmp_path / "myproject"
         original_settings = (package_dir / "settings" / "modules.py").read_text()
-        original_publish = _remove_recovery.publish_file
+        original_publish = _remove_recovery_publish.publish_file
         faulted: list[str] = []
 
         def _fail_during_live_publication(
@@ -343,7 +343,7 @@ class TestRemoveTransactionalFailures:
 
         monkeypatch.chdir(tmp_path)
         with patch.object(
-            _remove_recovery,
+            _remove_recovery_publish,
             "publish_file",
             side_effect=_fail_during_live_publication,
         ):

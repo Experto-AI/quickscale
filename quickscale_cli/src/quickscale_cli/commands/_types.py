@@ -13,6 +13,8 @@ from typing import Any
 
 
 from quickscale_cli.commands._module_shared import ModuleEmbedProvenance
+from quickscale_cli.utils._railway_api import RailwayLink
+from quickscale_cli.utils._railway_cli import RailwayLinkState
 from quickscale_cli.utils.module_checkpoints import FirstProvisionVerification
 from quickscale_core.schema.config_schema import (
     QuickScaleConfig,
@@ -50,6 +52,15 @@ class ApplyContext:
     # Captured before the operator confirmation: an absent or publishable-empty
     # destination keeps that publication mode under the later project lock.
     expected_publishable_empty: bool = False
+    # Root identity captured at preparation: (st_dev, st_ino) for an existing
+    # output directory, (0, 0) when it was absent, None in contexts built
+    # outside _prepare_apply_context.  The under-lock refresh re-proves the
+    # beside-config resolution and this identity before any write.
+    output_path_identity: tuple[int, int] | None = None
+    # Root proved at the post-render publication boundary.  Later proofs
+    # preserve it through apply-owned evidence moves (the force-swap
+    # backup) while still verifying the captured directory identity.
+    proved_root_path: Path | None = None
     # The apply lock acquired during publication of a fresh target.  The step
     # runner adopts this one acquisition instead of taking a second lock, so
     # publication, Git initialization and every step share one ownership scope.
@@ -68,6 +79,37 @@ class ApplyContext:
     # exists.  A changed-intent discard must not replace the recovery pointer
     # while this evidence would otherwise be reused or refused.
     scheduled_embed_has_prefixes: bool = False
+    # Verified first installs captured under the lock before any state
+    # write consolidates legacy read-through state.
+    first_install_modules: frozenset[str] = frozenset()
+    apply_operation_token: str | None = None
+    # Whether the bound intent requests a Railway deploy, decided from the
+    # live provider link state at the output path when the intent is built.
+    # ``None`` means no intent gate ran in this context (loose callers); the
+    # step-14 adapter then decides from a fresh provider read alone.
+    railway_deploy_requested: bool | None = None
+    # The provider link state read while binding this invocation's intent,
+    # reused by the second intent build in the same invocation so both gates
+    # decide from one read; step 14 always re-reads the provider state.
+    railway_link_state: RailwayLinkState | None = None
+    # The proved Railway project/environment/service this invocation's
+    # intent is bound to, set when the intent gate proves a linked target;
+    # step 14 re-proves and compares before submitting with those selectors.
+    railway_deploy_target: RailwayLink | None = None
+    # Set by the locked apply sequence so the finalize step leaves the
+    # flag-bearing recovery ledger in place until adoption recording is
+    # durable; an interruption in between stays a resumable retry.
+    defer_recovery_clear: bool = False
+    # Set by the finalize step when it honored a deferred clear, so the
+    # locked sequence clears only a ledger finalization actually deferred.
+    recovery_clear_deferred: bool = False
+    # Legacy ledger snapshot merged during the under-lock refresh whose
+    # publication into state.yml is deferred until admission passes, so
+    # a refusal leaves the authoritative bytes untouched.
+    pending_legacy_snapshot: QuickScaleState | None = None
+    # Set by the refresh wrapper when legacy publication is deferred
+    # until locked admission passes (see pending_legacy_snapshot).
+    defer_legacy_publish: bool = False
 
 
 @dataclass

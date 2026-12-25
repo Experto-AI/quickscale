@@ -36,15 +36,20 @@ and asserts every emitted file is classified.
    database-selection contract moves to the tool, which re-expresses it
    versioned rather than copying it forward.
 
-2. **``start.sh``, ``predeploy.sh`` and ``gunicorn.conf.py`` follow the
-   recipient scaffold's identity.** The fresh scaffold's launchers and its
-   Gunicorn configuration are the effective copies and are reconciled in
+2. **``start.sh``, ``predeploy.sh``, ``gunicorn.conf.py`` and
+   ``.railway/railway.py`` follow the recipient scaffold's identity.** The
+   fresh scaffold's launchers, its Gunicorn configuration and its generated
+   Railway Python IaC file are the effective copies and are reconciled in
    place: their embedded slug/package references follow the reconciled
-   identity, so the createcachetable env-pair fix, the pre-deploy schema split
-   and the shared access-log policy reach the migrated project through the
-   fresh-first path. Classified under ``FRESH_FIRST_IDENTITY_ROOT_FILES``; the
-   privileged command contract is read from ``predeploy.sh``, and the Gunicorn
-   config carries no identity-bearing value for the rewrite to change.
+   identity, so the createcachetable env-pair fix, the pre-deploy schema split,
+   the shared access-log policy and the declared service name and ``PARTIAL``
+   reach the migrated project through the fresh-first path. Classified under
+   ``FRESH_FIRST_IDENTITY_ROOT_FILES``; the privileged command contract is
+   read from ``predeploy.sh``, and the Gunicorn config carries no
+   identity-bearing value for the rewrite to change. A donor's Railway
+   definition is never copied over the recipient's IaC file: identity
+   reconciliation rewrites only its declared identity tokens (the
+   ``project(...)`` name, the service name and ``PARTIAL``) in the recipient copy.
 
 3. **``INTENTIONALLY_UNMANAGED`` is an explicit-only replacement/merge
    ownership class.** Existing files listed there are deliberately outside
@@ -130,26 +135,29 @@ and asserts every emitted file is classified.
     layer, and the Django-rendered shell resolves the same tokens through that
     entry, so React and Django share one design source.
 
-11. **Project-owned app migrations: model state is regenerated, operations the
-    autodetector cannot reproduce are carried.** The fresh-first migration
-    drops a donor project-owned app's migration history and regenerates the
-    model state with a recipient-local ``makemigrations``.  Non-autodetector
-    operations (``RunPython``/``RunSQL``/``SeparateDatabaseAndState`` or a
-    custom operation) are never silently dropped: after ``makemigrations``
-    succeeds, the tool renders each into an appended recipient migration that
-    carries the module-level code the operation references, chained from the
-    regenerated terminal migration (which can be a multi-file initial graph).
-    It fails closed before any mutation, naming
-    the migration, line, and construct, when an operation cannot be carried
-    safely — an unresolved module-level reference, no ``Migration`` class
-    declaring the operations, a dynamic ``operations`` declaration, or a
-    dependency on another app's migration.  The report, the planned action, and
-    the handoff prompt name every carried operation.  This is the migration
-    tool's answer to the clean-break migration history: the recipient's model
-    state is fresh, while migration-owned invariants travel with it.  The tool
-    does not statically prove that a carried callback is compatible with the
-    regenerated final model state; a callback that depends on state a later
-    donor migration removed fails loudly at the recipient's ``migrate`` before
+11. **Project-owned app migrations: donor files carry byte for byte,
+    ``makemigrations`` adds only a delta.** The fresh-first migration copies a
+    donor project-owned app with its migration files byte for byte (names,
+    dependencies, operations) when the donor app declares migrations, and
+    ``makemigrations`` then adds only a delta migration for model changes,
+    chained from the carried leaf. A database that applied the donor's files
+    follows the same graph, and carried data operations never re-run under a
+    renamed file. Apps without donor migrations keep recipient-local
+    regeneration of their initial migration. The tool fails closed before
+    ``migrate``, naming the file and construct, when a donor migration cannot
+    be carried safely (uncompilable or unparseable file, a dependency form
+    outside the classified literal and swappable forms, a model-less app
+    declaring migrations) or when a donor edge does not resolve in the
+    recipient migration inventory after copy and registration; a delta needing
+    a manual decision (rename, non-null field without a default) fails closed
+    through the fail-closed ``makemigrations`` instead of consuming terminal
+    input or writing a guessed delta. Cross-app dependencies in donor
+    migrations carry as written when they resolve in the recipient inventory.
+    The report, the planned action, and the handoff prompt name every carried
+    donor migration file and the regeneration disposition of apps without
+    donor migrations. The tool does not statically prove a carried callback is
+    compatible with the delta model state; a callback that depends on state a
+    later donor migration removed fails at the recipient's ``migrate`` before
     any deploy, and the named carry inventory is what the handoff review
     checks.
 
@@ -278,11 +286,38 @@ under the managed-file hash guard, so a local edit is reported as drift and a
 module release that changes its operations text changes only this managed
 file.
 
+### Managed analytics reader assets
+
+``frontend/src/quickscaleAnalytics.ts`` is the generated project's managed
+PostHog reader implementation and ``frontend/src/posthog-js.d.ts`` is its
+managed ambient declaration pair; ``frontend/src/analytics.ts`` is the
+managed thin shim the Vite ``analytics`` entry resolves, re-exporting the
+implementation through the user-owned
+``frontend/src/analyticsOverrides.ts`` options surface. The pair and the shim
+are classified as recipient-managed protected root files
+(``FRESH_FIRST_PROTECTED_ROOT_FILES``): the migration preserves the
+recipient's copies and never writes donor content over them, and
+``quickscale apply``/``quickscale update``/``quickscale remove`` regenerate
+them from the shipped theme template sources under the managed-file hash
+guard. The writer replaces a managed
+path only from a known shipped form (the candidate bytes, and for the
+declaration the shipped v0.90 form); unknown bytes at the implementation,
+the declaration, or the shim refuse untouched and unrecorded — capture
+excludes the refused path and pops any record for it, so refused bytes
+never gain a hash entry or a drift baseline. Removing the analytics module
+leaves the inert pair tracked and built through the same shim entry.
+``frontend/src/analyticsOverrides.ts`` joins neither managed set: it is a
+Category U7 user-owned file that regeneration creates only when absent and
+never overwrites.
+
 ### Managed module regions in user-owned root files
 
-``Makefile``, ``.github/workflows/ci.yml``, and ``docker-compose.yml`` stay
+``Makefile``, ``.github/workflows/ci.yml``, ``docker-compose.yml``, and
+``Dockerfile`` stay
 user-owned, but each carries marker-paired managed regions rendered from the
-installed modules' manifest ``project_blocks`` declarations:
+installed modules' manifest ``project_blocks`` declarations, except the
+Dockerfile regions and the Compose frontend install region, which render
+core-owned constant bodies:
 
 - ``Makefile``: ``# QuickScale module make targets (managed)`` —
   ``make_targets`` render their names, help text, and recipes, and
@@ -293,13 +328,24 @@ installed modules' manifest ``project_blocks`` declarations:
   inside the test job's ``env``, ``# QuickScale module CI steps (managed)``
   inside its ``steps``, and ``# QuickScale module CI jobs (managed)`` inside
   ``jobs`` — a module declares its own test environment, steps, and jobs.
-- ``docker-compose.yml``: ``# QuickScale module environment (managed)``
+- ``docker-compose.yml``: ``# QuickScale frontend install (managed)`` around
+  the frontend service rationale comments and install ``command:`` line —
+  the body is a core constant carrying the current command text verbatim,
+  and the surrounding service lines stay outside the region. The same file
+  also carries ``# QuickScale module environment (managed)``
   inside the backend service's ``environment`` — each ``compose_env`` option
   resolves to the environment-variable name the service passes through from
   the host.
+- ``Dockerfile``: ``# QuickScale frontend install (managed)`` around the
+  frontend-builder dependency COPY and install RUN, and
+  ``# QuickScale frontend build output (managed)`` around the whole-output
+  COPY of the built frontend output — both bodies are core constants carrying
+  the current command text verbatim, and the generic whole-context COPY and
+  frontend build lines stay outside the regions.
 
 ``quickscale apply``, ``quickscale update``, and ``quickscale remove`` refresh
-every region from the same manifests, preserving the user-authored lines
+every region from the same manifests or, for the Dockerfile and Compose
+frontend regions, the same core constants, preserving the user-authored lines
 around them.  Each region's body is hash-tracked in ``state.yml`` under
 ``managed_regions``, so ``quickscale status`` reports a local edit inside a
 region as region drift while an edit to the surrounding user-owned lines stays
@@ -403,8 +449,9 @@ core prefixes stay in the user-owned config.
 
 ### Category U7 — Frontend user-owned source files
  ``frontend/src/index.css``,
- ``frontend/src/vite-env.d.ts``, ``frontend/src/posthog-js.d.ts``,
- ``frontend/src/alpine.ts``, ``frontend/src/analytics.ts``,
+ ``frontend/src/vite-env.d.ts``,
+ ``frontend/src/alpine.ts``, ``frontend/src/analyticsOverrides.ts``,
+ ``frontend/src/test/analytics.test.ts``,
  ``frontend/e2e/home.spec.ts``, ``frontend/e2e/public-pages.ts``,
  ``frontend/e2e/public-pages.spec.ts``, ``frontend/e2e/auth-flows.spec.ts``,
  ``frontend/e2e/lighthouse-pages.mjs``, ``frontend/e2e/lighthouserc.cjs``,
