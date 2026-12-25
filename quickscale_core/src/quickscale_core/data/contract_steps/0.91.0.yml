@@ -1462,3 +1462,20 @@ steps:
     title: "Adopt direct Storage settings reads"
     adoption_steps:
       - "Update the embedded Storage module with `quickscale update` from a clean tree, then redeploy. Storage reads its validated enabled flag and media URLs directly; startup validation, URL suffix handling and media inventory behavior are unchanged. The sealed-installation proof verifies the installed Storage tree; a stale copy leaves the step outstanding. No project-side file edit or data migration is needed."
+
+  - id: blog-publication-slug-helpers
+    order: 288
+    class: manual
+    structured_evidence: true
+    content_check:
+      requires_modules: [blog]
+      targets:
+        - path: "modules/blog/src/quickscale_modules_blog/models.py"
+        - path: "modules/blog/src/quickscale_modules_blog/_publication_slug.py"
+        - path: "modules/blog/src/quickscale_modules_blog/admin.py"
+        - path: "modules/blog/src/quickscale_modules_blog/_import.py"
+        - path: "modules/blog/src/quickscale_modules_blog/_sitemap.py"
+    minimum: "0.91.0"
+    title: "Adopt the bounded Blog publication slug helpers"
+    adoption_steps:
+      - "Update the embedded Blog module with `quickscale update` from a clean tree, then redeploy. Slug preparation is separated from saving the post; publication, partial saves and the admin slug repair filter keep their existing behavior. The sealed-installation proof verifies the installed Blog tree; a stale copy leaves the step outstanding. No project-side file edit or data migration is needed."

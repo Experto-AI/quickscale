@@ -93,7 +93,7 @@ class MissingSlugFilter(admin.SimpleListFilter):
     title = "slug"
     parameter_name = "unroutable_slug"
 
-    def lookups(self, request, model_admin):  # type: ignore[no-untyped-def]
+    def lookups(self, request, _model_admin):  # type: ignore[no-untyped-def]
         """Offer the one repair-list view: posts without a routable slug."""
         return [("unroutable", "Posts without a routable slug")]
 
