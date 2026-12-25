@@ -86,6 +86,7 @@ def test_shipped_declaration_loads_under_its_grandfathered_boundary() -> None:
         "analytics-reader-managed-assets",
         "blog-source-identified-post-import",
         "orgs-external-publication-date-opt-in",
+        "blog-public-markdown-rendering",
     }
 
 

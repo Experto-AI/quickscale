@@ -214,11 +214,10 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST66 | Prove the browser actually consumes analytics configuration | 1 | QST100, QST115 | Required |
 | QST110 | Compact Blog service owner | 2 | QST109 | Required |
 | QST111 | Bound Orgs publication marker complexity | 2 | QST110, QST94 | Required |
-| QST125 | Render Blog code blocks and quotes correctly without allowing raw HTML | 4 | — | Required |
 | QST130 | Isolate CLI tests from the checkout and bound silent unit runs | 3 | — | Required |
 | QST131 | Diagnose and fix unit runs that never finish | 3 | QST130 | Required |
 | QST132 | Clear the sqlparse advisory and the unstable core collection test | 3 | — | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST125, QST130, QST131, QST132 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST130, QST131, QST132 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -238,23 +237,23 @@ Run shared validation on the merged baseline.
 | 1 | — | QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST115 → QST66 → QST71 | QST72 |
 | 2 | — | QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 | QST74 |
 | 3 | — | QST130 → QST131 → QST132 → QST19 | QST73 |
-| 4 | — | QST125 | QST29 → QST128 → QST129 |
+| 4 | — | — | QST29 → QST128 → QST129 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST65 → QST93 … QST71 ► QST72
 Track 2: — ► QST58 → QST89 … QST111 ► QST74
 Track 3: — ► QST130 → QST131 … QST19 ► QST73
-Track 4: — ► QST125 ► QST29 → QST128 … QST129
-Next ready work: QST130 (Track 3), QST125 (Track 4)
+Track 4: — ► — ► QST29 → QST128 … QST129
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST65 | no: QST75 | yes | roadmap controls | clean review in queue | QST75 |
 | 2 | QST58 | in progress in `quickscale-wt-track2` (1 commits ahead) | no: resolve adoption declaration merge conflict; resume note `de2b515a8fa2dc8d5f3104ea851e089d1a12dde7` | task + `make check-module-conventions` and affected module settings integration tests | after clean review of `f776b69b1078b3d0b861d23eb63df7cde62f2ce4..HEAD`, serialized queue | QST130 |
-| 3 | QST130 | yes: no open dependency | yes | task | clean review in queue | — |
-| 4 | QST125 | yes: no open dependency | yes | task + vintage + Blog integration | clean review in queue | — |
+| 3 | QST130 | in progress in `quickscale-wt-track3` (dirty tree) | yes | task | clean review in queue | — |
+| 4 | QST29 | in progress in `quickscale-wt-track4` (dirty tree) | no: QST71 | roadmap controls | clean review in queue | QST71 |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track until its commits are preserved on an archive branch and the track
@@ -284,11 +283,10 @@ prerequisite changes before resuming it.
 | QST66 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST100, QST115 | AB |
 | QST110 | confirmed baseline quality gate | 2-full | 2 | QST109 | Z |
 | QST111 | confirmed baseline quality gate | 2-full | 2 | QST110, QST94 | AA |
-| QST125 | site report: experto-ai-web Medium migration, 2026-12-23 | 2-full | 4 | — | O |
 | QST130 | gate review 2026-12-25, wiped pending merge and hung unit runs | 2-full | 3 | — | M |
 | QST131 | gate review 2026-12-25, hung unit runs | 2-full | 3 | QST130 | N |
 | QST132 | gate review 2026-12-25, repeated red gate on unchanged code | 2-fast | 3 | — | O |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST125, QST130, QST131, QST132 | AE |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST130, QST131, QST132 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
@@ -626,15 +624,7 @@ policy. The default threat model in Rules applies throughout.
 
 - [x] **QST124 — Import Blog posts through an API: original date, draft, upsert by source. Tier 2-full, Track 4.**
 
-- [ ] **QST125 — Render Blog code blocks and quotes correctly without allowing raw HTML. Tier 2-full, Track 4.**
-  Before publication. **Scope** The post page renders `markdownify(escape(content))`, so characters inside code are escaped twice and a blockquote shows a literal `>`. Render Markdown correctly and keep authored HTML and unsafe link or image URLs inert. Removing `escape` alone is not acceptable: `sanitize_rendered_html` checks only `href` schemes.
-  **Files** `quickscale_modules/blog/src/quickscale_modules_blog/views.py`, `quickscale_modules/blog/pyproject.toml` (only if a sanitizer dependency is chosen), `quickscale_modules/blog/tests/test_views.py`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`.
-  **Acceptance** Fenced and inline code show `<`, `>`, `&` and quotes as typed; blockquotes render as quotes; tables, lists, links and images still render. Negative controls: `<script>`, `<iframe>`, event-handler attributes and `javascript:` or `data:` URLs in links and images never reach the page as live markup. The Blog active-content test keeps passing in its current form.
-  **Threat model** A post author is trusted to write Markdown, not to run script in a reader's browser.
-  **Dependencies** Independent; follow the delivered Blog import behavior when editing `views.py`.
-  **Sizing** One rendering seam with a security boundary.
-  **Gate** Task + vintage + Blog module suite.
-  why → site report (experto-ai-web, 2026-12-23)
+- [x] **QST125 — Render Blog code blocks and quotes correctly without allowing raw HTML. Tier 2-full, Track 4.**
 
 - [ ] **QST29 — Evaluate three-way merging of site-owned files. Tier 2-full, Track 4.**
   After release. **Scope** Read-only study on bap-web, experto-ai-web and carau-web. Compare base template, new template and site copy after the delivery and analytics pilots.

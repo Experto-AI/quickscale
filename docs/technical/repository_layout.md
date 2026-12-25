@@ -104,8 +104,5 @@ Rules:
 - Dotted import paths map to underscore-qualified Django app labels where needed.
 - Generated projects use standard Django import patterns.
 - Do not introduce alternate naming systems when the existing package and app-label pattern is sufficient.
-- The narrow shared rendered-link seam is imported as
-  `quickscale_modules_orgs.sanitization` by
-  `quickscale_modules_blog.views` and `quickscale_modules_listings.views`.
-  Its public symbols are `sanitize_href` and `sanitize_rendered_html`; the
-  consumer views do not define or re-export sanitizer aliases.
+- The [shared URL-scheme helpers](decisions.md#rendered-link-sanitization-ownership)
+  live at `quickscale_modules_orgs.sanitization`.
