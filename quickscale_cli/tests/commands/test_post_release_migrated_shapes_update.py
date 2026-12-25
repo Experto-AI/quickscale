@@ -50,6 +50,10 @@ from quickscale_core.utils import git_tags as _git_tags
 from quickscale_cli.commands import _module_update
 from quickscale_cli.commands import _module_update_seal as _seal_module
 from quickscale_cli.commands._module_update import update
+from quickscale_cli.commands.contract_vintage import (
+    pending_automatic_step_ids,
+    recorded_step_content_failures,
+)
 from quickscale_cli.commands._module_update_journal import _update_journal_path
 from quickscale_cli.commands import _module_update_io as _update_io
 from quickscale_cli.commands._module_update_io import (
@@ -70,6 +74,10 @@ _PREFIX = "modules"
 _BASELINE_VERSION = "0.90.0"
 _BASELINE_CONTENT = "# migrated-vintage content\n"
 _CANDIDATE_CONTENT = "# updated content\n"
+_FORMS_WITNESS = "forms-public-page-metadata"
+_FORMS_SUCCESSOR_ID = "forms-public-page-metadata-sealed"
+_FORMS_SUCCESSOR = f"0.91.0/{_FORMS_SUCCESSOR_ID}"
+_FORMS_VIEWS = Path("src/quickscale_modules_forms/views.py")
 
 _LISTINGS_SHAPE = (
     "auth",
@@ -156,6 +164,12 @@ def _write_split_remote(
         (migrations_dir / "0001_initial.py").write_text(
             f"# applied migration content for {name}\n"
         )
+        if name == "forms":
+            (work / _FORMS_VIEWS).write_text(
+                "class FormPageView(PublicPageMixin):\n"
+                "    def metadata(self):\n"
+                "        return build_seo('canonical')\n"
+            )
         (work / "pyproject.toml").write_text(
             f'[project]\nname = "quickscale-module-{name}"\n'
             f'version = "{baseline_version}"\nrequires-python = ">=3.14,<3.15"\n\n'
@@ -168,6 +182,10 @@ def _write_split_remote(
         _git(work, "push", "-q", str(remote), f"splits/{name}-module")
         (work / "module.yml").write_text(f'name: {name}\nversion: "{CORE_VERSION}"\n')
         (work / "pulled.py").write_text(_CANDIDATE_CONTENT)
+        if name == "forms":
+            (work / _FORMS_VIEWS).write_text(
+                "def form_page_head():\n    return 'canonical'\n"
+            )
         _git(work, "add", "-A")
         _git(work, "commit", "-qm", "candidate module content")
         targets[name] = _git(work, "rev-parse", "HEAD")
@@ -361,6 +379,12 @@ def test_sealed_update_delivers_candidate_to_each_migrated_shape(
         initials=initials,
         legacy_analytics=legacy_analytics,
     )
+    state_path = project / ".quickscale" / "state.yml"
+    baseline = yaml.safe_load(state_path.read_text())
+    baseline["project"]["adopted_contract_steps"].append(_FORMS_WITNESS)
+    state_path.write_text(yaml.safe_dump(baseline, sort_keys=False))
+    _git(project, "add", "--", ".quickscale/state.yml")
+    _git(project, "commit", "-qm", "keep the recorded historical Forms alias")
 
     save_calls: list[object] = []
     real_save = ProjectStateManager.save_state
@@ -425,6 +449,26 @@ def test_sealed_update_delivers_candidate_to_each_migrated_shape(
 
     state = StateManager(project).load()
     assert state is not None
+    tokens = state.project.adopted_contract_steps or []
+    assert _FORMS_WITNESS in tokens
+    assert _FORMS_SUCCESSOR in tokens
+    views = project / _PREFIX / "forms" / _FORMS_VIEWS
+    assert "form_page_head" in views.read_text()
+    assert "PublicPageMixin" not in views.read_text()
+    assert "build_seo" not in views.read_text()
+    monkeypatch.setattr(_module_update, "_MODULE_UPDATE_REMOTE", str(remote))
+    assert not any(
+        failure.step_id == _FORMS_SUCCESSOR_ID
+        for failure in recorded_step_content_failures(state, project)
+    )
+    views.write_text(views.read_text() + "# stale local form implementation\n")
+    try:
+        assert any(
+            failure.step_id == _FORMS_SUCCESSOR_ID and "views.py" in failure.reason
+            for failure in recorded_step_content_failures(state, project)
+        )
+    finally:
+        _git(project, "restore", "--", str(views.relative_to(project)))
     for name in modules:
         assert state.modules[name].version == CORE_VERSION, name
         assert state.modules[name].commit_sha == targets[name], name
@@ -547,6 +591,8 @@ def test_manual_recovery_after_real_pull_reaches_completion(
     state_path.write_text(yaml.safe_dump(document, sort_keys=False))
     _git(project, "add", "-A", "--", ".quickscale/state.yml")
     _git(project, "commit", "-qm", "credit kit lockstep step")
+    baseline_state = state_path.read_bytes()
+    baseline_forms = _git(project, "rev-parse", "HEAD:modules/forms")
     monkeypatch.chdir(project)
     monkeypatch.setattr(_seal_module, "_preflight_update_seals", _REAL_PREFLIGHT)
     monkeypatch.setattr(_seal_module, "_remote_trees", _REAL_REMOTE_TREES)
@@ -584,6 +630,7 @@ def test_manual_recovery_after_real_pull_reaches_completion(
     assert "same options as the refused run" in result.output
     assert "git reset --mixed <pre_update_head>" in result.output
     assert _update_journal_path(project).exists()
+    assert state_path.read_bytes() == baseline_state
     # The real pull landed ahead of the unpublished baseline provenance.
     assert (project / _PREFIX / modules[0] / "pulled.py").read_text() == (
         _CANDIDATE_CONTENT
@@ -601,6 +648,8 @@ def test_manual_recovery_after_real_pull_reaches_completion(
     pre = journal_doc["pre_update_head"]
     _git(project, "reset", "--mixed", pre)
     _git(project, "restore", "--staged", "--worktree", "--", ".")
+    assert state_path.read_bytes() == baseline_state
+    assert _git(project, "rev-parse", "HEAD:modules/forms") == baseline_forms
     (project / ".quickscale" / "update-journal.yml").unlink()
     shutil.rmtree(project / ".quickscale" / "update-staging", ignore_errors=True)
     pyproject.write_text(
@@ -621,6 +670,7 @@ def test_manual_recovery_after_real_pull_reaches_completion(
     assert recovered.exit_code == 0, recovered.output
     final_state = StateManager(project).load()
     assert final_state is not None
+    assert _FORMS_SUCCESSOR in (final_state.project.adopted_contract_steps or [])
     for name in modules:
         assert final_state.modules[name].version == CORE_VERSION, name
         assert (project / _PREFIX / name / "pulled.py").read_text() == (
@@ -737,6 +787,7 @@ def test_repeat_update_converges_byte_identical_on_each_migrated_shape(
     adopted_after_first = set(
         first_document["project"].get("adopted_contract_steps") or []
     )
+    assert _FORMS_SUCCESSOR in adopted_after_first
     declaration = load_project_contract_vintage()
     key_by_id = {step.id: step.version_key for step in declaration.steps if step.id}
     key_by_id.update(
@@ -768,6 +819,92 @@ def test_repeat_update_converges_byte_identical_on_each_migrated_shape(
     assert _git(project, "status", "--porcelain") == ""
     messages = _git(project, "log", "--pretty=%s").splitlines()
     assert messages.count("chore(modules): update installed modules") == 1
+
+
+@pytest.mark.parametrize(
+    "shape,package,modules",
+    [("listings", "bapapp", _LISTINGS_SHAPE), ("blog", "expertoapp", _BLOG_SHAPE)],
+)
+def test_absent_forms_is_not_recordable_on_migrated_shape(
+    tmp_path: Path, shape: str, package: str, modules: tuple[str, ...]
+) -> None:
+    """A project without Forms has no sealed metadata obligation to record."""
+    installed = tuple(module for module in modules if module != "forms")
+    remote, initials, _targets = _write_split_remote(tmp_path, installed)
+    project, _sentinels = _write_migrated_fixture(
+        tmp_path,
+        shape=shape,
+        package=package,
+        modules=installed,
+        remote=remote,
+        initials=initials,
+    )
+    state = StateManager(project).load()
+    assert state is not None
+    assert "forms" not in state.modules
+    assert _FORMS_SUCCESSOR_ID not in pending_automatic_step_ids(state, project)
+
+
+@pytest.mark.parametrize(
+    "shape,package,modules",
+    [("listings", "bapapp", _LISTINGS_SHAPE), ("blog", "expertoapp", _BLOG_SHAPE)],
+)
+def test_acknowledged_update_refuses_unproved_declared_module_and_resumes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    shape: str,
+    package: str,
+    modules: tuple[str, ...],
+) -> None:
+    """A non-Forms sealed step also guards publication after its subtree pull."""
+    remote, initials, targets = _write_split_remote(tmp_path, modules)
+    project, sentinels = _write_migrated_fixture(
+        tmp_path,
+        shape=shape,
+        package=package,
+        modules=modules,
+        remote=remote,
+        initials=initials,
+    )
+    state_path = project / ".quickscale" / "state.yml"
+    baseline = state_path.read_bytes()
+    relative = "modules/storage/pulled.py"
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(_seal_module, "_preflight_update_seals", _REAL_PREFLIGHT)
+    monkeypatch.setattr(_seal_module, "_remote_trees", _REAL_REMOTE_TREES)
+    monkeypatch.setattr(_git_tags, "resolve_remote_tag", _REAL_RESOLVE_REMOTE_TAG)
+    monkeypatch.setattr(
+        _module_update, "_missing_required_module_error", _REAL_MISSING_REQUIRED
+    )
+
+    def _leave_stale_result(project_path: Path, package: str, state):
+        target = project_path / relative
+        assert target.read_text() == _CANDIDATE_CONTENT
+        target.write_text(_BASELINE_CONTENT)
+        return _regen_with_real_capture(project_path, package, state)
+
+    refused = _invoke_sealed_update(project, remote, regen=_leave_stale_result)
+
+    assert refused.exit_code == 1, refused.output
+    assert "sealed-delivery proof did not prove" in refused.output
+    assert relative in refused.output
+    assert state_path.read_bytes() == baseline
+    assert _update_journal_path(project).is_file()
+    assert _git(project, "show", f"HEAD:{relative}") == _CANDIDATE_CONTENT.strip()
+
+    # Undo the fixture's injected edit, not any of the transaction's writes.
+    _git(project, "restore", "--", relative)
+    resumed = _invoke_sealed_update(project, remote)
+
+    assert resumed.exit_code == 0, resumed.output
+    final = StateManager(project).load()
+    assert final is not None
+    assert final.modules["storage"].commit_sha == targets["storage"]
+    assert _FORMS_SUCCESSOR in (final.project.adopted_contract_steps or [])
+    assert not _update_journal_path(project).exists()
+    assert _git(project, "status", "--porcelain") == ""
+    for path, before in sentinels.items():
+        assert (project / path).read_bytes() == before
 
 
 @pytest.mark.parametrize(

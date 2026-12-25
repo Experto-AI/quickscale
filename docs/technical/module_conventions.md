@@ -789,8 +789,7 @@ obligation remains.
   test-owned mapping, the runtime URLconf's template-URL table (`runtime/urls.py`) included,
   core's declared release inventory above, the `.env.example` managed-block catalog
   (`apply/steps/env_sync.ENV_EXAMPLE_MODULE_SPECS`), whose per-module prose and block order are
-  presentation data pinned by the env-example conformance suite, and the CLI's Forms-only
-  sealed-delivery proof pilot, which retires when finalization selects proved modules.
+  presentation data pinned by the env-example conformance suite.
 **38. README content.** Rule 11's Configuration heading names every manifest option key, and its
 Management commands heading every command the module ships and every flag those commands declare;
 the test checks all three, besides the headings. The Extending section answers the five standard

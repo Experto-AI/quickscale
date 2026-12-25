@@ -14,7 +14,6 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
-import click
 
 from quickscale_core.contracts._adoption_sealed import (
     without_sealed_delivery_failures as _without_sealed_delivery_failures,
@@ -38,6 +37,7 @@ from quickscale_core.schema.state_schema import QuickScaleState
 
 from quickscale_cli.commands._contract_vintage_reporting import (
     _ContractAdoption as _ContractAdoption,
+    _RecordedEvidenceError,
     _format_adopted_check_failures as _format_adopted_check_failures,
     _outstanding_module_lines as _outstanding_module_lines,
 )
@@ -112,7 +112,7 @@ def module_mint_refusal(
     mechanical_classes: frozenset[str] | None,
     declared_steps: Sequence[ProjectContractStep],
     direct_upgrade_floor: str | None,
-) -> str | None:
+) -> _RecordedEvidenceError | None:
     """Return the refusal when recorded witnesses block a module mint.
 
     This is the recorder's own mint eligibility: a completed
@@ -190,11 +190,14 @@ def module_mint_refusal(
     )
     if not failures:
         return None
-    return "\n".join(
-        [
-            _format_adopted_check_failures(failures),
-            *_outstanding_module_lines(candidates),
-        ]
+    return _RecordedEvidenceError(
+        "\n".join(
+            [
+                _format_adopted_check_failures(failures),
+                *_outstanding_module_lines(candidates),
+            ]
+        ),
+        failures=tuple(failures),
     )
 
 
@@ -228,14 +231,15 @@ def _seal_excused_adopted_failures(
         sealed_proof_provider=_sealed_proof_provider(project_path, state.modules),
     )
     seal_settled = _without_sealed_delivery_failures(
-        adopted_failures, seal_proven_modules
+        adopted_failures, seal_proven_modules, steps=steps
     )
     seal_excused = not acknowledged and len(seal_settled) < len(adopted_failures)
     if seal_settled and not acknowledged:
-        raise click.ClickException(
+        raise _RecordedEvidenceError(
             _with_module_recovery(
                 _format_adopted_check_failures(adopted_failures), credit, state
-            )
+            ),
+            failures=seal_settled,
         )
     return adopted_failures, seal_excused
 
@@ -411,10 +415,11 @@ def _confirmed_adoption(
         sealed_proof_provider=_sealed_proof_provider(project_path, state.modules),
     )
     if adopted_failures:
-        raise click.ClickException(
+        raise _RecordedEvidenceError(
             _with_module_recovery(
                 _format_adopted_check_failures(adopted_failures), credit, state
-            )
+            ),
+            failures=tuple(adopted_failures),
         )
     failed_step_ids = {failure.step_id for failure in failed_checks}
 
@@ -479,7 +484,7 @@ def _confirmed_adoption(
         direct_upgrade_floor=direct_upgrade_floor,
     )
     if refusal is not None:
-        raise click.ClickException(refusal)
+        raise refusal
     scalar_changed = _record_contract_version(
         state,
         full_steps,

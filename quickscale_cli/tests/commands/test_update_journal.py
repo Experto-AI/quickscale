@@ -47,6 +47,7 @@ from quickscale_cli.commands._module_update_journal import (
     _ModuleUpdateTarget,
     _UpdateJournalError,
 )
+from quickscale_cli.commands._module_update_target import _SealedDeliveryProof
 
 _REAL_MISSING_REQUIRED = _module_update._missing_required_module_error
 
@@ -66,6 +67,25 @@ def _stub_module_content_drift(monkeypatch: pytest.MonkeyPatch) -> None:
         "_collect_module_content_drift",
         lambda state, project_path: [],
     )
+
+
+@pytest.fixture(autouse=True)
+def _stub_finalize_seal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep transaction-recovery fixtures independent of candidate seal verification."""
+
+    # These fixtures isolate interruption and receipt ownership, including
+    # with synthetic commits. Real final-tree comparisons run in the
+    # ownership, local-changes and migrated-shape probes.
+    def _proven(
+        _project: Path,
+        target: _ModuleUpdateTarget,
+        _journal: journal._UpdateJournal,
+        *,
+        remote: str,
+    ) -> _SealedDeliveryProof:
+        return _SealedDeliveryProof(target.name, True)
+
+    monkeypatch.setattr(_module_update_finalize, "_prove_sealed_delivery", _proven)
 
 
 def _git(project: Path, *args: str) -> str:
