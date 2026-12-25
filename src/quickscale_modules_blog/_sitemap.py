@@ -18,7 +18,8 @@ from django.urls import reverse
 from django.utils.xmlutils import SimplerXMLGenerator
 from django.views import View
 
-from .models import _ROUTABLE_SLUG_PATTERN, Category, Post, Tag
+from ._publication_slug import _ROUTABLE_SLUG_PATTERN
+from .models import Category, Post, Tag
 from .views import BlogPublicReadMixin
 
 SITEMAP_NAMESPACE = "http://www.sitemaps.org/schemas/sitemap/0.9"

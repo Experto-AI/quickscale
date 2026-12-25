@@ -1,7 +1,6 @@
 """Blog models for QuickScale blog module"""
 
 import posixpath
-import re
 import warnings
 from io import BytesIO
 from pathlib import Path
@@ -10,7 +9,6 @@ from urllib.parse import urlparse
 from uuid import uuid4
 
 from django.conf import settings
-from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.db import models
 from django.db.models.fields.files import ImageFieldFile
@@ -24,6 +22,14 @@ from quickscale_core.runtime import Seo, build_seo
 from quickscale_modules_orgs.models import TenantModel, prepare_publication_state
 
 from . import _storage
+from ._publication_slug import _ROUTABLE_SLUG_PATTERN as _ROUTABLE_SLUG_PATTERN
+from ._publication_slug import _SLUG_TAKEN_MESSAGE as _SLUG_TAKEN_MESSAGE
+from ._publication_slug import _is_routable_slug as _is_routable_slug
+from ._publication_slug import (
+    clean_post_slug,
+    fill_blank_post_slug,
+    require_routable_slug_for_publication,
+)
 
 
 def _build_public_media_url(stored_reference: str) -> str:
@@ -444,21 +450,6 @@ class BlogMediaAsset(TenantModel):
         return self.original_filename
 
 
-_ROUTABLE_SLUG_PATTERN = r"^[-a-zA-Z0-9_]+$"
-_ROUTABLE_SLUG_RE = re.compile(r"[-a-zA-Z0-9_]+")
-
-
-def _is_routable_slug(slug: str | None) -> bool:
-    """Return whether ``slug`` matches the blog routes' slug converter."""
-    return _ROUTABLE_SLUG_RE.fullmatch(slug or "") is not None
-
-
-_SLUG_TAKEN_MESSAGE = (
-    "That slug is already used by another post in this organization. "
-    "Choose a different slug."
-)
-
-
 class Post(TenantModel):
     """Blog post model with Markdown support"""
 
@@ -551,40 +542,7 @@ class Post(TenantModel):
         database constraint.
         """
         super().clean()
-        persisted = self._persisted_values()
-        if self._is_unchanged_legacy_published(persisted, self.title):
-            return
-        effective_slug = (
-            self.slug if _is_routable_slug(self.slug) else slugify(self.title)
-        )
-        if self.status == self.Status.PUBLISHED and not _is_routable_slug(
-            effective_slug
-        ):
-            raise ValidationError(
-                {
-                    "slug": (
-                        "A published post needs a usable slug. Enter a "
-                        "slug with letters, numbers, hyphens or "
-                        "underscores, or use a title that produces one."
-                    )
-                }
-            )
-        if _is_routable_slug(effective_slug) and self._slug_exceeds_field_limit(
-            effective_slug
-        ):
-            raise ValidationError(
-                {
-                    "slug": (
-                        "That slug is too long. Shorten the slug or the "
-                        f"title so it fits within {self._slug_max_length()} "
-                        "characters."
-                    )
-                }
-            )
-        if _is_routable_slug(effective_slug) and self._slug_is_taken(effective_slug):
-            raise ValidationError({"slug": _SLUG_TAKEN_MESSAGE})
-        if not _is_routable_slug(self.slug) and _is_routable_slug(effective_slug):
-            self.slug = effective_slug
+        clean_post_slug(self)
 
     def _is_unchanged_legacy_published(
         self, persisted: dict[str, Any] | None, effective_title: str
@@ -632,69 +590,8 @@ class Post(TenantModel):
     def _require_routable_slug_for_publication(
         self, update_fields: set[str] | None
     ) -> None:
-        """Reject a save that transitions this post to published sluglessly.
-
-        The slug that will persist wins when routable; otherwise the slug
-        derived from the title that will persist replaces it. A save that
-        does not write ``status`` never publishes through this save, and an
-        already-published row stays editable, so legacy blank-slug rows keep
-        their repair path instead of failing unrelated edits.
-        """
-        if self.status != self.Status.PUBLISHED:
-            return
-        adding = self.pk is None
-        writes_status = update_fields is None or "status" in update_fields
-        if not adding and not writes_status:
-            return
-        persisted = self._persisted_values()
-        slug_written = adding or update_fields is None or "slug" in update_fields
-        title_written = adding or update_fields is None or "title" in update_fields
-        if persisted is not None and persisted["status"] == self.Status.PUBLISHED:
-            if (
-                slug_written
-                and self.slug != persisted["slug"]
-                and _is_routable_slug(self.slug)
-                and self._slug_is_taken(self.slug)
-            ):
-                raise ValidationError({"slug": _SLUG_TAKEN_MESSAGE})
-            return
-        if persisted is None:
-            persisted = {"slug": self.slug, "title": self.title}
-        explicit_slug = self.slug if slug_written else persisted["slug"]
-        title = self.title if title_written else persisted["title"]
-        derived_slug: str | None = None
-        if _is_routable_slug(explicit_slug):
-            effective_slug = explicit_slug
-        else:
-            candidate_slug = slugify(title)
-            if not _is_routable_slug(candidate_slug):
-                raise ValidationError(
-                    {
-                        "slug": (
-                            "A published post needs a usable slug. Enter a "
-                            "slug with letters, numbers, hyphens or "
-                            "underscores, or use a title that produces one."
-                        )
-                    }
-                )
-            effective_slug = candidate_slug
-            derived_slug = candidate_slug
-        if self._slug_exceeds_field_limit(effective_slug):
-            raise ValidationError(
-                {
-                    "slug": (
-                        "That slug is too long. Shorten the slug or the "
-                        f"title so it fits within {self._slug_max_length()} "
-                        "characters."
-                    )
-                }
-            )
-        if self._slug_is_taken(effective_slug):
-            raise ValidationError({"slug": _SLUG_TAKEN_MESSAGE})
-        if derived_slug is not None:
-            self.slug = derived_slug
-            if update_fields is not None and not slug_written:
-                update_fields.add("slug")
+        """Validate the slug before publication mutates any state markers."""
+        require_routable_slug_for_publication(self, update_fields)
 
     @staticmethod
     def _excerpt_from_content(content: str) -> str:
@@ -725,38 +622,7 @@ class Post(TenantModel):
                 super().save(*args, **kwargs)
                 return
 
-        if not self.slug and (
-            update_fields is None or "title" in update_fields or "slug" in update_fields
-        ):
-            persisted = self._persisted_values()
-            title_written = (
-                self.pk is None or update_fields is None or "title" in update_fields
-            )
-            title_for_slug = (
-                self.title if title_written or persisted is None else persisted["title"]
-            )
-            if not self._is_unchanged_legacy_published(persisted, title_for_slug):
-                generated_slug = slugify(title_for_slug)
-                if generated_slug != self.slug:
-                    if _is_routable_slug(
-                        generated_slug
-                    ) and self._slug_exceeds_field_limit(generated_slug):
-                        raise ValidationError(
-                            {
-                                "slug": (
-                                    "That slug is too long. Shorten the slug "
-                                    "or the title so it fits within "
-                                    f"{self._slug_max_length()} characters."
-                                )
-                            }
-                        )
-                    if _is_routable_slug(generated_slug) and self._slug_is_taken(
-                        generated_slug
-                    ):
-                        raise ValidationError({"slug": _SLUG_TAKEN_MESSAGE})
-                    self.slug = generated_slug
-                    if update_fields is not None:
-                        update_fields.add("slug")
+        fill_blank_post_slug(self, update_fields)
 
         self._require_routable_slug_for_publication(update_fields)
 
