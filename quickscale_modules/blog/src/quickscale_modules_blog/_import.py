@@ -14,15 +14,9 @@ from rest_framework.exceptions import ValidationError
 
 from quickscale_modules_orgs.models import Organization
 
+from ._publication_slug import _SLUG_TAKEN_MESSAGE, _is_routable_slug
 from .exceptions import BlogPublishConflictError
-from .models import (
-    _SLUG_TAKEN_MESSAGE,
-    BlogMediaAsset,
-    Category,
-    Post,
-    Tag,
-    _is_routable_slug,
-)
+from .models import BlogMediaAsset, Category, Post, Tag
 
 
 _TEXT_FIELDS = (
