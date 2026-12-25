@@ -21,6 +21,21 @@ ACKNOWLEDGE_CONTRACT_VINTAGE_OPTION = "--acknowledge-contract-vintage"
 CONFIRM_CONTRACT_ADOPTION_OPTION = "--confirm-contract-adoption"
 
 
+class _RecordedEvidenceError(click.ClickException):
+    """Carry the evidence needed to choose recovery without parsing diagnostics."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        failures: tuple[ContentCheckResult, ...] = (),
+        lockstep_failures: tuple[ContentCheckResult, ...] = (),
+    ) -> None:
+        super().__init__(message)
+        self.failures = failures
+        self.lockstep_failures = lockstep_failures
+
+
 def _print_below_direct_upgrade_floor(
     project_contract: str,
     direct_upgrade_floor: str,

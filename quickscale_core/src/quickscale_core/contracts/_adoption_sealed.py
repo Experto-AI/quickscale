@@ -24,12 +24,14 @@ from quickscale_core.generator.runtime_pins import (
     LOCKSTEP_DISTRIBUTIONS,
     _lockstep_pin,
 )
-from quickscale_core.manifest import parse_version_tuple
+from quickscale_core.manifest import ProjectContractStep, parse_version_tuple
 
 
 def without_sealed_delivery_failures(
     failures: Iterable[ContentCheckResult],
     proven_modules: Iterable[str],
+    *,
+    steps: Iterable[ProjectContractStep] = (),
 ) -> tuple[ContentCheckResult, ...]:
     """Drop failures a sealed-delivery proof already settled.
 
@@ -43,15 +45,18 @@ def without_sealed_delivery_failures(
     delivery it compared.  Callers use this only where a proof was
     computed for the current run; the journal-independent proof may run
     outside update finalization, but no reader settles a failure without
-    running it.
+    running it. Structured evidence keeps its own reading, including the
+    sealed-installation provider's version floor.
     """
     prefixes = tuple(f"modules/{name}/" for name in proven_modules)
     if not prefixes:
         return tuple(failures)
+    structured = {step.id for step in steps if step.structured_evidence}
     return tuple(
         failure
         for failure in failures
-        if not any(failure.path.startswith(prefix) for prefix in prefixes)
+        if failure.step_id in structured
+        or not any(failure.path.startswith(prefix) for prefix in prefixes)
     )
 
 
