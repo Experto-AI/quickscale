@@ -11,7 +11,7 @@ categories, tags, and optional RSS feeds.
 - Author profiles with bio and avatar.
 - Featured images with generated thumbnails.
 - A two-step automation API: upload images over HTTP, then publish Markdown posts with a
-  featured-image reference.
+  featured-image reference. An import endpoint preserves source identity and dates.
 - An RSS feed of the latest 20 published posts with a routable slug when enabled.
 - Semantic HTML templates on the shared `qs_ui` kit partials, a content-only prose stylesheet for
   rendered Markdown, and SEO-friendly slugs.
@@ -79,7 +79,7 @@ The two-step automation flow is:
 2. Rewrite Markdown image links to the returned URLs.
 3. Publish the post with `POST blog/api/publish/`.
 
-Both endpoints accept a session with CSRF and authorize against the destination organization
+All three endpoints accept a session with CSRF and authorize against the destination organization
 (System in Solo, the active organization in SaaS). A platform operator or a member with role
 `member` or above can write; a `viewer` is refused. The DRF throttle (`quickscale_blog_api`, its
 rate from `QS_BLOG_API_RATE_LIMIT`) applies after authentication and permissions. Media upload
@@ -93,6 +93,34 @@ returns the post `id`, `slug`, `url`, and `status`.
 Automation clients sign in with access to the destination organization and send the
 session cookie with the CSRF token; the
 former bearer-token scheme (`BLOG_API_TOKENS`) is removed.
+
+#### Import dated Markdown
+
+Use `POST blog/api/import/` with `application/json`, one object per post. Send the session
+cookie and CSRF token as for publishing. Upload originals through `blog/api/media/` first if
+needed. Each request requires `source` (up to 64 characters) and `source_id` (up to 255);
+both are trimmed, non-empty, case-sensitive strings. The same pair in the same organization
+updates the original row and preserves its author; another organization has a separate identity.
+
+| Field | Contract |
+|---|---|
+| `title`, `content` | Non-blank strings required on create; title max 200, content is Markdown. |
+| `slug` | Optional on create (derived from title). Explicit slugs are at most 200 ASCII letters, digits, hyphens or underscores; an omitted slug on update is retained. A rename records the previous slug. |
+| `status` | `draft` or `published`; new posts default to draft. |
+| `published_at` | ISO 8601 timestamp in extended date/time form with `Z` or a numeric offset, e.g. `2016-05-04T03:02:01Z`. Stored even on drafts, never scheduled. First publication supplies the current timestamp only when no date is stored. |
+| `excerpt` | String up to 500 characters; an empty value generates an excerpt from the Markdown. |
+| `category`, `tags` | Category name (max 100) and array of tag names (max 50 each), resolved in the destination organization by exact name or derived slug. One matching row is reused, no match creates it, and two different matches are rejected. `null` clears category; `[]` clears tags. |
+| `featured_image_id`, `featured_image_alt` | Positive integer ID of an existing same-org media upload, or `null` to clear the image and alt. A new selection defaults to the upload's alt; an explicit alt string (max 200) overrides it when an image is present. Imports reuse originals without writing thumbnails. |
+| `dry_run` | JSON boolean, default `false`. |
+
+Omitted update fields retain their existing values. Unknown fields and invalid values return
+the shared validation error; a slug currently owned by another post returns `409 post_conflict`.
+A write returns `201` on create or `200` on update, with `id`, `slug`, `url` and `status`.
+The URL does not grant draft access. Preview returns `200` with `action` (`create`, `update`,
+or `noop`), current `id` or `null`, resulting `slug` and `status`, `changed_fields` (field
+names), and `would_create` (`category` name or `null`, plus a `tags` array of names).
+Preview is advisory and does not change Blog rows or media. It consumes the same per-user
+`quickscale_blog_api` throttle budget as import writes, publish and media upload.
 
 ### RSS feed
 
@@ -131,6 +159,7 @@ module's routes are:
 | `quickscale_blog:feed` | `blog/feed/` | RSS feed when `QS_BLOG_RSS_ENABLED` is true |
 | `quickscale_blog:api_upload_media` | `blog/api/media/` | Member-role image upload for the automation API |
 | `quickscale_blog:api_publish_post` | `blog/api/publish/` | Member-role publish endpoint for Markdown posts |
+| `quickscale_blog:api_import_post` | `blog/api/import/` | Member-role date-preserving import and preview |
 
 There are no `/orgs/<slug>/blog/...` paths. The index, detail, taxonomy pages and sitemap
 read the System organization for anonymous and signed-in Solo readers. Signed-in SaaS readers
@@ -308,6 +337,11 @@ Tier 1 settings, documented services, and template overrides survive normal modu
 Tier 2 subclassing survives minor updates while the documented contract holds. Never edit
 `modules/blog/`: `quickscale update` refuses a local edit unless `--allow-local-changes`, and
 managed wiring and island files are regenerated, never hand-edited.
+
+To adopt the import API, update both embedded Blog and Orgs from a clean tree with
+`quickscale update`, then redeploy. Apply the appended Blog schema migration through
+the schema-role launcher before serving the new code; the migration leaves existing posts
+without an external identity.
 
 Projects overriding `templates/quickscale_blog/post_detail.html` must carry the taxonomy
 fallback into their copy when they update: reverse the category and tag URLs with
