@@ -1356,3 +1356,17 @@ steps:
     title: "Adopt direct Auth settings reads"
     adoption_steps:
       - "Update the embedded auth module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the auth enabled reader reads the declared setting directly without scalar coercion, so the startup validation remains the one refusal for a wrong-typed value and a missing setting still fails at startup. The check proves the installed Auth tree against its sealed delivery, so a stale embedded copy leaves the step outstanding. No data migration runs."
+
+  - id: backups-ordinary-settings-reads
+    order: 280
+    class: manual
+    structured_evidence: true
+    content_check:
+      requires_modules: [backups]
+      targets:
+        - path: "modules/backups/src/quickscale_modules_backups/services.py"
+        - path: "modules/backups/src/quickscale_modules_backups/checks.py"
+    minimum: "0.91.0"
+    title: "Adopt direct Backups settings reads"
+    adoption_steps:
+      - "Update the embedded Backups module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy. The service and private-remote credential check read the validated `QS_BACKUPS_ENABLED` boolean directly. A missing or wrong-typed setting still fails startup, and disabled Backups still skip the credential check. The sealed-installation proof verifies the installed Backups tree; a stale embedded copy leaves the step outstanding. No data migration runs."

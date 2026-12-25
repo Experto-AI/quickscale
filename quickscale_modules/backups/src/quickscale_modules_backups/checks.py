@@ -25,7 +25,7 @@ def check_private_remote_credentials(
     snapshot the backup commands use, so the check and the command agree on
     which environment variable an empty value comes from.
     """
-    if not bool(settings.QS_BACKUPS_ENABLED):
+    if not settings.QS_BACKUPS_ENABLED:
         # Rule 1 (D3): a module switched off has no switched-on feature, so
         # its credential requirement does not apply while it is off.
         return []
