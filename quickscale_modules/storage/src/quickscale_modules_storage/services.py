@@ -43,7 +43,7 @@ def is_enabled() -> bool:
     Rule 4: the question a caller asks before using an optional module;
     rule 3: the declared setting is read directly, with no default.
     """
-    return bool(settings.QS_STORAGE_ENABLED)
+    return settings.QS_STORAGE_ENABLED
 
 
 __all__ = [
@@ -85,8 +85,8 @@ def build_public_media_url(
     return _build_public_media_url(
         stored_reference,
         request=request,
-        public_base_url=str(settings.QS_STORAGE_PUBLIC_BASE_URL),
-        media_url=str(settings.MEDIA_URL),
+        public_base_url=settings.QS_STORAGE_PUBLIC_BASE_URL,
+        media_url=settings.MEDIA_URL,
         media_url_suffix=str(settings.MEDIA_URL_SUFFIX),
     )
 
@@ -100,7 +100,7 @@ def join_media_url(stored_reference: str) -> str:
     """
     return _build_public_media_url(
         stored_reference,
-        media_url=str(settings.MEDIA_URL),
+        media_url=settings.MEDIA_URL,
         media_url_suffix=str(settings.MEDIA_URL_SUFFIX),
     )
 

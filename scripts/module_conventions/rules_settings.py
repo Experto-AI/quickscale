@@ -179,6 +179,7 @@ _RULE_3_SCALAR_MODULES = frozenset(
         "notifications",
         "orgs",
         "social",
+        "storage",
     }
 )
 

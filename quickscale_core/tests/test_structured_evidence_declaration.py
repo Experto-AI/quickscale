@@ -88,6 +88,7 @@ def test_shipped_declaration_loads_under_its_grandfathered_boundary() -> None:
         "orgs-ordinary-settings-reads",
         "social-ordinary-settings-reads",
         "storage-inventory-support-transaction-scope",
+        "storage-ordinary-settings-reads",
         "blog-routable-slugs-sealed",
         "orgs-solo-saas-mode-accessor",
         "blog-solo-public-content",

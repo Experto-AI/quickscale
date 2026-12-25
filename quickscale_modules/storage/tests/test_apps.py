@@ -80,6 +80,17 @@ def test_missing_backend_setting_fails_startup(settings) -> None:
         apps.get_app_config("quickscale_storage").ready()
 
 
+def test_quoted_enabled_flag_fails_startup(settings) -> None:
+    """A configured string is not a valid Storage enabled flag."""
+    from django.apps import apps
+    from django.core.exceptions import ImproperlyConfigured
+
+    settings.QS_STORAGE_ENABLED = "False"
+
+    with pytest.raises(ImproperlyConfigured, match="QS_STORAGE_ENABLED"):
+        apps.get_app_config("quickscale_storage").ready()
+
+
 @pytest.mark.parametrize("value", [True, False])
 def test_retired_private_media_setting_is_refused(settings, value) -> None:
     """Rule 6: a retired projected setting is refused at startup by name."""
