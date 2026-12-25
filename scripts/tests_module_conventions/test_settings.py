@@ -659,6 +659,19 @@ def test_scalar_coercion_reader_control() -> None:
         "coerces QUICKSCALE_DEMO_ENABLED with bool()" in violation
         for violation in scalar_violations(billing)
     )
+    for listed_name in ("analytics", "auth"):
+        listed = _with_files(
+            _golden_module(listed_name),
+            services=(
+                "from django.conf import settings\n\n"
+                "def enabled() -> bool:\n"
+                "    return bool(settings.QUICKSCALE_DEMO_ENABLED)\n"
+            ),
+        )
+        assert any(
+            "coerces QUICKSCALE_DEMO_ENABLED with bool()" in violation
+            for violation in scalar_violations(listed)
+        ), listed_name
     credential = _with_option(
         _golden_module("blog"),
         "api_key_env_var",

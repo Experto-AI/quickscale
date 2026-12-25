@@ -265,17 +265,23 @@ class TestPrivateRemoteCredentialCheck:
                 runserver.Command().check()
 
 
-def test_startup_check_refuses_a_wrong_typed_setting(settings) -> None:
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("QS_BACKUPS_RETENTION_DAYS", "fourteen"),
+        ("QS_BACKUPS_ENABLED", "false"),
+    ],
+)
+def test_startup_check_refuses_a_wrong_typed_setting(
+    settings, name: str, value: str
+) -> None:
     """Rule 3: a wrong-typed declared setting fails startup naming the setting."""
     from django.apps import apps
     from django.core.exceptions import ImproperlyConfigured
 
-    settings.QS_BACKUPS_RETENTION_DAYS = "fourteen"
+    setattr(settings, name, value)
 
-    with pytest.raises(
-        ImproperlyConfigured,
-        match="QS_BACKUPS_RETENTION_DAYS",
-    ):
+    with pytest.raises(ImproperlyConfigured, match=name):
         apps.get_app_config("quickscale_backups").ready()
 
 

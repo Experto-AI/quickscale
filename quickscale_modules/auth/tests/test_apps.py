@@ -52,11 +52,24 @@ def test_app_config_exposes_the_anonymize_executor() -> None:
     assert config.anonymize_handlers() == (config,)
 
 
-def test_ready_raises_improperly_configured_when_setting_missing(settings) -> None:
+@pytest.mark.parametrize(
+    "setting_name", ["ACCOUNT_ALLOW_REGISTRATION", "QS_AUTH_ENABLED"]
+)
+def test_ready_raises_improperly_configured_when_setting_missing(
+    settings, setting_name: str
+) -> None:
     """Rule 3: a missing declared setting refuses startup naming it."""
-    del settings.ACCOUNT_ALLOW_REGISTRATION
+    delattr(settings, setting_name)
 
-    with pytest.raises(ImproperlyConfigured, match="ACCOUNT_ALLOW_REGISTRATION"):
+    with pytest.raises(ImproperlyConfigured, match=setting_name):
+        _auth_config().ready()
+
+
+def test_ready_refuses_string_enabled_flag(settings) -> None:
+    """A quoted Auth flag refuses startup instead of being coerced."""
+    settings.QS_AUTH_ENABLED = "false"
+
+    with pytest.raises(ImproperlyConfigured, match="QS_AUTH_ENABLED"):
         _auth_config().ready()
 
 

@@ -196,12 +196,8 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | QST19 | Restore hosted and publish vintage verification | 3 | — | Required |
-| QST58 | Normalize Analytics and Auth flags | 2 | — | Required |
-| QST89 | Normalize Backups flags | 2 | QST58 | Required |
-| QST75 | Normalize CRM and Forms flags | 2 | QST89 | Required |
-| QST90 | Normalize Listings and Notifications flags | 2 | QST75 | Required |
 | QST65 | Pilot Forms module successor | 1 | — | Required |
-| QST59 | Normalize Orgs and Social scalar reads | 2 | QST90 | Required |
+| QST59 | Normalize Orgs and Social scalar reads | 2 | — | Required |
 | QST91 | Normalize Storage scalar reads | 2 | QST59 | Required |
 | QST92 | Activate universal scalar reader enforcement | 2 | QST91 | Required |
 | QST93 | Issue Social and Notifications successors | 1 | QST65, QST92 | Required |
@@ -214,7 +210,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST66 | Prove the browser actually consumes analytics configuration | 1 | QST100, QST115 | Required |
 | QST110 | Compact Blog service owner | 2 | QST109 | Required |
 | QST111 | Bound Orgs publication marker complexity | 2 | QST110, QST94 | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST19, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -232,14 +228,14 @@ Run shared validation on the merged baseline.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST115 → QST66 → QST71 | QST72 |
-| 2 | — | QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 | QST74 |
+| 2 | — | QST59 → QST91 → QST92 → QST109 → QST110 → QST111 | QST74 |
 | 3 | — | QST19 | QST73 |
 | 4 | — | — | QST29 → QST128 → QST129 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST65 → QST93 … QST71 ► QST72
-Track 2: — ► QST58 → QST89 … QST111 ► QST74
+Track 2: — ► QST59 → QST91 … QST111 ► QST74
 Track 3: — ► QST19 ► QST73
 Track 4: — ► — ► QST29 → QST128 … QST129
 Next ready work: none ready
@@ -248,7 +244,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST65 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task + vintage + migrated update and rollback probes | clean review in queue | — |
-| 2 | QST58 | in progress in `quickscale-wt-track2` (dirty tree) | yes: resume note 4a3dcb9c0c9c1feb388dd8c0bd542319f0825fe2 | task + `make check-module-conventions` and affected module settings integration tests | after clean review of the whole delta from the `v91` merge base, serialized queue | — |
+| 2 | QST59 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task + `make check-module-conventions` and affected module settings integration tests | clean review in queue | — |
 | 3 | QST19 | no: waiting on operator (Merge `v91` into `develop` and push `develop` for hosted verification.) | no: operator hold | hosted vintage verification and generated parity | clean review in queue after hosted evidence | waiting on operator (Merge `v91` into `develop` and push `develop` for hosted verification.) |
 | 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71 |
 
@@ -262,12 +258,8 @@ prerequisite changes before resuming it.
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
 | QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 3 | — | AB |
-| QST58 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | — | N |
-| QST89 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST58 | O |
-| QST75 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST89 | P |
-| QST90 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST75 | Q |
 | QST65 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | — | N |
-| QST59 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST90 | R |
+| QST59 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | — | R |
 | QST91 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST59 | S |
 | QST92 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST91 | T |
 | QST93 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST65, QST92 | U |
@@ -280,7 +272,7 @@ prerequisite changes before resuming it.
 | QST66 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST100, QST115 | AB |
 | QST110 | confirmed baseline quality gate | 2-full | 2 | QST109 | Z |
 | QST111 | confirmed baseline quality gate | 2-full | 2 | QST110, QST94 | AA |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111 | AE |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
@@ -451,53 +443,22 @@ policy. The default threat model in Rules applies throughout.
 
 ### Track 2 — Project setup, public pages and module conventions
 
-- [ ] **QST58 — Normalize Analytics and Auth flags. Tier 2-full, Track 2.**
-  Before publication. **Scope** Extend tested scalar rule to Analytics and Auth; normalize enabled readers.
-  **Files** `scripts/module_conventions/_settings_reads.py`, `scripts/module_conventions/rules_settings.py`, `quickscale_modules/analytics/src/quickscale_modules_analytics/services.py`, `quickscale_modules/auth/src/quickscale_modules_auth/services.py`
-  **Acceptance** Invalid configuration fails startup, direct typed reads preserve behavior, reintroduced cast fails guard.
-  **Dependencies** Independent.
-  **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
-  **Gate** Task + `make check-module-conventions` and affected module settings integration tests.
-  **Progress** Checkpoint `4a3dcb9c0c9c1feb388dd8c0bd542319f0825fe2` on `wt-track2`, not merged; red: change gate timed out at 60 minutes before `v91` was merged in, not rerun since. The adoption declaration conflict is resolved: both sides' steps are kept, with QST58's at orders 278 and 279.
-  **Closure criteria** Diagnose the stalled unit lane with QST130's stall diagnostics, then pass the task gate and the affected module checks before landing.
-  **Resume** Read `git log -1 4a3dcb9c0c9c1feb388dd8c0bd542319f0825fe2` first, then `git log -1 de2b515a8fa2dc8d5f3104ea851e089d1a12dde7` for the delivery notes. The next delivery reviews everything from the `v91` merge base as one delta, checkpoint included.
-  why → coherence `settings-reader-coercion-defaults` · guard 52
+- [x] **QST58 — Normalize Analytics and Auth flags. Tier 2-full, Track 2.**
 
-- [ ] **QST75 — Normalize CRM and Forms flags. Tier 2-full, Track 2.**
-  Before publication. **Scope** Extend ordinary scalar checks to CRM and Forms and remove enabled wrappers.
-  **Files** `scripts/module_conventions/_settings_reads.py`, `scripts/module_conventions/rules_settings.py`, `quickscale_modules/crm/src/quickscale_modules_crm/services.py`, `quickscale_modules/forms/src/quickscale_modules_forms/services.py`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`, `quickscale_core/tests/test_structured_evidence_declaration.py`
-  **Acceptance** Both enabled and disabled service behavior is preserved; wrapped boolean fails guard.
-  **Dependencies** QST89.
-  **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
-  **Gate** Task + `make check-module-conventions` and affected module settings integration tests.
-  why → coherence `settings-reader-coercion-defaults` · guard 52
+- [x] **QST75 — Normalize CRM and Forms flags. Tier 2-full, Track 2.**
 
 - [ ] **QST59 — Normalize Orgs and Social scalar reads. Tier 2-full, Track 2.**
   Before publication. **Scope** Normalize remaining Orgs and Social ordinary scalar and URL reads.
   **Files** `scripts/module_conventions/_settings_reads.py`, `scripts/module_conventions/rules_settings.py`, `quickscale_modules/orgs/src/quickscale_modules_orgs/services.py`, `quickscale_modules/social/src/quickscale_modules_social/services.py`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`, `quickscale_core/tests/test_structured_evidence_declaration.py`
   **Acceptance** Typed values, immutable sequences and Social snapshot controls stay intact; wrapped scalar fails scoped guard.
-  **Dependencies** QST90.
+  **Dependencies** Independent.
   **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
   **Gate** Task + `make check-module-conventions` and affected module settings integration tests.
   why → coherence `settings-reader-coercion-defaults` · guard 52
 
-- [ ] **QST89 — Normalize Backups flags. Tier 2-full, Track 2.**
-  Before publication. **Scope** Extend scalar rule to Backups readers and startup check.
-  **Files** `scripts/module_conventions/_settings_reads.py`, `scripts/module_conventions/rules_settings.py`, `quickscale_modules/backups/src/quickscale_modules_backups/services.py`, `quickscale_modules/backups/src/quickscale_modules_backups/checks.py`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`, `quickscale_core/tests/test_structured_evidence_declaration.py`
-  **Acceptance** Direct typed flags preserve startup validation; wrapped flag fails guard.
-  **Dependencies** QST58.
-  **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
-  **Gate** Task + `make check-module-conventions` and affected module settings integration tests.
-  why → coherence `settings-reader-coercion-defaults` · guard 52
+- [x] **QST89 — Normalize Backups flags. Tier 2-full, Track 2.**
 
-- [ ] **QST90 — Normalize Listings and Notifications flags. Tier 2-full, Track 2.**
-  Before publication. **Scope** Extend ordinary scalar checks to Listings and Notifications.
-  **Files** `scripts/module_conventions/_settings_reads.py`, `scripts/module_conventions/rules_settings.py`, `quickscale_modules/listings/src/quickscale_modules_listings/services.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/_settings.py`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`, `quickscale_core/tests/test_structured_evidence_declaration.py`
-  **Acceptance** Enabled and disabled behavior preserved; provider settings survive Notifications disablement; wrapped boolean fails guard.
-  **Dependencies** QST75.
-  **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
-  **Gate** Task + `make check-module-conventions` and affected module settings integration tests.
-  why → coherence `settings-reader-coercion-defaults` · guard 52
+- [x] **QST90 — Normalize Listings and Notifications flags. Tier 2-full, Track 2.**
 
 - [ ] **QST91 — Normalize Storage scalar reads. Tier 2-full, Track 2.**
   Before publication. **Scope** Normalize Storage flags and URL reads after inventory changes.
@@ -568,6 +529,8 @@ policy. The default threat model in Rules applies throughout.
   **Sizing** Trace registry generation, tags and hosted job ordering.
   **Gate** Release + `make check-project-contract-vintage` and `poetry run python scripts/sync_ci_gate_jobs.py --check`.
   why → arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · guard 100
+
+- [x] **QST132 — Clear the sqlparse advisory and the unstable core collection test. Tier 2-full, Track 3.**
 
 - [ ] **QST73 — Continue the technical audit. Tier 2-full, Track 3.**
   After release. **Scope** Continue recovery, lifecycle, service and pipeline variants in bounded subsystem batches with isolated failure fixtures. Use §3c on the units listed under Coverage limits. One bounded continuation pass per dispatch.
@@ -786,6 +749,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
   checks before `migrate`. User triage 2026-12-17 deferred this out of SA618's closure. (found in SA618)
 - Restoring an older valid local verification sidecar after a newer remote append overwrites the newer remote history on the next append, because the classifier accepts any readable reports list; recovery must restore the exact current generation. (found in SA525)
 - The backups module integration run reports `_owner_probe.py` at 13% coverage, below the 80% per-file floor, identically on `v91`; its dedicated controls live in the core restore-boundary unit suite, outside the module-scoped coverage measurement. (found in SA525)
+- The PostgreSQL provisioner HUP test read an empty child PID during the parallel gate suite before readiness; the same node passed alone and the task-tier gate suite passed. Recheck PID-file publication if it recurs. (found in QST89)
 - The Railway adoption contract step's preview command omits `--json`, so an operator can accept a
   human-readable preview on a CLI whose structured response the deploy refuses after variable
   writes; point the step at Existing Services step 5's structured preview. (found in QST70)

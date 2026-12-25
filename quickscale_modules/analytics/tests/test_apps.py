@@ -74,6 +74,23 @@ def test_ready_raises_improperly_configured_when_enabled_setting_missing(
 
 
 @patch("quickscale_modules_analytics.apps.configure_analytics_client")
+def test_ready_refuses_string_enabled_flag(
+    mock_configure_analytics_client, settings
+) -> None:
+    """A quoted Analytics flag refuses startup before configuring the client."""
+    settings.QS_ANALYTICS_ENABLED = "false"
+    config = QuickscaleAnalyticsConfig(
+        "quickscale_modules_analytics",
+        import_module("quickscale_modules_analytics"),
+    )
+
+    with pytest.raises(ImproperlyConfigured, match="QS_ANALYTICS_ENABLED"):
+        config.ready()
+
+    mock_configure_analytics_client.assert_not_called()
+
+
+@patch("quickscale_modules_analytics.apps.configure_analytics_client")
 def test_ready_refuses_unsupported_provider(
     mock_configure_analytics_client, settings
 ) -> None:
