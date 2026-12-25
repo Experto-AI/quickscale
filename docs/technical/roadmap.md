@@ -247,7 +247,7 @@ Track 1: — ► QST65 → QST93 … QST71 ► QST72
 Track 2: — ► QST58 → QST89 … QST111 ► QST74
 Track 3: — ► QST127 → QST130 … QST19 ► QST73
 Track 4: — ► QST125 ► QST29 → QST128 … QST129
-Next ready work: none ready
+Next ready work: QST125 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
@@ -255,7 +255,7 @@ Next ready work: none ready
 | 1 | QST65 | no: QST75 | yes | roadmap controls | clean review in queue | QST75 |
 | 2 | QST58 | in progress in `quickscale-wt-track2` (1 commits ahead) | no: resolve adoption declaration merge conflict; resume note `de2b515a8fa2dc8d5f3104ea851e089d1a12dde7` | task + `make check-module-conventions` and affected module settings integration tests | after clean review of `f776b69b1078b3d0b861d23eb63df7cde62f2ce4..HEAD`, serialized queue | QST130 |
 | 3 | QST127 | in progress in `quickscale-wt-track3` (dirty tree) | yes | task + roadmap tool tests and the four roadmap controls | clean review in queue | — |
-| 4 | QST125 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task + vintage + Blog integration | clean review in queue | — |
+| 4 | QST125 | yes: no open dependency | yes | task + vintage + Blog integration | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track until its commits are preserved on an archive branch and the track
