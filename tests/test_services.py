@@ -11,7 +11,7 @@ import pytest
 from django.test import override_settings
 from PIL import Image
 
-from quickscale_modules_blog import services
+from quickscale_modules_blog import _publishing, services
 from quickscale_modules_blog.exceptions import (
     BlogError,
     BlogMediaUploadError,
@@ -214,7 +214,7 @@ class TestCreatePublishedPostFromPayload:
         generated_slug = "x" * (tag_slug_max_length + 1)
 
         with patch.object(
-            services,
+            _publishing,
             "slugify",
             side_effect=["valid-title", generated_slug],
         ):
@@ -309,7 +309,7 @@ class TestCreatePublishedPostFromPayload:
         generated_slug = "x" * (slug_max_length + 1)
 
         with patch.object(
-            services,
+            _publishing,
             "slugify",
             side_effect=["valid-title", generated_slug],
         ):
