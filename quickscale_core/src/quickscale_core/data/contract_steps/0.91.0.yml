@@ -1496,8 +1496,80 @@ steps:
       - "For a custom project shell, adopt the `{% qs_page_metadata %}` and `{% qs_head %}` branches from `starter-landing-metadata-classification` in `templates/base.html`. If a project override of `templates/quickscale_forms/form_page.html` does not extend that shell, adopt the same head behavior in the override or extend the shell. These are operator actions, not proved by the seal."
       - "After redeploying, request an active form and check the title, description (omitted when blank), path-only canonical, and absence of a robots tag. Request a missing or inactive slug and check that it returns 404 without a canonical."
 
-  - id: blog-compact-service-owner
+  - id: social-public-page-metadata-sealed
     order: 290
+    class: manual
+    structured_evidence: true
+    minimum: "0.91.0"
+    supersedes: [social-public-page-metadata]
+    content_check:
+      requires_modules: [social]
+      targets:
+        - path: "modules/social/src/quickscale_modules_social/views.py"
+    title: "Adopt Social public page metadata"
+    adoption_steps:
+      - "Update the embedded social module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the public link-tree and embed pages classify themselves through the kit page metadata policy, so an enabled surface (including the empty state) is public and supplies a canonical seo object (title, description and absolute request-path canonical) through the shared seo builder and renders indexable head metadata, while a paused or errored surface carries the explicit noindex classification with no seo object and keeps its page title with `<meta name=\"robots\" content=\"noindex\">`; the inactive theme fallback pages supply no seo object and render the same explicit noindex. This step checks the sealed Social tree at or above 0.91.0, not source text or a rendered page, so a stale embedded copy leaves the step outstanding. This successor supersedes the historical `social-public-page-metadata` step: a project that recorded that step keeps its recorded id readable, but the sealed Social delivery is credited by this proof instead of the retired text predicates, and a stale or older seal leaves this step outstanding. No data migration runs."
+      - "The rendered classification depends on the existing shell hook from the `starter-landing-metadata-classification` step (`{% qs_page_metadata %}` in the project's `templates/base.html`): the hook validates the classification and emits the fallback robots tag, while `{% qs_head %}` renders a populated seo object, so a custom shell without the hook but with a `qs_head` branch still renders the canonical on enabled pages yet emits no robots tag for paused pages and never checks the classification — adopt the hook there first. These are operator actions, not proved by the seal."
+      - "After deploying, when Social itself is enabled, request each enabled surface (`/social/` when link-tree is enabled, `/social/embeds/` when embeds are) and confirm its title, description and canonical link with no robots tag, and request any already-paused surface and confirm its title with `<meta name=\"robots\" content=\"noindex\">` and no canonical link. To confirm the paused head when both surfaces are enabled, use a staging deploy: pause one surface there while the other stays enabled (QuickScale requires at least one surface to stay enabled, so never pause a single-surface project's only surface in live settings) and confirm the same noindex head there. When Social is installed but switched off, both routes render the inactive fallback head (title with noindex and no canonical link), which is the expected result — do not enable the module to pass this check."
+
+  - id: notifications-off-retains-provider-settings-sealed
+    order: 291
+    class: manual
+    structured_evidence: true
+    minimum: "0.91.0"
+    supersedes: [notifications-off-retains-provider-settings]
+    content_check:
+      requires_modules: [notifications]
+      targets:
+        - path: "modules/notifications/src/quickscale_modules_notifications/adapter.py"
+    title: "Adopt notifications provider retention while disabled"
+    adoption_steps:
+      - "Update the embedded notifications module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the generated settings keep the configured Resend `ANYMAIL` map while `QS_NOTIFICATIONS_ENABLED=False`, with `EMAIL_BACKEND` staying on the console backend, so a complete live provider profile (sending domain plus the manifest-validated sender and API-key reference) survives switching notifications off and back on; an incomplete or unconfigured profile emits no `ANYMAIL` map, and notification creation and queued dispatch still refuse to send while the module is disabled. This step checks the sealed Notifications tree at or above 0.91.0, not source text or a rendered settings file, so a stale embedded copy leaves the step outstanding. This successor supersedes the historical `notifications-off-retains-provider-settings` step: a project that recorded that step keeps its recorded id readable, but the sealed Notifications delivery is credited by this proof instead of the retired text predicates, and a stale or older seal leaves this step outstanding. No data migration runs."
+      - "After deploying, confirm `settings/modules.py` carries the `ANYMAIL` map for a configured profile while notifications is disabled and carries none for an unconfigured one. This confirmation is an operator action, not proved by the seal."
+
+  - id: notifications-settings-snapshot-direct-reads-sealed
+    order: 292
+    class: manual
+    structured_evidence: true
+    minimum: "0.91.0"
+    supersedes: [notifications-settings-snapshot-direct-reads]
+    content_check:
+      requires_modules: [notifications]
+      targets:
+        - path: "modules/notifications/src/quickscale_modules_notifications/_settings.py"
+    title: "Adopt notifications settings snapshot direct reads"
+    adoption_steps:
+      - "Update the embedded notifications module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the notifications settings snapshot reads each manifest-validated setting directly without scalar coercion, so the startup validation remains the one refusal for a wrong-typed value and a missing setting still fails at startup; Django's own `EMAIL_BACKEND` keeps its `str()` normalization because it is not manifest-validated. The check proves the installed Notifications tree against its sealed delivery, so a stale embedded copy leaves the step outstanding. This successor supersedes the historical `notifications-settings-snapshot-direct-reads` step: a project that recorded that step keeps its recorded id readable, but the sealed Notifications delivery is credited by this proof instead of the retired text predicate, and a stale or older seal leaves this step outstanding. No data migration runs."
+
+  - id: notifications-zero-send-is-delivery-failure-sealed
+    order: 293
+    class: manual
+    structured_evidence: true
+    minimum: "0.91.0"
+    supersedes: [notifications-zero-send-is-delivery-failure]
+    content_check:
+      requires_modules: [notifications]
+      targets:
+        - path: "modules/notifications/src/quickscale_modules_notifications/_delivery.py"
+    title: "Adopt notifications zero-send delivery failure"
+    adoption_steps:
+      - "Update the embedded notifications module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: when the configured email backend reports zero sent messages, each affected delivery is marked failed with the zero-send reason (the message status follows all of its deliveries) instead of sent, while a successful send without a provider message id still marks sent and a disabled notifications service still refuses dispatch. The check proves the installed Notifications tree against its sealed delivery, so a stale embedded copy leaves the step outstanding. This successor supersedes the historical `notifications-zero-send-is-delivery-failure` step: a project that recorded that step keeps its recorded id readable, but the sealed Notifications delivery is credited by this proof instead of the retired text predicates, and a stale or older seal leaves this step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: social-missing-relation-savepoint-sealed
+    order: 294
+    class: manual
+    structured_evidence: true
+    minimum: "0.91.0"
+    supersedes: [social-missing-relation-savepoint]
+    content_check:
+      requires_modules: [social]
+      targets:
+        - path: "modules/social/src/quickscale_modules_social/services.py"
+    title: "Adopt empty Social payloads for missing relations"
+    adoption_steps:
+      - "Complete every applicable prerequisite in the migration procedure's maintenance route and commit them in the same clean tree first (step 0: the `railway-python-service-settings` adoption, every applicable PostHog frontend prerequisite, and every other applicable non-deferable prerequisite) — `quickscale update` and plain `quickscale apply` refuse before pulling while any applicable user-owned witness fails. Then update the embedded social module with `quickscale update` from a clean tree where Social is already embedded, and redeploy. Where Social is being installed for the first time, run that update first from the step-0 commit to refresh any older embeds already in the project (Social requires Orgs, and an older Orgs embed does not yet satisfy its 0.91 adoption witnesses), then add Social and run one `quickscale apply` to install it — an apply that only adds a module leaves outstanding source checks on older embeds in place and refuses at its post-write gate — and redeploy. Public link-tree and embed cache fills read their relation inside a nested savepoint, so a cache miss against a database where the Social tables were never migrated answers the documented empty payload while the surrounding transaction stays usable for later queries, and other database errors still propagate. This step checks the sealed Social tree at or above 0.91.0, not source text or a rendered page, so a stale embedded copy leaves the step outstanding. This successor supersedes the historical `social-missing-relation-savepoint` step: a project that recorded that step keeps its recorded id readable, but the sealed Social delivery is credited by this proof instead of the retired AST predicates, and a stale or older seal leaves this step outstanding. The Social fix itself needs no additional project-side file edit and no data migration runs; the prerequisite edits above belong to this release's maintenance route, not to Social."
+  - id: blog-compact-service-owner
+    order: 295
     class: manual
     structured_evidence: true
     content_check:
