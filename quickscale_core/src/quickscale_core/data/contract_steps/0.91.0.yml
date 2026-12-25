@@ -1330,3 +1330,29 @@ steps:
     title: "Adopt public Blog Markdown rendering"
     adoption_steps:
       - "Update the embedded Blog module with `quickscale update` from a clean tree (or install it through the normal plan/apply flow when absent), then redeploy. Public post pages render fenced and inline code literally and blockquotes as quotes, keep authored HTML inert, and reject unsafe link and image destinations. The check proves the installed Blog tree against its sealed delivery, not the behavior of a project template override. Overrides of the Blog post-detail template render the supplied `rendered_content` instead of passing `post.content` directly through Markdownx. No data migration runs."
+
+  - id: analytics-ordinary-settings-reads
+    order: 278
+    class: manual
+    structured_evidence: true
+    content_check:
+      requires_modules: [analytics]
+      targets:
+        - path: "modules/analytics/src/quickscale_modules_analytics/services.py"
+    minimum: "0.91.0"
+    title: "Adopt direct Analytics settings reads"
+    adoption_steps:
+      - "Update the embedded analytics module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the analytics enabled reader reads the declared setting directly without scalar coercion, so the startup validation remains the one refusal for a wrong-typed value and a missing setting still fails at startup. The check proves the installed Analytics tree against its sealed delivery, so a stale embedded copy leaves the step outstanding. No data migration runs."
+
+  - id: auth-ordinary-settings-reads
+    order: 279
+    class: manual
+    structured_evidence: true
+    content_check:
+      requires_modules: [auth]
+      targets:
+        - path: "modules/auth/src/quickscale_modules_auth/services.py"
+    minimum: "0.91.0"
+    title: "Adopt direct Auth settings reads"
+    adoption_steps:
+      - "Update the embedded auth module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the auth enabled reader reads the declared setting directly without scalar coercion, so the startup validation remains the one refusal for a wrong-typed value and a missing setting still fails at startup. The check proves the installed Auth tree against its sealed delivery, so a stale embedded copy leaves the step outstanding. No data migration runs."

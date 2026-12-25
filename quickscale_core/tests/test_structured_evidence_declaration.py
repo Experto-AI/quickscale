@@ -78,6 +78,8 @@ def test_shipped_declaration_loads_under_its_grandfathered_boundary() -> None:
         "frontend-whole-output-region",
         "blog-ordinary-settings-reads",
         "billing-ordinary-settings-reads",
+        "analytics-ordinary-settings-reads",
+        "auth-ordinary-settings-reads",
         "storage-inventory-support-transaction-scope",
         "blog-routable-slugs-sealed",
         "orgs-solo-saas-mode-accessor",
