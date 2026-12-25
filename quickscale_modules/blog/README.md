@@ -283,8 +283,11 @@ Troubleshooting:
   the schema-role launcher:
   `QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" python manage.py migrate quickscale_blog`
   (see the [Launcher One-Shot Command-Env Contract](https://github.com/Experto-AI/quickscale/blob/main/docs/technical/decisions.md#launcher-one-shot-command-env-contract-launcher-one-shot-command-env-contract)).
-- **Markdown not rendering** — ensure `markdownx` is in `INSTALLED_APPS` and use
-  `{% load markdownx %}` with `{{ post.content|markdownify }}`.
+- **Markdown not rendering** — the public post detail view supplies `rendered_content`;
+  use `{{ rendered_content|safe }}` in a template override instead of applying Markdownx
+  to the stored `post.content`. Public post pages support fenced and inline code, quotes,
+  lists, tables, links and images without activating authored HTML. Extra Markdownx
+  editor extensions do not extend the public rendering grammar.
 - **Images not uploading** — check `MEDIA_URL`, `MEDIA_ROOT`, and the development media route.
 - **Thumbnails not generating** — ensure Pillow is installed.
 - **RSS feed not validating** — ensure posts have `published_at` set and status published.

@@ -3,8 +3,10 @@
 import logging
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from html import unescape
 from typing import Any
 from urllib.parse import urlparse
+from xml.etree.ElementTree import Element
 
 from django.conf import settings
 from django.db import IntegrityError
@@ -12,9 +14,10 @@ from django.db.models import Q
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseGone
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.cache import patch_vary_headers
-from django.utils.html import escape
 from django.views.generic import DetailView, ListView
-from markdownx.utils import markdownify
+from markdown import Markdown  # type: ignore[import-untyped]
+from markdown.treeprocessors import Treeprocessor  # type: ignore[import-untyped]
+from markdown.util import HTML_PLACEHOLDER_RE  # type: ignore[import-untyped]
 from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
@@ -29,7 +32,7 @@ from quickscale_modules_orgs.public_context import (
     PublicSystemOrgReadMixin,
     is_saas_mode,
 )
-from quickscale_modules_orgs.sanitization import sanitize_rendered_html
+from quickscale_modules_orgs.sanitization import sanitize_href
 from quickscale_ui.cache import PublicCacheMixin  # type: ignore[import-untyped]
 from quickscale_ui.htmx import HX_REQUEST  # type: ignore[import-untyped]
 
@@ -380,6 +383,42 @@ class PostListView(
         return context
 
 
+_URL_LEADING_CONTROLS = "".join(map(chr, range(33)))
+
+
+class _PostMarkdownAttributes(Treeprocessor):  # type: ignore[misc]
+    """Keep Markdown's fenced-code HTML out of attributes and check destinations."""
+
+    def run(self, root: Element) -> None:
+        """Check URL schemes on decoded values without re-encoding safe URLs."""
+        for element in root.iter():
+            for name, value in tuple(element.attrib.items()):
+                # Fenced code is stored as HTML and expanded after serialization.
+                value = HTML_PLACEHOLDER_RE.sub("", value)
+                element.set(name, value)
+                if name in {"href", "src"} and not sanitize_href(
+                    unescape(value).lstrip(_URL_LEADING_CONTROLS)
+                ):
+                    if name == "src":
+                        del element.attrib[name]
+                    else:
+                        element.set(name, "")
+
+
+def _render_post_markdown(content: str) -> str:
+    """Render public Blog Markdown without accepting authored HTML."""
+    # Keep arbitrary editor extensions out of the public rendering boundary.
+    parser = Markdown(extensions=["fenced_code", "tables", "toc"])
+    parser.preprocessors.deregister("html_block")
+    parser.inlinePatterns.deregister("html")
+    parser.treeprocessors.register(
+        _PostMarkdownAttributes(parser), "post_attributes", -1
+    )
+    # Preserve the detail page's existing apostrophe encoding. The stock
+    # serializers above use double quotes for attribute delimiters.
+    return str(parser.convert(content)).replace("'", "&#x27;")
+
+
 class PostDetailView(PublicCacheMixin, BlogPublicReadMixin, DetailView):
     """Display single blog post"""
 
@@ -442,8 +481,7 @@ class PostDetailView(PublicCacheMixin, BlogPublicReadMixin, DetailView):
     def get_context_data(self, **kwargs):  # type: ignore[no-untyped-def]
         """Add rendered markdown content and the post SEO context."""
         context = super().get_context_data(**kwargs)
-        rendered = markdownify(escape(self.object.content))
-        context["rendered_content"] = sanitize_rendered_html(rendered)
+        context["rendered_content"] = _render_post_markdown(self.object.content)
         seo = self.object.get_seo()
         seo["canonical"] = self.request.build_absolute_uri(seo["canonical"])
         if seo["image"]:
