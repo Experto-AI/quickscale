@@ -41,7 +41,8 @@ def is_enabled() -> bool:
     Rule 4: the question a caller asks before using an optional module;
     rule 3: the declared setting is read directly, with no default.
     """
-    return bool(settings.QS_CRM_ENABLED)
+    enabled: bool = settings.QS_CRM_ENABLED
+    return enabled
 
 
 __all__ = [
