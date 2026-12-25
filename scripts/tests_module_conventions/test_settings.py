@@ -522,7 +522,7 @@ def test_coercing_reader_and_conditional_default_control() -> None:
 
 
 def test_scalar_coercion_reader_control() -> None:
-    """Coherence gap 52: listed modules reject scalar wrappers over typed reads."""
+    """Rule 3 rejects scalar wrappers over manifest-typed reads."""
 
     def scalar_violations(candidate: Module) -> list[str]:
         return [
@@ -636,15 +636,6 @@ def test_scalar_coercion_reader_control() -> None:
         ),
     )
     assert scalar_violations(django_owned) == []
-    unlisted = _with_files(
-        _golden_module(),
-        services=(
-            "from django.conf import settings\n\n"
-            "def enabled() -> bool:\n"
-            "    return bool(settings.QUICKSCALE_DEMO_ENABLED)\n"
-        ),
-    )
-    assert scalar_violations(unlisted) == []
     billing = _with_files(
         _golden_module("billing"),
         checks=(
@@ -659,9 +650,9 @@ def test_scalar_coercion_reader_control() -> None:
         "coerces QUICKSCALE_DEMO_ENABLED with bool()" in violation
         for violation in scalar_violations(billing)
     )
-    for listed_name in ("analytics", "auth"):
-        listed = _with_files(
-            _golden_module(listed_name),
+    for module_name in ("analytics", "auth"):
+        candidate = _with_files(
+            _golden_module(module_name),
             services=(
                 "from django.conf import settings\n\n"
                 "def enabled() -> bool:\n"
@@ -670,8 +661,8 @@ def test_scalar_coercion_reader_control() -> None:
         )
         assert any(
             "coerces QUICKSCALE_DEMO_ENABLED with bool()" in violation
-            for violation in scalar_violations(listed)
-        ), listed_name
+            for violation in scalar_violations(candidate)
+        ), module_name
     credential = _with_option(
         _golden_module("blog"),
         "api_key_env_var",
@@ -704,6 +695,35 @@ def test_scalar_coercion_reader_control() -> None:
         "coerces QUICKSCALE_DEMO_API_KEY_ENV_VAR with str()" in violation
         for violation in scalar_violations(typed_env_var)
     )
+
+
+@pytest.mark.parametrize("wrapper", ["bool", "float", "int", "str"])
+def test_rule_3_checks_scalar_reads_in_a_newly_discovered_module(
+    tmp_path: Path, wrapper: str
+) -> None:
+    """A newly discovered module needs no registration in the settings guard."""
+    module = tmp_path / "quickscale_modules" / "demo"
+    package = module / "src" / "quickscale_modules_demo"
+    package.mkdir(parents=True)
+    (module / "module.yml").write_text(
+        "name: demo\n"
+        "config:\n"
+        "  mutable:\n"
+        "    enabled:\n"
+        "      type: boolean\n"
+        "      default: true\n"
+        "      django_setting: QS_DEMO_ENABLED\n",
+        encoding="utf-8",
+    )
+    reader = package / "services.py"
+    source = "from django.conf import settings\n\nENABLED = "
+    reader.write_text(f"{source}settings.QS_DEMO_ENABLED\n", encoding="utf-8")
+    assert checker.rule_3_settings_reads(checker.load_corpus(tmp_path)) == []
+
+    reader.write_text(f"{source}{wrapper}(settings.QS_DEMO_ENABLED)\n", encoding="utf-8")
+    assert checker.rule_3_settings_reads(checker.load_corpus(tmp_path)) == [
+        f"rule 3: demo: services.py:3 coerces QS_DEMO_ENABLED with {wrapper}()",
+    ]
 
 
 def test_derived_setting_consumer_control() -> None:
