@@ -241,7 +241,7 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST65 | in progress in `quickscale-wt-track1` (3 commits ahead) | yes | task + vintage + migrated update and rollback probes | clean review in queue | — |
+| 1 | QST65 | in progress in `quickscale-wt-track1` (3 commits ahead) | yes: resume note 4cf2e5a89fc72e7a2cfe50acf9e4e1498d964064 | task + vintage + migrated update and rollback probes | after clean review of the whole delta from the `v91` merge base, serialized queue | — |
 | 2 | QST92 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task + `make check-module-conventions` and affected settings integration | clean review in queue | — |
 | 3 | QST19 | no: waiting on operator (Merge `v91` into `develop` and push `develop` for hosted verification.) | no: operator hold | hosted vintage verification and generated parity | clean review in queue after hosted evidence | waiting on operator (Merge `v91` into `develop` and push `develop` for hosted verification.) |
 | 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71 |
