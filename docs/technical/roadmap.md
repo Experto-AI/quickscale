@@ -14,7 +14,7 @@
 
 1. Ship the confirmed audit fixes and their prerequisites on `v91`. Prevent loss of the last complete backup, misleading recovery or deployment success, and promotion of unverified files.
 2. Prove the intended project receives each upgrade. Rehearse both migrated site shapes from SA573 and check rendered behavior, including overrides.
-3. Cover 3 architectural, 22 technical and 24 coherence items, including nine decided rules, plus independent guard gap 77. Each finding stays open until its last required slice passes.
+3. Audit intake totals (2026-12-18): 3 architectural, 22 technical and 24 coherence items, including nine decided rules, plus independent guard gap 77. Each finding stays open until its last required slice passes.
 4. Close on one verified candidate. The merge study and broader continuation passes remain optional.
 
 **Invariants kept:** frozen module migration history (schema changes append migrations); immutable
@@ -195,7 +195,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| QST19 | Restore hosted and publish vintage verification | 3 | — | Required |
+| QST19 | Restore hosted and publish vintage verification | 3 | QST66, QST111 | Required |
 | QST65 | Pilot Forms module successor | 1 | — | Required |
 | QST93 | Issue Social and Notifications successors | 1 | QST65 | Required |
 | QST94 | Issue Analytics and Orgs successors | 1 | QST93 | Required |
@@ -240,10 +240,10 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST65 | in progress in `quickscale-wt-track1` (5 commits ahead) | yes | task + vintage + migrated update and rollback probes | clean review in queue | — |
+| 1 | QST65 | in progress in `quickscale-wt-track1` (dirty tree) | yes: resume note d6cb164e1d227679387404f6f84c34ada0d5ffb6 | task + vintage + migrated update and rollback probes | after clean review of the whole delta from the `v91` merge base, serialized queue | — |
 | 2 | QST109 | in progress in `quickscale-wt-track2` (dirty tree) | no: QST96 | task + vintage + Blog/Listings model and admin integration + `make quality` | clean review in queue | QST96 |
-| 3 | QST19 | no: waiting on operator (Merge `v91` into `develop` and push `develop` for hosted verification.) | no: operator hold | hosted vintage verification and generated parity | clean review in queue after hosted evidence | waiting on operator (Merge `v91` into `develop` and push `develop` for hosted verification.) |
-| 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71 |
+| 3 | QST19 | no: QST66, QST111 | no: operator hold | hosted vintage verification and generated parity | clean review in queue after hosted evidence | QST66, QST111, waiting on operator (After candidate preparation, merge `v91` into `develop` and push `develop` for hosted verification.) |
+| 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track until its commits are preserved on an archive branch and the track
@@ -254,7 +254,7 @@ prerequisite changes before resuming it.
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 3 | — | AB |
+| QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 3 | QST66, QST111 | AD |
 | QST65 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | — | N |
 | QST93 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST65 | U |
 | QST94 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST93 | V |
@@ -280,6 +280,14 @@ against shared owners and structured evidence where module changes require it. Q
 required delivery. The optional passes use that fixed candidate. These are the complete task
 dependencies.
 
+### Candidate verification
+
+Use the green QST19 `develop` commit for QST71. Keep later ticket retirement, board sync and
+evidence-only edits on the planning branch and record their diff in the release PR. If the
+candidate tree changes, including release documentation or generated files, repeat the local
+release gate, site rehearsals and hosted verification on the replacement candidate before
+sign-off. Record the superseded SHA and replacement run. Publication remains operator-gated.
+
 ### Ownership and merge coordination
 
 - Track 1 owns project identity consumers, adoption writers and release closeout.
@@ -300,7 +308,9 @@ dependencies.
   sibling's mutable output. Use merged fixtures and serialize shared integration checks.
 - Resolve newly discovered write overlaps before dispatch. Serialize append-only declaration
   entries, generated docs, audit notes, board edits and CHANGELOG lines at merge. Track 1 reconciles
-  shared records at closeout. Retire delivered rows and incoming references in both tables together.
+  shared records at closeout. When two tracks edit the same release manifest, the second
+  merger runs `make check-project-contract-vintage` on the combined tree before retiring the ticket.
+  Retire delivered rows and incoming references in both tables together.
 
 ### Resuming a track
 
@@ -348,6 +358,9 @@ policy. The default threat model in Rules applies throughout.
   **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
   **Gate** Task + vintage + migrated update and rollback probes.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · guard 90
+  **Progress** Checkpoint `d6cb164e1d227679387404f6f84c34ada0d5ffb6` on `wt-track1`, not merged; red: 30 CLI tests fail once merged with `v91`.
+  **Closure criteria** Confirm that update finalization should require sealed-delivery proof for every module with a sealed step, including the settings-read steps and `--override-local-changes`; give the affected tests seal evidence; append the Forms successor after the last order on `v91`; pass `make check` and vintage; close per the done form with a CHANGELOG line.
+  **Resume** Read `git log -1 d6cb164e1d227679387404f6f84c34ada0d5ffb6` first. The next delivery reviews everything from the `v91` merge base as one delta, checkpoint included.
 
 - [ ] **QST66 — Prove the browser actually consumes analytics configuration. Tier 2-full, Track 1.**
   Before publication. **Scope** Final activation slice under the [reviewed browser-evidence plan](../planning/browser-evidence-plan.md): QST115 delivers the CSP composer (issuing successors A/C/D); this ticket adds the stale-pair trigger, issues successor B2 and proves browser consumption.
@@ -360,9 +373,10 @@ policy. The default threat model in Rules applies throughout.
 
 - [ ] **QST71 — Verify the combined v0.91 candidate. Tier 2-full, Track 1.**
   Before publication. **Scope** Reconcile required merges, audit IDs and guard evidence. Refresh both migrated shapes and fresh installed wheel on one candidate. Record remaining watches, adoption actions and operator gates.
-  **Files** `docs/technical/roadmap.md`, `CHANGELOG.md`, `docs/planning/post-release-update-evidence.md`.
+  **Files** `docs/technical/roadmap.md`, `CHANGELOG.md`, `docs/releases/release-v0.91.0.md`, `docs/planning/post-release-update-evidence.md`.
   **Acceptance** All other required rows have evidence, including the two site plans. Re-run update twice, roles, routes, generated browser journeys, isolated DR recovery and simulated exact-file promotion. Record candidate SHA and green hosted run. No automatic publish or deployment.
-  **Dependencies** All required rows listed in the schedule.
+  **Evidence** Link each required delivery to audit IDs where applicable, guard results and the final passing slice in the release PR before removing its row. Complete the candidate record for both sites and link the hosted result.
+  **Dependencies** All other required rows listed in the schedule.
   **Sizing** Cross-environment verification on a fixed tree, without production effects.
   **Gate** Release + roadmap controls, module seals and installed candidate checks.
   why → v0.91 release decision and validation policy
@@ -427,6 +441,7 @@ policy. The default threat model in Rules applies throughout.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · guard 94, 90
 
 - [ ] **QST72 — Continue the architecture audit. Tier 2-full, Track 1.**
+  **Operator hold** Verify publication of v0.91.0 and record the release URL before dispatch.
   After release. **Scope** Recheck the 34 isolated patches and merge context, real capacity evidence and rendered keyboard/focus behavior. Use §3c on the units listed under Coverage limits. One bounded continuation pass per dispatch.
   **Files** `docs/others/arch-audit.md`.
   **Acceptance** Record basis, evidence, remaining units and next cursor in the index. Reconcile new findings into sized tasks or triggered watches. Keep unsupported closure claims out.
@@ -482,6 +497,7 @@ policy. The default threat model in Rules applies throughout.
   why → confirmed baseline quality gate
 
 - [ ] **QST74 — Continue the coherence audit. Tier 2-full, Track 2.**
+  **Operator hold** Verify publication of v0.91.0 and record the release URL before dispatch.
   After release. **Scope** Recheck partial population/aspect pairs and prior unverified items. Compare generated output with the installed wheel and record unavailable remote evidence. Use §3c on the units listed under Coverage limits. One bounded continuation pass per dispatch.
   **Files** `docs/others/coherence-audit.md`.
   **Acceptance** Record basis, evidence, remaining units and next cursor in the index. Reconcile new findings into sized tasks or triggered watches. Keep unsupported closure claims out.
@@ -497,8 +513,10 @@ policy. The default threat model in Rules applies throughout.
   **Files** `scripts/gate_registry.json`, `.github/workflows/verify.yml`, `scripts/gates.mk`, `scripts/test_gate_parity.py`, `docs/technical/validation_policy.md`, `docs/technical/release_gates_policy.md`.
   **Acceptance** The job gates test and publish. Verify current guide claims and parity, record hosted run ID and duration and check generated files for drift.
   **Progress** The hosted and publish vintage job is delivered locally; only the hosted run is outstanding.
-  **Closure criteria** After the `develop` push, record the hosted run ID and duration for the merged tree, confirm the vintage job ran and passed in that run and generated files show no drift, then close per the done form (body, schedule row and edges retired, board synced). No further code change is expected.
-  **Operator hold** Merge `v91` into `develop` and push `develop` for hosted verification.
+  **Preparation** Before lifting the hold, merge all implementation and release documentation. Reconcile the draft release note with the changelog and both site rehearsals, covering package upgrades, embedded updates and project-owned edits. Prepare the dated candidate record in [update evidence](../planning/post-release-update-evidence.md#v091-candidate-verification).
+  **Closure criteria** Record the exact tested `develop` SHA, run URL, ID, duration, passing vintage job and generated parity in the release PR. Confirm the merged tree matches the prepared candidate. Follow the candidate rule below at retirement.
+  **Dependencies** QST66, QST111.
+  **Operator hold** After candidate preparation, merge `v91` into `develop` and push `develop` for hosted verification.
   **Sizing** Trace registry generation, tags and hosted job ordering.
   **Gate** Release + `make check-project-contract-vintage` and `poetry run python scripts/sync_ci_gate_jobs.py --check`.
   why → arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · guard 100
@@ -506,6 +524,7 @@ policy. The default threat model in Rules applies throughout.
 - [x] **QST132 — Clear the sqlparse advisory and the unstable core collection test. Tier 2-full, Track 3.**
 
 - [ ] **QST73 — Continue the technical audit. Tier 2-full, Track 3.**
+  **Operator hold** Verify publication of v0.91.0 and record the release URL before dispatch.
   After release. **Scope** Continue recovery, lifecycle, service and pipeline variants in bounded subsystem batches with isolated failure fixtures. Use §3c on the units listed under Coverage limits. One bounded continuation pass per dispatch.
   **Files** `docs/others/tech-audit.md`.
   **Acceptance** Record basis, evidence, remaining units and next cursor in the index. Reconcile new findings into sized tasks or triggered watches. Keep unsupported closure claims out.
@@ -517,6 +536,7 @@ policy. The default threat model in Rules applies throughout.
 ### Track 4 — Railway, module selection and validation gates
 
 - [ ] **QST29 — Evaluate three-way merging of site-owned files. Tier 2-full, Track 4.**
+  **Operator hold** Verify publication of v0.91.0 and record the release URL before dispatch.
   After release. **Scope** Read-only study on bap-web, experto-ai-web and carau-web. Compare base template, new template and site copy after the delivery and analytics pilots.
   **Files** `docs/technical/roadmap.md`, `docs/technical/generated_file_ownership.md`.
   **Acceptance** Report clean-merge counts against current manual steps, conflicts and unavailable inputs. Compare Copier and a local merge, base provenance and overlap with website migration. Propose reversible slices for review. No writer or ownership change.
@@ -526,6 +546,7 @@ policy. The default threat model in Rules applies throughout.
   why → arch `upgrade-path-manual-ledger`
 
 - [ ] **QST128 — Keep Solo public Listings on the System organization after sign-in. Tier 2-full, Track 4.**
+  **Operator hold** Verify publication of v0.91.0 and record the release URL before dispatch.
   After release. **Scope** Apply anonymous/signed-in Solo parity to Listings public reads only.
   **Files** `quickscale_modules/listings/src/quickscale_modules_listings/views.py`, `docs/technical/decisions-tenancy.md`; identify the active release's append-only contract declaration at dispatch.
   **Acceptance** List, detail and sitemap agree on System in Solo under restricted PostgreSQL, keep unpublished listings hidden and retain SaaS visibility and cache separation. No write-path changes.
@@ -533,6 +554,7 @@ policy. The default threat model in Rules applies throughout.
   why → Solo public-read follow-up
 
 - [ ] **QST129 — Keep Solo public Social on the System organization after sign-in. Tier 2-full, Track 4.**
+  **Operator hold** Verify publication of v0.91.0 and record the release URL before dispatch.
   After release. **Scope** Apply anonymous/signed-in Solo parity to Social link-tree and embed pages only; inspect the cache partition before editing.
   **Files** `quickscale_modules/social/src/quickscale_modules_social/views.py`, `docs/technical/decisions-tenancy.md`; identify the active release's append-only contract declaration at dispatch.
   **Acceptance** Both public pages read System in Solo under restricted PostgreSQL without sharing private responses; SaaS and nonpublic surfaces retain their scope.
