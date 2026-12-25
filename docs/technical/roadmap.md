@@ -214,9 +214,8 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST66 | Prove the browser actually consumes analytics configuration | 1 | QST100, QST115 | Required |
 | QST110 | Compact Blog service owner | 2 | QST109 | Required |
 | QST111 | Bound Orgs publication marker complexity | 2 | QST110, QST94 | Required |
-| QST131 | Diagnose and fix unit runs that never finish | 3 | — | Required |
 | QST132 | Clear the sqlparse advisory and the unstable core collection test | 3 | — | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST131, QST132 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST132 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -235,23 +234,23 @@ Run shared validation on the merged baseline.
 |---|---|---|---|
 | 1 | — | QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST115 → QST66 → QST71 | QST72 |
 | 2 | — | QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 | QST74 |
-| 3 | — | QST131 → QST132 → QST19 | QST73 |
+| 3 | — | QST132 → QST19 | QST73 |
 | 4 | — | — | QST29 → QST128 → QST129 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST65 → QST93 … QST71 ► QST72
 Track 2: — ► QST58 → QST89 … QST111 ► QST74
-Track 3: — ► QST131 → QST132 … QST19 ► QST73
+Track 3: — ► QST132 → QST19 ► QST73
 Track 4: — ► — ► QST29 → QST128 … QST129
-Next ready work: QST131 (Track 3)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST65 | no: QST75 | yes | roadmap controls | clean review in queue | QST75 |
 | 2 | QST58 | in progress in `quickscale-wt-track2` (dirty tree) | yes: resume note 4a3dcb9c0c9c1feb388dd8c0bd542319f0825fe2 | task + `make check-module-conventions` and affected module settings integration tests | after clean review of the whole delta from the `v91` merge base, serialized queue | — |
-| 3 | QST131 | yes: no open dependency | yes | task | clean review in queue | — |
+| 3 | QST132 | in progress in `quickscale-wt-track3` (dirty tree) | yes | task + `make check-dependency-vulnerabilities` | clean review in queue | — |
 | 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71 |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
@@ -282,9 +281,8 @@ prerequisite changes before resuming it.
 | QST66 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST100, QST115 | AB |
 | QST110 | confirmed baseline quality gate | 2-full | 2 | QST109 | Z |
 | QST111 | confirmed baseline quality gate | 2-full | 2 | QST110, QST94 | AA |
-| QST131 | gate review 2026-12-25, hung unit runs | 2-full | 3 | — | N |
 | QST132 | gate review 2026-12-25, repeated red gate on unchanged code | 2-fast | 3 | — | O |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST131, QST132 | AE |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST132 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
@@ -578,18 +576,7 @@ policy. The default threat model in Rules applies throughout.
 
 - [x] **QST130 — Isolate CLI tests from the checkout and bound silent unit runs. Tier 2-full, Track 3.**
 
-- [ ] **QST131 — Diagnose and fix unit runs that never finish. Tier 2-full, Track 3.**
-  Before publication. **Scope** Kill a worker in a small parallel test run. If that reproduces the hang, stop the run on the first dead worker with a clear error. If it does not, record what was ruled out and diagnose from the logs of the next hang.
-  **Evidence** Unproven suspect: the 120-second `pytest-timeout` thread method exits the whole worker, and `pytest-xdist` then replaces it. On 2026-12-25 four workers died across a laptop suspend and the controller failed with `KeyError: <WorkerController gw5>` in `loadscope.py`.
-  **Progress** On 2026-12-25 the baseline parallel runner (`--dist loadfile`, eight workers across CLI and UI) exited 1 in 2 seconds after one worker received SIGKILL and in 4 seconds after one worker hit a 2-second `pytest-timeout` using the thread method. Both runs named the crashed worker and test, and the UI peer passed. Neither reproduced the hang. The separate suspend-era controller error exited 3; the older silent runs had no worker-crash report before external termination. These results do not establish the cause of the silent runs.
-  Three consecutive `make test-unit PYTEST_XDIST_WORKERS=8` runs of all unit sections passed in 886, 959 and 1037 seconds, without reproducing the stall.
-  **Resume** On recurrence, save the invoking command, elapsed time, last reported node IDs and retained section logs from the current runner's silence or signal report. Use that evidence to reproduce the stall before changing worker restart behavior.
-  **Files** `scripts/run_unit_sections.sh`, `scripts/test_run_unit_sections.py`, `Makefile`.
-  **Acceptance** A killed worker ends the run within minutes with a named cause and logs. Three full unit runs in a row finish.
-  **Dependencies** Independent.
-  **Sizing** Diagnosis first; one runner change if the cause is confirmed.
-  **Gate** Task.
-  why → hung runs cost Tracks 2 and 4 most of 2026-12-24.
+- [x] **QST131 — Diagnose and fix unit runs that never finish. Tier 2-full, Track 3.**
 
 - [ ] **QST132 — Clear the sqlparse advisory and the unstable core collection test. Tier 2-fast, Track 3.**
   Before publication. **Scope** Upgrade `sqlparse` from 0.6.0 to 0.6.1, which the advisory lists as fixing CVE-2026-112307. If the gate still reports it, stop and ask the operator about a dated exception. Then find what makes `test_root_pytest_collects_module_conftests_under_unique_namespace_names` fail in some full runs and fix that cause.
@@ -723,6 +710,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The combined coverage gate also reports core package-call evidence, post-restore adapter, catalog boundary and source-history files below the per-file floor on the unchanged integration branch. (found in QST130)
 - Four release E2E cases fail on the unchanged integration branch because the migration, browser forms, installed-wheel and development apply fixtures omit the required Analytics `posthog_host`. (found in QST130)
 - The parallel E2E build can collide on a shared generated backend image tag before the initial `up`; the same reconciliation test passes alone. (found in QST130)
+- The cause of silent parallel unit stalls is unconfirmed. Single-worker SIGKILL and thread-timeout probes exited nonzero with the worker and test named, and three consecutive full unit runs passed (evidence in `45ff2bf8b`). On recurrence, save the command, elapsed time, last node IDs and section logs from the runner's silence or signal report; reproduce the stall from that evidence before changing worker restart behavior. (found in QST131)
 - The module-seal check reports backups, billing, crm, forms and orgs stale against the `0.90.0` tags; the module trees and split inputs are identical on `v91`. (found in QST7)
 - Rerun one migrated-site fixture update against the published 0.91 seals on the canonical remote once the v0.91 publication pushes them; SA573 proves delivery from a locally sealed candidate only. (found in SA573)
 - Both migrated sites still owe manual adoption of the current manual prerequisites
