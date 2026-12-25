@@ -99,6 +99,11 @@ def test_shipped_declaration_loads_under_its_grandfathered_boundary() -> None:
         "blog-public-markdown-rendering",
         "blog-publication-slug-helpers",
         "forms-public-page-metadata-sealed",
+        "social-public-page-metadata-sealed",
+        "notifications-off-retains-provider-settings-sealed",
+        "notifications-settings-snapshot-direct-reads-sealed",
+        "notifications-zero-send-is-delivery-failure-sealed",
+        "social-missing-relation-savepoint-sealed",
     }
 
 
