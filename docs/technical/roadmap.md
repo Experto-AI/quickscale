@@ -72,7 +72,8 @@ references identify source findings, not evidence that their proposed checks hav
   owner. A new gate or parity test must retire or derive an existing copy, or name why generation is
   impossible. Ticket-scoped tooling carries an expiry and is deleted with its ticket.
 - **Execution model.** Each task goes to an Adaptive session that starts from a cold context. Sessions
-  measure state instead of trusting this file. The human approves operator gates only: every push,
+  measure state instead of trusting this file. The human approves operator gates only: every push
+  except the `develop` verification push (see Decisions locked),
   tag push, Railway change, restore, deletion and PyPI upload, and triages a ticket that stops under
   **Review convergence**. Release verification is branch-first: the hosted `verify.yml` run on the
   `develop` push (release branches are not pushed) is the authoritative release evidence and the local `make check` / release-tier
@@ -151,6 +152,7 @@ references identify source findings, not evidence that their proposed checks hav
 | Env-var naming (ENV) | naming plan G3, G4 | (1) Every QuickScale-defined variable uses `QS_`; `QUICKSCALE_*` is retired. (2) Database names use `_DB_`, never `_DATABASE_` (URLs are `*_DB_URL`). (3) Module variables are `QS_<MODULE>_*`, module name as in its package. (4) Only platform-provided names are exempt; today only `DATABASE_URL`. No fallback reads of old names. Repo-internal names (tooling env vars, shell and private constants) use `_QS_*` (2026-11-07). |
 | Migration hazard placement (2026-11-29, user decision) | [project migration procedure](project_migration_procedure.md) | Keep all seven deferred slices after release; no slice moves before migration. Each hazard keeps its recorded avoiding workflow: (1) reconcile experto's desired state and regenerate wiring first, verify the new modules' routes and migrations, and preserve the pending recovery; (2) verify effective Auth routes and rendered metadata on the migrated fixture, keep both sites' direct allauth mounts, and escalate any alias the canonical resolver cannot support; (3) drain traffic and use exclusive maintenance for restore drills, with no live restore without a supported route and proved artifact and target; (4) use apply or update on a clean committed checkout, avoid removal, settle a pending journal or recovery instead of discarding it, and check apply/deploy admission or the recovery record rather than `quickscale status` for a pending apply recovery; (5) inspect effective forms field definitions and reserved names after seeding, adopt `/forms/api/contact/submit/`, and exercise the contact POST; (6) verify adoption witnesses and package proof at the owning seam and record any stale witness; (7) treat any restore as an operator-gated step with a chosen supported route and a proved artifact and target, and do not use the routed command as a fixture shortcut. |
 | Migration recipient and swap (2026-12-05, user decision) | [project migration procedure](project_migration_procedure.md#1-binding-rules) | Every migration builds a fresh recipient from the candidate in `~/code/<site>-v<release>`; the donor stays read-only. After the maintainer approves Phase 4 the agent swaps: donor renamed to `~/code/<site>-pre-v<release>` as an untouched backup, recipient renamed to `~/code/<site>`, the donor's history fetched from the backup and merged into the recipient's own repository (`-s ours --allow-unrelated-histories`, never a moved `.git`, so `quickscale update` keeps its subtree evidence), and `quickscale update` proven on the result. Module-only upkeep afterwards stays the in-place Maintenance route. experto-ai-web moves into a recipient inside SA599. |
+| Develop verification push (2026-12-25, user decision) | [publish procedure](publish_procedure.md#part-2--release-procedure) | Agents have standing approval to merge `v91` into `develop` and push `develop` for hosted verification whenever needed, through the procedure's `develop` push chain and after its local pre-push filter. Tag pushes, PyPI uploads, Railway changes and the operator-only publish phases stay with the user. |
 
 **Global constraints:** every changed emitted or runtime contract is assessed against the vintage gate,
 with required adoption steps in its owning task, preserving user edits and lockstep consumers. Do not
@@ -244,7 +246,7 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 1 | QST65 | in progress in `quickscale-wt-track1` (dirty tree) | yes: resume note d6cb164e1d227679387404f6f84c34ada0d5ffb6 | task + vintage + migrated update and rollback probes | after clean review of the whole delta from the `v91` merge base, serialized queue | — |
 | 2 | QST109 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task + vintage + Blog model and admin integration + `make quality` | clean review in queue | — |
-| 3 | QST19 | no: QST66, QST111, QST134 | no: operator hold | hosted vintage verification and generated parity | clean review in queue after hosted evidence | QST66, QST111, QST134, waiting on operator (After candidate preparation, merge `v91` into `develop` and push `develop` for hosted verification.) |
+| 3 | QST19 | no: QST66, QST111, QST134 | no: QST66, QST111, QST134 | hosted vintage verification and generated parity | clean review in queue after hosted evidence | QST66, QST111, QST134 |
 | 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
@@ -535,14 +537,13 @@ policy. The default threat model in Rules applies throughout.
 ### Track 3 — Publishing, recovery and apply retries
 
 - [ ] **QST19 — Restore hosted and publish vintage verification. Tier 2-full, Track 3.**
-  Before publication. **Scope** Remaining: the operator-gated `develop` push and recording its hosted run.
+  Before publication. **Scope** Remaining: the `develop` push (standing approval, see Decisions locked) and recording its hosted run.
   **Files** `scripts/gate_registry.json`, `.github/workflows/verify.yml`, `scripts/gates.mk`, `scripts/test_gate_parity.py`, `docs/technical/validation_policy.md`, `docs/technical/release_gates_policy.md`.
   **Acceptance** The job gates test and publish. Verify current guide claims and parity, record hosted run ID and duration and check generated files for drift.
   **Progress** The hosted and publish vintage job is delivered locally; only the hosted run is outstanding.
-  **Preparation** Before lifting the hold, merge all implementation and release documentation. Reconcile the draft release note with the changelog and both site rehearsals, covering package upgrades, embedded updates and project-owned edits. Prepare the dated candidate record in [update evidence](../planning/post-release-update-evidence.md#v091-candidate-verification).
+  **Preparation** Before the candidate push, merge all implementation and release documentation. Reconcile the draft release note with the changelog and both site rehearsals, covering package upgrades, embedded updates and project-owned edits. Prepare the dated candidate record in [update evidence](../planning/post-release-update-evidence.md#v091-candidate-verification).
   **Closure criteria** Record the exact tested `develop` SHA, run URL, ID, duration, passing vintage job and generated parity in the release PR. Confirm the merged tree matches the prepared candidate. Follow the candidate rule below at retirement.
   **Dependencies** QST66, QST111, QST134.
-  **Operator hold** After candidate preparation, merge `v91` into `develop` and push `develop` for hosted verification.
   **Sizing** Trace registry generation, tags and hosted job ordering.
   **Gate** Release + `make check-project-contract-vintage` and `poetry run python scripts/sync_ci_gate_jobs.py --check`.
   why → arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · guard 100
