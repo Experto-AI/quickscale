@@ -2087,9 +2087,16 @@ class TestUpdateSingleModule:
     )
     @patch("quickscale_core.utils.git_subtree.run_git_subtree_pull")
     def test_update_manifest_error(
-        self, mock_pull, mock_resolve, mock_read_version, mock_ensure_state
+        self,
+        mock_pull,
+        mock_resolve,
+        mock_read_version,
+        mock_ensure_state,
+        tmp_path,
+        monkeypatch,
     ):
         """Manifest validation failures should stop the update before commit."""
+        monkeypatch.chdir(tmp_path)
         mock_pull.return_value = "Changes"
         mock_read_version.side_effect = ManifestError(
             "Manifest file not found: modules/auth/module.yml",
@@ -2112,10 +2119,13 @@ class TestUpdateSingleModule:
         return_value="a" * 40,
     )
     @patch("quickscale_core.utils.git_subtree.run_git_subtree_pull")
-    def test_update_git_error(self, mock_pull, mock_resolve, mock_ensure_state):
+    def test_update_git_error(
+        self, mock_pull, mock_resolve, mock_ensure_state, tmp_path, monkeypatch
+    ):
         """Test handling of GitError during update."""
         from quickscale_core.utils.git_utils import GitError
 
+        monkeypatch.chdir(tmp_path)
         mock_pull.side_effect = GitError("Pull failed")
         mock_ensure_state.return_value = Mock(modules={"auth": Mock(version="0.71.0")})
         module_info = Mock(prefix="modules/auth", branch="splits/auth-module")
