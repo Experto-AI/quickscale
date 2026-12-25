@@ -581,6 +581,9 @@ policy. The default threat model in Rules applies throughout.
 - [ ] **QST131 — Diagnose and fix unit runs that never finish. Tier 2-full, Track 3.**
   Before publication. **Scope** Kill a worker in a small parallel test run. If that reproduces the hang, stop the run on the first dead worker with a clear error. If it does not, record what was ruled out and diagnose from the logs of the next hang.
   **Evidence** Unproven suspect: the 120-second `pytest-timeout` thread method exits the whole worker, and `pytest-xdist` then replaces it. On 2026-12-25 four workers died across a laptop suspend and the controller failed with `KeyError: <WorkerController gw5>` in `loadscope.py`.
+  **Progress** On 2026-12-25 the baseline parallel runner (`--dist loadfile`, eight workers across CLI and UI) exited 1 in 2 seconds after one worker received SIGKILL and in 4 seconds after one worker hit a 2-second `pytest-timeout` using the thread method. Both runs named the crashed worker and test, and the UI peer passed. Neither reproduced the hang. The separate suspend-era controller error exited 3; the older silent runs had no worker-crash report before external termination. These results do not establish the cause of the silent runs.
+  Three consecutive `make test-unit PYTEST_XDIST_WORKERS=8` runs of all unit sections passed in 886, 959 and 1037 seconds, without reproducing the stall.
+  **Resume** On recurrence, save the invoking command, elapsed time, last reported node IDs and retained section logs from the current runner's silence or signal report. Use that evidence to reproduce the stall before changing worker restart behavior.
   **Files** `scripts/run_unit_sections.sh`, `scripts/test_run_unit_sections.py`, `Makefile`.
   **Acceptance** A killed worker ends the run within minutes with a named cause and logs. Three full unit runs in a row finish.
   **Dependencies** Independent.
