@@ -243,8 +243,8 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 1 | QST65 | in progress in `quickscale-wt-track1` (5 commits ahead) | yes: resume note d6cb164e1d227679387404f6f84c34ada0d5ffb6 | task + vintage + migrated update and rollback probes | after clean review of the whole delta from the `v91` merge base, serialized queue | — |
 | 2 | QST92 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task + `make check-module-conventions` and affected settings integration | clean review in queue | — |
-| 3 | QST19 | no: waiting on operator (Merge `v91` into `develop` and push `develop` for hosted verification.) | no: operator hold | hosted vintage verification and generated parity | clean review in queue after hosted evidence | waiting on operator (Merge `v91` into `develop` and push `develop` for hosted verification.) |
-| 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71 |
+| 3 | QST19 | no: QST66, QST111 | no: operator hold | hosted vintage verification and generated parity | clean review in queue after hosted evidence | QST66, QST111, waiting on operator (After candidate preparation, merge `v91` into `develop` and push `develop` for hosted verification.) |
+| 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track until its commits are preserved on an archive branch and the track
@@ -255,7 +255,7 @@ prerequisite changes before resuming it.
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 3 | QST66, QST111 | AB |
+| QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 3 | QST66, QST111 | AD |
 | QST65 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | — | N |
 | QST92 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | — | T |
 | QST93 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST65, QST92 | U |
@@ -443,7 +443,7 @@ policy. The default threat model in Rules applies throughout.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · guard 94, 90
 
 - [ ] **QST72 — Continue the architecture audit. Tier 2-full, Track 1.**
-  **Operator hold** Confirm v0.91.0 publication against the published release and record the link before dispatch.
+  **Operator hold** Verify publication of v0.91.0 and record the release URL before dispatch.
   After release. **Scope** Recheck the 34 isolated patches and merge context, real capacity evidence and rendered keyboard/focus behavior. Use §3c on the units listed under Coverage limits. One bounded continuation pass per dispatch.
   **Files** `docs/others/arch-audit.md`.
   **Acceptance** Record basis, evidence, remaining units and next cursor in the index. Reconcile new findings into sized tasks or triggered watches. Keep unsupported closure claims out.
@@ -506,7 +506,7 @@ policy. The default threat model in Rules applies throughout.
   why → confirmed baseline quality gate
 
 - [ ] **QST74 — Continue the coherence audit. Tier 2-full, Track 2.**
-  **Operator hold** Confirm v0.91.0 publication against the published release and record the link before dispatch.
+  **Operator hold** Verify publication of v0.91.0 and record the release URL before dispatch.
   After release. **Scope** Recheck partial population/aspect pairs and prior unverified items. Compare generated output with the installed wheel and record unavailable remote evidence. Use §3c on the units listed under Coverage limits. One bounded continuation pass per dispatch.
   **Files** `docs/others/coherence-audit.md`.
   **Acceptance** Record basis, evidence, remaining units and next cursor in the index. Reconcile new findings into sized tasks or triggered watches. Keep unsupported closure claims out.
@@ -533,7 +533,7 @@ policy. The default threat model in Rules applies throughout.
 - [x] **QST132 — Clear the sqlparse advisory and the unstable core collection test. Tier 2-full, Track 3.**
 
 - [ ] **QST73 — Continue the technical audit. Tier 2-full, Track 3.**
-  **Operator hold** Confirm v0.91.0 publication against the published release and record the link before dispatch.
+  **Operator hold** Verify publication of v0.91.0 and record the release URL before dispatch.
   After release. **Scope** Continue recovery, lifecycle, service and pipeline variants in bounded subsystem batches with isolated failure fixtures. Use §3c on the units listed under Coverage limits. One bounded continuation pass per dispatch.
   **Files** `docs/others/tech-audit.md`.
   **Acceptance** Record basis, evidence, remaining units and next cursor in the index. Reconcile new findings into sized tasks or triggered watches. Keep unsupported closure claims out.
@@ -545,7 +545,7 @@ policy. The default threat model in Rules applies throughout.
 ### Track 4 — Railway, module selection and validation gates
 
 - [ ] **QST29 — Evaluate three-way merging of site-owned files. Tier 2-full, Track 4.**
-  **Operator hold** Confirm v0.91.0 publication against the published release and record the link before dispatch.
+  **Operator hold** Verify publication of v0.91.0 and record the release URL before dispatch.
   After release. **Scope** Read-only study on bap-web, experto-ai-web and carau-web. Compare base template, new template and site copy after the delivery and analytics pilots.
   **Files** `docs/technical/roadmap.md`, `docs/technical/generated_file_ownership.md`.
   **Acceptance** Report clean-merge counts against current manual steps, conflicts and unavailable inputs. Compare Copier and a local merge, base provenance and overlap with website migration. Propose reversible slices for review. No writer or ownership change.
@@ -555,7 +555,7 @@ policy. The default threat model in Rules applies throughout.
   why → arch `upgrade-path-manual-ledger`
 
 - [ ] **QST128 — Keep Solo public Listings on the System organization after sign-in. Tier 2-full, Track 4.**
-  **Operator hold** Confirm v0.91.0 publication against the published release and record the link before dispatch.
+  **Operator hold** Verify publication of v0.91.0 and record the release URL before dispatch.
   After release. **Scope** Apply anonymous/signed-in Solo parity to Listings public reads only.
   **Files** `quickscale_modules/listings/src/quickscale_modules_listings/views.py`, `docs/technical/decisions-tenancy.md`; identify the active release's append-only contract declaration at dispatch.
   **Acceptance** List, detail and sitemap agree on System in Solo under restricted PostgreSQL, keep unpublished listings hidden and retain SaaS visibility and cache separation. No write-path changes.
@@ -563,7 +563,7 @@ policy. The default threat model in Rules applies throughout.
   why → Solo public-read follow-up
 
 - [ ] **QST129 — Keep Solo public Social on the System organization after sign-in. Tier 2-full, Track 4.**
-  **Operator hold** Confirm v0.91.0 publication against the published release and record the link before dispatch.
+  **Operator hold** Verify publication of v0.91.0 and record the release URL before dispatch.
   After release. **Scope** Apply anonymous/signed-in Solo parity to Social link-tree and embed pages only; inspect the cache partition before editing.
   **Files** `quickscale_modules/social/src/quickscale_modules_social/views.py`, `docs/technical/decisions-tenancy.md`; identify the active release's append-only contract declaration at dispatch.
   **Acceptance** Both public pages read System in Solo under restricted PostgreSQL without sharing private responses; SaaS and nonpublic surfaces retain their scope.

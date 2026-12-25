@@ -4,6 +4,24 @@
 > [Project migration procedure](../technical/project_migration_procedure.md) |
 > [User manual update contract](../technical/user_manual.md)
 
+## v0.91 candidate verification
+
+Pending. Complete this section on disposable site copies before the final hosted run.
+Record the rehearsal date, source SHA, wheel version and digest. Link the release PR
+for the exact hosted commit, run ID, duration, vintage result and any replacement runs.
+
+| Site | Starting revision and pins | First update and seal evidence | Second update and residual diff | Rollback result | Manual edits and remaining actions |
+|---|---|---|---|---|---|
+| bap-web | Pending | Pending | Pending | Pending | Pending |
+| experto-ai-web | Pending | Pending | Pending | Pending | Pending |
+
+For each site link the role, route and browser results and reconcile package,
+module and project-owned steps with the release note. Record the fresh wheel,
+isolated recovery and simulated promotion results in the release PR. Repeat on
+a changed candidate and retain the prior results with their source revision.
+
+## Historical SA573 verification
+
 Final evidence for SA573, recorded 2026-12-13 on Track 1. The bounded slice
 (2026-12-12, below) proved sealed subtree delivery on synthetic fixtures;
 this record proves the remainder on disposable copies of both promoted
