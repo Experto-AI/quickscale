@@ -1422,3 +1422,29 @@ steps:
     title: "Adopt direct Notifications settings reads"
     adoption_steps:
       - "Update the embedded Notifications module with `quickscale update` from a clean tree, then redeploy. The enabled reader uses the validated `QS_NOTIFICATIONS_ENABLED` boolean directly; disabling the module still retains its configured provider settings. The sealed-installation proof verifies the installed Notifications tree; a stale copy leaves the step outstanding. No data migration runs."
+
+  - id: orgs-ordinary-settings-reads
+    order: 285
+    class: manual
+    structured_evidence: true
+    content_check:
+      requires_modules: [orgs]
+      targets:
+        - path: "modules/orgs/src/quickscale_modules_orgs/services.py"
+    minimum: "0.91.0"
+    title: "Adopt direct Orgs settings reads"
+    adoption_steps:
+      - "Update the embedded Orgs module with `quickscale update` from a clean tree, then redeploy. The service reads the validated `QS_ORGS_ENABLED` boolean directly. The sealed-installation proof verifies the installed Orgs tree; a stale copy leaves the step outstanding. No data migration runs."
+
+  - id: social-ordinary-settings-reads
+    order: 286
+    class: manual
+    structured_evidence: true
+    content_check:
+      requires_modules: [social]
+      targets:
+        - path: "modules/social/src/quickscale_modules_social/services.py"
+    minimum: "0.91.0"
+    title: "Adopt direct Social settings reads"
+    adoption_steps:
+      - "Update the embedded Social module with `quickscale update` from a clean tree, then redeploy. The service reads the validated `QS_SOCIAL_ENABLED` boolean directly; public paths and the immutable provider allowlist snapshot are unchanged. The sealed-installation proof verifies the installed Social tree; a stale copy leaves the step outstanding. No data migration runs."
