@@ -1448,3 +1448,17 @@ steps:
     title: "Adopt direct Social settings reads"
     adoption_steps:
       - "Update the embedded Social module with `quickscale update` from a clean tree, then redeploy. The service reads the validated `QS_SOCIAL_ENABLED` boolean directly; public paths and the immutable provider allowlist snapshot are unchanged. The sealed-installation proof verifies the installed Social tree; a stale copy leaves the step outstanding. No data migration runs."
+
+  - id: storage-ordinary-settings-reads
+    order: 287
+    class: manual
+    structured_evidence: true
+    content_check:
+      requires_modules: [storage]
+      targets:
+        - path: "modules/storage/src/quickscale_modules_storage/services.py"
+        - path: "modules/storage/src/quickscale_modules_storage/checks.py"
+    minimum: "0.91.0"
+    title: "Adopt direct Storage settings reads"
+    adoption_steps:
+      - "Update the embedded Storage module with `quickscale update` from a clean tree, then redeploy. Storage reads its validated enabled flag and media URLs directly; startup validation, URL suffix handling and media inventory behavior are unchanged. The sealed-installation proof verifies the installed Storage tree; a stale copy leaves the step outstanding. No project-side file edit or data migration is needed."

@@ -40,7 +40,7 @@ def check_vendor_secrets(
         # Django runs every registered check independently, so this check
         # stays silent until the project is fully applied.
         return []
-    if not bool(settings.QS_STORAGE_ENABLED):
+    if not settings.QS_STORAGE_ENABLED:
         # Rule 1 (D3): a module switched off has no switched-on feature, so
         # its credential requirement does not apply while it is off.
         return []
