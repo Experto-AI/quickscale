@@ -238,13 +238,13 @@ Track 1: — ► QST65 → QST93 … QST71 ► QST72
 Track 2: — ► QST91 → QST92 … QST111 ► QST74
 Track 3: — ► QST132 → QST19 ► QST73
 Track 4: — ► — ► QST29 → QST128 … QST129
-Next ready work: none ready
+Next ready work: QST91 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST65 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task + vintage + migrated update and rollback probes | clean review in queue | — |
-| 2 | QST91 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes | task + `make check-module-conventions`, affected settings integration and Storage inventory tests | clean review in queue | — |
+| 2 | QST91 | yes: no open dependency | yes | task + `make check-module-conventions`, affected settings integration and Storage inventory tests | clean review in queue | — |
 | 3 | QST132 | in progress in `quickscale-wt-track3` (2 commits ahead) | yes | task + `make check-dependency-vulnerabilities` | clean review in queue | — |
 | 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71 |
 
