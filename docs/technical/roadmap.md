@@ -196,7 +196,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | QST19 | Restore hosted and publish vintage verification | 3 | — | Required |
-| QST58 | Normalize Analytics and Auth flags | 2 | — | Required |
+| QST58 | Normalize Analytics and Auth flags | 2 | QST130 | Required |
 | QST89 | Normalize Backups flags | 2 | QST58 | Required |
 | QST75 | Normalize CRM and Forms flags | 2 | QST89 | Required |
 | QST90 | Normalize Listings and Notifications flags | 2 | QST75 | Required |
@@ -214,9 +214,11 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST66 | Prove the browser actually consumes analytics configuration | 1 | QST100, QST115 | Required |
 | QST110 | Compact Blog service owner | 2 | QST109 | Required |
 | QST111 | Bound Orgs publication marker complexity | 2 | QST110, QST94 | Required |
-| QST124 | Import Blog posts through an API: original date, draft, upsert by source | 4 | — | Required |
-| QST125 | Render Blog code blocks and quotes correctly without allowing raw HTML | 4 | QST124 | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST124, QST125 | Required |
+| QST125 | Render Blog code blocks and quotes correctly without allowing raw HTML | 4 | — | Required |
+| QST130 | Isolate CLI tests from the checkout and bound silent unit runs | 3 | — | Required |
+| QST131 | Diagnose and fix unit runs that never finish | 3 | QST130 | Required |
+| QST132 | Clear the sqlparse advisory and the unstable core collection test | 3 | — | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST125, QST130, QST131, QST132 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -235,24 +237,24 @@ Run shared validation on the merged baseline.
 |---|---|---|---|
 | 1 | — | QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST115 → QST66 → QST71 | QST72 |
 | 2 | — | QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 | QST74 |
-| 3 | — | QST19 | QST73 |
-| 4 | — | QST124 → QST125 | QST29 → QST128 → QST129 |
+| 3 | — | QST130 → QST131 → QST132 → QST19 | QST73 |
+| 4 | — | QST125 | QST29 → QST128 → QST129 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST65 → QST93 … QST71 ► QST72
 Track 2: — ► QST58 → QST89 … QST111 ► QST74
-Track 3: — ► QST19 ► QST73
-Track 4: — ► QST124 → QST125 ► QST29 → QST128 … QST129
-Next ready work: none ready
+Track 3: — ► QST130 → QST131 … QST19 ► QST73
+Track 4: — ► QST125 ► QST29 → QST128 … QST129
+Next ready work: QST125 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST65 | no: QST75 | yes | roadmap controls | clean review in queue | QST75 |
-| 2 | QST58 | in progress in `quickscale-wt-track2` (1 commits ahead) | no: resolve adoption declaration merge conflict; resume note `de2b515a8fa2dc8d5f3104ea851e089d1a12dde7` | task + `make check-module-conventions` and affected module settings integration tests | after clean review of `f776b69b1078b3d0b861d23eb63df7cde62f2ce4..HEAD`, serialized queue | — |
-| 3 | QST19 | no: waiting on operator (Merge `v91` into `develop` and push `develop` for hosted verification.) | no: operator-gated `develop` push | hosted run and vintage verification | after hosted evidence and clean review | waiting on operator (Merge `v91` into `develop` and push `develop` for hosted verification.) |
-| 4 | QST124 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task + vintage + Blog integration | clean review in queue | — |
+| 2 | QST58 | in progress in `quickscale-wt-track2` (1 commits ahead) | no: resolve adoption declaration merge conflict; resume note `de2b515a8fa2dc8d5f3104ea851e089d1a12dde7` | task + `make check-module-conventions` and affected module settings integration tests | after clean review of `f776b69b1078b3d0b861d23eb63df7cde62f2ce4..HEAD`, serialized queue | QST130 |
+| 3 | QST130 | in progress in `quickscale-wt-track3` (dirty tree) | yes | task | clean review in queue | — |
+| 4 | QST125 | yes: no open dependency | yes | task + vintage + Blog integration | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track until its commits are preserved on an archive branch and the track
@@ -264,7 +266,7 @@ prerequisite changes before resuming it.
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
 | QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 3 | — | AB |
-| QST58 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | — | N |
+| QST58 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST130 | N |
 | QST89 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST58 | O |
 | QST75 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST89 | P |
 | QST90 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST75 | Q |
@@ -282,9 +284,11 @@ prerequisite changes before resuming it.
 | QST66 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST100, QST115 | AB |
 | QST110 | confirmed baseline quality gate | 2-full | 2 | QST109 | Z |
 | QST111 | confirmed baseline quality gate | 2-full | 2 | QST110, QST94 | AA |
-| QST124 | site report: experto-ai-web Medium migration, 2026-12-23 | 2-full | 4 | — | N |
-| QST125 | site report: experto-ai-web Medium migration, 2026-12-23 | 2-full | 4 | QST124 | O |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST124, QST125 | AE |
+| QST125 | site report: experto-ai-web Medium migration, 2026-12-23 | 2-full | 4 | — | O |
+| QST130 | gate review 2026-12-25, wiped pending merge and hung unit runs | 2-full | 3 | — | M |
+| QST131 | gate review 2026-12-25, hung unit runs | 2-full | 3 | QST130 | N |
+| QST132 | gate review 2026-12-25, repeated red gate on unchanged code | 2-fast | 3 | — | O |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST125, QST130, QST131, QST132 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
@@ -310,9 +314,8 @@ dependencies.
   their gate interfaces and semantics stable. The final settings sweep feeds QST65.
 - Track 3 owns hosted gate bindings. Every
   sealed declaration is gated at the fresh-project credit writer by the lifecycle proof before QST65 ships one.
-- Track 4 owns the vintage gates, the Blog import and rendering pair (QST124, QST125),
-  the optional three-way merge study and the Listings and Social Solo-read follow-ups. The Blog pair shares `views.py`; QST124 shares Blog
-  `models.py` with QST109 and Orgs `_publication_state.py` with QST111: merge shared-file changes one at a time and sync the later delivery to the merged baseline.
+- Track 4 owns the vintage gates, Blog rendering, the optional three-way merge study and the
+  Listings and Social Solo-read follow-ups. Sync Blog and Orgs changes to the merged baseline.
   The [reviewed structured-evidence design](../planning/structured-evidence.md) governs the ordered evidence slices.
   Plan blocks are distinct roadmap edits serialized at merge.
 - Track N uses `wt-trackN` at `../quickscale-wt-trackN` for N from 1 through 4. Keep databases,
@@ -461,7 +464,7 @@ policy. The default threat model in Rules applies throughout.
   Before publication. **Scope** Extend tested scalar rule to Analytics and Auth; normalize enabled readers.
   **Files** `scripts/module_conventions/_settings_reads.py`, `scripts/module_conventions/rules_settings.py`, `quickscale_modules/analytics/src/quickscale_modules_analytics/services.py`, `quickscale_modules/auth/src/quickscale_modules_auth/services.py`
   **Acceptance** Invalid configuration fails startup, direct typed reads preserve behavior, reintroduced cast fails guard.
-  **Dependencies** Independent.
+  **Dependencies** QST130, so the full gate runs with test isolation and hang evidence.
   **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
   **Gate** Task + `make check-module-conventions` and affected module settings integration tests.
   **Progress** Checkpoint `de2b515a8fa2dc8d5f3104ea851e089d1a12dde7` on `wt-track2`, not merged; red: change gate timed out at 60 minutes.
@@ -577,6 +580,36 @@ policy. The default threat model in Rules applies throughout.
   **Gate** Release + `make check-project-contract-vintage` and `poetry run python scripts/sync_ci_gate_jobs.py --check`.
   why → arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · guard 100
 
+- [ ] **QST130 — Isolate CLI tests from the checkout and bound silent unit runs. Tier 2-full, Track 3.**
+  Before publication. **Scope** Run every CLI test from a temporary folder by default; a test that needs the checkout asks for it explicitly. Fail, by name, any CLI test that runs a Git write command inside the checkout. Keep the section logs when a unit run is stopped and print each section's last lines. End a section after 10 minutes without output and print the tests that were running.
+  **Evidence** 2026-12-25: `test_update_git_error` and `test_update_manifest_error` reach `_abort_pending_merge` with the checkout as project path, so `git merge --abort` wiped a pending track merge during its gate; reproduced in a clone. 2026-12-24: one unit run sat idle for seven hours and three more hit their 60 or 120 minute limits; the runner deleted its logs on SIGTERM.
+  **Files** `quickscale_cli/tests/conftest.py`, `quickscale_cli/tests/commands/test_module_commands.py`, `scripts/run_unit_sections.sh`, `scripts/test_run_unit_sections.py`.
+  **Acceptance** With a merge pending in a clone, the full CLI unit suite leaves `MERGE_HEAD` and the index untouched. The guard fails the two named tests in their old form. A stopped or silent run leaves readable logs, names the running tests and exits nonzero.
+  **Dependencies** Independent. Runs before QST58, whose full gate hung, and before QST131, which needs these logs.
+  **Sizing** One test fixture with its guard and one runner script.
+  **Gate** Task.
+  why → a gate run must not change the tree it checks, and a hang must leave evidence.
+
+- [ ] **QST131 — Diagnose and fix unit runs that never finish. Tier 2-full, Track 3.**
+  Before publication. **Scope** Kill a worker in a small parallel test run. If that reproduces the hang, stop the run on the first dead worker with a clear error. If it does not, record what was ruled out and diagnose from the logs of the next hang.
+  **Evidence** Unproven suspect: the 120-second `pytest-timeout` thread method exits the whole worker, and `pytest-xdist` then replaces it. On 2026-12-25 four workers died across a laptop suspend and the controller failed with `KeyError: <WorkerController gw5>` in `loadscope.py`.
+  **Files** `scripts/run_unit_sections.sh`, `scripts/test_run_unit_sections.py`, `Makefile`.
+  **Acceptance** A killed worker ends the run within minutes with a named cause and logs. Three full unit runs in a row finish.
+  **Dependencies** QST130 (shared runner; supplies the logs).
+  **Sizing** Diagnosis first; one runner change if the cause is confirmed.
+  **Gate** Task.
+  why → hung runs cost Tracks 2 and 4 most of 2026-12-24.
+
+- [ ] **QST132 — Clear the sqlparse advisory and the unstable core collection test. Tier 2-fast, Track 3.**
+  Before publication. **Scope** Upgrade `sqlparse` from 0.6.0 to 0.6.1, which the advisory lists as fixing CVE-2026-112307. If the gate still reports it, stop and ask the operator about a dated exception. Then find what makes `test_root_pytest_collects_module_conftests_under_unique_namespace_names` fail in some full runs and fix that cause.
+  **Evidence** The advisory fails `check-dependency-vulnerabilities` on `v91` too. The core test failed in full runs on 2026-12-24 and 2026-12-25 and passes alone.
+  **Files** `poetry.lock`, `quickscale_core/tests/test_root_pytest_collection_config.py` and the test found to interfere.
+  **Acceptance** The dependency gate passes on the merged tree. The core test passes in three full core runs, and the interfering order no longer fails it.
+  **Dependencies** Independent.
+  **Sizing** One dependency update and one test-isolation fix.
+  **Gate** Task + `make check-dependency-vulnerabilities`.
+  why → a gate that is red on unchanged code hides real failures.
+
 - [ ] **QST73 — Continue the technical audit. Tier 2-full, Track 3.**
   After release. **Scope** Continue recovery, lifecycle, service and pipeline variants in bounded subsystem batches with isolated failure fixtures. Use §3c on the units listed under Coverage limits. One bounded continuation pass per dispatch.
   **Files** `docs/others/tech-audit.md`.
@@ -591,36 +624,14 @@ policy. The default threat model in Rules applies throughout.
 
 - [x] **QST116 — Show public Blog content to signed-in solo readers and fix post styling. Tier 2-full, Track 4.**
 
-- [ ] **QST124 — Import Blog posts through an API: original date, draft, upsert by source. Tier 2-full, Track 4.**
-  Before publication. **Scope** Add `POST blog/api/import/` beside the publish API, which stays unchanged. It takes title, slug, content (Markdown), excerpt, original publish date, status (draft or published), `source`, `source_id`, category, tags, featured image id and alt, and a `dry_run` flag. A new post defaults to draft. A second call with the same organization, `source` and `source_id` updates that post. Images keep using `blog/api/media/`. Organization stamping reuses the existing Blog write resolver (System org in solo mode).
-  **Evidence** experto-ai-web, 2026-12-23: 17 Medium posts to migrate. `create_published_post_from_payload` behind `blog/api/publish/` always publishes now, cannot create a draft or update a post, and cannot create a category.
-  **Files** `quickscale_modules/blog/src/quickscale_modules_blog/_import.py` (new), `quickscale_modules/blog/src/quickscale_modules_blog/views.py`, `quickscale_modules/blog/src/quickscale_modules_blog/urls.py`, `quickscale_modules/blog/src/quickscale_modules_blog/models.py`, `quickscale_modules/blog/src/quickscale_modules_blog/migrations/0004_post_import_source.py` (new), `quickscale_modules/orgs/src/quickscale_modules_orgs/_publication_state.py`, `quickscale_modules/blog/README.md`, `quickscale_modules/blog/tests/`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`.
-  **Acceptance** Create, then re-send: one post, updated in place, same id. The given date is stored as `published_at`; a draft stays off list, detail, feed and sitemap. An update that omits status keeps the current status, and a changed slug is recorded in `slug_history`. A missing category and missing tags are created in the post's organization. `dry_run` returns what would change and writes nothing. A slug owned by another post, a viewer, an anonymous caller and another organization's image id are refused with the existing error envelope. Existing publish and media tests pass unmodified. The new fields are unique per organization only when `source_id` is set, so existing rows migrate untouched. The README states the request and response contract, which experto-ai-blog builds against, and how the rate limit applies to imports.
-  **Threat model** Interruption at any step then a re-run, and two imports of the same `source_id` at once: at most one post results.
-  **Dependencies** Independent (reuse the delivered Blog write organization resolver).
-  **Sizing** One endpoint, two fields and one migration; split before implementation if discovery exceeds the slice-size boundary.
-  **Gate** Task + vintage + Blog module suite, including migration and RLS boundary tests.
-  **Plan** Resolve the import-only choices below before the client binds to the README; no operator decision or live import is part of this delivery.
-
-  | Case | Contract |
-  |---|---|
-  | No match | A single JSON object requires trimmed, case-sensitive, non-empty string `source` (max 64) and `source_id` (max 255), and non-blank `title` and Markdown `content` on create. Derive a routable slug if omitted, default to draft, and return 201 with `id`, `slug`, `url`, `status`; the URL does not grant draft access. |
-  | Same organization and source pair | Update the same row (200, same shape and id); keep author and omitted fields, including slug, date, and status. A supplied valid date replaces the stored date. Use strict `draft`/`published` and explicit routable slug validation; a current slug owned by another post returns the existing 409 `post_conflict` envelope. Renames use normal slug history. |
-  | Taxonomy and image | `category` is a name and `tags` an array of names; validate names and derived slugs against model limits. Within the destination org, look up both exact name and derived slug: reuse the single match (including a custom slug), create only when neither matches, and return a field validation error if they identify different rows. Use the same rule for preview and after a concurrent insert. Replace the tag set only when supplied (empty array clears); `category: null` clears. `featured_image_id` refers only to an existing same-org asset (null clears image and alt); a newly selected asset defaults to its own alt, and explicit `featured_image_alt` replaces it when an image is present. `excerpt` is a string; empty uses the model's generated excerpt. Omitted values never clear data. Reject invalid types and unknown fields. |
-  | Date and visibility | Accept timezone-qualified ISO 8601 `published_at` only (not a scheduling instruction). Store it even on drafts, preserve it on later publication if omitted, and use the existing first-publish timestamp when no date is stored. For imported rows only, the date is not itself proof this site published the post: never-published draft and alias URLs return 404, withdrawn URLs retain 410. Keep the legacy date fallback for non-imported rows and for other modules. |
-  | `dry_run: true` | Strict JSON boolean, default false. Same validation and permissions as a write; 200 with `action` (`create`, `update`, or `noop`), current `id` or null, resulting `slug` and `status`, `changed_fields` (field names) and `would_create` (`category` name or null, `tags` names). No domain DB or storage mutation; preview is advisory and uses the same shared per-user throttle bucket as publish/media. |
-  | Concurrent request or interruption | Conditional DB uniqueness on `(organization, source, source_id)` with null `source_id` for old rows. Lock matched rows; on competing inserts recover within a savepoint, re-read and apply the update rather than misreporting a same-key race as a slug conflict. Make post, taxonomy and tag links one transaction; import references uploaded originals without generating or deleting derivatives in that transaction (existing thumbnail reads fall back to the original). |
-
-  Implement in Blog `_import.py`, `views.py`, `urls.py`, `models.py`, and an appended `0004` migration; reuse rather than widen the existing public `services.py` surface. Extend `quickscale_modules/orgs/src/quickscale_modules_orgs/_publication_state.py` only with an opt-in that disables legacy date inference for identified Blog imports; serialize that shared file with QST111. Use the existing sealed adoption kind for touched module trees and document update/redeploy plus migration; do not rewrite older migrations or contract steps.
-  Prove through the HTTP route: create/re-send and conflicting slug; draft 404/list/feed/sitemap exclusion before publish; date preservation, withdrawal and alias history; preview/write parity for custom taxonomy slugs and crossed matches, with no preview domain DB or storage mutation; shared throttle consumption on preview; member, viewer, anonymous, CSRF, Solo and cross-org controls. Use real PostgreSQL connections for concurrent same-source creates and rollback/retry after taxonomy or post writes; prove legacy-row migration and conditional uniqueness in the BYPASSRLS migration lane and tenant isolation in the restricted lane. Keep existing publish/media tests unchanged. If scope expands beyond these owners, split before edits and keep the API unavailable until the guarantees can ship together.
-  why → site report (experto-ai-web, 2026-12-23)
+- [x] **QST124 — Import Blog posts through an API: original date, draft, upsert by source. Tier 2-full, Track 4.**
 
 - [ ] **QST125 — Render Blog code blocks and quotes correctly without allowing raw HTML. Tier 2-full, Track 4.**
   Before publication. **Scope** The post page renders `markdownify(escape(content))`, so characters inside code are escaped twice and a blockquote shows a literal `>`. Render Markdown correctly and keep authored HTML and unsafe link or image URLs inert. Removing `escape` alone is not acceptable: `sanitize_rendered_html` checks only `href` schemes.
   **Files** `quickscale_modules/blog/src/quickscale_modules_blog/views.py`, `quickscale_modules/blog/pyproject.toml` (only if a sanitizer dependency is chosen), `quickscale_modules/blog/tests/test_views.py`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`.
   **Acceptance** Fenced and inline code show `<`, `>`, `&` and quotes as typed; blockquotes render as quotes; tables, lists, links and images still render. Negative controls: `<script>`, `<iframe>`, event-handler attributes and `javascript:` or `data:` URLs in links and images never reach the page as live markup. The Blog active-content test keeps passing in its current form.
   **Threat model** A post author is trusted to write Markdown, not to run script in a reader's browser.
-  **Dependencies** QST124 (shared `views.py`).
+  **Dependencies** Independent; follow the delivered Blog import behavior when editing `views.py`.
   **Sizing** One rendering seam with a security boundary.
   **Gate** Task + vintage + Blog module suite.
   why → site report (experto-ai-web, 2026-12-23)
