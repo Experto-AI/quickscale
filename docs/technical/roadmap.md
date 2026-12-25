@@ -244,14 +244,14 @@ Track 1: — ► QST65 → QST93 … QST71 ► QST72
 Track 2: — ► QST58 → QST89 … QST111 ► QST74
 Track 3: — ► QST131 → QST132 … QST19 ► QST73
 Track 4: — ► — ► QST29 → QST128 … QST129
-Next ready work: none ready
+Next ready work: QST131 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST65 | no: QST75 | yes | roadmap controls | clean review in queue | QST75 |
 | 2 | QST58 | in progress in `quickscale-wt-track2` (1 commits ahead) | no: resolve adoption declaration merge conflict; resume note `de2b515a8fa2dc8d5f3104ea851e089d1a12dde7` | task + `make check-module-conventions` and affected module settings integration tests | after clean review of `f776b69b1078b3d0b861d23eb63df7cde62f2ce4..HEAD`, serialized queue | — |
-| 3 | QST131 | in progress in `quickscale-wt-track3` (2 commits ahead) | yes | task | clean review in queue | — |
+| 3 | QST131 | yes: no open dependency | yes | task | clean review in queue | — |
 | 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71 |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
