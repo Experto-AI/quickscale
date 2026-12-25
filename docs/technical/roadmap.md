@@ -236,13 +236,13 @@ Track 1: — ► QST65 → QST93 … QST71 ► QST72
 Track 2: — ► QST92 → QST109 … QST111 ► QST74
 Track 3: — ► QST19 ► QST73
 Track 4: — ► — ► QST29 → QST128 … QST129
-Next ready work: QST92 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST65 | in progress in `quickscale-wt-track1` (2 commits ahead) | yes | task + vintage + migrated update and rollback probes | clean review in queue | — |
-| 2 | QST92 | yes: no open dependency | yes | task + `make check-module-conventions` and affected settings integration | clean review in queue | — |
+| 1 | QST65 | in progress in `quickscale-wt-track1` (3 commits ahead) | yes | task + vintage + migrated update and rollback probes | clean review in queue | — |
+| 2 | QST92 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task + `make check-module-conventions` and affected settings integration | clean review in queue | — |
 | 3 | QST19 | no: waiting on operator (Merge `v91` into `develop` and push `develop` for hosted verification.) | no: operator hold | hosted vintage verification and generated parity | clean review in queue after hosted evidence | waiting on operator (Merge `v91` into `develop` and push `develop` for hosted verification.) |
 | 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71 |
 
@@ -350,6 +350,9 @@ policy. The default threat model in Rules applies throughout.
   **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
   **Gate** Task + vintage + migrated update and rollback probes.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · guard 90
+  **Progress** Checkpoint `4cf2e5a89fc72e7a2cfe50acf9e4e1498d964064` on `wt-track1`, not merged; red: 30 CLI tests fail once merged with `v91`.
+  **Closure criteria** Confirm that update finalization should require sealed-delivery proof for every module with a sealed step, including the settings-read steps and `--override-local-changes`; give the affected tests seal evidence; append the Forms successor after the last order on `v91`; pass `make check` and vintage; close per the done form with a CHANGELOG line.
+  **Resume** Read `git log -1 4cf2e5a89fc72e7a2cfe50acf9e4e1498d964064` first. The next delivery reviews everything from the `v91` merge base as one delta, checkpoint included.
 
 - [ ] **QST66 — Prove the browser actually consumes analytics configuration. Tier 2-full, Track 1.**
   Before publication. **Scope** Final activation slice under the [reviewed browser-evidence plan](../planning/browser-evidence-plan.md): QST115 delivers the CSP composer (issuing successors A/C/D); this ticket adds the stale-pair trigger, issues successor B2 and proves browser consumption.
