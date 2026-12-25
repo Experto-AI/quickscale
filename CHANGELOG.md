@@ -24,6 +24,7 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
 ## Releases
 
 - v0.91.0 — planned, not published — [Next maintenance release](docs/releases/release-v0.91.0.md). Consolidates post-0.90 maintenance.
+  - **Module settings checks cover newly added modules.** `make check-module-conventions` rejects scalar wrappers around manifest-typed reads in every discovered module, while direct reads and tuple copies of validated sequences still pass.
   - **Maintainer dependencies include patched sqlparse.** The root Poetry environment pins `sqlparse` 0.6.1 to address CVE-2026-112307, and the core collection regression checks module conftest names without relying on another test to set the import path.
   - **Blog imports preserve original dates and source identity.** `POST blog/api/import/` previews or atomically creates and updates Markdown posts by organization and source, defaults new posts to draft, and shares the publish and media throttle; existing projects update Blog and Orgs and apply the appended Blog migration before serving.
   - **Blog posts render code and blockquotes without activating authored HTML.** Fenced and inline code display literal characters, blockquotes render as quotes, and the post page neutralizes unsafe link and image destinations; existing projects receive the change by updating the embedded Blog module and redeploying.
