@@ -214,8 +214,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST66 | Prove the browser actually consumes analytics configuration | 1 | QST100, QST115 | Required |
 | QST110 | Compact Blog service owner | 2 | QST109 | Required |
 | QST111 | Bound Orgs publication marker complexity | 2 | QST110, QST94 | Required |
-| QST132 | Clear the sqlparse advisory and the unstable core collection test | 3 | — | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST132 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -234,23 +233,23 @@ Run shared validation on the merged baseline.
 |---|---|---|---|
 | 1 | — | QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST115 → QST66 → QST71 | QST72 |
 | 2 | — | QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 | QST74 |
-| 3 | — | QST132 → QST19 | QST73 |
+| 3 | — | QST19 | QST73 |
 | 4 | — | — | QST29 → QST128 → QST129 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST65 → QST93 … QST71 ► QST72
 Track 2: — ► QST58 → QST89 … QST111 ► QST74
-Track 3: — ► QST132 → QST19 ► QST73
+Track 3: — ► QST19 ► QST73
 Track 4: — ► — ► QST29 → QST128 … QST129
-Next ready work: QST65 (Track 1), QST132 (Track 3)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST65 | yes: no open dependency | yes | task + vintage + migrated update and rollback probes | clean review in queue | — |
+| 1 | QST65 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task + vintage + migrated update and rollback probes | clean review in queue | — |
 | 2 | QST58 | in progress in `quickscale-wt-track2` (dirty tree) | yes: resume note 4a3dcb9c0c9c1feb388dd8c0bd542319f0825fe2 | task + `make check-module-conventions` and affected module settings integration tests | after clean review of the whole delta from the `v91` merge base, serialized queue | — |
-| 3 | QST132 | yes: no open dependency | yes | task + `make check-dependency-vulnerabilities` | clean review in queue | — |
+| 3 | QST19 | no: waiting on operator (Merge `v91` into `develop` and push `develop` for hosted verification.) | no: operator hold | hosted vintage verification and generated parity | clean review in queue after hosted evidence | waiting on operator (Merge `v91` into `develop` and push `develop` for hosted verification.) |
 | 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71 |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
@@ -281,8 +280,7 @@ prerequisite changes before resuming it.
 | QST66 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST100, QST115 | AB |
 | QST110 | confirmed baseline quality gate | 2-full | 2 | QST109 | Z |
 | QST111 | confirmed baseline quality gate | 2-full | 2 | QST110, QST94 | AA |
-| QST132 | gate review 2026-12-25, repeated red gate on unchanged code | 2-full | 3 | — | N |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST132 | AE |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
@@ -569,19 +567,7 @@ policy. The default threat model in Rules applies throughout.
   **Operator hold** Merge `v91` into `develop` and push `develop` for hosted verification.
   **Sizing** Trace registry generation, tags and hosted job ordering.
   **Gate** Release + `make check-project-contract-vintage` and `poetry run python scripts/sync_ci_gate_jobs.py --check`.
-  **Open decision:** push `develop` now or after QST132 clears the dependency advisory? Recommended: after, so the hosted run is not red on a known advisory.
   why → arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · guard 100
-
-- [ ] **QST132 — Clear the sqlparse advisory and the unstable core collection test. Tier 2-full, Track 3.**
-  Before publication. **Scope** Upgrade `sqlparse` from 0.6.0 to 0.6.1, which the advisory lists as fixing CVE-2026-112307. If the gate still reports it, stop and ask the operator about a dated exception. Then find what makes `test_root_pytest_collects_module_conftests_under_unique_namespace_names` fail in some full runs and fix that cause.
-  **Evidence** The advisory fails `check-dependency-vulnerabilities` on `v91` too. The core test failed in full runs on 2026-12-24 and 2026-12-25 and passes alone.
-  **Files** `pyproject.toml`, `poetry.lock`, `quickscale_core/tests/test_root_pytest_collection_config.py` and the test found to interfere.
-  **Acceptance** The dependency gate passes on the merged tree. The core test passes in three full core runs, and the interfering order no longer fails it.
-  **Dependencies** Independent.
-  **Sizing** One dependency update and one test-isolation fix.
-  **Gate** Task + `make check-dependency-vulnerabilities`.
-  **Open decision:** split the collection-test fix into its own Track 4 ticket once QST58 has landed? Recommended: yes, it gives Track 4 a startable head.
-  why → a gate that is red on unchanged code hides real failures.
 
 - [ ] **QST73 — Continue the technical audit. Tier 2-full, Track 3.**
   After release. **Scope** Continue recovery, lifecycle, service and pipeline variants in bounded subsystem batches with isolated failure fixtures. Use §3c on the units listed under Coverage limits. One bounded continuation pass per dispatch.
@@ -817,7 +803,6 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The hosted-projection docstring's identical-validation sentence omits the pre-existing pre-edit tolerance for a stale hosted PostgreSQL profile step/service. (found in QST19)
 - The package-call template scan matches comment/verbatim end tags by first word only, so a named verbatim block or an end tag carrying arguments diverges from Django's exact end-state. (found in QST86)
 - The package-call liveness model shares one sequential bindings namespace across non-constant arms, and leaves empty-literal loop/comprehension bodies, lazy generator-expression bodies, the `__name__` guard, `assert False` fallthrough, handler-type references, and bare package-root imports unresolved. (found in QST86)
-- The dependency-vulnerability gate reports the root pin `sqlparse = "0.6.0"` under GHSA-xmww-55xg-h3vc (fixed in 0.6.1); bump the pin and relock when the dependency surface is next owned. (found in QST67)
 - Listings detail still escapes Markdown before parsing, so blockquotes display a literal `>` and code spans double-escape special characters; scope the Listings renderer separately. (found in QST125)
 - Template eject's resume condition may be met (bap-web overrides Forms email templates by hand): promote it, or restate the condition? Recommended: after v0.91, when a second project customizes templates or an override drifts. (found in roadmap cleanup)
 - The multi-language watch trigger appears met (carau-web commits add Spanish Merge PDF text): promote, or wait? Recommended: promote after the v0.91 publication, once the Spanish pages are confirmed live. (found in roadmap cleanup)
