@@ -208,8 +208,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST66 | Prove the browser actually consumes analytics configuration | 1 | QST100, QST115 | Required |
 | QST110 | Compact Blog service owner | 2 | QST109 | Required |
 | QST111 | Bound Orgs publication marker complexity | 2 | QST110, QST94 | Required |
-| QST132 | Clear the sqlparse advisory and the unstable core collection test | 3 | — | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST19, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST132 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST19, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -228,23 +227,23 @@ Run shared validation on the merged baseline.
 |---|---|---|---|
 | 1 | — | QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST115 → QST66 → QST71 | QST72 |
 | 2 | — | QST92 → QST109 → QST110 → QST111 | QST74 |
-| 3 | — | QST132 → QST19 | QST73 |
+| 3 | — | QST19 | QST73 |
 | 4 | — | — | QST29 → QST128 → QST129 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST65 → QST93 … QST71 ► QST72
 Track 2: — ► QST92 → QST109 … QST111 ► QST74
-Track 3: — ► QST132 → QST19 ► QST73
+Track 3: — ► QST19 ► QST73
 Track 4: — ► — ► QST29 → QST128 … QST129
 Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST65 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task + vintage + migrated update and rollback probes | clean review in queue | — |
+| 1 | QST65 | in progress in `quickscale-wt-track1` (2 commits ahead) | yes | task + vintage + migrated update and rollback probes | clean review in queue | — |
 | 2 | QST92 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task + `make check-module-conventions` and affected settings integration | clean review in queue | — |
-| 3 | QST132 | in progress in `quickscale-wt-track3` (dirty tree) | yes | task + `make check-dependency-vulnerabilities` | clean review in queue | — |
+| 3 | QST19 | no: waiting on operator (Merge `v91` into `develop` and push `develop` for hosted verification.) | no: operator hold | hosted vintage verification and generated parity | clean review in queue after hosted evidence | waiting on operator (Merge `v91` into `develop` and push `develop` for hosted verification.) |
 | 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71 |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
@@ -269,8 +268,7 @@ prerequisite changes before resuming it.
 | QST66 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST100, QST115 | AB |
 | QST110 | confirmed baseline quality gate | 2-full | 2 | QST109 | Z |
 | QST111 | confirmed baseline quality gate | 2-full | 2 | QST110, QST94 | AA |
-| QST132 | gate review 2026-12-25, repeated red gate on unchanged code | 2-full | 3 | — | N |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST132 | AE |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
@@ -512,19 +510,9 @@ policy. The default threat model in Rules applies throughout.
   **Operator hold** Merge `v91` into `develop` and push `develop` for hosted verification.
   **Sizing** Trace registry generation, tags and hosted job ordering.
   **Gate** Release + `make check-project-contract-vintage` and `poetry run python scripts/sync_ci_gate_jobs.py --check`.
-  **Open decision:** push `develop` now or after QST132 clears the dependency advisory? Recommended: after, so the hosted run is not red on a known advisory.
   why → arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · guard 100
 
-- [ ] **QST132 — Clear the sqlparse advisory and the unstable core collection test. Tier 2-full, Track 3.**
-  Before publication. **Scope** Upgrade `sqlparse` from 0.6.0 to 0.6.1, which the advisory lists as fixing CVE-2026-112307. If the gate still reports it, stop and ask the operator about a dated exception. Then find what makes `test_root_pytest_collects_module_conftests_under_unique_namespace_names` fail in some full runs and fix that cause.
-  **Evidence** The advisory fails `check-dependency-vulnerabilities` on `v91` too. The core test failed in full runs on 2026-12-24 and 2026-12-25 and passes alone.
-  **Files** `pyproject.toml`, `poetry.lock`, `quickscale_core/tests/test_root_pytest_collection_config.py` and the test found to interfere.
-  **Acceptance** The dependency gate passes on the merged tree. The core test passes in three full core runs, and the interfering order no longer fails it.
-  **Dependencies** Independent.
-  **Sizing** One dependency update and one test-isolation fix.
-  **Gate** Task + `make check-dependency-vulnerabilities`.
-  **Open decision:** split the collection-test fix into its own Track 4 ticket? Recommended: yes, it gives Track 4 a startable head.
-  why → a gate that is red on unchanged code hides real failures.
+- [x] **QST132 — Clear the sqlparse advisory and the unstable core collection test. Tier 2-full, Track 3.**
 
 - [ ] **QST73 — Continue the technical audit. Tier 2-full, Track 3.**
   After release. **Scope** Continue recovery, lifecycle, service and pipeline variants in bounded subsystem batches with isolated failure fixtures. Use §3c on the units listed under Coverage limits. One bounded continuation pass per dispatch.
@@ -761,7 +749,6 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The hosted-projection docstring's identical-validation sentence omits the pre-existing pre-edit tolerance for a stale hosted PostgreSQL profile step/service. (found in QST19)
 - The package-call template scan matches comment/verbatim end tags by first word only, so a named verbatim block or an end tag carrying arguments diverges from Django's exact end-state. (found in QST86)
 - The package-call liveness model shares one sequential bindings namespace across non-constant arms, and leaves empty-literal loop/comprehension bodies, lazy generator-expression bodies, the `__name__` guard, `assert False` fallthrough, handler-type references, and bare package-root imports unresolved. (found in QST86)
-- The dependency-vulnerability gate reports the root pin `sqlparse = "0.6.0"` under GHSA-xmww-55xg-h3vc (fixed in 0.6.1); bump the pin and relock when the dependency surface is next owned. (found in QST67)
 - The DRF throttle inventory pins the Forms resolver to line 257, but the merged Forms reader puts it at 258. Make the assertion independent of source line numbers while keeping its caller inventory closed. (found in QST59)
 - The advisory-lock socket case fails on both trees when the pytest temporary root is long and passes with the default root. Give the fixture a short socket path so it exercises the intended file swap. (found in QST59)
 - The standalone Core unit run reports 89.83% coverage against a 90% threshold on both the base and candidate, with every test passing on the candidate. Verify the unit threshold's enforcement and restore coverage in a Core-owned slice. (found in QST59)
