@@ -1479,3 +1479,17 @@ steps:
     title: "Adopt the bounded Blog publication slug helpers"
     adoption_steps:
       - "Update the embedded Blog module with `quickscale update` from a clean tree, then redeploy. Slug preparation is separated from saving the post; publication, partial saves and the admin slug repair filter keep their existing behavior. The sealed-installation proof verifies the installed Blog tree; a stale copy leaves the step outstanding. No project-side file edit or data migration is needed."
+
+  - id: blog-compact-service-owner
+    order: 289
+    class: manual
+    structured_evidence: true
+    content_check:
+      requires_modules: [blog]
+      targets:
+        - path: "modules/blog/src/quickscale_modules_blog/services.py"
+        - path: "modules/blog/src/quickscale_modules_blog/_publishing.py"
+    minimum: "0.91.0"
+    title: "Adopt the compact Blog service owner"
+    adoption_steps:
+      - "Update the embedded Blog module with `quickscale update` from a clean tree, then redeploy. Post-publication payload handling is separated from the media-upload service; media uploads, post publication and the module's public service surface keep their existing behavior. The sealed-installation proof verifies the installed Blog tree; a stale copy leaves the step outstanding. No project-side file edit or data migration is needed."

@@ -207,10 +207,9 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST100 | Issue remaining Forms successor | 1 | QST65 | Required |
 | QST115 | Compose CSP behind package call | 1 | QST93, QST94, QST95, QST96, QST100, QST133 | Required |
 | QST66 | Prove the browser actually consumes analytics configuration | 1 | QST100, QST115 | Required |
-| QST110 | Compact Blog service owner | 2 | — | Required |
-| QST111 | Bound Orgs publication marker complexity | 2 | QST110, QST94 | Required |
+| QST111 | Bound Orgs publication marker complexity | 2 | QST94 | Required |
 | QST134 | Bound Listings publication helper and share the slug save | 2 | QST133 | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST19, QST65, QST93, QST94, QST95, QST96, QST133, QST100, QST115, QST66, QST110, QST111, QST134 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST19, QST65, QST93, QST94, QST95, QST96, QST133, QST100, QST115, QST66, QST111, QST134 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -228,7 +227,7 @@ Run shared validation on the merged baseline.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | QST65 → QST93 → QST94 → QST95 → QST96 → QST133 → QST100 → QST115 → QST66 → QST71 | QST72 |
-| 2 | — | QST110 → QST111 → QST134 | QST74 |
+| 2 | — | QST111 → QST134 | QST74 |
 | 3 | — | QST19 | QST73 |
 | 4 | — | — | QST29 → QST128 → QST129 |
 
@@ -244,7 +243,7 @@ Next ready work: QST110 (Track 2)
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST65 | in progress in `quickscale-wt-track1` (dirty tree) | yes: resume note d6cb164e1d227679387404f6f84c34ada0d5ffb6 | task + vintage + migrated update and rollback probes | after clean review of the whole delta from the `v91` merge base, serialized queue | — |
-| 2 | QST110 | yes: no open dependency | yes | task + vintage + Blog module suite + `make quality` | clean review in queue | — |
+| 2 | QST110 | yes: no open dependency | no: QST94 | task + vintage + Orgs publication integration suite + `make quality` | clean review in queue | — |
 | 3 | QST19 | no: QST66, QST111, QST134 | no: QST66, QST111, QST134 | hosted vintage verification and generated parity | clean review in queue after hosted evidence | QST66, QST111, QST134 |
 | 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
 
@@ -267,10 +266,9 @@ prerequisite changes before resuming it.
 | QST100 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST65 | Y |
 | QST115 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST93, QST94, QST95, QST96, QST100, QST133 | AA |
 | QST66 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST100, QST115 | AB |
-| QST110 | confirmed baseline quality gate | 2-full | 2 | — | Z |
-| QST111 | confirmed baseline quality gate | 2-full | 2 | QST110, QST94 | AA |
+| QST111 | confirmed baseline quality gate | 2-full | 2 | QST94 | AA |
 | QST134 | confirmed baseline quality gate | 2-full | 2 | QST133 | AB |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19, QST65, QST93, QST94, QST95, QST96, QST133, QST100, QST115, QST66, QST110, QST111, QST134 | AE |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19, QST65, QST93, QST94, QST95, QST96, QST133, QST100, QST115, QST66, QST111, QST134 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
@@ -339,7 +337,7 @@ controls; the corresponding implementation delivers the tests, guidance and chan
 Delete delivered bodies and schedule rows at merge. New IDs use QST.
 Track 2 maintains the roadmap tool. Emitted ID cleanup stays with N11.
 
-**Baseline quality controls.** QST110, QST111 and QST134 own the remaining scheduled `make quality` repairs, with module source changes gated by the sealed-credit lifecycle proof. Reproduce each finding on its merged prerequisite and record the per-slice gate evidence; existing closure and user-triage rules apply if a named gate remains red.
+**Baseline quality controls.** QST111 and QST134 own the remaining scheduled `make quality` repairs, with module source changes gated by the sealed-credit lifecycle proof. Reproduce each finding on its merged prerequisite and record the per-slice gate evidence; existing closure and user-triage rules apply if a named gate remains red.
 
 **Adoption during delivery.** Satisfy the existing vintage gate with scoped structured
 evidence under the activated kinds. Preserve per-module coverage and the ban on fresh embedded text checks. If no existing
@@ -484,22 +482,14 @@ policy. The default threat model in Rules applies throughout.
 
 - [x] **QST109 — Bound Blog publication helpers. Tier 2-full, Track 2.**
 
-- [ ] **QST110 — Compact Blog service owner. Tier 2-full, Track 2.**
-  Before publication. **Scope** Separate service responsibilities without changing ordinary reader behavior; deliver scoped seal evidence under the QST64 sealed kind where required.
-  **Files** `quickscale_modules/blog/src/quickscale_modules_blog/services.py`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`
-  **Baseline evidence** Blog `services.py` 811 lines.
-  **Acceptance** Reproduce the named quality findings against the merged prerequisite; each touched production Python file stays below 800 lines, named functions below CC 21, no new blocking duplication or dead code, with the named behavior regression controls passing. Re-run the quality gate and retain any unrelated failing controls pending their own tickets.
-  **Dependencies** Independent.
-  **Sizing** One bounded owner change; split before implementation if discovery exceeds the slice-size boundary.
-  **Gate** Task + vintage + Blog module suite + `make quality`.
-  why → confirmed baseline quality gate
+- [x] **QST110 — Compact Blog service owner. Tier 2-full, Track 2.**
 
 - [ ] **QST111 — Bound Orgs publication marker complexity. Tier 2-full, Track 2.**
   Before publication. **Scope** Separate public marker transitions; retain publication state and transaction behavior; deliver scoped seal evidence where required under the QST64 sealed kind.
   **Files** `quickscale_modules/orgs/src/quickscale_modules_orgs/_publication_state.py`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`
   **Baseline evidence** `_apply_publication_markers` CC 22.
   **Acceptance** Reproduce the named quality findings against the merged prerequisite; each touched production Python file stays below 800 lines, named functions below CC 21, no new blocking duplication or dead code, with the named behavior regression controls passing. Re-run the quality gate and retain any unrelated failing controls pending their own tickets.
-  **Dependencies** QST110, QST94.
+  **Dependencies** QST94.
   **Sizing** One bounded owner change; split before implementation if discovery exceeds the slice-size boundary.
   **Gate** Task + vintage + Orgs publication integration suite + `make quality`.
   why → confirmed baseline quality gate
