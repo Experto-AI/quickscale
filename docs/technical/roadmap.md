@@ -197,7 +197,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 |---|---|---|---|---|
 | QST127 | Record operator holds on the roadmap board | 3 | — | Required |
 | QST19 | Restore hosted and publish vintage verification | 3 | QST127 | Required |
-| QST58 | Normalize Analytics and Auth flags | 2 | — | Required |
+| QST58 | Normalize Analytics and Auth flags | 2 | QST130 | Required |
 | QST89 | Normalize Backups flags | 2 | QST58 | Required |
 | QST75 | Normalize CRM and Forms flags | 2 | QST89 | Required |
 | QST90 | Normalize Listings and Notifications flags | 2 | QST75 | Required |
@@ -216,7 +216,10 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST110 | Compact Blog service owner | 2 | QST109 | Required |
 | QST111 | Bound Orgs publication marker complexity | 2 | QST110, QST94 | Required |
 | QST125 | Render Blog code blocks and quotes correctly without allowing raw HTML | 4 | — | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST127, QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST125 | Required |
+| QST130 | Isolate CLI tests from the checkout and bound silent unit runs | 3 | — | Required |
+| QST131 | Diagnose and fix unit runs that never finish | 3 | QST130 | Required |
+| QST132 | Clear the sqlparse advisory and the unstable core collection test | 3 | — | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST127, QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST125, QST130, QST131, QST132 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -235,14 +238,14 @@ Run shared validation on the merged baseline.
 |---|---|---|---|
 | 1 | — | QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST115 → QST66 → QST71 | QST72 |
 | 2 | — | QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 | QST74 |
-| 3 | — | QST127 → QST19 | QST73 |
+| 3 | — | QST127 → QST130 → QST131 → QST132 → QST19 | QST73 |
 | 4 | — | QST125 | QST29 → QST128 → QST129 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST65 → QST93 … QST71 ► QST72
 Track 2: — ► QST58 → QST89 … QST111 ► QST74
-Track 3: — ► QST127 → QST19 ► QST73
+Track 3: — ► QST127 → QST130 … QST19 ► QST73
 Track 4: — ► QST125 ► QST29 → QST128 … QST129
 Next ready work: none ready
 ```
@@ -250,7 +253,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST65 | no: QST75 | yes | roadmap controls | clean review in queue | QST75 |
-| 2 | QST58 | in progress in `quickscale-wt-track2` (1 commits ahead) | no: resolve adoption declaration merge conflict; resume note `de2b515a8fa2dc8d5f3104ea851e089d1a12dde7` | task + `make check-module-conventions` and affected module settings integration tests | after clean review of `f776b69b1078b3d0b861d23eb63df7cde62f2ce4..HEAD`, serialized queue | — |
+| 2 | QST58 | in progress in `quickscale-wt-track2` (1 commits ahead) | no: resolve adoption declaration merge conflict; resume note `de2b515a8fa2dc8d5f3104ea851e089d1a12dde7` | task + `make check-module-conventions` and affected module settings integration tests | after clean review of `f776b69b1078b3d0b861d23eb63df7cde62f2ce4..HEAD`, serialized queue | QST130 |
 | 3 | QST127 | in progress in `quickscale-wt-track3` (dirty tree) | yes | task + roadmap tool tests and the four roadmap controls | clean review in queue | — |
 | 4 | QST125 | in progress in `quickscale-wt-track4` (dirty tree) | yes | task + vintage + Blog integration | clean review in queue | — |
 
@@ -265,7 +268,7 @@ prerequisite changes before resuming it.
 |---|---|---|---|---|---|
 | QST127 | dispatch review 2026-12-24, QST19 repeats | 2-fast | 3 | — | AA |
 | QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 3 | QST127 | AB |
-| QST58 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | — | N |
+| QST58 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST130 | N |
 | QST89 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST58 | O |
 | QST75 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST89 | P |
 | QST90 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST75 | Q |
@@ -284,7 +287,10 @@ prerequisite changes before resuming it.
 | QST110 | confirmed baseline quality gate | 2-full | 2 | QST109 | Z |
 | QST111 | confirmed baseline quality gate | 2-full | 2 | QST110, QST94 | AA |
 | QST125 | site report: experto-ai-web Medium migration, 2026-12-23 | 2-full | 4 | — | O |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST127, QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST125 | AE |
+| QST130 | gate review 2026-12-25, wiped pending merge and hung unit runs | 2-full | 3 | — | M |
+| QST131 | gate review 2026-12-25, hung unit runs | 2-full | 3 | QST130 | N |
+| QST132 | gate review 2026-12-25, repeated red gate on unchanged code | 2-fast | 3 | — | O |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST127, QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST125, QST130, QST131, QST132 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
@@ -460,7 +466,7 @@ policy. The default threat model in Rules applies throughout.
   Before publication. **Scope** Extend tested scalar rule to Analytics and Auth; normalize enabled readers.
   **Files** `scripts/module_conventions/_settings_reads.py`, `scripts/module_conventions/rules_settings.py`, `quickscale_modules/analytics/src/quickscale_modules_analytics/services.py`, `quickscale_modules/auth/src/quickscale_modules_auth/services.py`
   **Acceptance** Invalid configuration fails startup, direct typed reads preserve behavior, reintroduced cast fails guard.
-  **Dependencies** Independent.
+  **Dependencies** QST130, so the full gate runs with test isolation and hang evidence.
   **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
   **Gate** Task + `make check-module-conventions` and affected module settings integration tests.
   **Progress** Checkpoint `de2b515a8fa2dc8d5f3104ea851e089d1a12dde7` on `wt-track2`, not merged; red: change gate timed out at 60 minutes.
@@ -582,6 +588,36 @@ policy. The default threat model in Rules applies throughout.
   **Sizing** Trace registry generation, tags and hosted job ordering.
   **Gate** Release + `make check-project-contract-vintage` and `poetry run python scripts/sync_ci_gate_jobs.py --check`.
   why → arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · guard 100
+
+- [ ] **QST130 — Isolate CLI tests from the checkout and bound silent unit runs. Tier 2-full, Track 3.**
+  Before publication. **Scope** Run every CLI test from a temporary folder by default; a test that needs the checkout asks for it explicitly. Fail, by name, any CLI test that runs a Git write command inside the checkout. Keep the section logs when a unit run is stopped and print each section's last lines. End a section after 10 minutes without output and print the tests that were running.
+  **Evidence** 2026-12-25: `test_update_git_error` and `test_update_manifest_error` reach `_abort_pending_merge` with the checkout as project path, so `git merge --abort` wiped a pending track merge during its gate; reproduced in a clone. 2026-12-24: one unit run sat idle for seven hours and three more hit their 60 or 120 minute limits; the runner deleted its logs on SIGTERM.
+  **Files** `quickscale_cli/tests/conftest.py`, `quickscale_cli/tests/commands/test_module_commands.py`, `scripts/run_unit_sections.sh`, `scripts/test_run_unit_sections.py`.
+  **Acceptance** With a merge pending in a clone, the full CLI unit suite leaves `MERGE_HEAD` and the index untouched. The guard fails the two named tests in their old form. A stopped or silent run leaves readable logs, names the running tests and exits nonzero.
+  **Dependencies** Independent. Runs before QST58, whose full gate hung, and before QST131, which needs these logs.
+  **Sizing** One test fixture with its guard and one runner script.
+  **Gate** Task.
+  why → a gate run must not change the tree it checks, and a hang must leave evidence.
+
+- [ ] **QST131 — Diagnose and fix unit runs that never finish. Tier 2-full, Track 3.**
+  Before publication. **Scope** Kill a worker in a small parallel test run. If that reproduces the hang, stop the run on the first dead worker with a clear error. If it does not, record what was ruled out and diagnose from the logs of the next hang.
+  **Evidence** Unproven suspect: the 120-second `pytest-timeout` thread method exits the whole worker, and `pytest-xdist` then replaces it. On 2026-12-25 four workers died across a laptop suspend and the controller failed with `KeyError: <WorkerController gw5>` in `loadscope.py`.
+  **Files** `scripts/run_unit_sections.sh`, `scripts/test_run_unit_sections.py`, `Makefile`.
+  **Acceptance** A killed worker ends the run within minutes with a named cause and logs. Three full unit runs in a row finish.
+  **Dependencies** QST130 (shared runner; supplies the logs).
+  **Sizing** Diagnosis first; one runner change if the cause is confirmed.
+  **Gate** Task.
+  why → hung runs cost Tracks 2 and 4 most of 2026-12-24.
+
+- [ ] **QST132 — Clear the sqlparse advisory and the unstable core collection test. Tier 2-fast, Track 3.**
+  Before publication. **Scope** Upgrade `sqlparse` from 0.6.0 to 0.6.1, which the advisory lists as fixing CVE-2026-112307. If the gate still reports it, stop and ask the operator about a dated exception. Then find what makes `test_root_pytest_collects_module_conftests_under_unique_namespace_names` fail in some full runs and fix that cause.
+  **Evidence** The advisory fails `check-dependency-vulnerabilities` on `v91` too. The core test failed in full runs on 2026-12-24 and 2026-12-25 and passes alone.
+  **Files** `poetry.lock`, `quickscale_core/tests/test_root_pytest_collection_config.py` and the test found to interfere.
+  **Acceptance** The dependency gate passes on the merged tree. The core test passes in three full core runs, and the interfering order no longer fails it.
+  **Dependencies** Independent.
+  **Sizing** One dependency update and one test-isolation fix.
+  **Gate** Task + `make check-dependency-vulnerabilities`.
+  why → a gate that is red on unchanged code hides real failures.
 
 - [ ] **QST73 — Continue the technical audit. Tier 2-full, Track 3.**
   After release. **Scope** Continue recovery, lifecycle, service and pipeline variants in bounded subsystem batches with isolated failure fixtures. Use §3c on the units listed under Coverage limits. One bounded continuation pass per dispatch.
