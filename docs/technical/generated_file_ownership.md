@@ -286,6 +286,30 @@ under the managed-file hash guard, so a local edit is reported as drift and a
 module release that changes its operations text changes only this managed
 file.
 
+### Managed analytics reader assets
+
+``frontend/src/quickscaleAnalytics.ts`` is the generated project's managed
+PostHog reader implementation and ``frontend/src/posthog-js.d.ts`` is its
+managed ambient declaration pair; ``frontend/src/analytics.ts`` is the
+managed thin shim the Vite ``analytics`` entry resolves, re-exporting the
+implementation through the user-owned
+``frontend/src/analyticsOverrides.ts`` options surface. The pair and the shim
+are classified as recipient-managed protected root files
+(``FRESH_FIRST_PROTECTED_ROOT_FILES``): the migration preserves the
+recipient's copies and never writes donor content over them, and
+``quickscale apply``/``quickscale update``/``quickscale remove`` regenerate
+them from the shipped theme template sources under the managed-file hash
+guard. The writer replaces a managed
+path only from a known shipped form (the candidate bytes, and for the
+declaration the shipped v0.90 form); unknown bytes at the implementation,
+the declaration, or the shim refuse untouched and unrecorded — capture
+excludes the refused path and pops any record for it, so refused bytes
+never gain a hash entry or a drift baseline. Removing the analytics module
+leaves the inert pair tracked and built through the same shim entry.
+``frontend/src/analyticsOverrides.ts`` joins neither managed set: it is a
+Category U7 user-owned file that regeneration creates only when absent and
+never overwrites.
+
 ### Managed module regions in user-owned root files
 
 ``Makefile``, ``.github/workflows/ci.yml``, ``docker-compose.yml``, and
@@ -425,8 +449,8 @@ core prefixes stay in the user-owned config.
 
 ### Category U7 — Frontend user-owned source files
  ``frontend/src/index.css``,
- ``frontend/src/vite-env.d.ts``, ``frontend/src/posthog-js.d.ts``,
- ``frontend/src/alpine.ts``, ``frontend/src/analytics.ts``,
+ ``frontend/src/vite-env.d.ts``,
+ ``frontend/src/alpine.ts``, ``frontend/src/analyticsOverrides.ts``,
  ``frontend/src/test/analytics.test.ts``,
  ``frontend/e2e/home.spec.ts``, ``frontend/e2e/public-pages.ts``,
  ``frontend/e2e/public-pages.spec.ts``, ``frontend/e2e/auth-flows.spec.ts``,

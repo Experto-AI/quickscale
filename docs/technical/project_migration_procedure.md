@@ -652,33 +652,31 @@ On a branch of the project:
    comparison. The comparison, its blockers and the patch rollback split live in the
    deployment guide's
    [offline rehearsal](../deployment/railway-config-as-code.md#offline-rehearsal-for-an-existing-service).
-   Also adopt every applicable PostHog frontend prerequisite: the `posthog-js` SDK refresh applies to every project: raise the floor
-   in `frontend/package.json` to `^1.458.9`, run `pnpm update posthog-js` in
-   `frontend/`, leaving `frontend/pnpm-lock.yaml` for the same clean-tree commit
-   below. If the project has analytics installed or is adding it in this run
-   (directly or as a dependency of another added module), also reconcile its
-   configuration first: remove any `posthog_host_env_var` option
-   from `quickscale.yml` wherever present (the retired key refuses validation even
-   when analytics is disabled), set `modules.analytics.posthog_host` when analytics
-   is enabled, and adopt the `posthog-csp-from-configured-host` contract step's
-   settings composition and browser reader (the `{% qs_public_config %}` shell line
-   in `templates/base.html`, the shipped `frontend/src/analytics.ts` and
-   `vite-env.d.ts`, and the companion `frontend/src/posthog-js.d.ts` declaration the
-   shipped reader's init options require). Satisfy every other applicable
-   non-deferable prerequisite in the same clean tree before rebuilding — for the
-   two migrated v0.90 sites that includes the `.dockerignore` removal-recovery
-   exclusion (`merged-ignore-and-redaction-resolution`); embedded-module witnesses
-   verify after the pull, user-owned witnesses block before it. Rebuild the
-   frontend bundle and commit — `quickscale update` refuses before it pulls while
-   any applicable prerequisite fails (a hostless enabled block included), and its
-   guard permits the required-host cutover drift this edit creates. The contract
-   check proves the shell line, not that the bundle consumes it, so verify a served
-   page's block and a capture after deploy. When analytics is disabled, remove an
-   obsolete host the current manifest refuses (for example a path-bearing proxy URL) or
-   retain a valid one; the settings composition, shell tag and reader edits still apply
-   while the module is installed (the step follows installation, not enablement), and
-   verification is instead no projected PostHog origins plus a served block reporting
-   disabled.
+   Also adopt every applicable PostHog frontend prerequisite: the `posthog-js` SDK refresh applies to every project: raise
+   the floor in `frontend/package.json` to `^1.458.9`, run `pnpm update posthog-js` in `frontend/`, leaving
+   `frontend/pnpm-lock.yaml` for the same clean-tree commit below. In every project, hand-create
+   `frontend/src/analyticsOverrides.ts` from the shipped template with its `analyticsInitOverrides` export intact (move
+   custom init options into it) and hand-adopt the shipped `frontend/src/analytics.ts` shim bytes exactly, with the
+   `VITE_POSTHOG_*` declaration removal in `frontend/src/vite-env.d.ts`; a `frontend/src/posthog-js.d.ts` in a known shipped
+   form may be left for the wiring replacement, which refuses unknown declaration bytes untouched and unrecorded. If the
+   project has analytics installed or is adding it in this run (directly or as a dependency of another added module), also
+   reconcile its configuration first: remove any `posthog_host_env_var` option from `quickscale.yml` wherever present (the
+   retired key refuses validation even when analytics is disabled), set `modules.analytics.posthog_host` when analytics is
+   enabled, and adopt the `posthog-csp-from-configured-host` step's settings composition and shell line (the raw sequence
+   exactly as that step declares it in this window). Satisfy every other applicable non-deferable prerequisite in the same
+   clean tree and commit the whole pre-run set before the recording command — `.railway/railway.py` created when absent, the
+   Dockerfile whole-output copy only while its step is active for this candidate (conforming managed regions before
+   admission once the build successors are active), pin proof current where plain `apply` requires it, and the
+   `.dockerignore` removal-recovery exclusion (`merged-ignore-and-redaction- resolution`); embedded-module witnesses verify
+   after the pull, user-owned witnesses block before it. `quickscale update` refuses before it pulls while any applicable
+   prerequisite fails (a hostless enabled block included), and its guard permits the required-host cutover drift. After that
+   recording run, rebuild the frontend bundle locally and commit it before deploying where the project deploys a host-built
+   bundle; Docker- built projects build it at deploy instead, and an absent host bundle never blocks recording. The contract
+   check proves the shell line, not that the bundle consumes it, so verify a served page's block and a capture after deploy.
+   When analytics is disabled, remove an obsolete host the current manifest refuses (for example a path-bearing proxy URL)
+   or retain a valid one; the settings composition, shell tag and reader edits still apply while the module is installed
+   (the step follows installation, not enablement), and verification is instead no projected PostHog origins plus a served
+   block reporting disabled.
 1. `quickscale update` (module code). With no embedded modules and no module
    being added, plain `quickscale apply` records module-independent steps such
    as the SDK refresh — no module needs adding for that — once the project's
@@ -978,13 +976,14 @@ Phase 7 — Close
 [ ] Branch created
 [ ] Railway IaC file adopted locally (`.railway/railway.py` present) and `railway-sdk` installed in the deploy environment, before any update/apply; offline parity recorded in `CUTOVER.md` (measured declared values match the contract, last recorded readback quoted with exact differences recorded, declaration-only fields recorded as such; no competing root or `.ts` config; same-target variable-name and volume inventory and independent inheritance proof before any clear or apply, with the plan refusal as a separate gate)
 [ ] `posthog-js` SDK refresh adopted (raised floor and updated lockfile)
-[ ] Analytics cutover adopted where Analytics is installed or being added
-    (`posthog_host` required when enabled, settings composition, browser reader
-    and companion declaration, before apply for a first install)
-[ ] Every other applicable non-deferable prerequisite satisfied (for the migrated
-    sites: the `.dockerignore` removal-recovery exclusion); embedded-module
-    targets verify after the pull
-[ ] Frontend bundle rebuilt and every edit above committed from a clean tree
+[ ] Analytics shim adoption in every project (hand-created `analyticsOverrides.ts` with its shipped
+    export, hand-adopted `analytics.ts` shim, companion declaration left in a known shipped form)
+[ ] Analytics cutover where Analytics is installed or being added (`posthog_host` required when enabled,
+    settings composition, before apply for a first install)
+[ ] Every other applicable non-deferable prerequisite satisfied (for the migrated sites: the `.dockerignore`
+    removal-recovery exclusion); embedded-module targets verify after the pull
+[ ] Every edit above committed from a clean tree before the recording command; frontend bundle rebuilt after that run
+    and committed before deploy where used
 [ ] One command for this project: quickscale update (no module being added; modules
     already embedded) /
     plain quickscale apply (new module after older embeds are updated, or no

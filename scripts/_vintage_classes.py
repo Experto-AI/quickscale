@@ -68,6 +68,9 @@ MANAGED_DESTINATIONS = frozenset(
         "frontend/src/quickscaleUi.css",
         "frontend/src/quickscaleIslands.ts",
         "frontend/src/quickscaleRoutes.ts",
+        "frontend/src/quickscaleAnalytics.ts",
+        "frontend/src/posthog-js.d.ts",
+        "frontend/src/analytics.ts",
         ".github/quickscale-ci-env",
         "quickscale-operations.md",
     }

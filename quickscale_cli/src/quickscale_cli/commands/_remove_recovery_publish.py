@@ -28,6 +28,10 @@ from quickscale_cli.commands._remove_recovery_record import (
     RemovalRecord,
     RemovalRecoveryError,
 )
+from quickscale_core.generator.analytics_assets import (
+    READER_MANAGED_RELATIVE_PATHS,
+    READER_OVERRIDES_RELATIVE_PATH,
+)
 
 _PRECOMPUTE_HEAVY_NAMES = frozenset(
     {
@@ -426,6 +430,40 @@ def _validate_target_symlinks(
             ) from error
 
 
+def _seed_analytics_inputs(copy_root: Path, project_root: Path) -> None:
+    """Seed live analytics inputs the heavy frontend exclusion omits.
+
+    Regeneration in the copy is refusal-safe for the managed analytics
+    pair and shim: absent inputs would be created at candidate bytes and
+    then published over live custom files (and the user-owned overrides
+    file would be recreated over operator content). Seeding the live
+    regular files lets the copy render see the same bytes a direct
+    regeneration would refuse, so publication leaves them untouched.
+    """
+    for relative in (*READER_MANAGED_RELATIVE_PATHS, READER_OVERRIDES_RELATIVE_PATH):
+        live = Path(project_root) / relative
+        staged = Path(copy_root) / relative
+        if live.is_symlink():
+            # Preserve the link and its project-local referent so the copy
+            # renders through the same custom bytes; relocation afterwards
+            # repoints internal links at the copy's own referent.
+            try:
+                referent = live.resolve(strict=False)
+                referent_relative = referent.relative_to(Path(project_root).resolve())
+            except OSError, ValueError:
+                continue
+            copy_referent = Path(copy_root) / referent_relative
+            if referent.is_file() and not copy_referent.exists():
+                copy_referent.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(referent, copy_referent)
+            staged.parent.mkdir(parents=True, exist_ok=True)
+            if not os.path.lexists(staged):
+                os.symlink(os.readlink(live), staged)
+        elif live.is_file():
+            staged.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(live, staged)
+
+
 def precompute_and_publish(
     project_path: Path,
     record: RemovalRecord,
@@ -454,6 +492,7 @@ def precompute_and_publish(
             raise RemovalRecoveryError(
                 f"Failed to prepare the removal precomputation copy: {error}"
             ) from error
+        _seed_analytics_inputs(copy, project_path)
         relocate_internal_symlinks(copy, project_path)
         apply(copy)
         planned = [
@@ -468,12 +507,16 @@ def precompute_and_publish(
             if source.is_symlink() and live.is_symlink():
                 live_referent = _project_relative_referent(live, project_path)
                 copy_referent_relative = _project_relative_referent(source, copy)
-                if (
-                    live_referent is not None
-                    and live_referent == copy_referent_relative
+                if copy_referent_relative is not None and (
+                    live_referent is None or live_referent == copy_referent_relative
                 ):
+                    # A dangling live link (live_referent is None) whose
+                    # referent the isolated render created publishes that
+                    # referent below, so success never strands a managed
+                    # file behind a link to an absent reader.
                     # The renderer writes through the copied link; publish a
                     # changed referent, but keep the live link text intact.
+                    live_referent = live_referent or copy_referent_relative
                     copy_referent = copy / live_referent
                     live_referent_path = Path(project_path) / live_referent
                     if _digest.digest_path(copy_referent) != _digest.digest_path(
@@ -509,6 +552,15 @@ def precompute_and_publish(
                         relative,
                         _digest.digest_path(live),
                     )
+                    if token != _ABSENT and not live.exists():
+                        raise RemovalRecoveryError(
+                            f"The managed symlink {relative!r} still does not "
+                            "resolve after publishing its referent: the link "
+                            "target path is not traversable from the live "
+                            "location. Replace the link with a regular file "
+                            "or restore a traversable referent path, then "
+                            "retry the removal."
+                        )
                     continue
             if token == _ABSENT:
                 record = publish_absent(project_path, record, relative)

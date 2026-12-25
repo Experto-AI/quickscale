@@ -16,6 +16,7 @@ import click
 from quickscale_cli.commands._module_shared import _UpdatePathSnapshot
 
 import quickscale_core.project_state_hashes as _project_state_hashes
+from quickscale_core.generator.analytics_assets import READER_OVERRIDES_RELATIVE_PATH
 from quickscale_core.generator.island_entries import ISLAND_SHIM_DIRECTORY
 from quickscale_core.generator.project_blocks import (
     ProjectBlockRegionError,
@@ -33,6 +34,9 @@ from quickscale_cli.commands._module_update_publication import (
     _publish_update_bytes as _publish_update_bytes,
     _publish_wiring_path as _publish_wiring_path,
     _remove_update_path as _remove_update_path,
+    _seed_omitted_analytics_inputs,
+    _unchanged_linked_analytics_path,
+    _validate_linked_analytics_inputs,
     _wiring_publication_paths as _wiring_publication_paths,
     _wiring_refresh_ignore as _wiring_refresh_ignore,
 )
@@ -70,7 +74,7 @@ def _snapshot_update_path(
     label: str,
 ) -> _UpdatePathSnapshot:
     """Snapshot a file or directory before a module update mutates it."""
-    if not path.exists():
+    if not path.exists() and not path.is_symlink():
         return _UpdatePathSnapshot(
             path=path,
             backup_path=None,
@@ -79,7 +83,7 @@ def _snapshot_update_path(
         )
 
     backup_path = backup_root / label
-    if path.is_dir():
+    if path.is_dir() and not path.is_symlink():
         shutil.copytree(path, backup_path)
         return _UpdatePathSnapshot(
             path=path,
@@ -89,7 +93,7 @@ def _snapshot_update_path(
         )
 
     backup_path.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(path, backup_path)
+    shutil.copy2(path, backup_path, follow_symlinks=False)
     return _UpdatePathSnapshot(
         path=path,
         backup_path=backup_path,
@@ -113,7 +117,7 @@ def _restore_update_snapshot(snapshot: _UpdatePathSnapshot) -> None:
         return
 
     snapshot.path.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(snapshot.backup_path, snapshot.path)
+    shutil.copy2(snapshot.backup_path, snapshot.path, follow_symlinks=False)
 
 
 def _restore_update_snapshots(snapshots: list[_UpdatePathSnapshot]) -> None:
@@ -152,12 +156,12 @@ def _restore_update_snapshots_atomically(
         if snapshot.backup_path is None:
             raise RuntimeError(f"Missing rollback payload for {snapshot.path}")
         staged = restore_root / f"{index}-{snapshot.path.name}"
-        if staged.exists():
+        if staged.exists() or staged.is_symlink():
             _remove_update_path(staged)
         if snapshot.is_dir:
             shutil.copytree(snapshot.backup_path, staged)
         else:
-            shutil.copy2(snapshot.backup_path, staged)
+            shutil.copy2(snapshot.backup_path, staged, follow_symlinks=False)
         _publish_wiring_path(project_path, staging_root, relative, staged)
 
 
@@ -298,6 +302,7 @@ def _regenerate_and_record_managed_wiring(
             for index, relative in enumerate(paths)
         ]
         try:
+            _validate_linked_analytics_inputs(project_path)
             if staging_root is not None:
                 staging_root.mkdir(parents=True, exist_ok=True)
                 source = staging_root / "source"
@@ -316,6 +321,7 @@ def _regenerate_and_record_managed_wiring(
                 symlinks=True,
             )
             _remove_recovery.relocate_internal_symlinks(source, project_path)
+            _seed_omitted_analytics_inputs(project_path, source)
             success, message = _module_wiring_manager.regenerate_managed_wiring(
                 source,
                 project_package=project_package,
@@ -325,12 +331,13 @@ def _regenerate_and_record_managed_wiring(
             publications: list[tuple[str, Path, str]] = []
             for relative in paths:
                 staged = source / relative
+                live = project_path / relative
                 if relative == ".env" and not staged.exists():
                     continue
+                if _unchanged_linked_analytics_path(live, staged, relative):
+                    continue
                 staged_digest = _module_update_ownership._path_digest(staged)
-                live_digest = _module_update_ownership._path_digest(
-                    project_path / relative
-                )
+                live_digest = _module_update_ownership._path_digest(live)
                 if staged_digest == live_digest:
                     continue
                 publications.append((relative, staged, staged_digest))
@@ -530,7 +537,6 @@ def _commit_module_update_set(
     successful no-op.
     """
     tracked_paths: list[str] = [f"modules/{name}" for name in module_names]
-    package_root = Path(project_package) if project_package else None
     managed_paths: list[Path] = [
         Path(".quickscale") / "config.yml",
         Path(".quickscale") / "state.yml",
@@ -538,20 +544,11 @@ def _commit_module_update_set(
         Path("pyproject.toml"),
         Path("poetry.lock"),
     ]
-    if package_root is not None:
+    if project_package:
         managed_paths.extend(
-            [
-                package_root / "settings" / "modules.py",
-                package_root / "urls_modules.py",
-                package_root / "quickscale_managed",
-                Path(ISLAND_SHIM_DIRECTORY),
-                *(
-                    Path(relative)
-                    for relative in _project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS
-                ),
-                *(Path(relative) for relative in managed_region_paths()),
-            ]
+            Path(relative) for relative in _managed_update_paths(project_package)
         )
+        managed_paths.extend(Path(relative) for relative in managed_region_paths())
     for managed_path in managed_paths:
         # A path that no longer exists but is tracked must be staged so a
         # regeneration that removes a managed file commits its deletion.
@@ -612,6 +609,7 @@ def _managed_update_paths(project_package: str | None) -> list[str]:
         f"{project_package}/quickscale_managed",
         ISLAND_SHIM_DIRECTORY,
         *_project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS,
+        READER_OVERRIDES_RELATIVE_PATH,
     ]
 
 

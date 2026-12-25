@@ -17,10 +17,17 @@ import shutil
 from collections.abc import Callable
 from pathlib import Path
 
+from quickscale_core.generator.analytics_assets import (
+    READER_MANAGED_RELATIVE_PATHS,
+    READER_OVERRIDES_RELATIVE_PATH,
+    candidate_analytics_bytes,
+    known_analytics_bytes,
+)
 from quickscale_core.generator.island_entries import ISLAND_SHIM_DIRECTORY
 from quickscale_core.generator.project_blocks import managed_region_paths
 import quickscale_core.project_state_hashes as _project_state_hashes
 
+_READER_INPUT_PATHS = (*READER_MANAGED_RELATIVE_PATHS, READER_OVERRIDES_RELATIVE_PATH)
 
 #: Build output, VCS data and the update transaction's own transient data are
 #: not regeneration inputs.  The supported local-wheel cache stays visible to
@@ -43,6 +50,9 @@ _WIRING_REFRESH_HEAVY_NAMES = frozenset(
 
 def _remove_update_path(path: Path) -> None:
     """Remove a file or directory if it exists."""
+    if path.is_symlink():
+        path.unlink()
+        return
     if not path.exists():
         return
 
@@ -89,10 +99,63 @@ def _wiring_publication_paths(project_package: str) -> list[str]:
         (package_root / "quickscale_managed").as_posix(),
         ISLAND_SHIM_DIRECTORY,
         *_project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS,
+        # The user-owned overrides file joins neither managed hash set, but
+        # wiring regeneration creates it when absent, so publication must
+        # carry a newly created copy back to the live project.
+        READER_OVERRIDES_RELATIVE_PATH,
         *managed_region_paths(),
         ".env",
     ]
     return list(dict.fromkeys(paths))
+
+
+def _unchanged_linked_analytics_path(live: Path, staged: Path, relative: str) -> bool:
+    """Keep live analytics links unless regeneration needs new referent bytes."""
+    if relative not in _READER_INPUT_PATHS or not live.is_symlink():
+        return False
+    if live.is_file() and staged.is_file() and live.read_bytes() == staged.read_bytes():
+        return True
+    raise _linked_analytics_error(relative)
+
+
+def _linked_analytics_error(relative: str) -> ValueError:
+    return ValueError(
+        f"Cannot regenerate linked analytics file {relative!r} in a module update. "
+        "Replace the link with a regular file containing the intended bytes "
+        "or remove the dangling link, then retry."
+    )
+
+
+def _validate_linked_analytics_inputs(project_path: Path) -> None:
+    """Refuse linked inputs needing writes before a module update is journaled."""
+    root = project_path.resolve()
+    candidates = candidate_analytics_bytes()
+    for relative in _READER_INPUT_PATHS:
+        source = project_path / relative
+        if not source.is_symlink():
+            continue
+        if not source.is_file() or not source.resolve().is_relative_to(root):
+            raise _linked_analytics_error(relative)
+        if relative in candidates:
+            data = source.read_bytes()
+            if data != candidates[relative] and data in known_analytics_bytes(relative):
+                raise _linked_analytics_error(relative)
+
+
+def _seed_omitted_analytics_inputs(project_path: Path, source: Path) -> None:
+    """Keep ignored link referent bytes visible to the isolated renderer."""
+    for relative in _READER_INPUT_PATHS:
+        live, staged = project_path / relative, source / relative
+        if not live.is_symlink() or staged.is_file():
+            continue
+        if not staged.parent.resolve().is_relative_to(source.resolve()):
+            raise _linked_analytics_error(relative)
+        # Materialize only the isolated input. The publication check
+        # compares its rendered bytes to the live input and never replaces
+        # the live link or writes to its omitted referent.
+        staged.parent.mkdir(parents=True, exist_ok=True)
+        staged.unlink(missing_ok=True)
+        shutil.copy2(live, staged)
 
 
 def _publish_update_bytes(
@@ -152,7 +215,7 @@ def _publish_wiring_path(
 ) -> None:
     """Publish one staged wiring file or tree, or its intended absence."""
     live = project_path / relative
-    if not staged.exists():
+    if not staged.exists() and not staged.is_symlink():
         if relative != ".env":
             _discard_wiring_path(live, staging_root)
         return
@@ -178,4 +241,6 @@ def _publish_wiring_path(
         os.replace(staged, live)
         return
     except OSError:
+        if staged.is_symlink():
+            raise
         _publish_update_bytes(project_path, staging_root, relative, staged.read_bytes())
