@@ -1,6 +1,8 @@
 """Tests for blog views (single flat URL tree, T1.6)"""
 
 import contextlib
+from html import unescape
+from html.parser import HTMLParser
 
 import pytest
 from django.conf import settings as django_settings
@@ -587,6 +589,150 @@ class TestPostDetailView:
         assert "quickscale_blog/css/prose.css" in html
         assert "Styled content" in html
         assert "quickscale_blog/css/blog.css" not in html
+
+    @pytest.mark.parametrize(
+        ("source", "start", "end"),
+        [
+            (
+                "```\n<node> & \"quote\" 'apostrophe' &lt;\n```",
+                "<pre><code>",
+                "\n</code></pre>",
+            ),
+            ("`<node> & \"quote\" 'apostrophe' &lt;`", "<code>", "</code>"),
+        ],
+    )
+    def test_post_detail_renders_code_metacharacters_once(
+        self, client, author_user, system_org, blog_org_scope, source, start, end
+    ):
+        """Fenced and inline code display the source literally."""
+        with blog_org_scope(system_org):
+            post = Post.objects.create(
+                title="Code Post",
+                author=author_user,
+                content=source,
+                status="published",
+                organization=system_org,
+            )
+
+        with blog_org_scope(None):
+            response = client.get(post.get_absolute_url())
+
+        assert response.status_code == 200
+        page = response.content.decode()
+        assert start in page
+        escaped = page.split(start, 1)[1].split(end, 1)[0]
+        assert "<node>" not in escaped
+        assert unescape(escaped) == """<node> & "quote" 'apostrophe' &lt;"""
+
+    @pytest.mark.parametrize(
+        ("source", "expected"),
+        [
+            ("> A quotation", "<blockquote>\n<p>A quotation</p>\n</blockquote>"),
+            ("- One item", "<ul>\n<li>One item</li>\n</ul>"),
+            ("| Name |\n| --- |\n| Sample |", "<td>Sample</td>"),
+            (
+                "![Diagram](/media/diagram.png)",
+                '<img alt="Diagram" src="/media/diagram.png"',
+            ),
+        ],
+    )
+    def test_post_detail_preserves_markdown_structure(
+        self, client, author_user, system_org, blog_org_scope, source, expected
+    ):
+        """Markdown syntax reaches the public page as structure."""
+        with blog_org_scope(system_org):
+            post = Post.objects.create(
+                title="Formatted Post",
+                author=author_user,
+                content=source,
+                status="published",
+                organization=system_org,
+            )
+
+        with blog_org_scope(None):
+            response = client.get(post.get_absolute_url())
+
+        assert response.status_code == 200
+        assert expected in response.content.decode()
+
+    @pytest.mark.parametrize(
+        ("source", "literal"),
+        [
+            ('<iframe src="/example"></iframe>', "&lt;iframe"),
+            ('Text <img src="/example" onerror="noop">', "&lt;img"),
+            ("![Diagram](/media/diagram.png){onerror=noop}", "{onerror=noop}"),
+        ],
+    )
+    def test_post_detail_keeps_author_html_and_attributes_inert(
+        self, client, author_user, system_org, blog_org_scope, source, literal
+    ):
+        """Only the public renderer can create tags and attributes."""
+
+        class NoAuthorMarkup(HTMLParser):
+            def handle_starttag(self, tag, attrs):
+                """Reject authored iframe, image source and event attributes."""
+                assert tag != "iframe"
+                assert ("src", "/example") not in attrs
+                assert not any(name.startswith("on") for name, _ in attrs)
+
+        with blog_org_scope(system_org):
+            post = Post.objects.create(
+                title="Literal Post",
+                author=author_user,
+                content=source,
+                status="published",
+                organization=system_org,
+            )
+
+        with blog_org_scope(None):
+            response = client.get(post.get_absolute_url())
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert literal in html
+        NoAuthorMarkup().feed(html)
+
+    @pytest.mark.parametrize(
+        "destination",
+        ["javascript:example", "data:image/png;base64,AAAA", "javascript&#58;example"],
+    )
+    def test_post_detail_drops_unsafe_markdown_image_sources(
+        self, client, author_user, system_org, blog_org_scope, destination
+    ):
+        """Disallowed image URLs do not become requests; alt text remains."""
+        with blog_org_scope(system_org):
+            post = Post.objects.create(
+                title="Image Destination Post",
+                author=author_user,
+                content=f"![Diagram]({destination})",
+                status="published",
+                organization=system_org,
+            )
+
+        with blog_org_scope(None):
+            response = client.get(post.get_absolute_url())
+
+        assert response.status_code == 200
+        assert '<img alt="Diagram" />' in response.content.decode()
+
+    def test_post_detail_checks_link_scheme_after_entity_decoding(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """A character reference cannot change how the browser reads the scheme."""
+        with blog_org_scope(system_org):
+            post = Post.objects.create(
+                title="Encoded Destination Post",
+                author=author_user,
+                content="[Example](javascript&#58;example)",
+                status="published",
+                organization=system_org,
+            )
+
+        with blog_org_scope(None):
+            response = client.get(post.get_absolute_url())
+
+        assert response.status_code == 200
+        assert '<a href="">Example</a>' in response.content.decode()
 
     def test_post_detail_escapes_inline_html_in_markdown(
         self, client, author_user, system_org, blog_org_scope

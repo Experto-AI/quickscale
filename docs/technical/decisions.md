@@ -741,10 +741,11 @@ and the beta-site external verification scope.
 **Decision:** The orgs module owns the narrow shared rendered-link sanitization
 seam used by the blog and listings modules. The public API is
 `quickscale_modules_orgs.sanitization.sanitize_href` and
-`quickscale_modules_orgs.sanitization.sanitize_rendered_html`; the consumer
-views import the rendered-HTML helper directly and do not define or re-export
-local aliases. Direct primitive tests live with the orgs owner, while blog and
-listings retain their detail-view regression coverage.
+`quickscale_modules_orgs.sanitization.sanitize_rendered_html`. Blog calls
+`sanitize_href` on parsed Markdown link and image destinations before
+serialization; Listings imports the rendered-HTML helper directly. Consumers
+do not define or re-export local aliases. Direct primitive tests live with the
+orgs owner, while blog and listings retain their detail-view regression coverage.
 
 This is a narrow existing-dependency/distribution exception: blog and listings
 already depend on and distribute alongside orgs, so placing this security
@@ -754,10 +755,10 @@ become a general-purpose utility bucket. New shared helpers still require a
 separate ownership decision based on an existing dependency and a concrete
 module boundary.
 
-The sanitizer contract remains deliberately limited to scheme checks for
-double-quoted rendered `href` attributes and the established allowed-link
-semantics; this decision does not authorize unrelated HTML or URL utility
-surface.
+The shared helpers only check URL schemes; `sanitize_rendered_html` checks
+double-quoted `href` attributes only. Blog's public renderer owns the separate
+boundary that keeps authored HTML and event-handler attributes inert. Markdown
+can still generate ordinary fenced-code IDs and classes.
 
 ### Frontend Theme Source De-Specialization {#frontend-theme-despecialization-dormant-files}
 

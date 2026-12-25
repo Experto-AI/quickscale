@@ -1317,3 +1317,16 @@ steps:
     title: "Adopt the publication marker opt-out for external dates"
     adoption_steps:
       - "Update the embedded Orgs module with `quickscale update` from a clean tree (or embed it through `quickscale apply` when absent), then redeploy. Imported Blog drafts can carry an external publication date without marking the post as previously published on this site; the default for other callers is unchanged. The check proves the sealed Orgs tree; no Orgs schema migration is required."
+
+  - id: blog-public-markdown-rendering
+    order: 277
+    class: manual
+    structured_evidence: true
+    minimum: "0.91.0"
+    content_check:
+      requires_modules: [blog]
+      targets:
+        - path: "modules/blog/src/quickscale_modules_blog/views.py"
+    title: "Adopt public Blog Markdown rendering"
+    adoption_steps:
+      - "Update the embedded Blog module with `quickscale update` from a clean tree (or install it through the normal plan/apply flow when absent), then redeploy. Public post pages render fenced and inline code literally and blockquotes as quotes, keep authored HTML inert, and reject unsafe link and image destinations. The check proves the installed Blog tree against its sealed delivery, not the behavior of a project template override. Overrides of the Blog post-detail template render the supplied `rendered_content` instead of passing `post.content` directly through Markdownx. No data migration runs."
