@@ -99,6 +99,7 @@ def test_shipped_declaration_loads_under_its_grandfathered_boundary() -> None:
         "blog-public-markdown-rendering",
         "blog-publication-slug-helpers",
         "blog-compact-service-owner",
+        "forms-public-page-metadata-sealed",
     }
 
 

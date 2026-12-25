@@ -26,7 +26,7 @@ import tomllib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 
 
 _VERSION_NUMBER_RE = re.compile(r"\d+(?:\.\d+)*")
@@ -613,6 +613,7 @@ class SealedModuleProofLike(Protocol):
 #: A provider proving one module's installed tree against its seal at or
 #: above an obligation minimum: ``(module, minimum_version) -> proof``.
 SealedModuleProofProvider = Callable[[str, str], SealedModuleProofLike]
+SealReadFailure = Literal["seal", "local"]
 
 
 def _sealed_target_module(path: str) -> str | None:
@@ -653,8 +654,8 @@ def sealed_module_problem(
     optional: bool,
     minimum_version: str,
     prove: SealedModuleProofProvider | None,
-) -> str | None:
-    """Return why a sealed-module target is unproven, or ``None``.
+) -> tuple[str | None, SealReadFailure | None]:
+    """Return the seal refusal and its read-failure class, if any.
 
     A malformed shape fails without consulting the proof.  A missing
     provider fails closed rather than passing on target text.  The
@@ -668,24 +669,28 @@ def sealed_module_problem(
         path=path, required_modules=required_modules, optional=optional
     )
     if shape_problem is not None:
-        return shape_problem
+        return shape_problem, None
     module = _sealed_target_module(path)
     if module is None:
-        return "sealed_module target must name a path under modules/<module>/"
+        return "sealed_module target must name a path under modules/<module>/", None
     if prove is None:
-        return "sealed module proof is unavailable for this project"
+        return "sealed module proof is unavailable for this project", None
     try:
         proof = prove(module, minimum_version)
     except OSError as error:
-        return f"sealed module proof could not be read: {error}"
+        return f"sealed module proof could not be read: {error}", "local"
     if proof.module != module:
-        return f"sealed proof covers module {proof.module!r}, not {module!r}"
+        return f"sealed proof covers module {proof.module!r}, not {module!r}", None
     if proof.proven:
-        return None
+        return None, None
     reason = proof.reason or "the installed module tree is not proved sealed"
     if proof.divergent_paths:
-        return f"{reason}: {', '.join(proof.divergent_paths)}"
-    return reason
+        return f"{reason}: {', '.join(proof.divergent_paths)}", None
+    if getattr(proof, "seal_unreadable", False) is True:
+        return reason, "seal"
+    if getattr(proof, "local_unreadable", False) is True:
+        return reason, "local"
+    return reason, None
 
 
 def managed_region_markers(title: str) -> tuple[str, str]:

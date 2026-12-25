@@ -12,16 +12,17 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-import click
-
 import quickscale_cli.commands._contract_vintage_support as _contract_vintage_support
+from quickscale_cli.commands._contract_vintage_reporting import _RecordedEvidenceError
 from quickscale_cli.commands._contract_vintage_support import lock_absent_by_skip
+from quickscale_cli.commands._module_update_target import _SealedDeliveryProof
 from quickscale_cli.commands._sealed_proof_provider import _sealed_proof_provider
 from quickscale_cli.commands.contract_vintage import module_mint_refusal
 from quickscale_core.contracts.adoption_checks import (
     ContentCheckResult,
     recorded_package_proof_failures,
 )
+from quickscale_core.contracts._adoption_contains import module_target_name
 from quickscale_core.contracts._adoption_sealed import (
     without_sealed_delivery_failures,
 )
@@ -32,27 +33,26 @@ from quickscale_core.contracts.adoption_verification import (
 import quickscale_core.project_state_manager as _project_state_manager
 
 
-class _RecordedEvidenceError(click.ClickException):
-    """A recorded-evidence refusal carrying its lockstep failures.
-
-    Callers whose recovery guidance depends on whether acknowledgement
-    can bypass the gap (the update finalize gate) read
-    ``lockstep_failures``: recorded lockstep refusals apply under every
-    posture, while content and package gaps keep the acknowledgement
-    bypass.  The message is the shared adopted-failure report, so every
-    existing surface prints it unchanged.
-    """
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        lockstep_failures: tuple[Any, ...] = (),
-        failures: tuple[Any, ...] = (),
-    ) -> None:
-        super().__init__(message)
-        self.lockstep_failures = lockstep_failures
-        self.failures = failures
+def _partition_seal_read_failures(
+    failures: Iterable[ContentCheckResult],
+) -> tuple[tuple[ContentCheckResult, ...], tuple[_SealedDeliveryProof, ...]]:
+    """Keep structured seal reads separate from actual witness failures."""
+    remaining = []
+    unreadable = {}
+    for failure in failures:
+        module = module_target_name(failure.path) if failure.seal_read_failure else None
+        if module is None:
+            remaining.append(failure)
+            continue
+        kind = failure.seal_read_failure
+        unreadable[module, kind, failure.reason] = _SealedDeliveryProof(
+            module,
+            False,
+            reason=failure.reason,
+            seal_unreadable=kind == "seal",
+            local_unreadable=kind == "local",
+        )
+    return tuple(remaining), tuple(unreadable.values())
 
 
 def _context_confirms_contract_adoption(ctx: Any) -> bool:
@@ -151,7 +151,7 @@ def _enforce_recorded_adoption_content_for_state(
             sealed_proof_provider=_sealed_proof_provider(output_path, state.modules),
         )
         adopted_failures = without_sealed_delivery_failures(
-            adopted_failures, seal_proven_modules
+            adopted_failures, seal_proven_modules, steps=window_steps
         )
     lockstep_failures = recorded_lockstep_failures(
         window_steps,
@@ -164,7 +164,7 @@ def _enforce_recorded_adoption_content_for_state(
     # The recorder's separate recorded lockstep proof (pin overlap) is not
     # rerun by the content readers above; recheck it here, after the
     # dependency sync had its chance to repair the declared pins.
-    failures: tuple[Any, ...] = tuple(adopted_failures) + tuple(lockstep_failures)
+    failures = (*adopted_failures, *lockstep_failures)
     outstanding = _contract_vintage_support._outstanding_modules(
         credit,
         _contract_vintage_support.shipped_declaration_vintage_entries(),
@@ -194,7 +194,7 @@ def _enforce_recorded_adoption_content_for_state(
             state, output_path, mechanical_classes=mechanical_classes
         )
         if refusal is not None:
-            raise _RecordedEvidenceError(refusal, lockstep_failures=(), failures=())
+            raise refusal
 
 
 def _enforce_post_write_adoption(ctx: Any) -> None:

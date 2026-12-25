@@ -28,6 +28,7 @@ import quickscale_cli.commands._module_embed as _module_embed
 import quickscale_cli.commands._module_shared as _module_shared
 import quickscale_cli.commands._module_update as _module_update
 import quickscale_cli.commands._module_update_io as _module_update_io
+import quickscale_cli.commands._module_update_seal as _module_update_seal
 import quickscale_cli.commands._runtime as _runtime
 import quickscale_cli.commands._state as _state_module
 import quickscale_cli.commands._steps as _steps_module
@@ -440,6 +441,17 @@ def _git_commit_baseline(project: Path) -> None:
 def _run_plain_update(project: Path, monkeypatch, *, sync_adds_pin: bool):
     calls: list[str] = []
 
+    def _fixture_seal_tree(
+        project_path: Path, remote: str, module: str, version: str, commit_sha: str
+    ) -> str:
+        """Supply the sealed tree for the synthetic pull, without Git transport."""
+        assert version == "0.91.0" and commit_sha == "a" * 40
+        return subprocess.check_output(
+            ["git", "rev-parse", f"HEAD:modules/{module}"],
+            cwd=project_path,
+            text=True,
+        ).strip()
+
     def _sync(name: str, options: object, **kwargs: object) -> bool:
         del name, options, kwargs
         calls.append("sync")
@@ -470,6 +482,7 @@ def _run_plain_update(project: Path, monkeypatch, *, sync_adds_pin: bool):
         _module_shared, "_validate_module_readiness", Mock(return_value=True)
     )
     monkeypatch.setattr(_module_update, "_update_single_module", _update)
+    monkeypatch.setattr(_module_update_seal, "_sealed_tag_tree", _fixture_seal_tree)
     monkeypatch.setattr(_module_embed, "_sync_module_dependencies", _sync)
     monkeypatch.setattr(
         _module_update_io,

@@ -13,12 +13,15 @@ import yaml
 from click.testing import CliRunner, Result
 
 from quickscale_core import __version__ as CORE_VERSION
-from quickscale_core.utils.git_subtree import run_git_subtree_add
+from quickscale_core.utils.git_subtree import run_git_subtree_add, run_git_subtree_pull
+import quickscale_core.utils.git_tags as git_tags
+import quickscale_cli.commands._module_update as module_update
 from quickscale_cli.commands._module_update import update
 from quickscale_cli.commands._module_update_seal import _UpdateSealPlan
 from quickscale_cli.commands.status_command import status
 
 _MODULE_PREFIX = "modules/auth"
+_REAL_RESOLVE_REMOTE_TAG = git_tags.resolve_remote_tag
 
 
 def _run_git(path: Path, *args: str) -> str:
@@ -75,7 +78,9 @@ def _write_split_remote(tmp_path: Path) -> tuple[Path, str, str]:
     (work_dir / "src" / "auth.py").write_text("VALUE = 2\n")
     _run_git(work_dir, "add", "-A")
     _run_git(work_dir, "commit", "-qm", "newer module content")
-    _run_git(work_dir, "push", "-q", str(remote_dir), "source")
+    tag = f"splits/auth-module/{CORE_VERSION}"
+    _run_git(work_dir, "tag", "-a", tag, "-m", "sealed auth candidate")
+    _run_git(work_dir, "push", "-q", str(remote_dir), "source", f"refs/tags/{tag}")
     latest_sha = _run_git(work_dir, "rev-parse", "HEAD")
     return remote_dir, initial_sha, latest_sha
 
@@ -147,10 +152,12 @@ def _write_project(tmp_path: Path, remote_dir: Path, commit_sha: str) -> Path:
     return project
 
 
-def _commit_local_edit(project: Path) -> Path:
+def _commit_local_edit(project: Path, *, matches_candidate: bool = False) -> Path:
     """Commit a hand edit under the embedded module."""
     edited_path = project / _MODULE_PREFIX / "src" / "auth.py"
-    edited_path.write_text("VALUE = 'local fix'\n")
+    edited_path.write_text(
+        "VALUE = 2\n" if matches_candidate else "VALUE = 'local fix'\n"
+    )
     _run_git(project, "add", "-A")
     _run_git(project, "commit", "-qm", "hand fix")
     return edited_path
@@ -170,14 +177,19 @@ def _rewrite_state_commit_sha(project: Path, commit_sha: str | None) -> None:
 
 
 def _patched_update(
+    remote: Path,
     latest_sha: str,
     args: list[str],
-    *,
-    pull_mock: object | None = None,
-) -> tuple[Result, object]:
-    """Invoke ``quickscale update`` without network or wiring regeneration."""
-    pull = pull_mock if pull_mock is not None else Mock(return_value="updated")
+) -> tuple[Result, Mock]:
+    """Run real pulls and final seal checks against the disposable remote."""
+    pull = Mock(wraps=run_git_subtree_pull)
     with ExitStack() as stack:
+        stack.enter_context(
+            patch.object(module_update, "_MODULE_UPDATE_REMOTE", str(remote))
+        )
+        stack.enter_context(
+            patch.object(git_tags, "resolve_remote_tag", _REAL_RESOLVE_REMOTE_TAG)
+        )
         stack.enter_context(
             patch(
                 "quickscale_core.utils.git_repo.resolve_remote_ref",
@@ -232,7 +244,7 @@ def test_update_refuses_a_committed_hand_edit_and_names_the_path(
     _commit_local_edit(project)
     monkeypatch.chdir(project)
 
-    result, pull = _patched_update(latest_sha, ["--no-preview"])
+    result, pull = _patched_update(remote_dir, latest_sha, ["--no-preview"])
 
     assert result.exit_code != 0
     assert "Local changes detected in embedded module(s)" in result.output
@@ -248,11 +260,11 @@ def test_update_allows_the_override_flag(
     """The override flag lets the update proceed past the hand-edit guard."""
     remote_dir, initial_sha, latest_sha = _write_split_remote(tmp_path)
     project = _write_project(tmp_path, remote_dir, initial_sha)
-    _commit_local_edit(project)
+    _commit_local_edit(project, matches_candidate=True)
     monkeypatch.chdir(project)
 
     result, pull = _patched_update(
-        latest_sha, ["--no-preview", "--allow-local-changes"]
+        remote_dir, latest_sha, ["--no-preview", "--allow-local-changes"]
     )
 
     assert result.exit_code == 0, result.output
@@ -260,6 +272,33 @@ def test_update_allows_the_override_flag(
     pull.assert_called_once()
     state = yaml.safe_load((project / ".quickscale" / "state.yml").read_text())
     assert state["modules"]["auth"]["commit_sha"] == latest_sha
+
+
+def test_update_override_refuses_to_publish_a_divergent_sealed_tree(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An allowed pull must still produce the sealed content before state changes."""
+    remote_dir, initial_sha, latest_sha = _write_split_remote(tmp_path)
+    project = _write_project(tmp_path, remote_dir, initial_sha)
+    remnant = project / _MODULE_PREFIX / "local-only.py"
+    remnant.write_text("# local edit that does not conflict with the pull\n")
+    _run_git(project, "add", str(remnant))
+    _run_git(project, "commit", "-qm", "local module remnant")
+    state_path = project / ".quickscale" / "state.yml"
+    baseline = state_path.read_bytes()
+    monkeypatch.chdir(project)
+
+    result, pull = _patched_update(
+        remote_dir, latest_sha, ["--no-preview", "--allow-local-changes"]
+    )
+
+    assert result.exit_code != 0
+    pull.assert_called_once()
+    assert "Cannot publish the updated module set" in result.output
+    assert "local-only.py" in result.output
+    assert state_path.read_bytes() == baseline
+    assert remnant.exists()
 
 
 def test_status_reports_the_same_module_drift(
@@ -308,7 +347,7 @@ def test_update_refuses_unverifiable_provenance(
     _rewrite_state_commit_sha(project, commit_sha)
     monkeypatch.chdir(project)
 
-    result, pull = _patched_update(latest_sha, ["--no-preview"])
+    result, pull = _patched_update(remote_dir, latest_sha, ["--no-preview"])
 
     assert result.exit_code != 0
     assert "Cannot verify embedded module(s)" in result.output
@@ -328,7 +367,7 @@ def test_update_allows_override_for_unverifiable_provenance(
     monkeypatch.chdir(project)
 
     result, pull = _patched_update(
-        latest_sha, ["--no-preview", "--allow-local-changes"]
+        remote_dir, latest_sha, ["--no-preview", "--allow-local-changes"]
     )
 
     assert result.exit_code == 0, result.output

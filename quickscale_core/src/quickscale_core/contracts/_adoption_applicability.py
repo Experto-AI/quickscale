@@ -19,8 +19,8 @@ from quickscale_core.contracts.adoption_checks import check_applies
 from quickscale_core.manifest import ProjectContractStep
 
 
-def _is_well_formed_sealed_step(step: ProjectContractStep) -> bool:
-    """Return whether *step* is a well-formed sealed-module step.
+def sealed_step_module(step: ProjectContractStep) -> str | None:
+    """Return the module named by a well-formed sealed-module step.
 
     Every target under ``modules/<module>/`` must be a well-formed
     sealed target: no other mode, not optional, requiring exactly its
@@ -30,16 +30,14 @@ def _is_well_formed_sealed_step(step: ProjectContractStep) -> bool:
     adjudicates malformed shapes first.
     """
     check = step.content_check
-    if check is None:
-        return False
+    if check is None or len(check.requires_modules) != 1:
+        return None
     module_targets = [
         target
         for target in check.targets
         if module_target_name(target.path) is not None
     ]
-    if not module_targets:
-        return False
-    return all(
+    if not module_targets or not all(
         not declares_other_mode(target)
         and sealed_module_shape_problem(
             path=target.path,
@@ -48,7 +46,14 @@ def _is_well_formed_sealed_step(step: ProjectContractStep) -> bool:
         )
         is None
         for target in module_targets
-    )
+    ):
+        return None
+    return check.requires_modules[0]
+
+
+def _is_well_formed_sealed_step(step: ProjectContractStep) -> bool:
+    """Return whether the shared sealed shape recognizes this step."""
+    return sealed_step_module(step) is not None
 
 
 def step_applies_to_installed_modules(

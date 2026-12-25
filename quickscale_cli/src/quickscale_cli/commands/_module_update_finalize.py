@@ -18,9 +18,12 @@ from typing import Any
 import click
 
 from quickscale_cli.commands._contract_vintage_support import (
+    adoption_window_steps,
     applied_mechanical_step_classes,
+    load_declared_project_steps,
     report_contract_adoption,
 )
+from quickscale_cli.commands._contract_vintage_reporting import _RecordedEvidenceError
 from quickscale_cli.commands._module_shared import _apply_state_module_version
 from quickscale_cli.commands._module_update_helpers import (
     _MODULE_UPDATE_REMOTE,
@@ -45,8 +48,8 @@ from quickscale_cli.commands._module_update_target import (
     _unreadable_refusal_message,
 )
 from quickscale_cli.commands._recorded_evidence import (
-    _RecordedEvidenceError,
     _enforce_recorded_adoption_content_for_state,
+    _partition_seal_read_failures,
 )
 from quickscale_cli.commands.contract_vintage import (
     apply_automatic_contract_adoption,
@@ -59,6 +62,8 @@ import quickscale_cli.commands._module_update_journal as _module_update_journal
 import quickscale_cli.commands._module_update_journal_model as _journal_model
 import quickscale_cli.commands._module_update_journal_staging as _module_update_journal_staging
 import quickscale_core.project_state_manager as _project_state_manager
+from quickscale_core.contracts._adoption_applicability import sealed_step_module
+from quickscale_core.manifest import parse_version_tuple
 from quickscale_core.schema.state_schema import QuickScaleState
 
 
@@ -282,13 +287,6 @@ def _finalize_commit_and_clear(
         )
 
 
-#: Modules whose sealed delivery the finalize gate proves before it
-#: judges their recorded text witnesses.  The pilot proves one module's
-#: delivery in read-only mode; other modules keep today's witness
-#: judgement until their own successor steps carry the seal proof.
-_SEAL_PROOF_PILOT_MODULES = frozenset({"forms"})
-
-
 def _interrupted_update_reset_restore() -> str:
     """Return the manual sequence that returns tracked files to the baseline.
 
@@ -339,22 +337,35 @@ def _without_generic_retry_imperatives(message: str) -> str:
     )
 
 
-def _pilot_seal_proofs(
+def _transaction_seal_proofs(
     project_path: Path,
+    state: Any,
     targets: list[_ModuleUpdateTarget],
     journal: _UpdateJournal,
 ) -> tuple[_SealedDeliveryProof, ...]:
-    """Prove sealed delivery for the pilot modules in *targets*.
+    """Prove each update target eligible for an active sealed step once.
 
     The remote resolves through the update facade — the same selected
     source the seal preflight and subtree pulls used — never through a
-    second constant binding that could drift from it.
+    second constant binding that could drift from it. A target below
+    every applicable minimum cannot earn sealed credit, and stays
+    pending under the ordinary adoption checks.
     """
+    if not isinstance(state, QuickScaleState):
+        return ()
+    steps = adoption_window_steps(load_declared_project_steps(), state)
+    minimums: dict[str, tuple[int, ...]] = {}
+    for step in steps:
+        if step.step_class != "manual" or (module := sealed_step_module(step)) is None:
+            continue
+        minimum = parse_version_tuple(step.minimum)
+        minimums[module] = min(minimums.get(module, minimum), minimum)
     remote = getattr(_facade(), "_MODULE_UPDATE_REMOTE", _MODULE_UPDATE_REMOTE)
     return tuple(
         _prove_sealed_delivery(project_path, target, journal, remote=remote)
         for target in targets
-        if target.name in _SEAL_PROOF_PILOT_MODULES
+        if target.name in minimums
+        and parse_version_tuple(target.version) >= minimums[target.name]
     )
 
 
@@ -398,9 +409,10 @@ def _finalize_refusal_guidance(
         "with the matching CLI)"
     )
     sealed_sentence = sealed[:1].upper() + sealed[1:]
+    failures, recorded_reads = _partition_seal_read_failures(error.failures)
     module_failures = [
         failure
-        for failure in error.failures
+        for failure in failures
         if failure.path == "modules" or failure.path.startswith("modules/")
     ]
     unproven = [proof for proof in proofs if not proof.proven]
@@ -409,9 +421,16 @@ def _finalize_refusal_guidance(
         for proof in unproven
         if not proof.seal_unreadable and not proof.local_unreadable
     ]
+    if recorded_reads and not failures and not divergent_unproven:
+        return _unreadable_module_failure_guidance(
+            (*unproven, *recorded_reads),
+            tail,
+            confirm_contract_adoption,
+            acknowledge_contract_vintage,
+        )
     retry_after_unproven = False
     same_transaction_resume = False
-    if module_failures and len(module_failures) == len(error.failures):
+    if module_failures and len(module_failures) == len(failures):
         # Every failed target sits in a sealed module tree: a local
         # edit committed there is drift the next update refuses, so
         # recovery is a corrected candidate, never a tracked fix.
@@ -494,7 +513,7 @@ def _finalize_refusal_guidance(
             else:
                 guidance = f"To recover this interrupted update, {manual}"
     else:
-        if unproven:
+        if unproven or recorded_reads:
             # An acknowledged resume would refuse on the unproven
             # seal proof below, so offering it here would loop; the
             # manual path plus the seal recovery text is the offer,
@@ -511,7 +530,7 @@ def _finalize_refusal_guidance(
         if module_failures:
             guidance += f" {sealed_sentence}."
     guidance += _seal_proof_appendix(
-        proofs,
+        (*proofs, *recorded_reads),
         retry_after_unproven,
         same_transaction_resume=same_transaction_resume,
         confirm_contract_adoption=confirm_contract_adoption,
@@ -527,7 +546,7 @@ def _raise_unproven_seal_refusal(
 ) -> None:
     """Refuse publication when a seal proof stayed unproven.
 
-    A divergent pilot delivery stays pending on every posture (the
+    A divergent sealed delivery stays pending on every posture (the
     acknowledgement bypass covers witness and package gaps, never
     delivery integrity); an unreadable seal instead refuses toward
     resuming the same transaction once the remote is readable.
@@ -602,15 +621,15 @@ def _enforce_finalize_adoption_gate(
     bypass for content and package gaps but not recorded lockstep.
     Unrecorded gaps stay outstanding for the recorder to report.
 
-    A pilot module whose seal proof passed has its tree proven equal
+    A module whose seal proof passed has its tree proven equal
     to the sealed candidate, so its adopted module-target failures
     settle here and do not refuse; host-action failures outside the
     proven module keep their refusal, and the proof records no token.
     The settlement holds only at this gate and the automatic recorder:
     apply, deploy and status keep verifying the declared witness until
-    successors recast it.  An unproven pilot refuses publication even
+    successors recast it. An unproven sealed delivery refuses publication even
     when legacy witnesses pass, naming the divergence; acknowledgement
-    never publishes a divergent pilot delivery.  A proof that could
+    never publishes a divergent sealed delivery. A proof that could
     not read the seal evidence refuses toward resuming the same
     transaction once the remote is readable, never toward discarding
     a resumable transaction.
@@ -691,7 +710,7 @@ def _finalize_update_set(
         return _UpdateOutcome([], [target.name for target in targets], False, True)
     _record_update_outputs(project_path, state, targets)
     # The seal proof runs on every posture: acknowledgement bypasses
-    # witness and package gaps, but a divergent pilot delivery must not
+    # witness and package gaps, but a divergent sealed delivery must not
     # publish under sealed provenance on any path.  Dependency sync may
     # have recorded pin intents after the journal snapshot this finalize
     # loaded, so the proof judges against the durable transaction record
@@ -699,7 +718,9 @@ def _finalize_update_set(
     current_journal = (
         _module_update_journal._load_update_journal(project_path) or journal
     )
-    seal_proofs = _pilot_seal_proofs(project_path, targets, current_journal)
+    seal_proofs = _transaction_seal_proofs(
+        project_path, state, targets, current_journal
+    )
     _enforce_finalize_adoption_gate(
         project_path,
         state,
@@ -718,6 +739,10 @@ def _finalize_update_set(
                 proof.module for proof in seal_proofs if proof.proven
             ),
         )
+    except _RecordedEvidenceError as error:
+        raise click.ClickException(
+            f"{_without_generic_retry_imperatives(error.message)}\n{_finalize_refusal_guidance(error, seal_proofs, confirm_contract_adoption, acknowledge_contract_vintage)}"  # noqa: S608 - operator diagnostic text, not SQL
+        ) from error
     except click.ClickException as error:
         if not confirm_contract_adoption:
             raise
@@ -735,7 +760,7 @@ def _finalize_update_set(
             "module tree while the journal is pending. Either re-run "
             "plain 'quickscale update' without "
             "--confirm-contract-adoption, where the seal proof settles "
-            "the renamed Forms witness at finalization, or reconcile "
+            "legacy module witnesses at finalization, or reconcile "
             f"manually: {_interrupted_update_reset_restore()}; publish "
             "a corrected sealed candidate upstream whose tree carries "
             "the declared witness and re-seal it (recreate the seal tag "

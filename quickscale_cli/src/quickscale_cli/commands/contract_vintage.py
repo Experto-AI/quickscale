@@ -43,6 +43,7 @@ from quickscale_cli.commands._contract_vintage_recording import (
     _with_module_recovery as _with_module_recovery,
     module_mint_refusal as _module_mint_refusal_impl,
 )
+from quickscale_cli.commands._contract_vintage_reporting import _RecordedEvidenceError
 from quickscale_cli.commands._sealed_proof_provider import _sealed_proof_provider
 from quickscale_core.manifest import (
     ContractVintage,
@@ -256,7 +257,7 @@ def module_mint_refusal(
     project_path: Path,
     *,
     mechanical_classes: frozenset[str] | None = None,
-) -> str | None:
+) -> _RecordedEvidenceError | None:
     """Return the refusal when recorded witnesses block a module mint.
 
     The declaration steps and floor resolve through this facade's seams;

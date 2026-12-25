@@ -1480,8 +1480,24 @@ steps:
     adoption_steps:
       - "Update the embedded Blog module with `quickscale update` from a clean tree, then redeploy. Slug preparation is separated from saving the post; publication, partial saves and the admin slug repair filter keep their existing behavior. The sealed-installation proof verifies the installed Blog tree; a stale copy leaves the step outstanding. No project-side file edit or data migration is needed."
 
-  - id: blog-compact-service-owner
+  - id: forms-public-page-metadata-sealed
     order: 289
+    class: manual
+    structured_evidence: true
+    minimum: "0.91.0"
+    supersedes: [forms-public-page-metadata]
+    content_check:
+      requires_modules: [forms]
+      targets:
+        - path: "modules/forms/src/quickscale_modules_forms/views.py"
+    title: "Adopt the public form page's public metadata from sealed Forms"
+    adoption_steps:
+      - "Update the embedded Forms module with `quickscale update` from a clean tree. For a first Forms install, update any older embeds first (Forms requires Analytics), then add Forms and run `quickscale apply`. The active form page emits its title, optional description, and an absolute canonical without the submission query string; a missing, inactive, or slugless form returns 404. This step checks the sealed Forms tree at or above 0.91.0, not source text or rendered output. The historical `forms-public-page-metadata` token stays readable. No data migration runs."
+      - "For a custom project shell, adopt the `{% qs_page_metadata %}` and `{% qs_head %}` branches from `starter-landing-metadata-classification` in `templates/base.html`. If a project override of `templates/quickscale_forms/form_page.html` does not extend that shell, adopt the same head behavior in the override or extend the shell. These are operator actions, not proved by the seal."
+      - "After redeploying, request an active form and check the title, description (omitted when blank), path-only canonical, and absence of a robots tag. Request a missing or inactive slug and check that it returns 404 without a canonical."
+
+  - id: blog-compact-service-owner
+    order: 290
     class: manual
     structured_evidence: true
     content_check:
