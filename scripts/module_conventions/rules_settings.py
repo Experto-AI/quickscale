@@ -166,7 +166,9 @@ _RULE_43_BEST_EFFORT_MODULES = frozenset({"analytics"})
 # into the private sibling's scan; a module joins by being named here once
 # its readers are direct, and the gate drops the table when every module
 # is listed.
-_RULE_3_SCALAR_MODULES = frozenset({"analytics", "auth", "backups", "blog", "billing"})
+_RULE_3_SCALAR_MODULES = frozenset(
+    {"analytics", "auth", "backups", "billing", "blog", "crm", "forms"}
+)
 
 #: The rule 40 harness re-exports every name the pre-split module published,
 #: private helpers included: existing import paths (``registry``,

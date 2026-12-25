@@ -1370,3 +1370,29 @@ steps:
     title: "Adopt direct Backups settings reads"
     adoption_steps:
       - "Update the embedded Backups module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy. The service and private-remote credential check read the validated `QS_BACKUPS_ENABLED` boolean directly. A missing or wrong-typed setting still fails startup, and disabled Backups still skip the credential check. The sealed-installation proof verifies the installed Backups tree; a stale embedded copy leaves the step outstanding. No data migration runs."
+
+  - id: crm-ordinary-settings-reads
+    order: 281
+    class: manual
+    structured_evidence: true
+    content_check:
+      requires_modules: [crm]
+      targets:
+        - path: "modules/crm/src/quickscale_modules_crm/services.py"
+    minimum: "0.91.0"
+    title: "Adopt direct CRM settings reads"
+    adoption_steps:
+      - "Update the embedded CRM module with `quickscale update` from a clean tree, then redeploy. The service reads the validated `QS_CRM_ENABLED` boolean directly. The sealed-installation proof verifies the installed CRM tree; a stale copy leaves the step outstanding. No data migration runs."
+
+  - id: forms-ordinary-settings-reads
+    order: 282
+    class: manual
+    structured_evidence: true
+    content_check:
+      requires_modules: [forms]
+      targets:
+        - path: "modules/forms/src/quickscale_modules_forms/services.py"
+    minimum: "0.91.0"
+    title: "Adopt direct Forms settings reads"
+    adoption_steps:
+      - "Update the embedded Forms module with `quickscale update` from a clean tree, then redeploy. The service reads the validated `QS_FORMS_ENABLED` boolean directly. The sealed-installation proof verifies the installed Forms tree; a stale copy leaves the step outstanding. No data migration runs."
