@@ -234,12 +234,12 @@ Track 1: — ► QST95 → QST96 … QST71 ► QST72
 Track 2: — ► QST111 → QST134 ► QST74
 Track 3: — ► QST19 ► QST73
 Track 4: — ► — ► QST29 → QST128 … QST129
-Next ready work: QST111 (Track 2)
+Next ready work: QST95 (Track 1), QST111 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST95 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task + vintage + migrated update and rollback probes | clean review in queue | — |
+| 1 | QST95 | yes: no open dependency | yes | task + vintage + migrated update and rollback probes | clean review in queue | — |
 | 2 | QST111 | yes: no open dependency | yes | task + vintage + Orgs publication integration suite + `make quality` | clean review in queue | — |
 | 3 | QST19 | no: QST66, QST111, QST134 | no: QST66, QST111, QST134 | hosted vintage verification and generated parity | clean review in queue after hosted evidence | QST66, QST111, QST134 |
 | 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
