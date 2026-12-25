@@ -4,11 +4,14 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 from click.testing import CliRunner
+
+from _checkout_git_guard import protect_checkout
 
 
 # Generation requires a resolvable lock; test lanes cannot resolve the
@@ -66,6 +69,47 @@ def _materialize_bundled_manifests() -> None:
 
 
 _materialize_bundled_manifests()
+
+
+@pytest.fixture(scope="session")
+def _checkout_git_paths() -> tuple[Path, ...]:
+    """Include the Git metadata of linked worktrees as protected paths."""
+    result = subprocess.run(
+        ["git", "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"],
+        cwd=_REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode:
+        if (_REPO_ROOT / ".git").exists():
+            pytest.fail(f"Cannot locate checkout Git metadata: {result.stderr.strip()}")
+        return (_REPO_ROOT,)  # Source exports have no Git metadata.
+    return (_REPO_ROOT, *(Path(path).resolve() for path in result.stdout.splitlines()))
+
+
+@pytest.fixture(autouse=True)
+def _isolate_cli_test(
+    request: pytest.FixtureRequest,
+    tmp_path_factory: pytest.TempPathFactory,
+    _checkout_git_paths: tuple[Path, ...],
+) -> Iterator[None]:
+    """Default to a disposable cwd; checkout access does not permit Git writes."""
+    with pytest.MonkeyPatch.context() as isolation:
+        protect_checkout(isolation, _checkout_git_paths, request.node.nodeid)
+        if request.node.get_closest_marker("checkout_cwd") is not None:
+            isolation.chdir(_REPO_ROOT)
+        else:
+            isolation.chdir(tmp_path_factory.mktemp("cli-cwd"))
+        yield
+
+
+@pytest.fixture
+def monkeypatch(
+    _isolate_cli_test: None, monkeypatch: pytest.MonkeyPatch
+) -> pytest.MonkeyPatch:
+    """Keep pytest's test-owned patches within the checkout isolation lifetime."""
+    return monkeypatch
 
 
 @pytest.fixture(scope="session")
@@ -306,6 +350,9 @@ def mock_dependencies(monkeypatch):
 
 def pytest_configure(config):
     """Register custom markers."""
+    config.addinivalue_line(
+        "markers", "checkout_cwd: run a CLI test from the read-only checkout cwd"
+    )
     config.addinivalue_line(
         "markers",
         "integration: mark test as integration test (requires Docker/PostgreSQL)",

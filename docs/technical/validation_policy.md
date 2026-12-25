@@ -259,6 +259,11 @@ when the default xdist fan-out applies. Each section keeps its own
 `COVERAGE_FILE` in a temporary directory and writes its HTML report to
 `htmlcov_<section>/`, so concurrent coverage runs cannot erase or clobber each
 other; its XML report still lands at `quickscale_<section>/coverage.xml`.
+The concurrent runner stops a section after ten minutes without output and
+names the last tests reported active by its workers. An idle timeout or
+interruption prints the tail and retained path of each section log. Inspect
+those logs before retrying; completed runs without an idle timeout still
+discard the scratch logs after replay.
 Focused runs, `PYTEST_XDIST_WORKERS=0` and single-section runs keep the
 sequential path.
 
@@ -392,7 +397,10 @@ depth; fetch a full-history clone before running the gate locally.
 **Policy:**
 - Never create test artifacts in the codebase directory.
 - Always use isolated filesystems for tests that create files.
-- CLI tests use `CliRunner.isolated_filesystem()`.
+- CLI tests start from a temporary directory. Tests that need the checkout as
+  their current directory declare `@pytest.mark.checkout_cwd`. The marker
+  does not permit direct Git subprocess writes to the checkout; tests that
+  launch an independent CLI or shell use a disposable project.
 - File-generation tests use `pytest.tmp_path` or `pytest.tmpdir`.
 - Integration tests use temporary directories such as `tempfile.mkdtemp()`.
 
@@ -630,6 +638,7 @@ bypasses this clamp; the threshold overrides do not bypass it.
 
 | Variable | Default | Effect |
 | --- | --- | --- |
+| `_QS_UNIT_IDLE_SECONDS` | `600` | Positive integer seconds of silence allowed per concurrent `make test-unit` section. |
 | `_QS_E2E_HEARTBEAT_INTERVAL` | `60` | Seconds between progress lines during the concurrent-lane phase. Each tick prints total elapsed time plus per-lane silence (`running` vs `running, quiet 7m`); durations over an hour use `2h05m` form. |
 | `_QS_E2E_INTEGRATION_REF` | `v87` | Ref the provenance banner compares the checkout against. The banner prints the checkout path, the script's HEAD, and `OUT OF DATE — N commit(s) behind` when the checkout lags. |
 | `XDG_CACHE_HOME` | `~/.cache` | The core E2E lane keeps one generated-project Poetry cache per checkout, lane and xdist worker under `$XDG_CACHE_HOME/quickscale-e2e/`. A test session holds its cache's `flock`, so a second run from the same checkout waits; a session removes unlocked caches unused for 14 days. |

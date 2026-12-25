@@ -689,6 +689,7 @@ case "$tests_dir" in
 esac
 printf '%s|%s\\n' "$section" "$*" >> "$FAKE_UNIT_ARGS"
 printf '%s|%s\\n' "$section" "${COVERAGE_FILE:-none}" >> "$FAKE_UNIT_COVERAGE"
+printf 'started test in %s\\n' "$section"
 printf 'start %s %s\\n' "$section" "$$" >> "$FAKE_UNIT_EVENTS"
 if [ -n "${FAKE_UNIT_SLEEP:-}" ]; then
     sleep "$FAKE_UNIT_SLEEP"
@@ -1436,7 +1437,7 @@ def test_wiring_fixture_ignores_inherited_section_selectors(
 
 
 def test_make_sigterm_stops_the_section_workers(tmp_path: Path) -> None:
-    """Cancelling the make process group must not leave pytest workers behind."""
+    """Cancelling the make process group stops all workers and keeps their logs."""
     fixture = _unit_fixture(tmp_path)
     process = subprocess.Popen(
         ["make", "test-unit", "PYTEST_XDIST_WORKERS=10"],
@@ -1456,14 +1457,19 @@ def test_make_sigterm_stops_the_section_workers(tmp_path: Path) -> None:
         time.sleep(0.05)
     worker_pids = [int(line.split()[2]) for line in events.read_text(encoding="utf-8").splitlines()]
     os.killpg(process.pid, signal.SIGTERM)
-    process.communicate(timeout=30)
+    _, stderr = process.communicate(timeout=30)
     deadline = time.monotonic() + 10
     alive = worker_pids
     while alive and time.monotonic() < deadline:
         alive = [pid for pid in worker_pids if Path(f"/proc/{pid}").exists()]
         time.sleep(0.05)
     assert not alive, f"section workers survived make's signal: {alive}"
-    assert not list(tmp_path.glob("quickscale-unit-sections.*"))
+    assert process.returncode != 0
+    (logs,) = tmp_path.glob("quickscale-unit-sections.*")
+    assert str(logs) in stderr
+    for section in ("core", "cli", "ui"):
+        assert f"started test in {section}" in stderr
+        assert f"started test in {section}" in (logs / f"log_{section}").read_text()
     assert not list(tmp_path.glob("quickscale-unit-failed.*"))
 
 

@@ -23,9 +23,8 @@ set -euo pipefail
 # temp directory, so concurrent pytest-cov runs cannot erase each other's data,
 # and its own --cov-report files come from the caller's per-section coverage
 # arguments.  Logs replay in section order after the join; under QUIET only the
-# failing sections' logs replay.  INT/TERM/HUP terminate every worker tree
-# before exit.  The worker bookkeeping is shared with the other fan-out runners
-# through scripts/_qs_jobs.sh.
+# failing sections' logs replay. INT/TERM/HUP and the no-output limit keep the
+# section logs and report their tails and last active tests.
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=./_qs_jobs.sh
@@ -42,11 +41,15 @@ WS_TESTS_core="${WS_TESTS_core:-}"
 WS_TESTS_cli="${WS_TESTS_cli:-}"
 WS_TESTS_ui="${WS_TESTS_ui:-}"
 UNIT_FAILED_SECTIONS_FILE="${UNIT_FAILED_SECTIONS_FILE:-}"
+IDLE_SECONDS="${_QS_UNIT_IDLE_SECONDS:-600}"
 
 usage_error() {
     echo "Error: $*" >&2
     exit 2
 }
+
+[[ "$IDLE_SECONDS" =~ ^[1-9][0-9]{0,8}$ ]] || usage_error \
+    "_QS_UNIT_IDLE_SECONDS must be a positive number of seconds."
 
 [ -n "$SECTION_SPEC" ] || usage_error "UNIT_SECTIONS is required (core, cli, ui)."
 case "$TOTAL_WORKERS" in
@@ -151,25 +154,93 @@ done
 WORKER_TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/quickscale-unit-sections.XXXXXX")"
 WORKER_PIDS=()
 WORKER_ORDER=()
-WORKER_WAIT_PID=""
 WATCHDOG_PID=""
+KEEP_LOGS=1
+SECTION_EXIT_CODES=()
+LAST_OUTPUT=()
+LOG_SIZES=()
 
 cleanup_temp_files() {
     if [ -n "${WATCHDOG_PID:-}" ]; then
         kill "$WATCHDOG_PID" 2>/dev/null || true
         WATCHDOG_PID=""
     fi
-    if [ -n "${WORKER_TEMP_DIR:-}" ] && [ -d "$WORKER_TEMP_DIR" ]; then
+    if [ "$KEEP_LOGS" = 0 ]; then
         rm -rf "$WORKER_TEMP_DIR"
     fi
 }
 
+show_active_tests() {
+    local section="$1" active nodeid found=0
+    echo "Running tests ($section; last reported by workers):" >&2
+    for active in "$WORKER_TEMP_DIR/running_${section}"/active_*; do
+        [[ "$active" != *.tmp ]] || continue
+        if { IFS= read -r nodeid < "$active"; } 2>/dev/null; then
+            printf '  %s: %s\n' "${active##*/active_}" "$nodeid" >&2
+            found=1
+        fi
+    done
+    [ "$found" = 1 ] || echo "  (none reported)" >&2
+}
+
+show_log_tails() {
+    local section log
+    echo "Unit section logs retained in $WORKER_TEMP_DIR" >&2
+    for section in "${SECTIONS[@]}"; do
+        log="$WORKER_TEMP_DIR/log_${section}"
+        [ -f "$log" ] || continue
+        printf '\n--- %s (last 20 lines) ---\n' "$log" >&2
+        tail -n 20 "$log" >&2
+    done
+}
+
+stop_section() {
+    local pid="$1"
+    # Reach children that started their own session before the controller
+    # exits and they are reparented. Escalate within the owned section group.
+    _kill_descendants "$pid" TERM
+    kill -TERM -- "-$pid" 2>/dev/null || true
+    if kill -0 -- "-$pid" 2>/dev/null; then
+        sleep 1
+        kill -KILL -- "-$pid" 2>/dev/null || true
+    fi
+    wait "$pid" 2>/dev/null || true
+}
+
+section_is_unfinished() {
+    local pid="$1" job
+    while read -r job; do
+        [ "$job" != "$pid" ] || return 0
+    done < <(jobs -pr; jobs -ps)
+    return 1
+}
+
+handle_signal() {
+    local signal_name="$1" exit_code="$2" i
+    trap '' TERM INT HUP
+    KEEP_LOGS=1
+    echo "Received SIG${signal_name}; stopping unit sections." >&2
+    for i in "${!WORKER_PIDS[@]}"; do
+        if [ -n "${WORKER_PIDS[i]}" ]; then
+            show_active_tests "${WORKER_ORDER[i]}"
+        fi
+    done
+    for i in "${!WORKER_PIDS[@]}"; do
+        if [ -n "${WORKER_PIDS[i]}" ]; then
+            stop_section "${WORKER_PIDS[i]}"
+        fi
+    done
+    show_log_tails
+    exit "$exit_code"
+}
+
 trap cleanup_temp_files EXIT
-trap '_handle_worker_signal TERM 143' TERM
-trap '_handle_worker_signal INT 130' INT
-trap '_handle_worker_signal HUP 129' HUP
+trap 'handle_signal TERM 143' TERM
+trap 'handle_signal INT 130' INT
+trap 'handle_signal HUP 129' HUP
 
 cd "$ROOT"
+set -m
 
 for section in "${SECTIONS[@]}"; do
     cov_args=()
@@ -185,7 +256,7 @@ for section in "${SECTIONS[@]}"; do
         # the HTML report means restating them for the packages that had them.
         core|cli) cmd+=(--strict-markers --strict-config) ;;
     esac
-    cmd+=(-n "$(workers_for "$section")" --dist loadfile)
+    cmd+=(-n "$(workers_for "$section")" --dist loadfile -p _unit_section_progress)
     if [ "${#TIMEOUT_ARGS[@]}" -gt 0 ]; then
         cmd+=("${TIMEOUT_ARGS[@]}")
     fi
@@ -196,9 +267,14 @@ for section in "${SECTIONS[@]}"; do
         cmd+=("${cov_args[@]}")
     fi
 
+    mkdir "$WORKER_TEMP_DIR/running_${section}"
     WORKER_ORDER+=("$section")
+    LAST_OUTPUT+=("$SECONDS")
+    LOG_SIZES+=(0)
     (
         export COVERAGE_FILE="$WORKER_TEMP_DIR/coverage_${section}"
+        export _QS_UNIT_PROGRESS_DIR="$WORKER_TEMP_DIR/running_${section}"
+        export PYTHONPATH="$ROOT/scripts${PYTHONPATH:+:$PYTHONPATH}"
         exec "${cmd[@]}"
     ) > "$WORKER_TEMP_DIR/log_${section}" 2>&1 &
     WORKER_PIDS+=("$!")
@@ -227,18 +303,38 @@ if [ -n "$MAKE_PID" ]; then
     WATCHDOG_PID="$!"
 fi
 
-# Join in section order, keeping every exit code.  Each PID leaves the pending
-# set before its wait so the signal handler never targets a reaped PID.
-SECTION_EXIT_CODES=()
-for i in "${!WORKER_ORDER[@]}"; do
-    WORKER_WAIT_PID="${WORKER_PIDS[$i]}"
-    WORKER_PIDS[i]=""
-    section_status=0
-    wait "$WORKER_WAIT_PID" || section_status=$?
-    SECTION_EXIT_CODES[i]="$section_status"
-    WORKER_WAIT_PID=""
+TIMED_OUT=0
+# Inspect every live section; an earlier slow section cannot hide a later
+# silent one. Preserve section-order replay by keeping results by index.
+while :; do
+    pending=0
+    for i in "${!WORKER_ORDER[@]}"; do
+        pid="${WORKER_PIDS[i]}"
+        [ -n "$pid" ] || continue
+        section="${WORKER_ORDER[i]}"
+        if ! section_is_unfinished "$pid"; then
+            WORKER_PIDS[i]=""
+            SECTION_EXIT_CODES[i]=0
+            wait "$pid" || SECTION_EXIT_CODES[i]=$?
+            continue
+        fi
+        pending=1
+        size=$(wc -c < "$WORKER_TEMP_DIR/log_${section}")
+        if [ "$size" -ne "${LOG_SIZES[i]}" ]; then
+            LOG_SIZES[i]="$size"
+            LAST_OUTPUT[i]="$SECONDS"
+        elif [ "$((SECONDS - LAST_OUTPUT[i]))" -ge "$IDLE_SECONDS" ]; then
+            echo "Unit section $section stopped: no output for $IDLE_SECONDS seconds." >&2
+            show_active_tests "$section"
+            stop_section "$pid"
+            WORKER_PIDS[i]=""
+            SECTION_EXIT_CODES[i]=124
+            TIMED_OUT=1
+        fi
+    done
+    [ "$pending" = 1 ] || break
+    sleep 1
 done
-WORKER_PIDS=()
 
 FAILED_SECTIONS=()
 for i in "${!WORKER_ORDER[@]}"; do
@@ -263,7 +359,9 @@ if [ -n "$UNIT_FAILED_SECTIONS_FILE" ]; then
     fi
 fi
 
-if [ -n "$QUIET_REPLAY" ]; then
+if [ "$TIMED_OUT" = 1 ]; then
+    show_log_tails
+elif [ -n "$QUIET_REPLAY" ]; then
     for i in "${!WORKER_ORDER[@]}"; do
         if [ "${SECTION_EXIT_CODES[$i]}" -ne 0 ]; then
             cat "$WORKER_TEMP_DIR/log_${WORKER_ORDER[$i]}"
@@ -271,6 +369,9 @@ if [ -n "$QUIET_REPLAY" ]; then
     done
 else
     _qs_replay_worker_logs "$WORKER_TEMP_DIR"
+fi
+if [ "$TIMED_OUT" = 0 ]; then
+    KEEP_LOGS=0
 fi
 
 if [ "${#FAILED_SECTIONS[@]}" -ne 0 ]; then
