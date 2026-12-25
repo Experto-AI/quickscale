@@ -8,6 +8,7 @@ structural controls independent of the live backlog.
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -801,6 +802,113 @@ def test_sync_check_ignores_git_marker_lifecycle() -> None:
     assert state.check_sync(synced)[0] == 0
     released = state.sync_text(ROADMAP_TEXT, running={})
     assert state.check_sync(released)[0] == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "held_line", "expected_head", "dependencies"),
+    [
+        (ROADMAP_TEXT, "  Before publication. **Files** `shared.py`.", "QST900", []),
+        (ROADMAP_TEXT, "  Before publication. **Ownership** `shared.py`", "QST901", ["QST900"]),
+        (COMBINED_TEXT, "  Before publication. **Ownership** `shared.py`", "QST900+QST901", []),
+    ],
+    ids=["ordinary", "open-dependency", "joined-delivery"],
+)
+def test_operator_hold_blocks_the_queue_head_until_removed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    text: str,
+    held_line: str,
+    expected_head: str,
+    dependencies: list[str],
+) -> None:
+    worktree = _git_worktree_with_roadmap(tmp_path, "4")
+    monkeypatch.setattr(tool, "ROOT", worktree.path)
+    path = worktree.path / "docs/technical/roadmap.md"
+    args = ["--roadmap", str(path), "--base", "v90"]
+    hold = "  **Operator hold** Confirm `develop` | review the run\n"
+    reason = "waiting on operator (Confirm `develop` | review the run)"
+    board_reason = reason.replace("|", "&#124;")
+    start = text.index(held_line)
+    end = text.index("\n", start) + 1
+    path.write_text(text[:end] + hold + text[end:])
+
+    assert tool.main(["sync", *args]) == 0
+    synced = path.read_text()
+    answer = ", ".join(dependencies) if dependencies else board_reason
+    assert f"| {expected_head} | no: {answer} |" in synced
+    assert f"| {', '.join([*dependencies, board_reason])} |" in synced
+    next_ready = next(line for line in synced.splitlines() if line.startswith("Next ready work:"))
+    assert f"{expected_head} (Track " not in next_ready
+    assert tool.main(["sync", *args]) == 0
+    assert path.read_text() == synced
+    assert tool.main(["sync", "--check", *args]) == 0
+    capsys.readouterr()
+
+    assert tool.main(["ready", *args, "--json"]) == 0
+    tracks = json.loads(capsys.readouterr().out)["tracks"]
+    track = next(track for track in tracks if track["head"] == expected_head)
+    assert track["can_start"] is False
+    assert track["blocked_by"] == [*dependencies, reason]
+    assert tool.main(["ready", *args]) == 0
+    assert f"can start: no | blocked by: {', '.join([*dependencies, reason])}" in (
+        capsys.readouterr().out
+    )
+
+    path.write_text(synced.replace(hold, ""))
+    assert tool.main(["sync", *args]) == 0
+    released = path.read_text()
+    assert "waiting on operator" not in released
+    assert tool.main(["sync", "--check", *args]) == 0
+    capsys.readouterr()
+    assert tool.main(["ready", *args, "--json"]) == 0
+    tracks = json.loads(capsys.readouterr().out)["tracks"]
+    track = next(track for track in tracks if track["head"] == expected_head)
+    assert track["can_start"] is (not dependencies)
+    assert track["blocked_by"] == dependencies
+
+
+@pytest.mark.parametrize(
+    ("marker", "answer"),
+    [
+        ("in progress in `quickscale-wt-track1` (dirty tree)", "no: waiting on operator (Confirm)"),
+        ("in progress; partial merged", "in progress; partial merged"),
+    ],
+)
+def test_hold_keeps_recorded_progress_but_takes_priority_over_git_marker(
+    marker: str, answer: str
+) -> None:
+    text = ROADMAP_TEXT.replace("| QST900 | yes: no open dependency |", f"| QST900 | {marker} |")
+    text = text.replace("- [ ] **QST901", "  **Operator hold** Confirm\n- [ ] **QST901")
+    synced = state.sync_text(text, running={"1": marker})
+    assert f"| 1 | QST900 | {answer} | — | — | — | waiting on operator (Confirm) |" in synced
+    assert "Next ready work: none ready" in synced
+    assert state.check_sync(synced) == (0, "")
+
+
+def test_hold_behind_head_keeps_board_output_unchanged() -> None:
+    ordinary = state.sync_text(ROADMAP_TEXT, running={})
+    held = "  **Operator hold** Confirm the publication\n"
+    field = "  Before publication. **Files** `other.py`.\n"
+    text = ROADMAP_TEXT.replace(field, field + held)
+    assert state.sync_text(text, running={}).replace(held, "") == ordinary
+    base = tool.Worktree(Path("/base"), Path("/base/.git"), "v90")
+    assert tool.ready_report(state.parse(text), tracked=set(), worktrees=[base]) == (
+        tool.ready_report(state.parse(ROADMAP_TEXT), tracked=set(), worktrees=[base])
+    )
+
+
+@pytest.mark.parametrize(
+    "hold",
+    ["  **Operator hold**   \n", "  **Operator hold** First\n  **Operator hold** Second\n"],
+)
+def test_check_refuses_an_invalid_operator_hold(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], hold: str
+) -> None:
+    path = tmp_path / "roadmap.md"
+    path.write_text(ROADMAP_TEXT.replace("- [ ] **QST901", f"{hold}- [ ] **QST901"))
+    assert tool.main(["check", "--roadmap", str(path)]) == 1
+    assert "QST900" in capsys.readouterr().err
 
 
 def test_sync_check_still_rejects_a_wrong_ordinary_state() -> None:

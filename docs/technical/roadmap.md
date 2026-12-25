@@ -195,8 +195,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| QST127 | Record operator holds on the roadmap board | 3 | — | Required |
-| QST19 | Restore hosted and publish vintage verification | 3 | QST127 | Required |
+| QST19 | Restore hosted and publish vintage verification | 3 | — | Required |
 | QST58 | Normalize Analytics and Auth flags | 2 | QST130 | Required |
 | QST89 | Normalize Backups flags | 2 | QST58 | Required |
 | QST75 | Normalize CRM and Forms flags | 2 | QST89 | Required |
@@ -219,7 +218,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST130 | Isolate CLI tests from the checkout and bound silent unit runs | 3 | — | Required |
 | QST131 | Diagnose and fix unit runs that never finish | 3 | QST130 | Required |
 | QST132 | Clear the sqlparse advisory and the unstable core collection test | 3 | — | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST127, QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST125, QST130, QST131, QST132 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST125, QST130, QST131, QST132 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -238,14 +237,14 @@ Run shared validation on the merged baseline.
 |---|---|---|---|
 | 1 | — | QST65 → QST93 → QST94 → QST95 → QST96 → QST100 → QST115 → QST66 → QST71 | QST72 |
 | 2 | — | QST58 → QST89 → QST75 → QST90 → QST59 → QST91 → QST92 → QST109 → QST110 → QST111 | QST74 |
-| 3 | — | QST127 → QST130 → QST131 → QST132 → QST19 | QST73 |
+| 3 | — | QST130 → QST131 → QST132 → QST19 | QST73 |
 | 4 | — | QST125 | QST29 → QST128 → QST129 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST65 → QST93 … QST71 ► QST72
 Track 2: — ► QST58 → QST89 … QST111 ► QST74
-Track 3: — ► QST127 → QST130 … QST19 ► QST73
+Track 3: — ► QST130 → QST131 … QST19 ► QST73
 Track 4: — ► QST125 ► QST29 → QST128 … QST129
 Next ready work: QST125 (Track 4)
 ```
@@ -254,7 +253,7 @@ Next ready work: QST125 (Track 4)
 |---|---|---|---|---|---|---|
 | 1 | QST65 | no: QST75 | yes | roadmap controls | clean review in queue | QST75 |
 | 2 | QST58 | in progress in `quickscale-wt-track2` (1 commits ahead) | no: resolve adoption declaration merge conflict; resume note `de2b515a8fa2dc8d5f3104ea851e089d1a12dde7` | task + `make check-module-conventions` and affected module settings integration tests | after clean review of `f776b69b1078b3d0b861d23eb63df7cde62f2ce4..HEAD`, serialized queue | QST130 |
-| 3 | QST127 | in progress in `quickscale-wt-track3` (dirty tree) | yes | task + roadmap tool tests and the four roadmap controls | clean review in queue | — |
+| 3 | QST130 | in progress in `quickscale-wt-track3` (dirty tree) | yes | task | clean review in queue | — |
 | 4 | QST125 | yes: no open dependency | yes | task + vintage + Blog integration | clean review in queue | — |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
@@ -266,8 +265,7 @@ prerequisite changes before resuming it.
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| QST127 | dispatch review 2026-12-24, QST19 repeats | 2-fast | 3 | — | AA |
-| QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 3 | QST127 | AB |
+| QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 3 | — | AB |
 | QST58 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST130 | N |
 | QST89 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST58 | O |
 | QST75 | coherence `settings-reader-coercion-defaults` · gaps 52 | 2-full | 2 | QST89 | P |
@@ -290,7 +288,7 @@ prerequisite changes before resuming it.
 | QST130 | gate review 2026-12-25, wiped pending merge and hung unit runs | 2-full | 3 | — | M |
 | QST131 | gate review 2026-12-25, hung unit runs | 2-full | 3 | QST130 | N |
 | QST132 | gate review 2026-12-25, repeated red gate on unchanged code | 2-fast | 3 | — | O |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST127, QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST125, QST130, QST131, QST132 | AE |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19, QST58, QST89, QST75, QST90, QST59, QST91, QST92, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111, QST125, QST130, QST131, QST132 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
@@ -569,14 +567,7 @@ policy. The default threat model in Rules applies throughout.
 
 ### Track 3 — Publishing, recovery and apply retries
 
-- [ ] **QST127 — Record operator holds on the roadmap board. Tier 2-fast, Track 3.**
-  Before publication. **Scope** Let a task body carry one `**Operator hold** <action>` line for work that only the operator can do next. While it is there, sync writes `no: waiting on operator (<action>)` as that ticket's can-start answer when it heads its track, leaves it out of “Next ready work”, and the `ready` report shows it as blocked. Removing the line clears the hold. Then add the hold to QST19 for its `develop` push.
-  **Files** `scripts/_roadmap_state.py`, `scripts/roadmap_tool.py`, `scripts/test_roadmap_tool.py`, `docs/technical/roadmap.md`
-  **Acceptance** A held ticket stays held through repeated syncs, open dependencies are still listed first, and an empty hold fails the check. A held ticket behind the head does not hold the head. Boards without holds produce the same output as before. QST19 carries the hold and reads as waiting on the operator when it reaches the head of Track 3.
-  **Dependencies** Independent. Runs before QST19 so that ticket is not dispatched again before its push.
-  **Sizing** One board rule in the existing roadmap tool.
-  **Gate** Task + `poetry run pytest scripts/test_roadmap_tool.py -q -o addopts= --no-cov` and the four roadmap controls under References.
-  why → QST19 was dispatched 17 times between 2026-12-22 and 2026-12-24 while it only needed the operator's push.
+- [x] **QST127 — Record operator holds on the roadmap board. Tier 2-fast, Track 3.**
 
 - [ ] **QST19 — Restore hosted and publish vintage verification. Tier 2-full, Track 3.**
   Before publication. **Scope** Remaining: the operator-gated `develop` push and recording its hosted run.
@@ -584,7 +575,7 @@ policy. The default threat model in Rules applies throughout.
   **Acceptance** The job gates test and publish. Verify current guide claims and parity, record hosted run ID and duration and check generated files for drift.
   **Progress** Local restoration delivered: `check-project-contract-vintage` declares local-serial, local-parallel, hosted and publish, with hosted order 8 (`full_history` set for the floor-tag ancestry sweep, `timeout_minutes` 5 rendered by the generator) and publish order 6; `project-contract-vintage-gate` sits in `verify.yml` before `check-gate-suites` and in `test` needs after `commit-testimony-gate`; projections are regenerated (`sync_ci_gate_jobs.py --check` clean, gate parity green, `gates.mk` unchanged). The hosted run is pending the operator-gated merge of `v91` into `develop` and its push.
   **Closure criteria** After the `develop` push, record the hosted run ID and duration for the merged tree, confirm the vintage job ran and passed in that run and generated files show no drift, then close per the done form (body, schedule row and edges retired, board synced). No further code change is expected.
-  **Dependencies** QST127, which records the operator hold on this ticket. Finishing needs the operator-gated `develop` push for the hosted run.
+  **Operator hold** Merge `v91` into `develop` and push `develop` for hosted verification.
   **Sizing** Trace registry generation, tags and hosted job ordering.
   **Gate** Release + `make check-project-contract-vintage` and `poetry run python scripts/sync_ci_gate_jobs.py --check`.
   why → arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · guard 100
@@ -897,4 +888,8 @@ Changes to this schedule must pass
 the controls run as `poetry run pytest scripts/test_roadmap_tool.py -q -o addopts= --no-cov`.
 Roadmap tool: `ready --base v91 [--json]` reports track readiness; a track is in progress while its
 worktree has uncommitted changes or commits the base branch lacks, or its state row records
-progress; `sync --base v91` writes the board.
+progress; `sync --base v91` writes the board. Add one standalone `**Operator hold** <action>` line
+among an open ticket's fields, before the first blank line. The head delivery (including any joined
+members) is blocked until that line is removed and the board synced. `Blocked by` and `ready`
+list open dependencies before operator actions. Sync retains an explicit `in progress;` marker
+and puts the hold in `Blocked by` when both apply.

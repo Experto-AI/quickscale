@@ -9,7 +9,7 @@ cross-checks each audit's open finding and gap slugs against the task bodies
 and the Deferred table. ``check-ids`` enforces the ticket-ID placement rule
 across the tracked tree. ``ready [--json]``
 reports each track's written queue head, whether it can start, its open
-dependencies, RUNNING/IDLE evidence and overlaps from exact Files/Ownership
+dependencies and operator holds, RUNNING/IDLE evidence and overlaps from exact Files/Ownership
 paths. A track is RUNNING when the roadmap records its progress, or when its
 worktree has uncommitted changes or commits the base branch lacks. ``sync
 [--check]`` writes the Track board queues, the diagram, the Next ready work line
@@ -49,6 +49,7 @@ from _roadmap_state import (
     board_queues,
     check_sync,
     open_dependencies,
+    operator_hold_reasons,
     parse,
     recorded_marker,
     recorded_progress,
@@ -323,7 +324,11 @@ def ready_report(
         recorded = recorded_marker(roadmap, track)
         if recorded is not None and head is not None:
             head = roadmap.state_cells[track][1]
-        deps = open_dependencies(head, roadmap) if head is not None else []
+        blockers = (
+            open_dependencies(head, roadmap) + operator_hold_reasons(head, roadmap)
+            if head is not None
+            else []
+        )
         running, evidence = _running_evidence(track, worktrees, base, target)
         if not running and recorded is not None:
             running, evidence = True, f"roadmap records: {recorded}"
@@ -331,8 +336,8 @@ def ready_report(
             {
                 "track": track,
                 "head": head,
-                "can_start": head is not None and not deps and not running,
-                "blocked_by": deps,
+                "can_start": head is not None and not blockers and not running,
+                "blocked_by": blockers,
                 "status": "RUNNING" if running else "IDLE",
                 "evidence": evidence,
             }
