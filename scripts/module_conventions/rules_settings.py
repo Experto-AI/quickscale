@@ -167,7 +167,7 @@ _RULE_43_BEST_EFFORT_MODULES = frozenset({"analytics"})
 # its readers are direct, and the gate drops the table when every module
 # is listed.
 _RULE_3_SCALAR_MODULES = frozenset(
-    {"analytics", "auth", "backups", "billing", "blog", "crm", "forms"}
+    {"analytics", "auth", "backups", "billing", "blog", "crm", "forms", "listings", "notifications"}
 )
 
 #: The rule 40 harness re-exports every name the pre-split module published,
