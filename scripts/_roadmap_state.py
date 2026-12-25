@@ -142,6 +142,21 @@ def upstream_index(texts: Iterable[str]) -> Upstream:
     return Upstream(frozenset(known), frozenset(open_ids), dependencies)
 
 
+def _operator_hold(entry: Entry) -> str | None:
+    """Read the optional standalone hold field from the ticket's body."""
+    label = "**Operator hold**"
+    values = [
+        line[len(label) :].strip()
+        for line in map(str.lstrip, entry.body.splitlines())
+        if line.startswith(label)
+    ]
+    if not values:
+        return None
+    if len(values) != 1 or not values[0]:
+        raise RoadmapError(f"{entry.ticket}: Operator hold requires exactly one non-empty action")
+    return values[0]
+
+
 def _validate_entries(
     lines: tuple[str, ...],
 ) -> tuple[dict[str, Entry], set[str]]:
@@ -155,6 +170,8 @@ def _validate_entries(
     entries = {entry.ticket: entry for entry in entry_list}
     tickets = {entry.ticket for entry in entry_list if entry.state == " "}
     assert tickets, "no open ticket entries"
+    for ticket in sorted(tickets):
+        _operator_hold(entries[ticket])
     return entries, tickets
 
 
@@ -493,6 +510,17 @@ def open_dependencies(token: str, roadmap: Roadmap) -> list[str]:
     return deps
 
 
+def operator_hold_reasons(token: str, roadmap: Roadmap) -> list[str]:
+    """Report holds on the members of the open queue head in delivery order."""
+    reasons = []
+    for ticket in _ids(token):
+        if ticket in roadmap.open_ids:
+            action = _operator_hold(roadmap.entries[ticket])
+            if action is not None:
+                reasons.append(f"waiting on operator ({action})")
+    return reasons
+
+
 def _state_values(
     track: str,
     roadmap: Roadmap,
@@ -504,8 +532,14 @@ def _state_values(
     if recorded is not None and head != "—":
         head = roadmap.state_cells[track][1]
     deps = open_dependencies(head, roadmap) if head != "—" else []
+    # Encode literal pipes so actions cannot change the width of a board row.
+    holds = [reason.replace("|", "&#124;") for reason in operator_hold_reasons(head, roadmap)]
     explicit = running.get(track)
-    if explicit is not None:
+    if recorded is not None and holds:
+        can_start = recorded
+    elif holds:
+        can_start = f"no: {', '.join(deps or holds)}"
+    elif explicit is not None:
         can_start = explicit
     elif head == "—":
         can_start = "no queued work"
@@ -513,7 +547,7 @@ def _state_values(
         can_start = f"no: {', '.join(deps)}"
     else:
         can_start = "yes: no open dependency"
-    blocked = ", ".join(deps) if deps else "—"
+    blocked = ", ".join(deps + holds) or "—"
     return head, can_start, blocked
 
 
@@ -536,20 +570,15 @@ def sync_text(text: str, *, running: dict[str, str], upstream: Upstream = NO_UPS
         lines[roadmap.diagram_lines[track]] = _diagram_line(track, queues[track])
     ready = []
     for track in TRACKS:
-        head = _head(queues, track)
-        if head is None or open_dependencies(head, roadmap):
-            continue
-        if track in running:
-            continue
-        ready.append(f"{head} (Track {track})")
-    lines[roadmap.next_line] = "Next ready work: " + (", ".join(ready) if ready else "none ready")
-    for track in TRACKS:
         cells = list(roadmap.state_cells[track])
         head, can_start, blocked = _state_values(track, roadmap, queues, running)
+        if track not in running and can_start == "yes: no open dependency":
+            ready.append(f"{head} (Track {track})")
         cells[1] = head
         cells[2] = can_start
         cells[6] = blocked
         lines[roadmap.state_lines[track]] = _row_line(cells)
+    lines[roadmap.next_line] = "Next ready work: " + (", ".join(ready) if ready else "none ready")
     ending = "\n" if text.endswith("\n") else ""
     return "\n".join(lines) + ending
 
