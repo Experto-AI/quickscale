@@ -105,6 +105,10 @@ def test_shipped_declaration_loads_under_its_grandfathered_boundary() -> None:
         "notifications-settings-snapshot-direct-reads-sealed",
         "notifications-zero-send-is-delivery-failure-sealed",
         "social-missing-relation-savepoint-sealed",
+        "analytics-settings-snapshot-direct-reads-sealed",
+        "analytics-dashboard-staff-only-access-sealed",
+        "orgs-site-wide-paths-skip-tenant-resolution-sealed",
+        "orgs-partial-save-publication-state-sealed",
     }
 
 
