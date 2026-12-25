@@ -21,13 +21,16 @@ The unused alternative app configuration in `backend_extensions.py` is removed.
 ## Upgrade steps
 
 1. Upgrade the QuickScale packages using the [migration procedure](../technical/project_migration_procedure.md).
-   Review the [maintenance changelog](../../CHANGELOG.md) for steps that apply to your project.
-2. Run `quickscale update` for embedded modules. Review local edits and outstanding
-   adoption steps before recording credit. Use boolean values for module enabled flags.
-   When analytics is enabled, set `posthog_host` in `quickscale.yml`.
-3. Review project-owned Dockerfile and Compose frontend steps. Add the required
-   marker pairs around the frontend installs and the Dockerfile whole-output copy
-   before preflight. Record the three adoption steps, rebuild and verify nested assets.
+   Review the [maintenance changelog](../../CHANGELOG.md) for applicable adoption steps.
+2. In `quickscale.yml`, use booleans for module enabled flags and set `posthog_host`
+   if analytics is enabled. Review local module edits before updating.
+3. Before preflight, mark both frontend install blocks in the Dockerfile and Compose
+   file and replace per-folder Dockerfile copies with the marked whole-output copy.
+   Commit project-owned edits so the working tree is clean.
+4. Run `quickscale update` for existing embedded modules. Review the adoption
+   records, rebuild the frontend and production image, and verify nested assets.
+   For analytics, adopt the settings and browser changes listed in the changelog,
+   then run `quickscale apply` before deploying.
 
 If you copied the example, update your project-owned registration to use a stable,
 distinct `dispatch_uid` per logical receiver. If your configuration points to the

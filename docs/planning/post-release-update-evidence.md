@@ -1,24 +1,26 @@
 # Post-release update delivery on migrated vintages — evidence
 
-> Related docs: [Roadmap](../technical/roadmap.md) (SA573) |
+> Related docs: [Roadmap](../technical/roadmap.md) (QST19 and QST71) |
 > [Project migration procedure](../technical/project_migration_procedure.md) |
 > [User manual update contract](../technical/user_manual.md)
 
 ## v0.91 candidate verification
 
-Pending. Complete this section on disposable site copies before the final hosted run.
-Record the rehearsal date, source SHA, wheel version and digest. Link the release PR
-for the exact hosted commit, run ID, duration, vintage result and any replacement runs.
+Pending. Complete the table on disposable site copies before the final hosted run.
+Record the rehearsal date, source SHA, wheel version and digest for each candidate.
 
 | Site | Starting revision and pins | First update and seal evidence | Second update and residual diff | Rollback result | Manual edits and remaining actions |
 |---|---|---|---|---|---|
 | bap-web | Pending | Pending | Pending | Pending | Pending |
 | experto-ai-web | Pending | Pending | Pending | Pending | Pending |
 
-For each site link the role, route and browser results and reconcile package,
-module and project-owned steps with the release note. Record the fresh wheel,
-isolated recovery and simulated promotion results in the release PR. Repeat on
-a changed candidate and retain the prior results with their source revision.
+For each site, link the role, route and browser results and reconcile package,
+module and project-owned steps with the release note. Retain prior results with their source revision when the candidate changes.
+
+After the hosted run, link the release PR here. In the PR, record the tested
+`develop` SHA, run URL, ID, duration, vintage job result, generated file parity
+and any replacement runs. Use that same commit for the combined verification
+and record the fresh wheel, isolated recovery and simulated promotion results.
 
 ## Historical SA573 verification
 
