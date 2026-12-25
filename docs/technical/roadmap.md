@@ -198,14 +198,14 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | QST19 | Restore hosted and publish vintage verification | 3 | QST66, QST111 | Required |
 | QST65 | Pilot Forms module successor | 1 | — | Required |
 | QST93 | Issue Social and Notifications successors | 1 | QST65 | Required |
-| QST94 | Issue Analytics and Orgs successors | 1 | QST93 | Required |
-| QST95 | Issue Backups successors | 1 | QST94 | Required |
-| QST96 | Issue Billing, Blog and Listings successors | 1 | QST95 | Required |
-| QST100 | Issue remaining Forms successor | 1 | QST96 | Required |
-| QST115 | Compose CSP behind package call | 1 | QST100 | Required |
+| QST94 | Issue Analytics and Orgs successors | 1 | QST65 | Required |
+| QST95 | Issue Backups successors | 1 | QST65 | Required |
+| QST96 | Issue Billing, Blog and Listings successors | 1 | QST65 | Required |
+| QST100 | Issue remaining Forms successor | 1 | QST65 | Required |
+| QST115 | Compose CSP behind package call | 1 | QST93, QST94, QST95, QST96, QST100 | Required |
 | QST109 | Bound Blog and Listings publication helpers | 2 | QST96 | Required |
 | QST66 | Prove the browser actually consumes analytics configuration | 1 | QST100, QST115 | Required |
-| QST110 | Compact Blog service owner | 2 | QST109 | Required |
+| QST110 | Compact Blog service owner | 2 | — | Required |
 | QST111 | Bound Orgs publication marker complexity | 2 | QST110, QST94 | Required |
 | QST71 | Verify the combined v0.91 candidate | 1 | QST19, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
@@ -257,14 +257,14 @@ prerequisite changes before resuming it.
 | QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 3 | QST66, QST111 | AD |
 | QST65 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | — | N |
 | QST93 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST65 | U |
-| QST94 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST93 | V |
-| QST95 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST94 | W |
-| QST96 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST95 | X |
-| QST100 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST96 | Y |
-| QST115 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST100 | AA |
+| QST94 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST65 | V |
+| QST95 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST65 | W |
+| QST96 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST65 | X |
+| QST100 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | QST65 | Y |
+| QST115 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST93, QST94, QST95, QST96, QST100 | AA |
 | QST109 | confirmed baseline quality gate | 2-full | 2 | QST96 | Y |
 | QST66 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST100, QST115 | AB |
-| QST110 | confirmed baseline quality gate | 2-full | 2 | QST109 | Z |
+| QST110 | confirmed baseline quality gate | 2-full | 2 | — | Z |
 | QST111 | confirmed baseline quality gate | 2-full | 2 | QST110, QST94 | AA |
 | QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19, QST65, QST93, QST94, QST95, QST96, QST100, QST115, QST66, QST109, QST110, QST111 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
@@ -307,7 +307,9 @@ sign-off. Record the superseded SHA and replacement run. Publication remains ope
   fake remotes, build output, ports, Compose projects and browser profiles isolated. Never read a
   sibling's mutable output. Use merged fixtures and serialize shared integration checks.
 - Resolve newly discovered write overlaps before dispatch. Serialize append-only declaration
-  entries, generated docs, audit notes, board edits and CHANGELOG lines at merge. Track 1 reconciles
+  entries, generated docs, audit notes, board edits and CHANGELOG lines at merge. The module
+  successor slices (QST93–QST96, QST100) also share the adoption acceptance probe test; keep each
+  slice's cases separate and rebase at merge. Track 1 reconciles
   shared records at closeout. When two tracks edit the same release manifest, the second
   merger runs `make check-project-contract-vintage` on the combined tree before retiring the ticket.
   Retire delivered rows and incoming references in both tables together.
@@ -396,7 +398,7 @@ policy. The default threat model in Rules applies throughout.
   **Map** Verified against `0.91.0.yml`: order 232 — analytics, `contains` on `modules/analytics/src/quickscale_modules_analytics/_settings.py`; order 237 — analytics, `contains` on `modules/analytics/src/quickscale_modules_analytics/views.py`; order 238 — orgs, `contains` on `modules/orgs/src/quickscale_modules_orgs/middleware.py`; order 260 — orgs, `python_ast_contains` ×2 on `modules/orgs/src/quickscale_modules_orgs/_publication_state.py`; no delivered successor for any of these orders (no step in any release file supersedes them).
   **Files** `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`, `quickscale_cli/tests/test_contract_adoption_acceptance_probe.py`
   **Acceptance** Each replaced predicate has immutable predecessor and explicit supersedes; stale and absent controls, sealed delivery and idempotent update pass on both migrated shapes. Custom host actions remain separate.
-  **Dependencies** QST93.
+  **Dependencies** QST65.
   **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
   **Gate** Task + vintage + migrated update and rollback probes.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · guard 90
@@ -406,7 +408,7 @@ policy. The default threat model in Rules applies throughout.
   **Map** Verified against `0.91.0.yml`: order 233 — backups, `contains` on `modules/backups/src/quickscale_modules_backups/_settings.py`; order 241 — backups, `contains` ×8 on `modules/backups/src/quickscale_modules_backups/admin.py`, `modules/backups/src/quickscale_modules_backups/_admin_artifact.py`, `modules/backups/src/quickscale_modules_backups/_restore_dispatch.py` (×2), `modules/backups/src/quickscale_modules_backups/services.py`, `modules/backups/src/quickscale_modules_backups/persistence.py` (×2) and `modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py`; order 242 — backups, `contains` ×3 on `modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py`, `modules/backups/src/quickscale_modules_backups/persistence.py` and `modules/backups/src/quickscale_modules_backups/_restore_dispatch.py`, and order 242 itself supersedes order 219 `backups-restore-claim-ownership`; order 245 — backups, `contains` ×3 on `modules/backups/src/quickscale_modules_backups/_persistence_snapshots.py`, `modules/backups/src/quickscale_modules_backups/persistence.py` and `modules/backups/src/quickscale_modules_backups/services.py`; order 254 — backups, `python_ast_contains` ×2 on `modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_sync_media.py`; order 262 — backups, `python_ast_contains` on `modules/backups/src/quickscale_modules_backups/persistence.py`; no delivered successor for any of these orders (no step in any release file supersedes them).
   **Files** `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`, `quickscale_cli/tests/test_contract_adoption_acceptance_probe.py`
   **Acceptance** Each replaced predicate has immutable predecessor and explicit supersedes; stale and absent controls, sealed delivery and idempotent update pass on both migrated shapes. Custom host actions remain separate.
-  **Dependencies** QST94.
+  **Dependencies** QST65.
   **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
   **Gate** Task + vintage + migrated update and rollback probes.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · guard 90
@@ -416,7 +418,7 @@ policy. The default threat model in Rules applies throughout.
   **Map** Verified against `0.91.0.yml`: order 234 — billing, `contains` on `modules/billing/src/quickscale_modules_billing/_settings.py`; order 247 — blog, `contains` on `modules/blog/src/quickscale_modules_blog/views.py`, `modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/_post_card.html` and `modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/_pagination.html`; order 255 — listings, `python_ast_contains` on `modules/listings/src/quickscale_modules_listings/models.py` and `modules/listings/src/quickscale_modules_listings/views.py`; order 258 — listings, `contains` ×2 on `modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/listing_list.html`; order 259 — listings, `contains` on `modules/listings/src/quickscale_modules_listings/templates/quickscale_listings/listing_list.html`; no delivered successor for any of these orders (no step in any release file supersedes them).
   **Files** `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`, `quickscale_cli/tests/test_contract_adoption_acceptance_probe.py`
   **Acceptance** Each replaced predicate has immutable predecessor and explicit supersedes; stale and absent controls, sealed delivery and idempotent update pass on both migrated shapes. Custom host actions remain separate.
-  **Dependencies** QST95.
+  **Dependencies** QST65.
   **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
   **Gate** Task + vintage + migrated update and rollback probes.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · guard 90
@@ -426,7 +428,7 @@ policy. The default threat model in Rules applies throughout.
   **Map** Verified against `0.91.0.yml`: order 249 — forms, `contains` on `modules/forms/src/quickscale_modules_forms/models.py` and `modules/forms/src/quickscale_modules_forms/services.py`; order 252 — forms, `python_ast_contains` on `modules/forms/src/quickscale_modules_forms/admin.py` and `modules/forms/src/quickscale_modules_forms/models.py`; no delivered successor for either order (no step in any release file supersedes them).
   **Files** `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`, `quickscale_cli/tests/test_contract_adoption_acceptance_probe.py`.
   **Acceptance** Explicit supersedes keeps predecessor readable; stale and absent controls, sealed delivery and idempotent update pass on both migrated shapes.
-  **Dependencies** QST96.
+  **Dependencies** QST65.
   **Sizing** One module and two successors.
   **Gate** Task + vintage + migrated update and rollback probes.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · guard 90
@@ -435,7 +437,7 @@ policy. The default threat model in Rules applies throughout.
   Before publication. **Scope** Compose CSP behind a package call in the [reviewed browser-evidence plan](../planning/browser-evidence-plan.md): add the facade composer, replace the raw settings sequence with one call while retaining the media and kit call lines, issue the activated-kind successors for order 244 and for the two legacy witnesses the composer form cannot preserve, retire the hand-reconstructed policy test helpers, and own the prose-only guidance transition (orders 203/206 and `project_migration_procedure.md`) from the raw-sequence window instructions to the composer order, remaining predicates byte-identical.
   **Files** `quickscale_core/src/quickscale_core/runtime/_csp.py`, `quickscale_core/src/quickscale_core/runtime/settings.py`, `quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`, `quickscale_core/tests/test_runtime_settings_facade.py`, `quickscale_core/tests/test_generated_csp.py`, `quickscale_ui/tests/test_generated_csp_browser.py`, `quickscale_core/tests/fixtures/emission_manifests.json`, `docs/technical/design_system.md`, `docs/technical/project_migration_procedure.md`.
   **Acceptance** Booted headers are directive-identical across US/EU/self-hosted/disabled/blank-host/no-analytics shapes; the kit hash remains the only inline-script allowance and the `CSP_POLICY` report-only downgrade is preserved; blank origins never raise at import; contributed origins survive; no test hand-copies the assembly; the composer form passes successor A and the `sa377c`/`sa496` successors and the preserved `sa379c`/`sa392b`/`sa415`/`sa390` witnesses on the supported migrated shape with historical credits unchanged and staged/range plus reader acceptance; a migrated-shape intermediate control completes plain `update` adopting the composer by hand edits first, without falsely crediting order 244; v0.90 first-cutover fixtures with no pre-seeded pair prove both bundle cases (absent Docker bundle completing plain apply/update; stale bundle completing the same recording run followed by a local rebuild before deploy, freshness asserted by build/browser control not a step target), with the complete applicable pre-run commit present before admission (hand-created overrides carrying the shipped export, hand-adopted shim, composer/shell edits replacing — never conflated with — the raw order-244 sequence, every applicable order 203/206/240/250 edit, pin proof current), no bypass flags, canonical run exit 0 following the transitioned published guidance literally, and the refusal variants asserted per command, per path and per route (shim-only `apply` post-write refusal — adoption-only companion persisted, staged pair hashes only with staged cursor rollback — / `update` outstanding; declaration-only exit 0 both commands with declaration unrecorded until its adoption rerun through the unrecorded-managed refresh trigger) until the adoption reruns; the exact-manifest gate is green.
-  **Dependencies** QST100.
+  **Dependencies** QST93, QST94, QST95, QST96, QST100.
   **Sizing** One composer mechanism slice behind the existing facade; split before implementation if discovery exceeds the slice-size boundary. In-place declaration amendments against other declaration tickets serialize at merge (rebase), as append-only additions already do; no ordering edges are added for them (user triage 2026-12-21).
   **Gate** Task + vintage + generated-project lane incl. the non-skipped `-m browser` CSP run + booted header controls, facade unit table, exact-manifest, intermediate-upgrade and first-cutover controls.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · guard 94, 90
@@ -481,7 +483,7 @@ policy. The default threat model in Rules applies throughout.
   **Files** `quickscale_modules/blog/src/quickscale_modules_blog/services.py`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`
   **Baseline evidence** Blog `services.py` 811 lines.
   **Acceptance** Reproduce the named quality findings against the merged prerequisite; each touched production Python file stays below 800 lines, named functions below CC 21, no new blocking duplication or dead code, with the named behavior regression controls passing. Re-run the quality gate and retain any unrelated failing controls pending their own tickets.
-  **Dependencies** QST109.
+  **Dependencies** Independent.
   **Sizing** One bounded owner change; split before implementation if discovery exceeds the slice-size boundary.
   **Gate** Task + vintage + Blog module suite + `make quality`.
   why → confirmed baseline quality gate
