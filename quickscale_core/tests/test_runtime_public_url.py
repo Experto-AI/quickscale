@@ -657,7 +657,12 @@ def test_chain_serves_static_on_the_canonical_host_only(tmp_path: Path) -> None:
         django_settings.configure(
             INSTALLED_APPS=[
                 "django.contrib.contenttypes",
+                "django.contrib.auth",
+                "django.contrib.sessions",
+                "django.contrib.messages",
                 "django.contrib.staticfiles",
+                "django_htmx",
+                "quickscale_ui",
             ],
             DATABASES={},
             SECRET_KEY="chain-static",
@@ -670,11 +675,25 @@ def test_chain_serves_static_on_the_canonical_host_only(tmp_path: Path) -> None:
             APPEND_SLASH=False,
             SECURE_CSP={"default-src": ["'self'"]},
             WHITENOISE_USE_FINDERS=False,
+            USE_X_FORWARDED_FOR=False,
+            TRUSTED_PROXY_COUNT=0,
+            # The generated project's middleware order, with the kit pair
+            # that ``*KIT_MIDDLEWARE`` expands to in generated settings.
             MIDDLEWARE=[
+                "quickscale_core.runtime.settings.ClientIdentityMiddleware",
+                "quickscale_core.runtime.settings.CorrelationIdMiddleware",
                 "django.middleware.security.SecurityMiddleware",
                 "quickscale_core.runtime.settings.CanonicalHostMiddleware",
                 "django.middleware.csp.ContentSecurityPolicyMiddleware",
                 "whitenoise.middleware.WhiteNoiseMiddleware",
+                "django.contrib.sessions.middleware.SessionMiddleware",
+                "django.middleware.common.CommonMiddleware",
+                "django.middleware.csrf.CsrfViewMiddleware",
+                "django.contrib.auth.middleware.AuthenticationMiddleware",
+                "django.contrib.messages.middleware.MessageMiddleware",
+                "django_htmx.middleware.HtmxMiddleware",
+                "quickscale_ui.middleware.QuickScaleHtmxMiddleware",
+                "django.middleware.clickjacking.XFrameOptionsMiddleware",
             ],
             ROOT_URLCONF="chain_static_urls",
         )
@@ -695,6 +714,18 @@ def test_chain_serves_static_on_the_canonical_host_only(tmp_path: Path) -> None:
             "/static/hello.txt", HTTP_HOST="www.example.com", secure=True
         )
         print("REDIRECTED", redirected.status_code, redirected["Location"])
+        redirected_head = client.head(
+            "/static/hello.txt", HTTP_HOST="www.example.com", secure=True
+        )
+        print("REDIRECTED_HEAD", redirected_head.status_code, redirected_head["Location"])
+        redirected_page = client.get("/", HTTP_HOST="www.example.com", secure=True)
+        print("PAGE_REDIRECTED", redirected_page.status_code, redirected_page["Location"])
+        redirected_page_head = client.head("/", HTTP_HOST="www.example.com", secure=True)
+        print(
+            "PAGE_REDIRECTED_HEAD",
+            redirected_page_head.status_code,
+            redirected_page_head["Location"],
+        )
         from django.test import override_settings as _override_settings
 
         with _override_settings(ALLOWED_HOSTS=["example.com"]):
@@ -707,6 +738,14 @@ def test_chain_serves_static_on_the_canonical_host_only(tmp_path: Path) -> None:
                 "/", HTTP_HOST="www.example.com", secure=True
             )
             print("DISALLOWED_PAGE", refused_page.status_code)
+            refused_page_head = refused_client.head(
+                "/", HTTP_HOST="www.example.com", secure=True
+            )
+            print("DISALLOWED_PAGE_HEAD", refused_page_head.status_code)
+            refused_static_head = refused_client.head(
+                "/static/hello.txt", HTTP_HOST="www.example.com", secure=True
+            )
+            print("DISALLOWED_STATIC_HEAD", refused_static_head.status_code)
         with _override_settings(
             QS_SITE_BASE_URL="https://www.example.com",
             ALLOWED_HOSTS=["example.com", "www.example.com"],
@@ -716,6 +755,30 @@ def test_chain_serves_static_on_the_canonical_host_only(tmp_path: Path) -> None:
                 "/static/hello.txt", HTTP_HOST="example.com", secure=True
             )
             print("REVERSE_REDIRECTED", reverse.status_code, reverse["Location"])
+            reverse_head = reverse_client.head(
+                "/static/hello.txt", HTTP_HOST="example.com", secure=True
+            )
+            print(
+                "REVERSE_REDIRECTED_HEAD",
+                reverse_head.status_code,
+                reverse_head["Location"],
+            )
+            reverse_page = reverse_client.get(
+                "/", HTTP_HOST="example.com", secure=True
+            )
+            print(
+                "REVERSE_PAGE_REDIRECTED",
+                reverse_page.status_code,
+                reverse_page["Location"],
+            )
+            reverse_page_head = reverse_client.head(
+                "/", HTTP_HOST="example.com", secure=True
+            )
+            print(
+                "REVERSE_PAGE_REDIRECTED_HEAD",
+                reverse_page_head.status_code,
+                reverse_page_head["Location"],
+            )
         with _override_settings(
             QS_SITE_BASE_URL="https://www.example.com",
             ALLOWED_HOSTS=["www.example.com"],
@@ -725,6 +788,18 @@ def test_chain_serves_static_on_the_canonical_host_only(tmp_path: Path) -> None:
                 "/static/hello.txt", HTTP_HOST="example.com", secure=True
             )
             print("REVERSE_DISALLOWED_STATIC", refused.status_code)
+            refused_page = refused_client.get(
+                "/", HTTP_HOST="example.com", secure=True
+            )
+            print("REVERSE_DISALLOWED_PAGE", refused_page.status_code)
+            refused_page_head = refused_client.head(
+                "/", HTTP_HOST="example.com", secure=True
+            )
+            print("REVERSE_DISALLOWED_PAGE_HEAD", refused_page_head.status_code)
+            refused_static_head = refused_client.head(
+                "/static/hello.txt", HTTP_HOST="example.com", secure=True
+            )
+            print("REVERSE_DISALLOWED_STATIC_HEAD", refused_static_head.status_code)
         """
     )
     src_path = str(Path(__file__).resolve().parents[1] / "src")
@@ -751,13 +826,27 @@ def test_chain_serves_static_on_the_canonical_host_only(tmp_path: Path) -> None:
     output_lines = result.stdout.splitlines()
     assert "SERVED 200 static-body" in output_lines
     assert "REDIRECTED 301 https://example.com/static/hello.txt" in output_lines
+    assert "REDIRECTED_HEAD 301 https://example.com/static/hello.txt" in output_lines
+    assert "PAGE_REDIRECTED 301 https://example.com/" in output_lines
+    assert "PAGE_REDIRECTED_HEAD 301 https://example.com/" in output_lines
     assert "DISALLOWED_STATIC 400" in output_lines
+    assert "DISALLOWED_STATIC_HEAD 400" in output_lines
     assert "DISALLOWED_PAGE 400" in output_lines
+    assert "DISALLOWED_PAGE_HEAD 400" in output_lines
     assert (
         "REVERSE_REDIRECTED 301 https://www.example.com/static/hello.txt"
         in output_lines
     )
+    assert (
+        "REVERSE_REDIRECTED_HEAD 301 https://www.example.com/static/hello.txt"
+        in output_lines
+    )
+    assert "REVERSE_PAGE_REDIRECTED 301 https://www.example.com/" in output_lines
+    assert "REVERSE_PAGE_REDIRECTED_HEAD 301 https://www.example.com/" in output_lines
     assert "REVERSE_DISALLOWED_STATIC 400" in output_lines
+    assert "REVERSE_DISALLOWED_STATIC_HEAD 400" in output_lines
+    assert "REVERSE_DISALLOWED_PAGE 400" in output_lines
+    assert "REVERSE_DISALLOWED_PAGE_HEAD 400" in output_lines
 
 
 @override_settings(
