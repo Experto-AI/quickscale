@@ -41,6 +41,8 @@ FRONTEND_HOST_PORT_ENV_VAR = "QS_FRONTEND_HOST_PORT"
 FRONTEND_ORIGIN_ENV_VAR = "QS_FRONTEND_ORIGIN"
 #: The runtime role name the generated base settings project.
 RUNTIME_DATABASE_ROLE_ENV_VAR = "QS_RUNTIME_DB_ROLE"
+#: The optional canonical public origin read by generated base settings.
+SITE_BASE_URL_ENV_VAR = "QS_SITE_BASE_URL"
 
 #: The variables the serving launcher reports before it starts Gunicorn.
 START_LAUNCHER_ENV_VARS: tuple[str, ...] = (
@@ -72,6 +74,7 @@ __all__ = [
     "PREDEPLOY_LAUNCHER_ENV_VARS",
     "RUNTIME_DATABASE_ROLE_ENV_VAR",
     "RUNTIME_DATABASE_URL_ENV_VAR",
+    "SITE_BASE_URL_ENV_VAR",
     "START_LAUNCHER_ENV_VARS",
     "allow_local_media",
     "frontend_host_port",

@@ -35,6 +35,9 @@ adapters.  It re-exports all symbols from its sub-modules:
   requested.
 * ``runtime.seo`` — the one SEO context builder shared by public views and
   sitemaps.  Loaded only when one of its symbols is requested.
+* ``runtime._public_url`` — the canonical public-URL joiner
+  (``absolute_public_url``) over the optional ``QS_SITE_BASE_URL`` origin.
+  Loaded only when its symbol is requested.
 * ``runtime.purge_records`` — the read-only legacy organization-purge record
   surface (read committed and provisional records plus the fixed project-state
   path), loaded only when one of its symbols is requested.
@@ -156,6 +159,10 @@ _LAZY_REDACTION_SYMBOLS: frozenset[str] = frozenset(
 #: Symbols served lazily by ``runtime.seo``.  A process that renders no public
 #: page never imports the SEO context builder.
 _LAZY_SEO_SYMBOLS: frozenset[str] = frozenset({"Seo", "build_seo", "default_seo"})
+
+#: Symbols served lazily by ``runtime._public_url``.  A process that builds
+#: no public URL never imports the canonical-origin helpers.
+_LAZY_PUBLIC_URL_SYMBOLS: frozenset[str] = frozenset({"absolute_public_url"})
 
 #: Symbols served lazily by ``runtime.purge_records``.  A process that never
 #: purges an organization never imports the durable purge-record helpers.
@@ -352,6 +359,8 @@ __all__ = [
     "redact_names",
     "replace_address",
     "safe_restore_detail",
+    # Canonical public-URL joiner (from _public_url)
+    "absolute_public_url",
     # SEO context builder (from seo)
     "Seo",
     "build_seo",
@@ -437,6 +446,11 @@ def _load_seo() -> typing.Any:
     return importlib.import_module("quickscale_core.runtime.seo")
 
 
+def _load_public_url() -> typing.Any:
+    """Load and return the public-URL helpers on first public-URL access."""
+    return importlib.import_module("quickscale_core.runtime._public_url")
+
+
 def _load_purge_records() -> typing.Any:
     """Load and return the durable purge-record surface on first access."""
     return importlib.import_module("quickscale_core.runtime.purge_records")
@@ -478,6 +492,8 @@ def __getattr__(name: str) -> typing.Any:
         return _load_seo()
     if name in _LAZY_SEO_SYMBOLS:
         return getattr(_load_seo(), name)
+    if name in _LAZY_PUBLIC_URL_SYMBOLS:
+        return getattr(_load_public_url(), name)
     if name == "purge_records":
         return _load_purge_records()
     if name in _LAZY_PURGE_RECORD_SYMBOLS:

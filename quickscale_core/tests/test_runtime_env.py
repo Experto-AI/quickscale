@@ -16,6 +16,7 @@ import pytest
 
 from quickscale_core.runtime.env import (
     PREDEPLOY_LAUNCHER_ENV_VARS,
+    SITE_BASE_URL_ENV_VAR,
     START_LAUNCHER_ENV_VARS,
     allow_local_media,
     frontend_host_port,
@@ -70,6 +71,10 @@ def test_allow_local_media_casts_the_allowance() -> None:
 
     assert allow_local_media(reader) is True
     assert reader.calls == [("QS_ALLOW_LOCAL_MEDIA", False, bool)]
+
+
+def test_site_base_url_env_var_is_the_package_owned_name() -> None:
+    assert SITE_BASE_URL_ENV_VAR == "QS_SITE_BASE_URL"
 
 
 def test_frontend_values_keep_the_documented_defaults() -> None:

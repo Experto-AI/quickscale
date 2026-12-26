@@ -11,7 +11,7 @@ from django.http import HttpRequest, HttpResponse, HttpResponseServerError
 from django.shortcuts import render
 from django.template.loader import render_to_string
 from django.views.generic import TemplateView
-from quickscale_core.runtime import build_seo
+from quickscale_core.runtime import absolute_public_url, build_seo
 from quickscale_ui.pages import NoIndexPageMixin, PublicPageMixin
 
 #: The theme's home, profile and settings pages are ordinary Django templates on
@@ -28,7 +28,7 @@ class HomeView(PublicPageMixin, TemplateView):
         context["seo"] = build_seo(
             "Welcome to {{ project_name }}",
             description="The starter dashboard for {{ project_name }}.",
-            canonical=self.request.build_absolute_uri("/"),
+            canonical=absolute_public_url("/", self.request),
         )
         return context
 

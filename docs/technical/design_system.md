@@ -546,6 +546,13 @@ above owns bumps); a module that omits it or names another contract fails genera
 
 - ✅ A public view passes a `seo` context object (title, description, canonical, image,
   JSON-LD), built by one core helper; the head partial reads only that object.
+- ✅ A public canonical is built through `absolute_public_url` from
+  `quickscale_core.runtime` with a relative location: with `QS_SITE_BASE_URL`
+  set, the configured origin wins on every host, and an already-absolute URL
+  stays unchanged, so a request-built absolute canonical still names the
+  request host. Without the setting, the request builds the absolute URL,
+  and a location without a request stays unchanged. The setting, validation,
+  and redirect rules are in [decisions.md §Runtime Settings Facade](./decisions.md#runtime-settings-facade).
 - ✅ A model with public pages MAY offer `get_seo()`; the view and the sitemap both call it, so
   page and sitemap data come from one place.
 - ✅ A view classifies its page through the kit's `PublicPageMixin` (public), `NoIndexPageMixin`

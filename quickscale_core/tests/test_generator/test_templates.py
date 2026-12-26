@@ -20,6 +20,8 @@ def test_generated_views_render_the_theme_pages(
     assert 'template_name="dashboard.html"' in views
     assert 'template_name="profile.html"' in views
     assert 'template_name="settings.html"' in views
+    assert "from quickscale_core.runtime import absolute_public_url, build_seo" in views
+    assert 'canonical=absolute_public_url("/", self.request)' in views
     assert "react_shell_view" not in views
     assert "get_token" not in views
 
@@ -145,6 +147,33 @@ class TestTemplateRendering:
             "from quickscale_ui.settings import "
             "KIT_APPS, KIT_MIDDLEWARE, kit_csp_script_sources"
         ) in output
+
+    def test_settings_base_declares_the_canonical_site_origin(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Generated settings read the origin live and order the middleware."""
+        template = jinja_env.get_template("project_name/settings/base.py.j2")
+        output = template.render(test_context)
+
+        assert "    site_base_url,\n" in output
+        assert "QS_SITE_BASE_URL = site_base_url(config)" in output
+        middleware = output.split("MIDDLEWARE = [", 1)[1].split("]", 1)[0]
+        security = middleware.index("django.middleware.security.SecurityMiddleware")
+        canonical = middleware.index(
+            "quickscale_core.runtime.settings.CanonicalHostMiddleware"
+        )
+        csp = middleware.index("django.middleware.csp.ContentSecurityPolicyMiddleware")
+        whitenoise = middleware.index("whitenoise.middleware.WhiteNoiseMiddleware")
+        assert security < canonical < csp < whitenoise
+
+    def test_env_example_documents_the_canonical_site_origin(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """The example environment carries the blank-by-default origin."""
+        template = jinja_env.get_template(".env.example.j2")
+        output = template.render(test_context)
+
+        assert "QS_SITE_BASE_URL=\n" in output
 
     def test_settings_local_renders(
         self, jinja_env: Environment, test_context: dict[str, str]

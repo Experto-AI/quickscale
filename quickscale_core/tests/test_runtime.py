@@ -139,6 +139,7 @@ class TestRuntimeAllExport:
         being listed in the test — update the test's expected set.
         """
         expected = {
+            "absolute_public_url",
             "ADAPTER_FUNCTIONS",
             "ArtifactLike",
             "BackupArtifactPersistence",

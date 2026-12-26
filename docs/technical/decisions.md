@@ -521,7 +521,8 @@ path for the executable runtime contracts shared by generated settings and
 launchers. It exports the client-identity and correlation-id middleware, the
 trusted-proxy derivation, the DRF composition, the
 privileged-command/runtime-database selection, the production SECRET_KEY guard,
-and the structured-logging helpers.
+the structured-logging helpers, and the canonical-origin reader and
+middleware. `quickscale_core.runtime` exports `absolute_public_url`.
 
 **Why:** generated settings are user-owned and never upgraded; one facade ships every contract fix through the `quickscale-core` lockstep pin.
 
@@ -540,9 +541,32 @@ and the structured-logging helpers.
   pre-facade block onto the facade and refuses an unrecognized inline copy of
   the contract.
 - ❌ No generated settings module re-declares the contract inline.
+- ✅ An empty `QS_SITE_BASE_URL` changes no URL and redirects nothing. A set
+  value MUST be one HTTP(S) origin without a path, query, fragment, or
+  credentials; `site_base_url(config, default="")` refuses every other value
+  at settings import and normalizes one trailing slash, host case, and a
+  default port.
+- ✅ `CanonicalHostMiddleware` sits after `SecurityMiddleware` and before the
+  CSP middleware and WhiteNoise. It redirects only the exact `www`
+  counterpart of the configured origin, in both directions, on GET and HEAD
+  with a 301 to the configured origin keeping path and query and
+  `Cache-Control: max-age=3600`. In production, `SecurityMiddleware`'s HTTPS
+  redirect runs first when `SECURE_SSL_REDIRECT` is on, so a plaintext
+  counterpart request takes the same-host HTTPS redirect before the
+  canonical redirect. It MUST NOT build the target from the Host
+  header, and every other method, probe path, and host MUST pass through
+  untouched, with a disallowed host reaching Django's existing 400.
+- ✅ Functional URLs (billing returns and invitations) stay on the request
+  host. Seeding the Sites row from `QS_SITE_BASE_URL` is deferred.
 
 **Adoption:** existing projects adopt the facade through the declared
-generated-project contract step.
+generated-project contract step. The canonical-origin step's proof is a live
+`site_base_url` call through the facade (`package_call`); its text names the
+middleware line and position and the home page canonical the proof cannot
+see, and requires both hostnames (configured origin and redirecting
+counterpart) in `ALLOWED_HOSTS` and only the redirecting counterpart off
+webhook and OAuth callback URLs, with browser callbacks on the host holding
+their session.
 
 ---
 
