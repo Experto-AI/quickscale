@@ -185,7 +185,7 @@ purge executors; Compose as the owner of its project's containers.
 | D17 · Combined restore (2026-12-18) | Keep catalog-backed database replacement in the combined CLI. Reuse verified relinking and stop for manual reconciliation if completion cannot be proved. Exported reports retain their independent route. |
 | D18 · Module selection (2026-12-18) | Support `quickscale plan --add blog` inside a project and keep `quickscale plan --add` for interactive selection. Both lead to the same plan and separate apply. |
 | D19 · Release scope narrowed (2026-12-26, user decision) | v0.91 ships what the site projects need: QST95, the quality repair (QST134), hosted verification (QST19) and the candidate check (QST71). QST96, QST133, QST100, QST115 and QST66 move to the next release. Narrows D16; their audit findings stay open. |
-| D20 · Canonical site origin joins v0.91 (2026-12-26, user decision) | Amends D19. v0.91 adds the optional `QS_SITE_BASE_URL` origin, its shared public-URL helper and a GET/HEAD redirect limited to the exact `www` counterpart (QST135–QST137). Adoption is a manual project step. Functional URLs (billing returns, invitations) stay on the request host, and seeding the Sites row stays deferred. The candidate checks repeat on the replacement candidate. |
+| D20 · Canonical site origin joins v0.91 (2026-12-26, user decision) | Amends D19. v0.91 adds the optional `QS_SITE_BASE_URL` origin, its shared public-URL helper and a GET/HEAD redirect limited to the exact `www` counterpart (QST135–QST138). Adoption is a manual project step. Functional URLs (billing returns, invitations) stay on the request host, and seeding the Sites row stays deferred. The candidate checks repeat on the replacement candidate. |
 
 ## Schedule and parallel execution
 
@@ -199,9 +199,10 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | QST135 | Add the canonical site origin and www redirect | 2 | — | Required |
-| QST136 | Use the canonical origin in Blog and Listings | 2 | QST135 | Required |
+| QST138 | Close the canonical-origin review gaps | 2 | QST135 | Required |
+| QST136 | Use the canonical origin in Blog and Listings | 2 | QST138 | Required |
 | QST137 | Use the canonical origin in Social, Forms and Billing | 3 | QST135 | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST135, QST136, QST137 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST135, QST136, QST137, QST138 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -219,23 +220,23 @@ Run shared validation on the merged baseline.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | QST71 | QST72 |
-| 2 | — | QST135 → QST136 | QST74 |
+| 2 | — | QST135 → QST138 → QST136 | QST74 |
 | 3 | — | QST137 | QST73 |
 | 4 | — | — | QST29 → QST128 → QST129 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST71 ► QST72
-Track 2: — ► QST135 → QST136 ► QST74
+Track 2: — ► QST135 → QST138 … QST136 ► QST74
 Track 3: — ► QST137 ► QST73
 Track 4: — ► — ► QST29 → QST128 … QST129
-Next ready work: QST135 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST71 | no: QST135, QST136, QST137 | no: QST135, QST136, QST137 | release + roadmap controls, module seals and installed candidate checks | clean review in queue | QST135, QST136, QST137 |
-| 2 | QST135 | yes: no open dependency | yes | task + vintage + generated-project lane | clean review in queue | — |
+| 1 | QST71 | no: QST135, QST136, QST137, QST138 | no: QST135, QST136, QST137, QST138 | release + roadmap controls, module seals and installed candidate checks | clean review in queue | QST135, QST136, QST137, QST138 |
+| 2 | QST135 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task + vintage + generated-project lane | clean review in queue | — |
 | 3 | QST137 | no: QST135 | no: QST135 | task + vintage + Social, Forms and Billing integration | clean review in queue | QST135 |
 | 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
 
@@ -249,22 +250,23 @@ prerequisite changes before resuming it.
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
 | QST135 | canonical-origin user decision (D20) | 2-full | 2 | — | AC |
-| QST136 | canonical-origin user decision (D20) | 2-full | 2 | QST135 | AD |
+| QST138 | canonical-origin review gaps (D20) | 2-fast | 2 | QST135 | AD |
+| QST136 | canonical-origin user decision (D20) | 2-full | 2 | QST138 | AE |
 | QST137 | canonical-origin user decision (D20) | 2-full | 3 | QST135 | AD |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST135, QST136, QST137 | AE |
-| QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
-| QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
-| QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
-| QST29 | arch `upgrade-path-manual-ledger` | 2-full | 4 | QST71 | AF |
-| QST128 | Solo public-read follow-up | 2-full | 4 | QST71 | AG |
-| QST129 | Solo public-read follow-up | 2-full | 4 | QST71 | AH |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST135, QST136, QST137, QST138 | AF |
+| QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AG |
+| QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AG |
+| QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AG |
+| QST29 | arch `upgrade-path-manual-ledger` | 2-full | 4 | QST71 | AG |
+| QST128 | Solo public-read follow-up | 2-full | 4 | QST71 | AH |
+| QST129 | Solo public-read follow-up | 2-full | 4 | QST71 | AI |
 
 QST71 joins every required delivery. The optional passes use that fixed candidate. These are the
 complete task dependencies.
 
 ### Candidate verification
 
-Use the green `develop` commit that contains QST135–QST137 for QST71; every earlier `develop`
+Use the green `develop` commit that contains QST135–QST138 for QST71; every earlier `develop`
 candidate is superseded. Keep later ticket retirement, board sync and evidence-only edits on the
 planning branch and record their diff in the release PR. If the
 candidate tree changes, including release documentation or generated files, repeat the local
@@ -338,7 +340,7 @@ policy. The default threat model in Rules applies throughout.
   **Acceptance** All other required rows have evidence, including the two site plans. Re-run update twice, roles, routes, generated browser journeys, isolated DR recovery and simulated exact-file promotion. Record candidate SHA and green hosted run. No automatic publish or deployment.
   **Evidence** Link each required delivery to audit IDs where applicable, guard results and the final passing slice in the release PR before removing its row. Complete the candidate record for both sites and link the hosted result.
   **Canonical origin adoption** Include the `QS_SITE_BASE_URL` and middleware lines in both site rehearsals. In experto-ai-web, read it with the default `https://experto.ai`, keep `SITE_BASE_URL` as a settings alias, rename the variable in `.env.example` and wherever the service sets it, and update the blog canonicals pinned in `tests/test_blog_pages.py`. bap-web and carau-web build their canonicals and sitemaps in project code, so list those edits as site actions; carau-web embeds no modules.
-  **Dependencies** QST135, QST136, QST137.
+  **Dependencies** QST135, QST136, QST137, QST138.
   **Sizing** Cross-environment verification on a fixed tree, without production effects.
   **Gate** Release + roadmap controls, module seals and installed candidate checks.
   why → v0.91 release decision and validation policy
@@ -385,14 +387,14 @@ policy. The default threat model in Rules applies throughout.
 
 - [ ] **QST135 — Add the canonical site origin and www redirect. Tier 2-full, Track 2.**
   Before publication. **Scope** Add the optional `QS_SITE_BASE_URL` origin, `absolute_public_url`, `CanonicalHostMiddleware`, the generated wiring and one manual project adoption step proved by a live `site_base_url` call.
-  **Files** `quickscale_core/src/quickscale_core/runtime/` (`_public_url.py`, `env.py`, `settings.py`, `__init__.py`), templates `settings/base.py.j2`, `views.py.j2`, `.env.example.j2`, `contract_steps/0.91.0.yml`, `decisions.md` (runtime settings facade), `generated_project_structure.md`, `implementation_contract.md` and `design_system.md` (SEO).
+  **Files** `quickscale_core/src/quickscale_core/runtime/` (`_public_url.py`, `env.py`, `settings.py`, `__init__.py`), templates `settings/base.py.j2`, `views.py.j2`, `.env.example.j2`, `contract_steps/0.91.0.yml`, owning docs.
   **Acceptance** An empty setting changes nothing. A value that is not an http(s) origin fails at startup. Only the exact `www` counterpart redirects, with 301 on GET and HEAD, to the configured origin with path and query kept; other methods, probes and other hosts are untouched. A project without the new lines keeps its behavior.
   **Settled design** (user-approved, D20)
   - `site_base_url(config, default="")` is exported from `quickscale_core.runtime.settings`; the `package_call` check accepts only that facade. It refuses a path, query, fragment or credentials, and normalizes a trailing slash, host case and default ports.
   - `absolute_public_url(location, request=None)` is exported from `quickscale_core.runtime`. With the setting it joins to the origin and leaves absolute URLs unchanged. Without it, it uses the request, or returns the location unchanged when there is no request.
-  - `CanonicalHostMiddleware` is exported from `quickscale_core.runtime.settings`, like the other generated middleware. It sits after `SecurityMiddleware` and before the CSP middleware and WhiteNoise. It covers both directions (`X` and `www.X`), ignores port and case, never builds the target from the Host header, sends `Cache-Control: max-age=3600`, and passes a disallowed host, including a `www` counterpart missing from `ALLOWED_HOSTS`, through to the existing 400.
+  - `CanonicalHostMiddleware` sits after `SecurityMiddleware` and before the CSP middleware and WhiteNoise. It covers both directions (`X` and `www.X`), ignores port and case, never builds the target from the Host header, sends `Cache-Control: max-age=3600`, and passes a disallowed host through to the existing 400.
   - Methods other than GET and HEAD pass through: Stripe treats a redirected webhook as failed, and a form POST would lose its host-only cookies.
-  - The adoption step is the first shipped use of `package_call`. It cannot see the other project edits, so its text names the middleware line with its position and the home page canonical in `views.py`, and says to keep `www` in `ALLOWED_HOSTS` and off webhook and OAuth callback URLs.
+  - The adoption step is the first shipped use of `package_call`. It cannot see the middleware line, so its text names that line and its position, and says to keep `www` in `ALLOWED_HOSTS` and off webhook and OAuth callback URLs.
   - Rejected: resolving in `build_seo` or `qs_head` (sitemaps, RSS and view-set JSON-LD bypass them) and the Sites row (auth-only, no scheme, `example.com` by default).
   **Tests** Valid, normalized and refused values; canonical, `www`, Railway, healthcheck, unknown, localhost and IP hosts; `//evil.example/` and backslash paths; HSTS and static files; POST; direct `/ready/` and `/healthcheck/`; a generated project with the setting on and off; the step pending, then satisfied, on an older project.
   **Threat model** Adds web visitors and bots that send forged hosts and paths.
@@ -401,11 +403,24 @@ policy. The default threat model in Rules applies throughout.
   **Gate** Task + vintage + generated-project lane.
   why → D20
 
+- [ ] **QST138 — Close the canonical-origin review gaps. Tier 2-fast, Track 2.**
+  Before publication. **Scope** Close three gaps a review found in QST135's work before it merged. Check each on the merged tree first and skip any that QST135 already closed.
+  **Files** `quickscale_core/src/quickscale_core/runtime/_public_url.py`, `quickscale_core/tests/test_runtime_public_url.py`, `contract_steps/0.91.0.yml`, `docs/technical/design_system.md`.
+  **Acceptance**
+  - A GET or HEAD for the `www` counterpart reaches Django's existing 400, not a 301, when that host is missing from `ALLOWED_HOSTS`. An allowed counterpart still redirects. A test through the generated middleware order covers both, in both directions (`X` and `www.X`), and fails on the code before the fix.
+  - The text of the `canonical-site-origin-adoption` step also names the home page canonical in `{package}/views.py`: `absolute_public_url("/", self.request)`, imported from `quickscale_core.runtime`. Edit the unreleased step in place as reviewed prose; its ID, check and target stay the same.
+  - The SEO section of `design_system.md` says public canonicals go through `absolute_public_url` and what `QS_SITE_BASE_URL` changes, and links to the rules in `decisions.md` instead of repeating them.
+  **Threat model** Adds web visitors and bots that send forged hosts.
+  **Dependencies** QST135.
+  **Sizing** One middleware condition, one step text and one doc section.
+  **Gate** Task + vintage.
+  why → D20
+
 - [ ] **QST136 — Use the canonical origin in Blog and Listings. Tier 2-full, Track 2.**
   Before publication. **Scope** Build page canonicals, images, JSON-LD, sitemap locations and Blog feed links through `absolute_public_url`. Upload-response media URLs stay on the request host.
   **Files** Blog `views.py`, `_sitemap.py`, `feeds.py`; Listings `views.py`, `_sitemap.py`; their tests and READMEs; two sealed steps in `contract_steps/0.91.0.yml`.
   **Acceptance** With the setting, every public URL shares the configured origin on every host and absolute CDN images are unchanged. Without it, current results are unchanged, and the feed keeps its Sites-row fallback. The feed's channel, self and item links all move; item GUIDs follow the links, so the Blog step warns that readers may show recent posts once more. Canonical, `og:url`, `og:image`, JSON-LD, sitemap and feed links agree.
-  **Dependencies** QST135.
+  **Dependencies** QST138.
   **Sizing** Five production files in two large modules.
   **Gate** Task + vintage + Blog and Listings integration.
   why → D20
