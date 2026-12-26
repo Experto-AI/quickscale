@@ -5,6 +5,7 @@ from __future__ import annotations
 from xml.etree import ElementTree
 
 import pytest
+from django.test import override_settings
 from django.urls import reverse
 from quickscale_modules_blog.models import Category, Post, Tag
 
@@ -136,3 +137,38 @@ class TestBlogSitemap:
         assert f"http://testserver{category.get_absolute_url()}" in locations
         assert f"http://testserver{tag.get_absolute_url()}" in locations
         assert f"http://testserver{published.get_absolute_url()}" in locations
+
+    def test_sitemap_uses_the_configured_origin_on_every_host(
+        self, client, author_user, system_org, blog_org_scope
+    ) -> None:
+        with blog_org_scope(system_org):
+            category = Category.objects.create(name="Tech", organization=system_org)
+            tag = Tag.objects.create(name="Python", organization=system_org)
+            published = Post.objects.create(
+                title="Published Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                category=category,
+                organization=system_org,
+            )
+            published.tags.add(tag)
+
+        with (
+            blog_org_scope(None),
+            override_settings(
+                QS_SITE_BASE_URL="https://example.com",
+                ALLOWED_HOSTS=["testserver", "other.example.org"],
+            ),
+        ):
+            response = client.get(
+                reverse("quickscale_blog:sitemap"), HTTP_HOST="other.example.org"
+            )
+
+        assert response.status_code == 200
+        locations = _locations(response)
+        assert "https://example.com/blog/" in locations
+        assert f"https://example.com{category.get_absolute_url()}" in locations
+        assert f"https://example.com{tag.get_absolute_url()}" in locations
+        assert f"https://example.com{published.get_absolute_url()}" in locations
+        assert not any("testserver" in location for location in locations)
