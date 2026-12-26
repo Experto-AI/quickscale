@@ -702,7 +702,7 @@ steps:
     minimum: "0.91.0"
     title: "Adopt the catalog-maintenance runtime boundary"
     adoption_steps:
-      - "Update the QuickScale dependency to this release: `quickscale_core.runtime` exports `catalog_maintenance_lease`, `restore_admission`, `storage_owner_boundary_lease`, `artifact_storage_owner_is_foreign` and `refuse_unprovable_storage_owner`, so prune, pin/unpin, restore-source use and artifact deletion share the one PostgreSQL advisory-lock boundary in the catalog database instead of per-operation leases. This is a package step: once the declared `quickscale-core` and `quickscale-ui` bounds, the resolved lock and the installed distributions all prove the effective lockstep pin at or above `0.91.0`, `quickscale apply`/`update` records it with no confirmation flag. The embedded backups module update is the manual step `backups-catalog-maintenance-boundary`."
+      - "Update the QuickScale dependency to this release: `quickscale_core.runtime` exports `catalog_maintenance_lease`, `restore_admission`, `storage_owner_boundary_lease`, `artifact_storage_owner_is_foreign` and `refuse_unprovable_storage_owner`, so prune, pin/unpin, restore-source use and artifact deletion share the one PostgreSQL advisory-lock boundary in the catalog database instead of per-operation leases. This is a package step: once the declared `quickscale-core` and `quickscale-ui` bounds, the resolved lock and the installed distributions all prove the effective lockstep pin at or above `0.91.0`, `quickscale apply`/`update` records it with no confirmation flag. The embedded backups module update is the manual step `backups-catalog-maintenance-boundary-sealed` (order 301)."
 
   - id: backups-catalog-maintenance-boundary
     order: 241
@@ -1636,3 +1636,96 @@ steps:
     title: "Adopt persisted publication state on partial saves"
     adoption_steps:
       - "Complete every applicable prerequisite in the migration procedure's maintenance route and commit them in the same clean tree first (step 0: the `railway-python-service-settings` adoption, every applicable PostHog frontend prerequisite, and every other applicable non-deferable prerequisite) — `quickscale update` and plain `quickscale apply` refuse before pulling while any applicable user-owned witness fails. Then update the embedded orgs module with `quickscale update` from a clean tree where Orgs is already embedded. Where Orgs is being installed for the first time, run that update first from the step-0 commit to refresh any older embeds already in the project, then add Orgs and run one `quickscale apply` to install it — an apply that only adds a module leaves outstanding source checks on older embeds in place and refuses at its post-write gate. Finish the maintenance route before redeploying in both cases — after the recording run, rebuild and commit the frontend bundle where the project deploys a host-built bundle (Docker-built projects build it at deploy instead, and an absent host bundle never blocks recording): Blog and Listings partial saves that omit `status` now decide publication from the stored status, so an excerpt-only or price-only save with an unsaved `published` status leaves the row draft with no publication timestamp or history and its detail page answers 404, while a save that writes `status` still stamps the first publication, a status-only republication keeps the stored first-publication timestamp, and a withdrawal retains the markers so the detail page answers 410. This step checks the sealed Orgs tree at or above 0.91.0, not source text, so a stale embedded copy leaves the step outstanding. This successor supersedes the historical `orgs-partial-save-publication-state` step: a project that recorded that step keeps its recorded id readable, but the sealed Orgs delivery is credited by this proof instead of the retired AST predicates, and a stale or older seal leaves this step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: backups-policy-snapshot-direct-reads-sealed
+    order: 300
+    class: manual
+    structured_evidence: true
+    minimum: "0.91.0"
+    supersedes: [backups-policy-snapshot-direct-reads]
+    content_check:
+      requires_modules: [backups]
+      targets:
+        - path: "modules/backups/src/quickscale_modules_backups/_settings.py"
+    title: "Adopt backups policy snapshot direct reads"
+    adoption_steps:
+      - "Complete every applicable prerequisite in the migration procedure's maintenance route and commit them in the same clean tree first (step 0: the `railway-python-service-settings` adoption, every applicable PostHog frontend prerequisite, and every other applicable non-deferable prerequisite) — `quickscale update` and plain `quickscale apply` refuse before pulling while any applicable user-owned witness fails. Then update the embedded backups module with `quickscale update` from a clean tree where Backups is already embedded. Where Backups is being installed for the first time, run that update first from the step-0 commit to refresh any older embeds already in the project, then add Backups and run one `quickscale apply` to install it — an apply that only adds a module leaves outstanding source checks on older embeds in place and refuses at its post-write gate. Finish the maintenance route before redeploying in both cases — after the recording run, rebuild and commit the frontend bundle where the project deploys a host-built bundle (Docker-built projects build it at deploy instead, and an absent host bundle never blocks recording): the backups policy snapshot reads each manifest-validated setting directly without scalar coercion, so the startup validation remains the one refusal for a wrong-typed value and a missing setting still fails at startup. This step checks the sealed Backups tree at or above 0.91.0, not source text, so a stale embedded copy leaves the step outstanding. This successor supersedes the historical `backups-policy-snapshot-direct-reads` step: a project that recorded that step keeps its recorded id readable, but the sealed Backups delivery is credited by this proof instead of the retired text predicate, and a stale or older seal leaves this step outstanding. No data migration runs."
+
+  - id: backups-catalog-maintenance-boundary-sealed
+    order: 301
+    class: manual
+    structured_evidence: true
+    minimum: "0.91.0"
+    supersedes: [backups-catalog-maintenance-boundary]
+    content_check:
+      requires_modules: [backups]
+      targets:
+        - path: "modules/backups/src/quickscale_modules_backups/admin.py"
+        - path: "modules/backups/src/quickscale_modules_backups/_admin_artifact.py"
+        - path: "modules/backups/src/quickscale_modules_backups/_restore_dispatch.py"
+        - path: "modules/backups/src/quickscale_modules_backups/services.py"
+        - path: "modules/backups/src/quickscale_modules_backups/persistence.py"
+        - path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py"
+    title: "Adopt the backups catalog-maintenance boundary"
+    adoption_steps:
+      - "Complete every applicable prerequisite in the migration procedure's maintenance route and commit them in the same clean tree first (step 0: the `railway-python-service-settings` adoption, every applicable PostHog frontend prerequisite, and every other applicable non-deferable prerequisite) — `quickscale update` and plain `quickscale apply` refuse before pulling while any applicable user-owned witness fails. Then update the embedded backups module with `quickscale update` from a clean tree where Backups is already embedded. Where Backups is being installed for the first time, run that update first from the step-0 commit to refresh any older embeds already in the project, then add Backups and run one `quickscale apply` to install it — an apply that only adds a module leaves outstanding source checks on older embeds in place and refuses at its post-write gate. Finish the maintenance route before redeploying in both cases — after the recording run, rebuild and commit the frontend bundle where the project deploys a host-built bundle (Docker-built projects build it at deploy instead, and an absent host bundle never blocks recording): prune, pin/unpin, restore-source use and direct artifact deletion now hold the shared catalog-maintenance boundary from before their eligibility reads through every deletion, claim and status write, so a pin that completes first survives cleanup and an overlapping command is refused busy with no changes; uploaded admin restores revalidate their trusted artifact after the foreign source catalog's boundary is taken, and a restore claim that loses its compare-and-swap to a retryable state change reports a retryable conflict instead of an in-progress restore. This step checks the sealed Backups tree at or above 0.91.0, not source text, so a stale embedded copy leaves the step outstanding. This successor supersedes the historical `backups-catalog-maintenance-boundary` step: a project that recorded that step keeps its recorded id readable, but the sealed Backups delivery is credited by this proof instead of the retired text predicates, and a stale or older seal leaves this step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: backups-restore-claim-ownership-v2-sealed
+    order: 302
+    class: manual
+    structured_evidence: true
+    minimum: "0.91.0"
+    supersedes: [backups-restore-claim-ownership-v2]
+    content_check:
+      requires_modules: [backups]
+      targets:
+        - path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py"
+        - path: "modules/backups/src/quickscale_modules_backups/persistence.py"
+        - path: "modules/backups/src/quickscale_modules_backups/_restore_dispatch.py"
+    title: "Adopt backup restore claim ownership and checked validation"
+    adoption_steps:
+      - "Complete every applicable prerequisite in the migration procedure's maintenance route and commit them in the same clean tree first (step 0: the `railway-python-service-settings` adoption, every applicable PostHog frontend prerequisite, and every other applicable non-deferable prerequisite) — `quickscale update` and plain `quickscale apply` refuse before pulling while any applicable user-owned witness fails. Then update the embedded backups module with `quickscale update` from a clean tree where Backups is already embedded. Where Backups is being installed for the first time, run that update first from the step-0 commit to refresh any older embeds already in the project, then add Backups and run one `quickscale apply` to install it — an apply that only adds a module leaves outstanding source checks on older embeds in place and refuses at its post-write gate. Finish the maintenance route before redeploying in both cases — after the recording run, rebuild and commit the frontend bundle where the project deploys a host-built bundle (Docker-built projects build it at deploy instead, and an absent host bundle never blocks recording): artifact validation now records its status through the catalog owner's checked conditional write, which transitions `status` to validated or failed only while the row still matches the pre-validation status and restore claim identity observed before validation, preserves an active restoring claim's `status`, `restore_started_at` and `restore_error`, records only `validated_at` and `validation_notes` when that claim changed, and refuses the stale status write. The restore command's `--dry-run` and ordinary CLI calls perform no restore lifecycle writes; the admin background dispatch passes the persisted `restore_started_at` claim as `--claim-started-at`, and only a child whose exact claim still matches the row records conditional start and failure transitions, so a concurrent or changed claim is never overwritten. This step checks the sealed Backups tree at or above 0.91.0, not source text, so a stale embedded copy leaves the step outstanding. This successor supersedes the historical `backups-restore-claim-ownership-v2` step: a project that recorded that step keeps its recorded id readable, but the sealed Backups delivery is credited by this proof instead of the retired text predicates, and a stale or older seal leaves this step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: backups-catalog-maintenance-retention-sealed
+    order: 303
+    class: manual
+    structured_evidence: true
+    minimum: "0.91.0"
+    supersedes: [backups-catalog-maintenance-retention]
+    content_check:
+      requires_modules: [backups]
+      targets:
+        - path: "modules/backups/src/quickscale_modules_backups/_persistence_snapshots.py"
+        - path: "modules/backups/src/quickscale_modules_backups/persistence.py"
+        - path: "modules/backups/src/quickscale_modules_backups/services.py"
+    title: "Adopt the backups catalog-maintenance retention tiers"
+    adoption_steps:
+      - "Complete every applicable prerequisite in the migration procedure's maintenance route and commit them in the same clean tree first (step 0: the `railway-python-service-settings` adoption, every applicable PostHog frontend prerequisite, and every other applicable non-deferable prerequisite) — `quickscale update` and plain `quickscale apply` refuse before pulling while any applicable user-owned witness fails. Then update the embedded backups module with `quickscale update` from a clean tree where Backups is already embedded. Where Backups is being installed for the first time, run that update first from the step-0 commit to refresh any older embeds already in the project, then add Backups and run one `quickscale apply` to install it — an apply that only adds a module leaves outstanding source checks on older embeds in place and refuses at its post-write gate. Finish the maintenance route before redeploying in both cases — after the recording run, rebuild and commit the frontend bundle where the project deploys a host-built bundle (Docker-built projects build it at deploy instead, and an absent host bundle never blocks recording): prune retention now searches verified recovery points before unverified failed dumps, so a corrupt or unverified newer dump cannot displace the last usable older dump, a corrupt local copy does not condemn an intact remote copy, and stale-restore resets run under the catalog boundary. This step checks the sealed Backups tree at or above 0.91.0, not source text, so a stale embedded copy leaves the step outstanding. This successor supersedes the historical `backups-catalog-maintenance-retention` step: a project that recorded that step keeps its recorded id readable, but the sealed Backups delivery is credited by this proof instead of the retired text predicates, and a stale or older seal leaves this step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: backups-partial-media-sync-failure-sealed
+    order: 304
+    class: manual
+    structured_evidence: true
+    minimum: "0.91.0"
+    supersedes: [backups-partial-media-sync-failure]
+    content_check:
+      requires_modules: [backups]
+      targets:
+        - path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_sync_media.py"
+    title: "Adopt partial media sync failure reporting"
+    adoption_steps:
+      - "Complete every applicable prerequisite in the migration procedure's maintenance route and commit them in the same clean tree first (step 0: the `railway-python-service-settings` adoption, every applicable PostHog frontend prerequisite, and every other applicable non-deferable prerequisite) — `quickscale update` and plain `quickscale apply` refuse before pulling while any applicable user-owned witness fails. Then update the embedded backups module with `quickscale update` from a clean tree where Backups is already embedded. Where Backups is being installed for the first time, run that update first from the step-0 commit to refresh any older embeds already in the project, then add Backups and run one `quickscale apply` to install it — an apply that only adds a module leaves outstanding source checks on older embeds in place and refuses at its post-write gate. Finish the maintenance route before redeploying in both cases — after the recording run, rebuild and commit the frontend bundle where the project deploys a host-built bundle (Docker-built projects build it at deploy instead, and an absent host bundle never blocks recording): a media sync that copies only part of the planned files reports failure after printing its one structured report — `quickscale_backups_sync_media` prints its report, then fails naming the missing paths and the target destination, and `quickscale dr execute --media` exits nonzero with the same inspection guidance on stderr in JSON mode (labelled historical when a resume carries an earlier partial receipt) — and both name the runnable `python manage.py quickscale_backups_report <snapshot_id> --sidecar-payload media-sync-manifest.json --json` read that lists the planned inventory for comparison in normalized form (trimming surrounding whitespace, converting backslashes to forward slashes, removing leading slashes, and collapsing repeated slashes) before retrying; complete copies and dry-run previews succeed. This step checks the sealed Backups tree at or above 0.91.0, not source text, so a stale embedded copy leaves the step outstanding. This successor supersedes the historical `backups-partial-media-sync-failure` step: a project that recorded that step keeps its recorded id readable, but the sealed Backups delivery is credited by this proof instead of the retired AST predicates, and a stale or older seal leaves this step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: backups-restored-snapshot-relink-guard-sealed
+    order: 305
+    class: manual
+    structured_evidence: true
+    minimum: "0.91.0"
+    supersedes: [backups-restored-snapshot-relink-guard]
+    content_check:
+      requires_modules: [backups]
+      targets:
+        - path: "modules/backups/src/quickscale_modules_backups/persistence.py"
+    title: "Adopt the checked restored-snapshot relink guard"
+    adoption_steps:
+      - "Complete every applicable prerequisite in the migration procedure's maintenance route and commit them in the same clean tree first (step 0: the `railway-python-service-settings` adoption, every applicable PostHog frontend prerequisite, and every other applicable non-deferable prerequisite) — `quickscale update` and plain `quickscale apply` refuse before pulling while any applicable user-owned witness fails. Then update the embedded backups module with `quickscale update` from a clean tree where Backups is already embedded. Where Backups is being installed for the first time, run that update first from the step-0 commit to refresh any older embeds already in the project, then add Backups and run one `quickscale apply` to install it — an apply that only adds a module leaves outstanding source checks on older embeds in place and refuses at its post-write gate. Finish the maintenance route before redeploying in both cases — after the recording run, rebuild and commit the frontend bundle where the project deploys a host-built bundle (Docker-built projects build it at deploy instead, and an absent host bundle never blocks recording): a routed restore relinks the restored snapshot to its artifact after the catalog rewind and before the verification append, and a caller that expects a snapshot linkage but supplies no snapshot identity — neither the expected snapshot nor the artifact metadata records a `snapshot_id` — raises instead of silently returning, so the restored snapshot stays present but unlinked, deployment stays blocked, and the operator reconciles the restored catalog by hand before any completion is recorded; an artifact-only restore with no snapshot expected keeps the no-op relink. This step checks the sealed Backups tree at or above 0.91.0, not source text, so a stale embedded copy leaves the step outstanding. This successor supersedes the historical `backups-restored-snapshot-relink-guard` step: a project that recorded that step keeps its recorded id readable, but the sealed Backups delivery is credited by this proof instead of the retired AST predicate, and a stale or older seal leaves this step outstanding. No project-side file edit is needed and no data migration runs."

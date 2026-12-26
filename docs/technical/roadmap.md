@@ -198,15 +198,14 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | QST19 | Restore hosted and publish vintage verification | 3 | QST66, QST111, QST134 | Required |
-| QST95 | Issue Backups successors | 1 | — | Required |
 | QST96 | Issue Billing and Blog successors | 1 | — | Required |
 | QST133 | Issue Listings successors | 1 | — | Required |
 | QST100 | Issue remaining Forms successor | 1 | — | Required |
-| QST115 | Compose CSP behind package call | 1 | QST95, QST96, QST100, QST133 | Required |
+| QST115 | Compose CSP behind package call | 1 | QST96, QST100, QST133 | Required |
 | QST66 | Prove the browser actually consumes analytics configuration | 1 | QST100, QST115 | Required |
 | QST111 | Bound Orgs publication marker complexity | 2 | — | Required |
 | QST134 | Bound Listings publication helper and share the slug save | 2 | QST133 | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST19, QST95, QST96, QST133, QST100, QST115, QST66, QST111, QST134 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST19, QST96, QST133, QST100, QST115, QST66, QST111, QST134 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -223,23 +222,23 @@ Run shared validation on the merged baseline.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | QST95 → QST96 → QST133 → QST100 → QST115 → QST66 → QST71 | QST72 |
+| 1 | — | QST96 → QST133 → QST100 → QST115 → QST66 → QST71 | QST72 |
 | 2 | — | QST111 → QST134 | QST74 |
 | 3 | — | QST19 | QST73 |
 | 4 | — | — | QST29 → QST128 → QST129 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► QST95 → QST96 … QST71 ► QST72
+Track 1: — ► QST96 → QST133 … QST71 ► QST72
 Track 2: — ► QST111 → QST134 ► QST74
 Track 3: — ► QST19 ► QST73
 Track 4: — ► — ► QST29 → QST128 … QST129
-Next ready work: QST95 (Track 1), QST111 (Track 2)
+Next ready work: QST111 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST95 | yes: no open dependency | yes | task + vintage + migrated update and rollback probes | clean review in queue | — |
+| 1 | QST96 | in progress in `quickscale-wt-track1` (dirty tree) | yes | task + vintage + migrated update and rollback probes | clean review in queue | — |
 | 2 | QST111 | yes: no open dependency | yes | task + vintage + Orgs publication integration suite + `make quality` | clean review in queue | — |
 | 3 | QST19 | no: QST66, QST111, QST134 | no: QST66, QST111, QST134 | hosted vintage verification and generated parity | clean review in queue after hosted evidence | QST66, QST111, QST134 |
 | 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
@@ -254,15 +253,14 @@ prerequisite changes before resuming it.
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
 | QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 3 | QST66, QST111, QST134 | AD |
-| QST95 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | — | W |
 | QST96 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | — | X |
 | QST133 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | — | Z |
 | QST100 | arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · gaps 90 | 2-full | 1 | — | Y |
-| QST115 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST95, QST96, QST100, QST133 | AA |
+| QST115 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST96, QST100, QST133 | AA |
 | QST66 | arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · gaps 94, 90 | 2-full | 1 | QST100, QST115 | AB |
 | QST111 | confirmed baseline quality gate | 2-full | 2 | — | AA |
 | QST134 | confirmed baseline quality gate | 2-full | 2 | QST133 | AB |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19, QST95, QST96, QST133, QST100, QST115, QST66, QST111, QST134 | AE |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19, QST96, QST133, QST100, QST115, QST66, QST111, QST134 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
@@ -304,7 +302,7 @@ sign-off. Record the superseded SHA and replacement run. Publication remains ope
   sibling's mutable output. Use merged fixtures and serialize shared integration checks.
 - Resolve newly discovered write overlaps before dispatch. Serialize append-only declaration
   entries, generated docs, audit notes, board edits and CHANGELOG lines at merge. The module
-  successor slices (QST95, QST96, QST100, QST133) each keep their cases in their own test file and
+  successor slices (QST96, QST100, QST133) each keep their cases in their own test file and
   import shared helpers from the adoption acceptance probe test. Track 1 reconciles
   shared records at closeout. When two tracks edit the same release manifest, the second
   merger runs `make check-project-contract-vintage` on the combined tree before retiring the ticket.
@@ -372,15 +370,7 @@ policy. The default threat model in Rules applies throughout.
 
 - [x] **QST94 — Issue Analytics and Orgs successors. Tier 2-full, Track 1.**
 
-- [ ] **QST95 — Issue Backups successors. Tier 2-full, Track 1.**
-  Before publication. **Scope** Apply the Forms proof to Backups module-only orders 233, 241, 242, 245, 254 and 262; verify applicability and preserve any already delivered successor.
-  **Map** Verified against `0.91.0.yml`: order 233 — backups, `contains` on `modules/backups/src/quickscale_modules_backups/_settings.py`; order 241 — backups, `contains` ×8 on `modules/backups/src/quickscale_modules_backups/admin.py`, `modules/backups/src/quickscale_modules_backups/_admin_artifact.py`, `modules/backups/src/quickscale_modules_backups/_restore_dispatch.py` (×2), `modules/backups/src/quickscale_modules_backups/services.py`, `modules/backups/src/quickscale_modules_backups/persistence.py` (×2) and `modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py`; order 242 — backups, `contains` ×3 on `modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py`, `modules/backups/src/quickscale_modules_backups/persistence.py` and `modules/backups/src/quickscale_modules_backups/_restore_dispatch.py`, and order 242 itself supersedes order 219 `backups-restore-claim-ownership`; order 245 — backups, `contains` ×3 on `modules/backups/src/quickscale_modules_backups/_persistence_snapshots.py`, `modules/backups/src/quickscale_modules_backups/persistence.py` and `modules/backups/src/quickscale_modules_backups/services.py`; order 254 — backups, `python_ast_contains` ×2 on `modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_sync_media.py`; order 262 — backups, `python_ast_contains` on `modules/backups/src/quickscale_modules_backups/persistence.py`; no delivered successor for any of these orders (no step in any release file supersedes them).
-  **Files** `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`, `quickscale_cli/tests/test_contract_successors_backups.py` (new; import shared helpers from the adoption acceptance probe test)
-  **Acceptance** Each replaced predicate has immutable predecessor and explicit supersedes; stale and absent controls, sealed delivery and idempotent update pass on both migrated shapes. Custom host actions remain separate.
-  **Dependencies** Independent.
-  **Sizing** One independently reviewable slice; apply the discovery and slice-size rules.
-  **Gate** Task + vintage + migrated update and rollback probes.
-  why → arch `upgrade-path-manual-ledger`, coherence `adoption-embedded-source-checks` · guard 90
+- [x] **QST95 — Issue Backups successors. Tier 2-full, Track 1.**
 
 - [ ] **QST96 — Issue Billing and Blog successors. Tier 2-full, Track 1.**
   Before publication. **Scope** Apply the Forms proof to Billing and Blog module-only orders 234 and 247; verify applicability and preserve any already delivered successor.
@@ -416,7 +406,7 @@ policy. The default threat model in Rules applies throughout.
   Before publication. **Scope** Compose CSP behind a package call in the [reviewed browser-evidence plan](../planning/browser-evidence-plan.md): add the facade composer, replace the raw settings sequence with one call while retaining the media and kit call lines, issue the activated-kind successors for order 244 and for the two legacy witnesses the composer form cannot preserve, retire the hand-reconstructed policy test helpers, and own the prose-only guidance transition (orders 203/206 and `project_migration_procedure.md`) from the raw-sequence window instructions to the composer order, remaining predicates byte-identical.
   **Files** `quickscale_core/src/quickscale_core/runtime/_csp.py`, `quickscale_core/src/quickscale_core/runtime/settings.py`, `quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`, `quickscale_core/tests/test_runtime_settings_facade.py`, `quickscale_core/tests/test_generated_csp.py`, `quickscale_ui/tests/test_generated_csp_browser.py`, `quickscale_core/tests/fixtures/emission_manifests.json`, `docs/technical/design_system.md`, `docs/technical/project_migration_procedure.md`.
   **Acceptance** Booted headers are directive-identical across US/EU/self-hosted/disabled/blank-host/no-analytics shapes; the kit hash remains the only inline-script allowance and the `CSP_POLICY` report-only downgrade is preserved; blank origins never raise at import; contributed origins survive; no test hand-copies the assembly; the composer form passes successor A and the `sa377c`/`sa496` successors and the preserved `sa379c`/`sa392b`/`sa415`/`sa390` witnesses on the supported migrated shape with historical credits unchanged and staged/range plus reader acceptance; a migrated-shape intermediate control completes plain `update` adopting the composer by hand edits first, without falsely crediting order 244; v0.90 first-cutover fixtures with no pre-seeded pair prove both bundle cases (absent Docker bundle completing plain apply/update; stale bundle completing the same recording run followed by a local rebuild before deploy, freshness asserted by build/browser control not a step target), with the complete applicable pre-run commit present before admission (hand-created overrides carrying the shipped export, hand-adopted shim, composer/shell edits replacing — never conflated with — the raw order-244 sequence, every applicable order 203/206/240/250 edit, pin proof current), no bypass flags, canonical run exit 0 following the transitioned published guidance literally, and the refusal variants asserted per command, per path and per route (shim-only `apply` post-write refusal — adoption-only companion persisted, staged pair hashes only with staged cursor rollback — / `update` outstanding; declaration-only exit 0 both commands with declaration unrecorded until its adoption rerun through the unrecorded-managed refresh trigger) until the adoption reruns; the exact-manifest gate is green.
-  **Dependencies** QST95, QST96, QST100, QST133.
+  **Dependencies** QST96, QST100, QST133.
   **Sizing** One composer mechanism slice behind the existing facade; split before implementation if discovery exceeds the slice-size boundary. In-place declaration amendments against other declaration tickets serialize at merge (rebase), as append-only additions already do; no ordering edges are added for them (user triage 2026-12-21).
   **Gate** Task + vintage + generated-project lane incl. the non-skipped `-m browser` CSP run + booted header controls, facade unit table, exact-manifest, intermediate-upgrade and first-cutover controls.
   why → arch `upgrade-path-manual-ledger`, coherence `adoption-project-policy-checks`, coherence `adoption-embedded-source-checks` · guard 94, 90
@@ -734,6 +724,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - A backslash-bearing `modules/` target path passes the gate and loader segment checks but the runtime reader rejects it in `_safe_project_target`; no shipped declaration uses one. (found in QST64)
 - A `{package}` placeholder inside the module segment of a sealed target classifies from the raw path in gate and loader but from the expanded path in the runtime reader; no shipped declaration uses one. (found in QST64)
 - The hosted-projection docstring's identical-validation sentence omits the pre-existing pre-edit tolerance for a stale hosted PostgreSQL profile step/service. (found in QST19)
+- The sealed-proof provider re-proves the installed module tree on every sealed-module check within one evidence pass; reuse an identical proof within one unchanged pass without caching across tree-mutating lifecycle phases. (found in QST95)
 - The package-call template scan matches comment/verbatim end tags by first word only, so a named verbatim block or an end tag carrying arguments diverges from Django's exact end-state. (found in QST86)
 - The package-call liveness model shares one sequential bindings namespace across non-constant arms, and leaves empty-literal loop/comprehension bodies, lazy generator-expression bodies, the `__name__` guard, `assert False` fallthrough, handler-type references, and bare package-root imports unresolved. (found in QST86)
 - The quality gate also flags complexity in vintage supersession, managed-region restoration, package-command atomic findings, and module update wiring on the integration baseline; scope those owners separately. (found in QST109)
