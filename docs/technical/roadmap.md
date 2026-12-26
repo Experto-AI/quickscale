@@ -228,13 +228,13 @@ Track 1: — ► QST71 ► QST72
 Track 2: — ► QST136 ► QST74
 Track 3: — ► QST137 ► QST73
 Track 4: — ► — ► QST29 → QST128 … QST129
-Next ready work: none ready
+Next ready work: QST136 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST71 | no: QST136, QST137 | no: QST136, QST137 | release + roadmap controls, module seals and installed candidate checks | clean review in queue | QST136, QST137 |
-| 2 | QST136 | in progress in `quickscale-wt-track2` (dirty tree) | yes | task + vintage + Blog and Listings integration | clean review in queue | — |
+| 2 | QST136 | yes: no open dependency | yes | task + vintage + Blog and Listings integration | clean review in queue | — |
 | 3 | QST137 | in progress in `quickscale-wt-track3` (dirty tree) | yes | task + vintage + Social, Forms and Billing integration | clean review in queue | — |
 | 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
 
