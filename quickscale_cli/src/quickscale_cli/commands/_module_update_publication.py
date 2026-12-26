@@ -16,7 +16,9 @@ import secrets
 import shutil
 from collections.abc import Callable
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
+import quickscale_cli.commands._module_update_ownership as _module_update_ownership
 from quickscale_core.generator.analytics_assets import (
     READER_MANAGED_RELATIVE_PATHS,
     READER_OVERRIDES_RELATIVE_PATH,
@@ -244,3 +246,40 @@ def _publish_wiring_path(
         if staged.is_symlink():
             raise
         _publish_update_bytes(project_path, staging_root, relative, staged.read_bytes())
+
+
+def _prepare_wiring_source_root(
+    staging_root: Path | None,
+) -> tuple[Path, TemporaryDirectory | None]:
+    """Return the isolated regeneration source root and its tempdir owner."""
+    if staging_root is not None:
+        staging_root.mkdir(parents=True, exist_ok=True)
+        source = staging_root / "source"
+        if source.exists():
+            shutil.rmtree(source)
+        source.parent.mkdir(parents=True, exist_ok=True)
+        return source, None
+    source_dir = TemporaryDirectory(prefix="quickscale-update-wiring-source-")
+    return Path(source_dir.name) / "project", source_dir
+
+
+def _collect_wiring_publications(
+    project_path: Path,
+    source: Path,
+    paths: list[str],
+) -> list[tuple[str, Path, str]]:
+    """Return the staged wiring paths whose digest differs from the live path."""
+    publications: list[tuple[str, Path, str]] = []
+    for relative in paths:
+        staged = source / relative
+        live = project_path / relative
+        if relative == ".env" and not staged.exists():
+            continue
+        if _unchanged_linked_analytics_path(live, staged, relative):
+            continue
+        staged_digest = _module_update_ownership._path_digest(staged)
+        live_digest = _module_update_ownership._path_digest(live)
+        if staged_digest == live_digest:
+            continue
+        publications.append((relative, staged, staged_digest))
+    return publications

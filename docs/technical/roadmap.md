@@ -197,9 +197,8 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| QST19 | Restore hosted and publish vintage verification | 3 | QST134 | Required |
-| QST134 | Clear the failing quality-gate findings | 2 | — | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST19, QST134 | Required |
+| QST19 | Restore hosted and publish vintage verification | 3 | — | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST19 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -217,24 +216,24 @@ Run shared validation on the merged baseline.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | QST71 | QST72 |
-| 2 | — | QST134 | QST74 |
+| 2 | — | — | QST74 |
 | 3 | — | QST19 | QST73 |
 | 4 | — | — | QST29 → QST128 → QST129 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST71 ► QST72
-Track 2: — ► QST134 ► QST74
+Track 2: — ► — ► QST74
 Track 3: — ► QST19 ► QST73
 Track 4: — ► — ► QST29 → QST128 … QST129
-Next ready work: QST134 (Track 2)
+Next ready work: QST19 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST71 | no: QST19, QST134 | no: QST19, QST134 | release + roadmap controls, module seals and installed candidate checks | clean review in queue | QST19, QST134 |
-| 2 | QST134 | yes: no open dependency | yes | task + vintage + Listings integration + `make quality` | clean review in queue | — |
-| 3 | QST19 | no: QST134 | no: QST134 | hosted vintage verification and generated parity | clean review in queue after hosted evidence | QST134 |
+| 1 | QST71 | no: QST19 | no: QST19 | release + roadmap controls, module seals and installed candidate checks | clean review in queue | QST19 |
+| 2 | QST74 | no: QST71 | no: QST71 | roadmap controls + validate the updated index | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
+| 3 | QST19 | yes: no open dependency | yes | hosted vintage verification and generated parity | clean review in queue after hosted evidence | — |
 | 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
@@ -246,9 +245,8 @@ prerequisite changes before resuming it.
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 3 | QST134 | AD |
-| QST134 | confirmed baseline quality gate | 2-full | 2 | — | AA |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19, QST134 | AE |
+| QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 3 | — | AD |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19 | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
@@ -310,8 +308,6 @@ line and audit reconciliation. Planning-only tickets close with the approved Pla
 controls; the corresponding implementation delivers the tests, guidance and changelog.
 Delete delivered bodies and schedule rows at merge. New IDs use QST.
 Track 2 maintains the roadmap tool. Emitted ID cleanup stays with N11.
-
-**Baseline quality controls.** QST134 owns the repairs that make `make quality` pass, with module source changes gated by the sealed-credit lifecycle proof. Existing closure and user-triage rules apply if the gate remains red.
 
 **Adoption during delivery.** Satisfy the existing vintage gate with scoped structured
 evidence under the activated kinds. Preserve per-module coverage and the ban on fresh embedded text checks. If no existing
@@ -377,15 +373,7 @@ policy. The default threat model in Rules applies throughout.
 
 - [x] **QST111 — Bound Orgs publication marker complexity. Tier 2-full, Track 2.**
 
-- [ ] **QST134 — Clear the failing quality-gate findings. Tier 2-full, Track 2.**
-  Before publication. **Scope** Make `make quality` pass: split the six functions at CC 21 or more and remove the one unused parameter, preserving behavior. Append sealed successors where a module change requires them.
-  **Files** `quickscale_modules/listings/src/quickscale_modules_listings/models.py`, `quickscale_modules/listings/src/quickscale_modules_listings/admin.py`, `scripts/_vintage_identity.py`, `scripts/module_conventions/_package_commands.py`, `quickscale_core/src/quickscale_core/generator/project_blocks.py`, `quickscale_cli/src/quickscale_cli/commands/_module_update_finalize.py`, `quickscale_cli/src/quickscale_cli/commands/_module_update_io.py`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`
-  **Baseline evidence** `make quality` at `1c218e8ca` (2026-12-26), 7 failing findings: `_supersession_violations` CC 33, `AbstractListing._require_routable_slug_for_publication` CC 30, `restore_managed_region_content` CC 24, `_finalize_refusal_guidance` CC 24, `_atomic_findings` CC 23, `_regenerate_and_record_managed_wiring` CC 21, and the unused `model_admin` parameter in Listings admin.
-  **Acceptance** `make quality` passes with no waiver; each touched function has its behavior regression controls passing. Older checks on the touched files keep passing or receive successors.
-  **Dependencies** Independent.
-  **Sizing** One ticket by user decision (D19) although it exceeds the file boundary: each repair is a local function split. Merge each owner when it reviews clean.
-  **Gate** Task + vintage + Listings model and admin integration tests + `make quality`.
-  why → confirmed baseline quality gate
+- [x] **QST134 — Clear the failing quality-gate findings. Tier 2-full, Track 2.**
 
 - [ ] **QST74 — Continue the coherence audit. Tier 2-full, Track 2.**
   **Operator hold** Verify publication of v0.91.0 and record the release URL before dispatch.
@@ -406,7 +394,7 @@ policy. The default threat model in Rules applies throughout.
   **Progress** The hosted and publish vintage job is delivered locally; only the hosted run is outstanding.
   **Preparation** Before the candidate push, merge all implementation and release documentation. Reconcile the draft release note with the changelog and both site rehearsals, covering package upgrades, embedded updates and project-owned edits. Prepare the dated candidate record in [update evidence](../planning/post-release-update-evidence.md#v091-candidate-verification).
   **Closure criteria** Record the exact tested `develop` SHA, run URL, ID, duration, passing vintage job and generated parity in the release PR. Confirm the merged tree matches the prepared candidate. Follow the candidate rule below at retirement.
-  **Dependencies** QST134.
+  **Dependencies** Independent.
   **Sizing** Trace registry generation, tags and hosted job ordering.
   **Gate** Release + `make check-project-contract-vintage` and `poetry run python scripts/sync_ci_gate_jobs.py --check`.
   why → arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · guard 100

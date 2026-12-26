@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from _vintage_declaration import (
@@ -179,6 +179,102 @@ def _minimum_version_tuple(step: DeclaredStep) -> tuple[int, ...] | None:
     return _dotted_version(raw.split("-")[0])
 
 
+def _declares_supersedes(step: DeclaredStep) -> bool:
+    """Return whether *step*'s body carries a ``supersedes`` entry at all."""
+    return isinstance(step.body, dict) and "supersedes" in step.body
+
+
+def _valid_supersedes_entries(step: DeclaredStep) -> list[str] | None:
+    """Return *step*'s supersedes entries, or ``None`` when malformed."""
+    raw = step.supersedes
+    if raw is None or not isinstance(raw, list) or not raw:
+        return None
+    if any(not isinstance(entry, str) or not entry for entry in raw):
+        return None
+    return raw
+
+
+def _resolved_supersession_targets(
+    step_id: str,
+    raw: list[str],
+    *,
+    minimums: Mapping[str, tuple[int, ...] | None],
+    claimed: dict[str, str],
+    violations: list[Violation],
+    violation: Callable[[str], Violation],
+    resolve: Callable[[str], str | None],
+) -> tuple[str, ...]:
+    """Resolve one step's supersedes entries, claiming each accepted target."""
+    authored_seen: set[str] = set()
+    resolved: list[str] = []
+    for entry in raw:
+        if entry in authored_seen:
+            violations.append(violation(f"new step {step_id} supersedes repeats {entry!r}"))
+            continue
+        authored_seen.add(entry)
+        target = resolve(entry)
+        if target is None:
+            violations.append(violation(f"new step {step_id} supersedes unknown step {entry!r}"))
+            continue
+        if target == step_id:
+            violations.append(violation(f"new step {step_id} cannot supersede itself"))
+            continue
+        if target in resolved:
+            violations.append(violation(f"new step {step_id} supersedes repeats {entry!r}"))
+            continue
+        if target in claimed and claimed[target] != step_id:
+            violations.append(
+                violation(
+                    f"step {target!r} is superseded by both {claimed[target]!r} and {step_id!r}"
+                )
+            )
+            continue
+        own = minimums.get(step_id)
+        theirs = minimums.get(target)
+        if own is not None and theirs is not None and own < theirs:
+            violations.append(violation(f"new step {step_id} supersedes {entry!r} too early"))
+            continue
+        claimed[target] = step_id
+        resolved.append(target)
+    return tuple(resolved)
+
+
+def _supersession_cycle_violations(
+    graph: Mapping[str, tuple[str, ...]],
+    violation: Callable[[str], Violation],
+) -> list[Violation]:
+    """Report each distinct supersession cycle once, in sorted-start order."""
+    violations: list[Violation] = []
+    reported_cycles: set[frozenset[str]] = set()
+    finished: set[str] = set()
+    for start in sorted(step_id for step_id, edges in graph.items() if edges):
+        stack: list[tuple[str, int]] = [(start, 0)]
+        path: list[str] = []
+        while stack:
+            node, child_index = stack[-1]
+            if child_index == 0:
+                if node in path:
+                    cycle = frozenset(path[path.index(node) :])
+                    if cycle not in reported_cycles:
+                        reported_cycles.add(cycle)
+                        violations.append(violation(f"supersession cycle includes {node!r}"))
+                    stack.pop()
+                    continue
+                if node in finished:
+                    stack.pop()
+                    continue
+                path.append(node)
+            edges = graph.get(node, ())
+            if child_index < len(edges):
+                stack[-1] = (node, child_index + 1)
+                stack.append((edges[child_index], 0))
+                continue
+            finished.add(node)
+            path.pop()
+            stack.pop()
+    return violations
+
+
 def _supersession_violations(
     *,
     commit: str,
@@ -218,82 +314,24 @@ def _supersession_violations(
     claimed: dict[str, str] = {}
     graph: dict[str, tuple[str, ...]] = {}
     for step_id, step in steps.items():
-        present = isinstance(step.body, dict) and "supersedes" in step.body
-        if not present:
+        if not _declares_supersedes(step):
             graph[step_id] = ()
             continue
-        raw = step.supersedes
-        if (
-            raw is None
-            or not isinstance(raw, list)
-            or not raw
-            or any(not isinstance(entry, str) or not entry for entry in raw)
-        ):
+        raw = _valid_supersedes_entries(step)
+        if raw is None:
             violations.append(violation(f"new step {step_id} declares malformed supersedes"))
             graph[step_id] = ()
             continue
-        authored_seen: set[str] = set()
-        resolved: list[str] = []
-        for entry in raw:
-            if entry in authored_seen:
-                violations.append(violation(f"new step {step_id} supersedes repeats {entry!r}"))
-                continue
-            authored_seen.add(entry)
-            target = resolve(entry)
-            if target is None:
-                violations.append(
-                    violation(f"new step {step_id} supersedes unknown step {entry!r}")
-                )
-                continue
-            if target == step_id:
-                violations.append(violation(f"new step {step_id} cannot supersede itself"))
-                continue
-            if target in resolved:
-                violations.append(violation(f"new step {step_id} supersedes repeats {entry!r}"))
-                continue
-            if target in claimed and claimed[target] != step_id:
-                violations.append(
-                    violation(
-                        f"step {target!r} is superseded by both {claimed[target]!r} and {step_id!r}"
-                    )
-                )
-                continue
-            own = minimums.get(step_id)
-            theirs = minimums.get(target)
-            if own is not None and theirs is not None and own < theirs:
-                violations.append(violation(f"new step {step_id} supersedes {entry!r} too early"))
-                continue
-            claimed[target] = step_id
-            resolved.append(target)
-        graph[step_id] = tuple(resolved)
-
-    reported_cycles: set[frozenset[str]] = set()
-    finished: set[str] = set()
-    for start in sorted(step_id for step_id, edges in graph.items() if edges):
-        stack: list[tuple[str, int]] = [(start, 0)]
-        path: list[str] = []
-        while stack:
-            node, child_index = stack[-1]
-            if child_index == 0:
-                if node in path:
-                    cycle = frozenset(path[path.index(node) :])
-                    if cycle not in reported_cycles:
-                        reported_cycles.add(cycle)
-                        violations.append(violation(f"supersession cycle includes {node!r}"))
-                    stack.pop()
-                    continue
-                if node in finished:
-                    stack.pop()
-                    continue
-                path.append(node)
-            edges = graph.get(node, ())
-            if child_index < len(edges):
-                stack[-1] = (node, child_index + 1)
-                stack.append((edges[child_index], 0))
-                continue
-            finished.add(node)
-            path.pop()
-            stack.pop()
+        graph[step_id] = _resolved_supersession_targets(
+            step_id,
+            raw,
+            minimums=minimums,
+            claimed=claimed,
+            violations=violations,
+            violation=violation,
+            resolve=resolve,
+        )
+    violations.extend(_supersession_cycle_violations(graph, violation))
     return violations
 
 
