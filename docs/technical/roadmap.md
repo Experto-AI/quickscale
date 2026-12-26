@@ -12,7 +12,7 @@
 
 ## Goal and finish line
 
-1. Ship the delivered audit fixes and the D19 remainder on `v91`. Prevent loss of the last complete backup, misleading recovery or deployment success, and promotion of unverified files.
+1. Ship the delivered audit fixes, the D19 remainder and the D20 canonical origin on `v91`. Prevent loss of the last complete backup, misleading recovery or deployment success, and promotion of unverified files.
 2. Prove the intended project receives each upgrade. Rehearse both migrated site shapes from SA573 and check rendered behavior, including overrides.
 3. Audit intake totals (2026-12-18): 3 architectural, 22 technical and 24 coherence items, including nine decided rules, plus independent guard gap 77. Each finding stays open until its last required slice passes; D19 moves some of those slices to the next release.
 4. Close on one verified candidate. The merge study and broader continuation passes remain optional.
@@ -264,8 +264,9 @@ complete task dependencies.
 
 ### Candidate verification
 
-Use the green `develop` commit that contains QST135–QST137 for QST71; the earlier QST19 candidate is superseded. Keep later ticket retirement, board sync and
-evidence-only edits on the planning branch and record their diff in the release PR. If the
+Use the green `develop` commit that contains QST135–QST137 for QST71; every earlier `develop`
+candidate is superseded. Keep later ticket retirement, board sync and evidence-only edits on the
+planning branch and record their diff in the release PR. If the
 candidate tree changes, including release documentation or generated files, repeat the local
 release gate, site rehearsals and hosted verification on the replacement candidate before
 sign-off. Record the superseded SHA and replacement run. Publication remains operator-gated.
@@ -278,7 +279,8 @@ sign-off. Record the superseded SHA and replacement run. Publication remains ope
   Track 3 owns `_context.py` and the hosted vintage-gate bindings.
   The consolidated readers in `_vintage_manifest.py` and `_vintage_module_vintages.py` keep
   their gate interfaces and semantics stable.
-- Track 3 owns hosted gate bindings, the dependency surface and the core collection test. Every
+- Track 3 owns hosted gate bindings, the dependency surface, the core collection test and the
+  Social, Forms and Billing canonicals (QST137). Every
   sealed declaration is gated at the fresh-project credit writer by the lifecycle proof.
 - Track 4 owns the optional three-way merge study and the Listings and Social Solo-read follow-ups.
   Sync Blog and Orgs changes to the merged baseline. The
@@ -335,7 +337,7 @@ policy. The default threat model in Rules applies throughout.
   **Files** `docs/technical/roadmap.md`, `CHANGELOG.md`, `docs/releases/release-v0.91.0.md`, `docs/planning/post-release-update-evidence.md`.
   **Acceptance** All other required rows have evidence, including the two site plans. Re-run update twice, roles, routes, generated browser journeys, isolated DR recovery and simulated exact-file promotion. Record candidate SHA and green hosted run. No automatic publish or deployment.
   **Evidence** Link each required delivery to audit IDs where applicable, guard results and the final passing slice in the release PR before removing its row. Complete the candidate record for both sites and link the hosted result.
-  **Canonical origin adoption** Include the `QS_SITE_BASE_URL` and middleware lines in both site rehearsals. In experto-ai-web, read it with the default `https://experto.ai`, keep `SITE_BASE_URL` as an alias, and update the blog canonicals pinned in `tests/test_blog_pages.py`. bap-web and carau-web build their canonicals and sitemaps in project code, so list those edits as site actions; carau-web embeds no modules.
+  **Canonical origin adoption** Include the `QS_SITE_BASE_URL` and middleware lines in both site rehearsals. In experto-ai-web, read it with the default `https://experto.ai`, keep `SITE_BASE_URL` as a settings alias, rename the variable in `.env.example` and wherever the service sets it, and update the blog canonicals pinned in `tests/test_blog_pages.py`. bap-web and carau-web build their canonicals and sitemaps in project code, so list those edits as site actions; carau-web embeds no modules.
   **Dependencies** QST135, QST136, QST137.
   **Sizing** Cross-environment verification on a fixed tree, without production effects.
   **Gate** Release + roadmap controls, module seals and installed candidate checks.
@@ -383,14 +385,14 @@ policy. The default threat model in Rules applies throughout.
 
 - [ ] **QST135 — Add the canonical site origin and www redirect. Tier 2-full, Track 2.**
   Before publication. **Scope** Add the optional `QS_SITE_BASE_URL` origin, `absolute_public_url`, `CanonicalHostMiddleware`, the generated wiring and one manual project adoption step proved by a live `site_base_url` call.
-  **Files** `quickscale_core/src/quickscale_core/runtime/` (`_public_url.py`, `env.py`, `settings.py`, `__init__.py`), templates `settings/base.py.j2`, `views.py.j2`, `.env.example.j2`, `contract_steps/0.91.0.yml`, owning docs.
+  **Files** `quickscale_core/src/quickscale_core/runtime/` (`_public_url.py`, `env.py`, `settings.py`, `__init__.py`), templates `settings/base.py.j2`, `views.py.j2`, `.env.example.j2`, `contract_steps/0.91.0.yml`, `decisions.md` (runtime settings facade), `generated_project_structure.md`, `implementation_contract.md` and `design_system.md` (SEO).
   **Acceptance** An empty setting changes nothing. A value that is not an http(s) origin fails at startup. Only the exact `www` counterpart redirects, with 301 on GET and HEAD, to the configured origin with path and query kept; other methods, probes and other hosts are untouched. A project without the new lines keeps its behavior.
   **Settled design** (user-approved, D20)
   - `site_base_url(config, default="")` is exported from `quickscale_core.runtime.settings`; the `package_call` check accepts only that facade. It refuses a path, query, fragment or credentials, and normalizes a trailing slash, host case and default ports.
   - `absolute_public_url(location, request=None)` is exported from `quickscale_core.runtime`. With the setting it joins to the origin and leaves absolute URLs unchanged. Without it, it uses the request, or returns the location unchanged when there is no request.
-  - `CanonicalHostMiddleware` sits after `SecurityMiddleware` and before the CSP middleware and WhiteNoise. It covers both directions (`X` and `www.X`), ignores port and case, never builds the target from the Host header, sends `Cache-Control: max-age=3600`, and passes a disallowed host through to the existing 400.
+  - `CanonicalHostMiddleware` is exported from `quickscale_core.runtime.settings`, like the other generated middleware. It sits after `SecurityMiddleware` and before the CSP middleware and WhiteNoise. It covers both directions (`X` and `www.X`), ignores port and case, never builds the target from the Host header, sends `Cache-Control: max-age=3600`, and passes a disallowed host, including a `www` counterpart missing from `ALLOWED_HOSTS`, through to the existing 400.
   - Methods other than GET and HEAD pass through: Stripe treats a redirected webhook as failed, and a form POST would lose its host-only cookies.
-  - The adoption step is the first shipped use of `package_call`. It cannot see the middleware line, so its text names that line and its position, and says to keep `www` in `ALLOWED_HOSTS` and off webhook and OAuth callback URLs.
+  - The adoption step is the first shipped use of `package_call`. It cannot see the other project edits, so its text names the middleware line with its position and the home page canonical in `views.py`, and says to keep `www` in `ALLOWED_HOSTS` and off webhook and OAuth callback URLs.
   - Rejected: resolving in `build_seo` or `qs_head` (sitemaps, RSS and view-set JSON-LD bypass them) and the Sites row (auth-only, no scheme, `example.com` by default).
   **Tests** Valid, normalized and refused values; canonical, `www`, Railway, healthcheck, unknown, localhost and IP hosts; `//evil.example/` and backslash paths; HSTS and static files; POST; direct `/ready/` and `/healthcheck/`; a generated project with the setting on and off; the step pending, then satisfied, on an older project.
   **Threat model** Adds web visitors and bots that send forged hosts and paths.
@@ -401,8 +403,8 @@ policy. The default threat model in Rules applies throughout.
 
 - [ ] **QST136 — Use the canonical origin in Blog and Listings. Tier 2-full, Track 2.**
   Before publication. **Scope** Build page canonicals, images, JSON-LD, sitemap locations and Blog feed links through `absolute_public_url`. Upload-response media URLs stay on the request host.
-  **Files** Blog `views.py`, `_sitemap.py`, `feeds.py`; Listings `views.py`, `_sitemap.py`; their tests; two sealed steps in `contract_steps/0.91.0.yml`.
-  **Acceptance** With the setting, every public URL shares the configured origin on every host and absolute CDN images are unchanged. Without it, current results are unchanged, and the feed keeps its Sites-row fallback. Canonical, `og:url`, `og:image`, JSON-LD, sitemap and feed links agree.
+  **Files** Blog `views.py`, `_sitemap.py`, `feeds.py`; Listings `views.py`, `_sitemap.py`; their tests and READMEs; two sealed steps in `contract_steps/0.91.0.yml`.
+  **Acceptance** With the setting, every public URL shares the configured origin on every host and absolute CDN images are unchanged. Without it, current results are unchanged, and the feed keeps its Sites-row fallback. The feed's channel, self and item links all move; item GUIDs follow the links, so the Blog step warns that readers may show recent posts once more. Canonical, `og:url`, `og:image`, JSON-LD, sitemap and feed links agree.
   **Dependencies** QST135.
   **Sizing** Five production files in two large modules.
   **Gate** Task + vintage + Blog and Listings integration.
@@ -426,7 +428,7 @@ policy. The default threat model in Rules applies throughout.
 
 - [ ] **QST137 — Use the canonical origin in Social, Forms and Billing. Tier 2-full, Track 3.**
   Before publication. **Scope** Build the public page canonicals through `absolute_public_url`.
-  **Files** Social, Forms and Billing `views.py`; their tests; three sealed steps in `contract_steps/0.91.0.yml`.
+  **Files** Social, Forms and Billing `views.py`; their tests and READMEs; three sealed steps in `contract_steps/0.91.0.yml`.
   **Acceptance** With the setting, the canonicals use the configured origin on every host; without it they are unchanged. Billing return, success and cancel URLs stay on the request host.
   **Dependencies** QST135.
   **Sizing** One call site in each of three modules.
@@ -620,7 +622,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The kit's vendored icon set has no `map-pin` or `clock`; the contact info cards use the closest `compass` and `bell` icons until the kit grows the two. (found in SA599)
 - The deployed live build omits the design layer's Playfair `font-accent` value and the home hero's dark overlay gradient (its classes do not render); the migrated marketing pages match the live computed look (body font, raw hero image). Revisit when the site adopts those design-layer values. (found in SA599)
 - `quickscale deploy railway` uploads a project whose target database records migrations under the pre-0.88 module labels (`quickscale_modules_<name>`), and the pre-deploy then fails with `InconsistentMigrationHistory`; a read of the target's `django_migrations` before upload could refuse and name the route (data carry or fresh schema). experto's production took a fresh schema. (found in SA395)
-- A generated project's fresh database keeps Django's `example.com` Site, which the sitemap and allauth mail use; seeding the Site from `QS_SITE_BASE_URL` would remove the manual Phase 5 step. (found in SA395)
+- A generated project's fresh database keeps Django's `example.com` Site, which allauth mail and, without `QS_SITE_BASE_URL`, the Blog feed use; seeding the Site from `QS_SITE_BASE_URL` would remove the manual Phase 5 step. (found in SA395)
 - The website-migration tool refuses a project-owned app that has donor migrations but declares
   no models, whose donor migration graph does not compile or parse, whose cross-app edge
   (including a swappable edge) does not resolve in the recipient inventory, or whose edge uses
