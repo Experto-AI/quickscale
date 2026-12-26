@@ -26,7 +26,12 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from quickscale_core.runtime import QuickscaleSessionAuthentication, Seo, build_seo
+from quickscale_core.runtime import (
+    QuickscaleSessionAuthentication,
+    Seo,
+    absolute_public_url,
+    build_seo,
+)
 from quickscale_modules_orgs.models import OrgRole
 from quickscale_modules_orgs.permissions import HasOrgRole
 from quickscale_modules_orgs.public_context import PublicSystemOrgReadMixin
@@ -230,7 +235,7 @@ class ListingListView(PublicCacheMixin, ListingsPublicReadMixin, ListView):
         filtered = any(self.request.GET.get(name) for name in filter_names)
         context["seo"] = build_seo(
             self.seo_title,
-            canonical=self.request.build_absolute_uri(self.request.path),
+            canonical=absolute_public_url(self.request.path, self.request),
             noindex=filtered or page_number > 1,
         )
         return context
@@ -328,10 +333,10 @@ class ListingDetailView(PublicCacheMixin, ListingsPublicReadMixin, DetailView):
         rendered = markdownify(escape(self.object.description or ""))
         context["rendered_description"] = sanitize_rendered_html(rendered)
         seo = self.object.get_seo()
-        seo["canonical"] = self.request.build_absolute_uri(seo["canonical"])
+        seo["canonical"] = absolute_public_url(seo["canonical"], self.request)
         if self.object.featured_image:
-            seo["image"] = self.request.build_absolute_uri(
-                self.object.get_featured_image_url()
+            seo["image"] = absolute_public_url(
+                self.object.get_featured_image_url(), self.request
             )
         seo["json_ld"] = _listing_json_ld(self.object, seo)
         context["seo"] = seo
