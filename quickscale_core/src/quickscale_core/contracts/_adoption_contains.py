@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from string import Formatter
 
 from quickscale_core.contracts._adoption_modes import (
+    SealReadFailure,
     SealedModuleProofProvider,
     managed_region_problem,
     sealed_module_problem,
@@ -44,6 +45,7 @@ class ContentCheckResult:
     can defer when a pending sync renders any one of them.  A
     ``managed_region`` failure carries neither field and is never
     deferred to a region sync.
+    ``seal_read_failure`` keeps an unreadable proof distinct from divergence.
     """
 
     step_id: str
@@ -53,6 +55,7 @@ class ContentCheckResult:
     contains: str | None = None
     toml_dependency: str | None = None
     contains_any: tuple[str, ...] = ()
+    seal_read_failure: SealReadFailure | None = None
 
     @property
     def passed(self) -> bool:
@@ -275,7 +278,7 @@ def sealed_module_result(
     proves delivery after an upstream helper rename, while a stale,
     edited, wrongly required, optional or older-sealed target fails.
     """
-    problem = sealed_module_problem(
+    problem, read_failure = sealed_module_problem(
         path=relative_path,
         required_modules=required_modules,
         optional=target.optional,
@@ -291,6 +294,7 @@ def sealed_module_result(
         path=relative_path,
         outcome=CHECK_FAILED,
         reason=problem,
+        seal_read_failure=read_failure,
     )
 
 

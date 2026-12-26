@@ -37,6 +37,7 @@ def _embed_module(
     skip_auth_migration_check: bool = False,
     provenance_sink: list[ModuleEmbedProvenance] | None = None,
     split_ref: str | None = None,
+    module_options: Mapping[str, Any] | None = None,
 ) -> bool:
     """Embed a module using the embed_module function with non-interactive mode"""
     click.echo(f"⏳ Embedding module: {module_name}...")
@@ -55,6 +56,8 @@ def _embed_module(
         }
         if split_ref is not None:
             embed_kwargs["split_ref"] = split_ref
+        if module_options is not None:
+            embed_kwargs["existing_config"] = dict(module_options)
         success = _module_embed.embed_module(
             **embed_kwargs,
         )
@@ -77,6 +80,7 @@ def _embed_modules_step(
     existing_state: QuickScaleState | None,
     split_ref_overrides: Mapping[str, str] | None = None,
     operation_token: str | None = None,
+    module_options: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> EmbedModulesResult:
     """Thin wrapper delegating to core step body (AF6 Phase 2)."""
     if no_modules or not modules_to_embed:
@@ -112,6 +116,9 @@ def _embed_modules_step(
         }
         if module_name in overrides:
             embed_kwargs["split_ref"] = overrides[module_name]
+        configured_options = (module_options or {}).get(module_name)
+        if configured_options is not None:
+            embed_kwargs["module_options"] = dict(configured_options)
         return _embed_module(
             path,
             module_name,

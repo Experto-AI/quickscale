@@ -5,6 +5,7 @@ import os
 import shutil
 import quickscale_cli.commands._types as _types
 import subprocess
+from functools import partial
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, patch
@@ -14,6 +15,7 @@ import yaml
 from click.testing import CliRunner
 from quickscale_core import __version__ as _core_version
 from quickscale_core.contracts.module_discovery import authoritative_module_names
+from quickscale_core.utils import git_naming, git_tags
 
 # AF5 Phase 4: Bypass the late destructive/remote confirmation gate so test
 # assertions remain stable with the new two-phase confirmation flow.
@@ -25,13 +27,17 @@ from quickscale_cli.commands._contract_vintage_support import (
 )
 from quickscale_cli.commands._types import EmbedModulesResult
 from quickscale_cli.commands._embedding import _embed_modules_step
+from quickscale_cli.commands import _module_embed
 from quickscale_cli.commands.apply_command import (
     apply,
 )
 from quickscale_cli.commands._module_push import push
 from quickscale_cli.commands._module_update import update
 from quickscale_cli.commands._module_update_journal import _ModuleUpdateTarget
+from quickscale_cli.commands._module_update_target import _SealedDeliveryProof
 from quickscale_cli.commands.remove_command import remove  # type: ignore[import-untyped]
+
+_REAL_RESOLVE_REMOTE_TAG = git_tags.resolve_remote_tag
 
 
 def _write_quickscale_config(project_path: Path, include_auth: bool) -> None:
@@ -466,6 +472,7 @@ def _generate_minimal_project(
     """Create the smallest generated-project layout needed for apply tests."""
     del force
     output_path.mkdir(parents=True, exist_ok=True)
+    (output_path / ".gitignore").write_text(".quickscale/*.lock\n")
     # The fixture generation produces no lockfile, like a lock-skipped
     # generation; record that generation-time fact on the project.
     record_poetry_lock_skipped(output_path)
@@ -490,38 +497,44 @@ def _generate_minimal_project(
     )
 
 
-def _embed_modules_into_project(
-    output_path: Path,
-    modules_to_embed: list[str],
-    no_modules: bool,
-    existing_state: Any,
-    split_ref_overrides: Any = None,
-    operation_token: str | None = None,
-) -> EmbedModulesResult:
-    """Create valid embedded modules without touching git subtrees."""
-    del no_modules, existing_state, split_ref_overrides, operation_token
-    _write_source_derived_module_manifest_inventory(output_path, modules_to_embed)
-    if "backups" in modules_to_embed:
-        # The apply contract adoption checks read the module's shipped source
-        # tree (its services, persistence and management commands).  A real
-        # embed carries that tree; this fixture must carry the same checked
-        # targets so the drill exercises the recorded steps, not a
-        # missing-file failure.
-        source = (
-            Path(__file__).resolve().parents[2]
-            / "quickscale_modules"
-            / "backups"
-            / "src"
-        )
-        target = output_path / "modules" / "backups" / "src"
+def _git_output(directory: Path, *args: str) -> str:
+    """Run Git in the requested directory and return its stdout."""
+    return subprocess.run(
+        ["git", *args], cwd=directory, check=True, capture_output=True, text=True
+    ).stdout
+
+
+@pytest.fixture
+def sealed_backups_revision(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Direct apply and adoption proof to the returned offline Backups revision."""
+    upstream = Path(__file__).resolve().parents[2]
+    source = Path("quickscale_modules/backups")
+    split = tmp_path / "backups-split"
+    split.mkdir()
+    tracked = _git_output(upstream, "ls-files", "-z", "--", str(source))
+    for path in filter(None, tracked.split("\0")):
+        target = split / Path(path).relative_to(source)
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(
-            source,
-            target,
-            dirs_exist_ok=True,
-            ignore=shutil.ignore_patterns("__pycache__"),
-        )
-    return EmbedModulesResult(success=True, embedded_modules=modules_to_embed)
+        shutil.copy2(upstream / path, target)
+
+    _git_output(split, "init", "-b", git_naming.resolve_split_branch("backups"))
+    _git_output(split, "config", "user.name", "QuickScale Tests")
+    _git_output(split, "config", "user.email", "test@example.invalid")
+    _git_output(split, "add", "-A")
+    _git_output(split, "commit", "-qm", "Backups candidate fixture")
+    tag = git_naming.resolve_split_tag("backups", _core_version)
+    _git_output(split, "tag", "-a", tag, "-m", "Backups fixture seal")
+
+    monkeypatch.setattr(
+        _module_embed,
+        "embed_module",
+        partial(_module_embed.embed_module, remote=str(split)),
+    )
+    monkeypatch.setattr(
+        "quickscale_cli.commands._module_update._MODULE_UPDATE_REMOTE", str(split)
+    )
+    monkeypatch.setattr(git_tags, "resolve_remote_tag", _REAL_RESOLVE_REMOTE_TAG)
+    return _git_output(split, "rev-parse", "HEAD").strip()
 
 
 def test_lifecycle_create_apply_remove_readd_apply_e2e_expected_state(
@@ -570,8 +583,9 @@ def test_lifecycle_create_apply_remove_readd_apply_e2e_expected_state(
         existing_state: Any,
         split_ref_overrides: Any = None,
         operation_token: str | None = None,
+        module_options: Any = None,
     ) -> EmbedModulesResult:
-        del operation_token
+        del operation_token, module_options
         for module_name in modules_to_embed:
             module_dir = output_path / "modules" / module_name
             module_dir.mkdir(parents=True, exist_ok=True)
@@ -662,7 +676,9 @@ def test_remove_refuses_a_pending_recovery_ledger(
     assert (project_path / "modules" / "auth").exists()
 
 
-def test_apply_backups_local_adds_private_gitignore_and_state() -> None:
+def test_apply_backups_local_adds_private_gitignore_and_state(
+    sealed_backups_revision: str,
+) -> None:
     """Backups local mode should persist state and harden the generated project."""
     cli_runner = CliRunner()
 
@@ -686,17 +702,9 @@ def test_apply_backups_local_adds_private_gitignore_and_state() -> None:
                 side_effect=_generate_minimal_project,
             ),
             patch(
-                "quickscale_cli.commands._git_ops._init_git_with_config",
-                return_value=None,
-            ),
-            patch(
                 "quickscale_cli.commands._embedding._embed_modules_step",
-                side_effect=_embed_modules_into_project,
+                wraps=_embed_modules_step,
             ) as mock_embed_modules_step,
-            patch(
-                "quickscale_cli.commands._git_ops._capture_git_index_snapshot",
-                return_value=Mock(tree_id="d" * 40),
-            ),
             patch(
                 "quickscale_cli.commands._context._regenerate_managed_wiring_for_apply",
                 return_value=True,
@@ -719,7 +727,7 @@ def test_apply_backups_local_adds_private_gitignore_and_state() -> None:
 
         project_path = workspace / "myproject"
 
-        assert result.exit_code == 0
+        assert result.exit_code == 0, result.output
         assert mock_embed_modules_step.call_args.args[1] == ["backups"]
         assert (project_path / "modules" / "backups").exists()
         assert (
@@ -738,13 +746,20 @@ def test_apply_backups_local_adds_private_gitignore_and_state() -> None:
         assert ".private/backups/" in gitignore_text
 
         state = yaml.safe_load((project_path / ".quickscale" / "state.yml").read_text())
+        assert state["modules"]["backups"]["commit_sha"] == sealed_backups_revision
+        assert (
+            "0.91.0/backups-ordinary-settings-reads"
+            not in state["project"]["adopted_contract_steps"]
+        )
         backups_options = state["modules"]["backups"]["options"]
         assert backups_options["target_mode"] == "local"
         assert backups_options["local_directory"] == ".private/backups"
         assert backups_options["schedule"] == "0 4 * * *"
 
 
-def test_apply_backups_private_remote_stays_offline_with_env_var_refs() -> None:
+def test_apply_backups_private_remote_stays_offline_with_env_var_refs(
+    sealed_backups_revision: str,
+) -> None:
     """Private remote mode should stay offline and persist env-var references."""
     cli_runner = CliRunner()
 
@@ -774,17 +789,9 @@ def test_apply_backups_private_remote_stays_offline_with_env_var_refs() -> None:
                 side_effect=_generate_minimal_project,
             ),
             patch(
-                "quickscale_cli.commands._git_ops._init_git_with_config",
-                return_value=None,
-            ),
-            patch(
                 "quickscale_cli.commands._embedding._embed_modules_step",
-                side_effect=_embed_modules_into_project,
+                wraps=_embed_modules_step,
             ) as mock_embed_modules_step,
-            patch(
-                "quickscale_cli.commands._git_ops._capture_git_index_snapshot",
-                return_value=Mock(tree_id="d" * 40),
-            ),
             patch(
                 "quickscale_cli.commands._context._regenerate_managed_wiring_for_apply",
                 return_value=True,
@@ -806,9 +813,8 @@ def test_apply_backups_private_remote_stays_offline_with_env_var_refs() -> None:
             )
 
         project_path = workspace / "myproject"
+        assert result.exit_code == 0, result.output
         state_text = (project_path / ".quickscale" / "state.yml").read_text()
-
-        assert result.exit_code == 0
         assert mock_embed_modules_step.call_args.args[1] == ["backups"]
         assert (project_path / "modules" / "backups").exists()
         assert "OPS_BACKUPS_ACCESS_KEY_ID" in result.output
@@ -833,6 +839,7 @@ def test_apply_backups_private_remote_stays_offline_with_env_var_refs() -> None:
         assert "remote_secret_access_key:" not in state_text
 
         state = yaml.safe_load(state_text)
+        assert state["modules"]["backups"]["commit_sha"] == sealed_backups_revision
         backups_options = state["modules"]["backups"]["options"]
         assert backups_options["remote_bucket_name"] == "private-bucket"
         assert (
@@ -1601,6 +1608,16 @@ def test_update_auto_commits_each_module_e2e(tmp_path: Path) -> None:
             patch(
                 "quickscale_cli.commands._module_embed._sync_module_dependencies",
                 return_value=True,
+            ),
+            # The mocked subtree pulls cannot reach a real seal tag on the
+            # canonical remote (none is published for this candidate), so
+            # the finalize seal proof is isolated here; seal verification
+            # itself is covered by the update suites that stage real seals.
+            patch(
+                "quickscale_cli.commands._module_update_finalize._prove_sealed_delivery",
+                side_effect=lambda _path, target, _journal, remote=None: (
+                    _SealedDeliveryProof(target.name, True)
+                ),
             ),
         ):
             result = runner.invoke(

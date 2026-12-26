@@ -355,6 +355,14 @@ def _embed_modules_for_apply(
     digest_kwargs: dict[str, Any] = (
         {"operation_token": operation_token} if isinstance(operation_token, str) else {}
     )
+    # Embeds are seeded with the options this invocation admitted from its
+    # selected configuration file, which may not be the default
+    # ``quickscale.yml`` path.
+    configured_modules = getattr(ctx.qs_config, "modules", None) or {}
+    module_options: dict[str, dict[str, Any]] = {
+        module_name: dict(getattr(module_config, "options", {}) or {})
+        for module_name, module_config in configured_modules.items()
+    }
     if split_ref_overrides:
         embed_result = _embedding._embed_modules_step(
             ctx.output_path,
@@ -362,6 +370,7 @@ def _embed_modules_for_apply(
             no_modules,
             ctx.existing_state,
             split_ref_overrides,
+            module_options=module_options,
             **digest_kwargs,
         )
     else:
@@ -370,6 +379,7 @@ def _embed_modules_for_apply(
             pending_modules,
             no_modules,
             ctx.existing_state,
+            module_options=module_options,
             **digest_kwargs,
         )
     embed_result = _with_verified_embeds(embed_result, completed_commit_shas)

@@ -14,6 +14,7 @@ from click.testing import CliRunner
 from quickscale_cli.commands import _module_update_io, _module_update_journal
 from quickscale_cli.commands import _module_update_seal
 from quickscale_cli.commands import _context, _runtime, _state
+from quickscale_cli.commands import _module_update
 from quickscale_cli.commands._module_update import update
 from quickscale_cli.commands._module_update_flow import _missing_required_module_error
 from quickscale_cli.commands.apply_command import apply
@@ -294,11 +295,7 @@ def _literal_update_project(tmp_path, *, refusal, historical=True):
         tmp_path, declaration="custom" if refusal in {"declaration", "both"} else "v090"
     )
     upstream = Path(__file__).resolve().parents[2]
-    split = tmp_path / "analytics-split"
-    split.mkdir()
-    _git(split, "init", "-q")
-    _git(split, "config", "user.name", "Test User")
-    _git(split, "config", "user.email", "test@example.invalid")
+    split = _new_fixture_split(tmp_path)
     modules = ("analytics", "auth", "notifications", "orgs")
     shutil.rmtree(project / "modules" / "analytics")
     ApplyFixture()._commit(project, "prepare historical subtrees")
@@ -337,6 +334,16 @@ def _literal_update_project(tmp_path, *, refusal, historical=True):
     return project, split, analytics_candidate
 
 
+def _new_fixture_split(tmp_path: Path) -> Path:
+    """Create the local remote used for sealed module fixtures."""
+    split = tmp_path / "analytics-split"
+    split.mkdir()
+    _git(split, "init", "-q")
+    _git(split, "config", "user.name", "Test User")
+    _git(split, "config", "user.email", "test@example.invalid")
+    return split
+
+
 def _seal_fixture_module(upstream, split, project, module, *, historical):
     branch = f"splits/{module}-module"
     baseline = f"{branch}/0.90.0"
@@ -360,11 +367,7 @@ def _seal_fixture_module(upstream, split, project, module, *, historical):
         _git(split, "tag", "-a", baseline, "-m", "baseline fixture seal")
     baseline_sha = _git(split, "rev-parse", "HEAD")
     _git(split, "rm", "-rq", ".")
-    _copy_fixture_module(upstream, split, module)
-    _git(split, "add", "-A")
-    _git(split, "commit", "-qm", "candidate split from distribution sources")
-    _git(split, "tag", "-a", f"{branch}/0.91.0", "-m", "candidate fixture seal")
-    candidate_sha = _git(split, "rev-parse", "HEAD")
+    candidate_sha = _commit_fixture_candidate(upstream, split, module)
 
     _git(
         project,
@@ -378,6 +381,16 @@ def _seal_fixture_module(upstream, split, project, module, *, historical):
     return baseline_sha, candidate_sha
 
 
+def _commit_fixture_candidate(upstream: Path, split: Path, module: str) -> str:
+    """Commit and seal the candidate's actual distribution sources."""
+    _copy_fixture_module(upstream, split, module)
+    _git(split, "add", "-A")
+    _git(split, "commit", "-qm", "candidate split from distribution sources")
+    tag = f"splits/{module}-module/0.91.0"
+    _git(split, "tag", "-a", tag, "-m", "candidate fixture seal")
+    return _git(split, "rev-parse", "HEAD")
+
+
 def _copy_fixture_module(upstream, split, module):
     prefix = f"quickscale_modules/{module}/"
     for relative in _git(upstream, "ls-files", "--", prefix).splitlines():
@@ -387,8 +400,6 @@ def _copy_fixture_module(upstream, split, module):
 
 
 def _literal_update(project, split, monkeypatch):
-    from quickscale_cli.commands import _module_update
-
     monkeypatch.chdir(project)
     monkeypatch.setattr(_module_update, "_MODULE_UPDATE_REMOTE", str(split))
     monkeypatch.setattr(
@@ -522,6 +533,34 @@ assert.equal(config.autocapture, false)
 """
 
 
+def _install_sealed_analytics_for_apply(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Give apply's existing-module proof a real seal and installed receipt."""
+    split = _new_fixture_split(tmp_path)
+    upstream = Path(__file__).resolve().parents[2]
+    revision = _commit_fixture_candidate(upstream, split, "analytics")
+    shutil.rmtree(project / "modules" / "analytics")
+    _git(project, "add", "-u", "--", "modules/analytics")
+    _git(project, "commit", "-qm", "remove synthetic Analytics embed")
+    _git(
+        project,
+        "subtree",
+        "add",
+        "--prefix=modules/analytics",
+        str(split),
+        "splits/analytics-module/0.91.0",
+        "--squash",
+    )
+    manager = StateManager(project)
+    state = manager.load()
+    assert state is not None
+    state.modules["analytics"].commit_sha = revision
+    manager.save(state)
+    monkeypatch.setattr(_module_update, "_MODULE_UPDATE_REMOTE", str(split))
+    monkeypatch.setattr(git_tags, "resolve_remote_tag", _REAL_RESOLVE_TAG)
+
+
 @pytest.mark.parametrize(
     ("interrupt", "declaration_refused"),
     [("wiring", True), ("wiring", False), ("capture", False)],
@@ -533,6 +572,7 @@ def test_staged_cli_interrupt_recovers_analytics_witnesses(
     project = fixture._generated_analytics_project(
         tmp_path, declaration="custom" if declaration_refused else "v090"
     )
+    _install_sealed_analytics_for_apply(project, tmp_path, monkeypatch)
     _complete_prerun(project, modules=("analytics",))
     shim = project / READER_SHIM_RELATIVE_PATH
     legacy = b"// custom reader\r\n"
@@ -619,6 +659,7 @@ def test_staged_cli_interrupt_recovers_analytics_witnesses(
     assert {
         "analytics-reader-shim-adoption",
         "analytics-reader-managed-assets",
+        "analytics-ordinary-settings-reads",
     } <= fixture._keys(state)
     assert overrides_path.read_bytes() == overrides
     assert LedgerManager(project).load() is None

@@ -5513,7 +5513,15 @@ class TestRealRunnerRestarts:
                     has_pending_post_embed_recovery=True,
                 )
         embed.assert_called_once_with(
-            tmp_path, ["blog"], False, saved, operation_token=ANY
+            tmp_path,
+            ["blog"],
+            False,
+            saved,
+            module_options={
+                "analytics": {"enabled": True, "provider": "posthog"},
+                "blog": {},
+            },
+            operation_token=ANY,
         )
         assert conflict.call_count == int(auto_start)
         start.assert_not_called()

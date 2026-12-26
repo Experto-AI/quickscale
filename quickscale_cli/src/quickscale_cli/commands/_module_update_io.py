@@ -30,12 +30,13 @@ import quickscale_cli.commands._module_update_ownership as _module_update_owners
 import quickscale_cli.commands._remove_recovery as _remove_recovery
 import quickscale_cli.utils.module_wiring_manager as _module_wiring_manager
 from quickscale_cli.commands._module_update_publication import (
+    _collect_wiring_publications as _collect_wiring_publications,
     _discard_wiring_path as _discard_wiring_path,
+    _prepare_wiring_source_root as _prepare_wiring_source_root,
     _publish_update_bytes as _publish_update_bytes,
     _publish_wiring_path as _publish_wiring_path,
     _remove_update_path as _remove_update_path,
     _seed_omitted_analytics_inputs,
-    _unchanged_linked_analytics_path,
     _validate_linked_analytics_inputs,
     _wiring_publication_paths as _wiring_publication_paths,
     _wiring_refresh_ignore as _wiring_refresh_ignore,
@@ -303,17 +304,7 @@ def _regenerate_and_record_managed_wiring(
         ]
         try:
             _validate_linked_analytics_inputs(project_path)
-            if staging_root is not None:
-                staging_root.mkdir(parents=True, exist_ok=True)
-                source = staging_root / "source"
-                if source.exists():
-                    shutil.rmtree(source)
-                source.parent.mkdir(parents=True, exist_ok=True)
-            else:
-                source_dir = TemporaryDirectory(
-                    prefix="quickscale-update-wiring-source-"
-                )
-                source = Path(source_dir.name) / "project"
+            source, source_dir = _prepare_wiring_source_root(staging_root)
             shutil.copytree(
                 project_path,
                 source,
@@ -328,19 +319,7 @@ def _regenerate_and_record_managed_wiring(
             )
             if not success:
                 return False, message
-            publications: list[tuple[str, Path, str]] = []
-            for relative in paths:
-                staged = source / relative
-                live = project_path / relative
-                if relative == ".env" and not staged.exists():
-                    continue
-                if _unchanged_linked_analytics_path(live, staged, relative):
-                    continue
-                staged_digest = _module_update_ownership._path_digest(staged)
-                live_digest = _module_update_ownership._path_digest(live)
-                if staged_digest == live_digest:
-                    continue
-                publications.append((relative, staged, staged_digest))
+            publications = _collect_wiring_publications(project_path, source, paths)
             intents = {
                 relative: digest
                 for relative, _staged, digest in publications

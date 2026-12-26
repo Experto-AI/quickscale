@@ -317,40 +317,18 @@ def restore_managed_region_content(current: str, baseline: str) -> str:
     for region in REGIONS:
         current_lines = updated.splitlines(keepends=True)
         baseline_lines = baseline.splitlines(keepends=True)
-        current_starts = [
-            index
-            for index, line in enumerate(current_lines)
-            if line.strip() == region.start_marker
-        ]
-        current_ends = [
-            index
-            for index, line in enumerate(current_lines)
-            if line.strip() == region.end_marker
-        ]
-        baseline_starts = [
-            index
-            for index, line in enumerate(baseline_lines)
-            if line.strip() == region.start_marker
-        ]
-        baseline_ends = [
-            index
-            for index, line in enumerate(baseline_lines)
-            if line.strip() == region.end_marker
-        ]
+        current_starts, current_ends = _marker_indexes(current_lines, region)
+        baseline_starts, baseline_ends = _marker_indexes(baseline_lines, region)
+        current_state = _classify_region_markers(current_starts, current_ends)
+        baseline_state = _classify_region_markers(baseline_starts, baseline_ends)
         if (
-            not current_starts
-            and not current_ends
-            and not baseline_starts
-            and not baseline_ends
+            current_state == REGION_MARKERS_MISSING
+            and baseline_state == REGION_MARKERS_MISSING
         ):
             continue
         if (
-            len(current_starts) != 1
-            or len(current_ends) != 1
-            or len(baseline_starts) != 1
-            or len(baseline_ends) != 1
-            or current_ends[0] <= current_starts[0]
-            or baseline_ends[0] <= baseline_starts[0]
+            current_state != REGION_MARKERS_PRESENT
+            or baseline_state != REGION_MARKERS_PRESENT
         ):
             raise ProjectBlockRegionError(
                 f"managed region {region.title!r} is missing or malformed in the "

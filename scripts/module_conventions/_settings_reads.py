@@ -42,8 +42,9 @@ _COERCION_BUILTINS = frozenset({"bool", "float", "int", "list", "str", "tuple"})
 #: ``builtins.str(settings.QS_...)``) are a known limit outside this
 #: detector; no shipped reader uses them. A wrapper over a setting without a
 #: validated manifest type is not flagged here: rule 3's declared-read clause
-#: governs whether that read is allowed at all, and a Django-owned setting
-#: such as ``MEDIA_URL`` keeps its existing normalization.
+#: governs whether that read is allowed at all. For example, Storage declares
+#: ``MEDIA_URL`` and reads it directly, while Notifications does not declare
+#: ``EMAIL_BACKEND`` and keeps its existing normalization.
 _SCALAR_COERCION_BUILTINS = frozenset({"bool", "float", "int", "str"})
 
 
@@ -196,10 +197,9 @@ def _tests_settings_violations(module: Module) -> list[str]:
 def _read_violations(
     module: Module,
     declared: set[str],
-    scalar_modules: frozenset[str] = frozenset(),
 ) -> list[str]:
     """Rule 3: module code reads only declared settings, and never through getattr()."""
-    typed_settings = _manifest_typed_settings(module) if module.name in scalar_modules else None
+    typed_settings = _manifest_typed_settings(module)
     violations: list[str] = []
     for rel, text in module.files.items():
         if not rel.endswith(".py") or rel.startswith("migrations/"):
@@ -485,7 +485,7 @@ def _coercion_violations(
     rel: str,
     tree: ast.Module,
     declared: set[str],
-    typed_settings: set[str] | None = None,
+    typed_settings: set[str],
 ) -> list[str]:
     """
     Rule 3: a reader never re-inspects a validated setting's type at runtime.
@@ -495,8 +495,7 @@ def _coercion_violations(
     (coherence ``settings-reader-coercion-defaults``).  The read may reach the
     branch directly or through a local alias bound to it in the same scope.
 
-    For a module the facade lists (``typed_settings`` given), a bare
-    ``bool``/``float``/``int``/``str`` wrapper over a manifest-typed read or a
+    A bare ``bool``/``float``/``int``/``str`` wrapper over a manifest-typed read or a
     same-scope alias of one is the same surface: the scalar predicate is rule
     42's, shared from this module, applied outermost-first so a nested
     ``bool(str(...))`` reports the outer wrapper only.  Sequence copies
@@ -524,20 +523,18 @@ def _coercion_violations(
     for scope in scopes:
         nodes = _body_nodes(scope)
         aliases = _scope_aliases(nodes, declared, names, modules)
-        wrapped_args: set[int] = set()
-        if typed_settings is not None:
-            for candidate in nodes:
-                if _scalar_wrapped_builtin(candidate) is not None and isinstance(
-                    candidate, ast.Call
-                ):
-                    wrapped_args.add(id(candidate.args[0]))
+        wrapped_args = {
+            id(candidate.args[0])
+            for candidate in nodes
+            if isinstance(candidate, ast.Call) and _scalar_wrapped_builtin(candidate) is not None
+        }
         for node in nodes:
             if not isinstance(node, ast.Call):
                 continue
             violation = _isinstance_coercion_violation(
                 module, rel, node, declared, aliases, names, modules
             )
-            if violation is None and typed_settings is not None:
+            if violation is None:
                 violation = _scalar_coercion_violation(
                     module, rel, node, typed_settings, aliases, names, modules, wrapped_args
                 )

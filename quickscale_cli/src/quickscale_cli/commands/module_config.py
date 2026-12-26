@@ -202,7 +202,7 @@ def configure_module_from_manifest(
 
     if non_interactive:
         defaults = normalize_module_option_values(manifest, existing)
-        click.echo(f"\n⚙️  Using default {module_name} module configuration...")
+        click.echo(f"\n⚙️  Using {module_name} module configuration...")
         for option in manifest.get_all_options().values():
             click.echo(
                 f"  • {option.description or option.name}: {defaults[option.name]}"

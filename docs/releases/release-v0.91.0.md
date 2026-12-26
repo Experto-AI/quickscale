@@ -4,20 +4,33 @@
 
 ## Summary
 
-The optional client extensions example uses a stable signal receiver identity, so
-repeated registration handles a user creation once. Existing projects that copied
-the example must update their own receiver registration; package upgrades do not
-rewrite project-owned code.
+QuickScale verifies embedded module updates against the delivered files, changes
+how generated projects build frontend assets, and tightens configuration checks.
+Existing projects may need changes in their own build files and settings.
 
 ## Highlights
 
-- The example registers its user-save receiver with a stable dispatch UID.
+- The CLI checks installed module contents before recording sealed delivery.
+- Production images copy the complete frontend output, including nested public assets.
+- The client extensions example registers its user-save receiver with a stable dispatch UID.
 
 ## Breaking changes
 
 The unused alternative app configuration in `backend_extensions.py` is removed.
 
 ## Upgrade steps
+
+1. Upgrade the QuickScale packages using the [migration procedure](../technical/project_migration_procedure.md).
+   Review the [maintenance changelog](../../CHANGELOG.md) for applicable adoption steps.
+2. In `quickscale.yml`, use booleans for module enabled flags and set `posthog_host`
+   if analytics is enabled. Review local module edits before updating.
+3. Before preflight, mark both frontend install blocks in the Dockerfile and Compose
+   file and replace per-folder Dockerfile copies with the marked whole-output copy.
+   Commit project-owned edits so the working tree is clean.
+4. Run `quickscale update` for existing embedded modules. Review the adoption
+   records, rebuild the frontend and production image, and verify nested assets.
+   For analytics, adopt the settings and browser changes listed in the changelog,
+   then run `quickscale apply` before deploying.
 
 If you copied the example, update your project-owned registration to use a stable,
 distinct `dispatch_uid` per logical receiver. If your configuration points to the

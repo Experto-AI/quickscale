@@ -266,9 +266,9 @@ An `informational` step
 changes no generated-project runtime behavior and records with no flag, and a `manual` step records
 with no flag when every applicable target of its declared content/hash check verifies. An
 unsatisfied `package` step, or a manual check that still fails and that the command cannot write,
-blocks a plain run and names the step and each failing file, except
-that a proven sealed Forms delivery at `quickscale update` finalization settles its adopted
-module-target failures and does not block publication on them. An `informational` step whose
+blocks a plain run and names the step and each failing file. At `quickscale update`
+finalization, a proven sealed delivery can settle recorded historical module-target failures
+for that publication only. An `informational` step whose
 adoption steps name user-owned edits records as acknowledged only: its recorded id is not
 proof those edits were adopted; follow the combined sequence in the
 [maintenance route](project_migration_procedure.md#maintenance-route).
@@ -346,8 +346,8 @@ managed/region steps the command wrote — and record `informational` steps with
 that recording acknowledges the guidance and proves no user-owned edit its adoption steps
 name. New adoptions are recorded by release-keyed version key while tokens already in state
 are preserved by union; each recording write also persists the monotonic `contract_version`
-completion scalar without lowering a stored value (except a plain update whose publication
-depended on the sealed Forms proof, which leaves the scalar unchanged), and a fresh project
+completion scalar without lowering a stored value (a plain update that relied on the
+historical module-target exception leaves the scalar unchanged), and a fresh project
 snapshot stamps
 `contract_version` at generation while withholding sealed-module step tokens
 until the adopted proof evaluates them, so a withheld applicable sealed step
@@ -393,13 +393,13 @@ after the pulls, dependency sync, lockfile refresh and wiring regeneration have 
 targets and before the single state write: the module trees and tracked outputs can already have
 changed while `.quickscale/state.yml` keeps the baseline provenance and the update journal stays
 pending (blocking apply, deploy and remove) until the recorded set resumes or the operator
-reconciles manually as the refusal prints. For Forms, that recheck proves the final installed
-tree against the sealed release tag (the module `pyproject.toml` lockstep pin aside): a proven
-tree settles its adopted Forms module failures at plain finalization, so an upstream helper
-rename alone does not stop a plain publication, while a confirming run still requires the
-declared witness and refuses the renamed tree; a diverged Forms tree refuses naming the
-divergent paths. Apply, deploy and `quickscale status` keep verifying the declared Forms text
-witness after publication until successor steps recast it.
+reconciles manually as the refusal prints. Finalization proves the final installed tree for
+each update target at or above the minimum of an active sealed step; a failed comparison
+refuses publication even with acknowledgement. A successful comparison can settle recorded
+historical module-target failures in a plain update, but confirmation still requires the
+declared checks. For the active Forms public-page metadata step, apply, update, deploy and
+`quickscale status` check the installed seal instead of embedded helper names. The original
+token remains readable; the seal does not check custom shell or form template overrides.
 `--acknowledge-contract-vintage` also proceeds for that invocation at or
 after the floor (below the floor it stops with the floor instruction above), but it
 asserts nothing about the ledger: the command still records only the steps its automatic path can

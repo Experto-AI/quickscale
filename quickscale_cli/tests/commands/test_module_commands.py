@@ -1334,6 +1334,17 @@ class TestEmbedModule:
         mock_remote.return_value = True
         mock_perform.return_value = (True, None)
 
+        configured_options = {"enabled": True, "posts_per_page": 25}
+        (tmp_path / "quickscale.yml").write_text(
+            yaml.safe_dump(
+                {
+                    "version": "1",
+                    "project": {"slug": "myapp", "package": "myapp"},
+                    "modules": {"blog": configured_options},
+                }
+            )
+        )
+
         configurator = Mock(return_value={"test": "config"})
 
         with patch(
@@ -1343,7 +1354,94 @@ class TestEmbedModule:
             result = embed_module("blog", tmp_path, non_interactive=True)
 
         assert result is True
-        configurator.assert_called_once_with(non_interactive=True)
+        configurator.assert_called_once_with(
+            non_interactive=True, existing_config=configured_options
+        )
+
+    @patch("quickscale_cli.commands._module_embed._perform_module_embed")
+    @patch("quickscale_cli.commands._module_shared._validate_remote_branch")
+    @patch("quickscale_cli.commands._module_shared._validate_module_not_exists")
+    @patch("quickscale_cli.commands._module_shared._validate_git_environment")
+    def test_embed_configurator_receives_supplied_options_without_default_file(
+        self, mock_git_env, mock_not_exists, mock_remote, mock_perform, tmp_path
+    ):
+        """Caller-admitted options seed the configurator with no default file.
+
+        Apply admits options from its selected configuration file, which may
+        not be ``quickscale.yml``; the embed must validate those values
+        instead of falling back to manifest defaults.
+        """
+        mock_git_env.return_value = True
+        mock_not_exists.return_value = True
+        mock_remote.return_value = True
+        mock_perform.return_value = (True, None)
+        assert not (tmp_path / "quickscale.yml").exists()
+
+        supplied_options = {
+            "enabled": True,
+            "posthog_host": "https://eu.i.posthog.com",
+        }
+        configurator = Mock(return_value={"test": "config"})
+
+        with patch(
+            "quickscale_cli.commands.module_config.MODULE_CONFIGURATOR_REGISTRY",
+            {"analytics": ModuleConfigurator(name="analytics", configure=configurator)},
+        ):
+            result = embed_module(
+                "analytics",
+                tmp_path,
+                non_interactive=True,
+                existing_config=supplied_options,
+            )
+
+        assert result is True
+        configurator.assert_called_once_with(
+            non_interactive=True, existing_config=supplied_options
+        )
+
+    @patch("quickscale_cli.commands._module_embed._perform_module_embed")
+    @patch("quickscale_cli.commands._module_shared._validate_remote_branch")
+    @patch("quickscale_cli.commands._module_shared._validate_module_not_exists")
+    @patch("quickscale_cli.commands._module_shared._validate_git_environment")
+    def test_embed_supplied_empty_options_ignore_default_file(
+        self, mock_git_env, mock_not_exists, mock_remote, mock_perform, tmp_path
+    ):
+        """Admitted empty options win over a conflicting default file.
+
+        Apply from a selected configuration file that admits ``blog: {}``
+        must embed with manifest defaults, never reread an unselected
+        ``quickscale.yml`` whose values admission never validated for this
+        invocation.
+        """
+        mock_git_env.return_value = True
+        mock_not_exists.return_value = True
+        mock_remote.return_value = True
+        mock_perform.return_value = (True, None)
+        (tmp_path / "quickscale.yml").write_text(
+            yaml.safe_dump(
+                {
+                    "version": "1",
+                    "project": {"slug": "myapp", "package": "myapp"},
+                    "modules": {"blog": {"posts_per_page": 999}},
+                }
+            )
+        )
+
+        configurator = Mock(return_value={"test": "config"})
+
+        with patch(
+            "quickscale_cli.commands.module_config.MODULE_CONFIGURATOR_REGISTRY",
+            {"blog": ModuleConfigurator(name="blog", configure=configurator)},
+        ):
+            result = embed_module(
+                "blog",
+                tmp_path,
+                non_interactive=True,
+                existing_config={},
+            )
+
+        assert result is True
+        configurator.assert_called_once_with(non_interactive=True, existing_config={})
 
     @patch(
         "quickscale_cli.commands._module_embed._module_provenance.verify_local_module_ref",

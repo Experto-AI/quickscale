@@ -406,6 +406,10 @@ def _run_update_with_steps(
             "quickscale_cli.commands.contract_vintage.load_declared_project_steps",
             return_value=steps,
         ),
+        patch(
+            "quickscale_cli.commands._module_update_finalize.load_declared_project_steps",
+            return_value=steps,
+        ),
     ):
         return _invoke_update(project, monkeypatch, extra_args)
 
@@ -2053,6 +2057,10 @@ def _run_analytics_update(
         ),
         patch(
             "quickscale_cli.commands.contract_vintage.load_declared_project_steps",
+            return_value=steps,
+        ),
+        patch(
+            "quickscale_cli.commands._module_update_finalize.load_declared_project_steps",
             return_value=steps,
         ),
     ):

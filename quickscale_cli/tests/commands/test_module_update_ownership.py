@@ -12,6 +12,7 @@ import click
 import pytest
 
 from quickscale_cli.commands import _module_update
+from quickscale_cli.commands import _contract_vintage_recording, _recorded_evidence
 from quickscale_cli.commands import _module_update_finalize as _module_update_finalize
 from quickscale_cli.commands import _module_update_io as _module_update_io
 from quickscale_cli.commands import _module_update_journal as journal
@@ -22,6 +23,7 @@ import quickscale_cli.commands._module_update_seal as _module_update_seal
 from quickscale_cli.commands._module_update_seal import _UpdateSealUnreadableError
 from quickscale_core.utils.git_errors import GitError
 from quickscale_cli.commands._module_update_target import (
+    _SealedDeliveryProof,
     _prove_sealed_delivery,
     _prove_sealed_installation,
 )
@@ -1021,6 +1023,9 @@ def _finalize_scenario(
         _vintage_support, "load_declared_project_steps", lambda: (chosen_step,)
     )
     monkeypatch.setattr(
+        _module_update_finalize, "load_declared_project_steps", lambda: (chosen_step,)
+    )
+    monkeypatch.setattr(
         "quickscale_cli.commands._module_embed._sync_module_dependencies",
         lambda *args, **kwargs: True,
     )
@@ -1848,6 +1853,139 @@ def test_finalize_sealed_forms_delivery_proves_after_helper_rename(
     # The proof excuses only the publication refusal: the still-failing
     # text witness keeps the completion scalar from advancing.
     assert not reloaded.project.contract_version
+
+
+@pytest.mark.parametrize("reader", [_recorded_evidence, _contract_vintage_recording])
+@pytest.mark.parametrize("failure", ["seal", "local"])
+def test_finalize_recorded_sealed_read_failure_resumes_same_transaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reader, failure: str
+) -> None:
+    """A read failure after an intact transaction proof requires repair, not reset."""
+    project, head, target = _forms_finalize_scenario(
+        tmp_path, monkeypatch, services=_CANDIDATE_SERVICES
+    )
+    sealed = next(
+        step
+        for step in _module_update_finalize.load_declared_project_steps()
+        if step.id == "forms-public-page-metadata-sealed"
+    )
+    for owner in (_contract_vintage, _vintage_support):
+        monkeypatch.setattr(owner, "load_declared_project_steps", lambda: (sealed,))
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    state.project.adopted_contract_steps = [sealed.id]
+    state_path = project / ".quickscale" / "state.yml"
+    state_before = state_path.read_bytes()
+    for owner in (_recorded_evidence, _contract_vintage_recording):
+        monkeypatch.setattr(
+            owner,
+            "_sealed_proof_provider",
+            lambda *_args, **_kwargs: (
+                lambda module, _minimum: _SealedDeliveryProof(module, True)
+            ),
+        )
+    monkeypatch.setattr(
+        reader,
+        "_sealed_proof_provider",
+        lambda *_args, **_kwargs: (
+            lambda module, _minimum: _SealedDeliveryProof(
+                module,
+                False,
+                reason="fixture: independent proof read failed",
+                seal_unreadable=failure == "seal",
+                local_unreadable=failure == "local",
+            )
+        ),
+    )
+
+    with pytest.raises(click.ClickException) as raised:
+        _module_update_finalize._finalize_update_set(
+            project, state, [target], confirm_contract_adoption=False
+        )
+
+    message = raised.value.format_message()
+    assert sealed.id in message
+    assert "fixture: independent proof read failed" in message
+    assert "resume this same transaction" in message
+    assert ("restore access to the module remote" in message) == (failure == "seal")
+    assert ("repair the local repository read" in message) == (failure == "local")
+    assert "re-seal" not in message
+    assert "git reset" not in message
+    assert state_path.read_bytes() == state_before
+    assert journal._update_journal_path(project).exists()
+    assert _git(project, "rev-parse", "HEAD") == head
+
+
+@pytest.mark.parametrize("mint_check", [1, 2], ids=["gate", "recorder"])
+def test_finalize_confirmed_mint_seal_read_failure_preserves_confirmation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mint_check: int
+) -> None:
+    """A read failure specifically in either mint check keeps the same transaction."""
+    project, head, target = _forms_finalize_scenario(
+        tmp_path, monkeypatch, services=_CANDIDATE_SERVICES
+    )
+    sealed = next(
+        step
+        for step in _module_update_finalize.load_declared_project_steps()
+        if step.id == "forms-public-page-metadata-sealed"
+    )
+    for owner in (_contract_vintage, _vintage_support):
+        monkeypatch.setattr(owner, "load_declared_project_steps", lambda: (sealed,))
+    state = ProjectStateManager(project).load_state()
+    assert state is not None
+    state.project.adopted_contract_steps = [sealed.id]
+    state.modules["backups"] = ModuleState(
+        name="backups",
+        version="0.91.0",
+        commit_sha=target.commit_sha,
+        prefix="modules/backups",
+        branch="splits/backups-module",
+        installed_at="2026-01-01T00:00:00",
+    )
+    for owner in (_recorded_evidence, _contract_vintage_recording):
+        monkeypatch.setattr(
+            owner,
+            "_sealed_proof_provider",
+            lambda *_args, **_kwargs: (
+                lambda module, _minimum: _SealedDeliveryProof(module, True)
+            ),
+        )
+    verify = _contract_vintage_recording._recorded_content_check_failures
+    checks = 0
+
+    def fail_one_read(*args, **kwargs):
+        nonlocal checks
+        checks += 1
+        if checks == mint_check:
+            kwargs["sealed_proof_provider"] = lambda module, _min: _SealedDeliveryProof(
+                module,
+                False,
+                reason="fixture: mint seal read failed",
+                seal_unreadable=True,
+            )
+        return verify(*args, **kwargs)
+
+    monkeypatch.setattr(
+        _contract_vintage_recording, "_recorded_content_check_failures", fail_one_read
+    )
+    state_path = project / ".quickscale" / "state.yml"
+    state_before = state_path.read_bytes()
+    with pytest.raises(click.ClickException) as raised:
+        _module_update_finalize._finalize_update_set(
+            project, state, [target], confirm_contract_adoption=True
+        )
+
+    message = raised.value.format_message()
+    assert checks == mint_check
+    assert sealed.id in message
+    assert "fixture: mint seal read failed" in message
+    assert "restore access to the module remote" in message
+    assert "quickscale update --confirm-contract-adoption" in message
+    assert "resume this same transaction" in message
+    assert "re-seal" not in message and "git reset" not in message
+    assert state_path.read_bytes() == state_before
+    assert journal._update_journal_path(project).exists()
+    assert _git(project, "rev-parse", "HEAD") == head
 
 
 def test_finalize_unproven_sealed_forms_refuses_with_guidance(
