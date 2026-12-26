@@ -125,7 +125,10 @@ Preview is advisory and does not change Blog rows or media. It consumes the same
 ### RSS feed
 
 The default `blog/feed/` route exists only when `QS_BLOG_RSS_ENABLED` is true; it publishes the
-latest 20 published posts with a routable slug and full metadata.
+latest 20 published posts with a routable slug and full metadata. When `QS_SITE_BASE_URL` is
+set, the channel, self and item links carry that origin on every host and item GUIDs follow the
+item links, so feed readers may show recent posts once more after the setting is adopted; when
+it is empty, the links keep the Sites-row absolutization the framework applies today.
 
 ### Sitemap and SEO
 
@@ -138,7 +141,13 @@ names still appear as feed categories). Publishing requires a
 usable slug from the slug field or the title, and the admin post list filters posts without a
 routable slug for repair. Each public view passes a `seo` context object (title, description, canonical URL, Open
 Graph fields and optional JSON-LD) to the shared `{% qs_head %}` head tag. Pages after the first
-carry `noindex` and point their canonical at the page-1 URL. A post detail page returns 404 for a
+carry `noindex` and point their canonical at the page-1 URL. Page canonicals, images, JSON-LD,
+sitemap locations and feed links build through `absolute_public_url`: with `QS_SITE_BASE_URL`
+set they share that origin on every host, an absolute CDN image URL stays unchanged, an
+empty setting keeps the request-host URLs on pages and in sitemaps, and feed links
+keep the Sites-row fallback described above; the configured origin does not affect
+media-upload response URLs (a configured storage public base keeps naming its host, and the
+local-media fallback stays on the request host). A post detail page returns 404 for a
 slug that was never published, 410 Gone for a post that was published and then withdrawn, and 301
 to the current URL for a slug the post previously used when the current slug is routable; a
 previously used slug of a post whose current slug is blank or otherwise unroutable returns

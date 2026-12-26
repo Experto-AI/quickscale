@@ -5,6 +5,7 @@ from __future__ import annotations
 from xml.etree import ElementTree
 
 import pytest
+from django.test import override_settings
 from django.urls import reverse
 from quickscale_modules_listings.models import Listing
 from quickscale_modules_orgs.current_org import org_scope
@@ -76,6 +77,23 @@ class TestListingSitemap:
         locations = _locations(response)
         assert f"http://testserver{published_listing.get_absolute_url()}" in locations
         assert not any("legacy-sitemap-listing" in location for location in locations)
+
+    def test_sitemap_uses_the_configured_origin_on_every_host(
+        self, client, published_listing
+    ) -> None:
+        with override_settings(
+            QS_SITE_BASE_URL="https://example.com",
+            ALLOWED_HOSTS=["testserver", "other.example.org"],
+        ):
+            response = client.get(
+                reverse("concrete_listing_sitemap"), HTTP_HOST="other.example.org"
+            )
+
+        assert response.status_code == 200
+        locations = _locations(response)
+        assert "https://example.com/concrete/" in locations
+        assert f"https://example.com{published_listing.get_absolute_url()}" in locations
+        assert not any("testserver" in location for location in locations)
 
     def test_sitemap_carries_listing_lastmod(self, client, published_listing) -> None:
         response = client.get(reverse("concrete_listing_sitemap"))

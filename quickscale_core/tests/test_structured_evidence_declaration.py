@@ -121,6 +121,8 @@ def test_shipped_declaration_loads_under_its_grandfathered_boundary() -> None:
         "social-canonical-origin",
         "forms-canonical-origin",
         "billing-canonical-origin",
+        "blog-canonical-site-origin-sealed",
+        "listings-canonical-site-origin-sealed",
     }
 
 

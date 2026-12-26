@@ -1353,6 +1353,22 @@ class TestUploadMediaApi:
                 == "http://testserver/media/blog/uploads/2026/03/hero-image.png"
             )
 
+    @override_settings(QS_SITE_BASE_URL="https://example.com")
+    def test_build_media_response_url_stays_on_the_request_host_with_an_origin(
+        self,
+        rf,
+    ):
+        """Upload-response media stays on the request host when an origin is set."""
+        request = rf.get(reverse("quickscale_blog:api_upload_media"))
+
+        with without_storage_services(True):
+            assert (
+                _build_media_response_url(
+                    request, "blog/uploads/2026/03/hero-image.png"
+                )
+                == "http://testserver/media/blog/uploads/2026/03/hero-image.png"
+            )
+
     def test_upload_media_api_requires_authentication(self, client):
         """Test media uploads require authentication."""
         response = client.post(reverse("quickscale_blog:api_upload_media"))
