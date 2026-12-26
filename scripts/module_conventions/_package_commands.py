@@ -276,6 +276,57 @@ def _raise_findings(
     return violations
 
 
+def _is_atomic_open(
+    node: ast.expr,
+    bindings: Mapping[str, tuple[str, str | None, bool]],
+) -> bool:
+    """Return whether *node* resolves to Django's atomic object or no origin."""
+    module_path, name = _base_origin(node, bindings)
+    if name not in ATOMIC_NAMES:
+        return False
+    return (module_path, name) in DJANGO_ATOMIC_ORIGINS or module_path is None
+
+
+def _atomic_aliases(
+    tree: ast.Module,
+    bindings: Mapping[str, tuple[str, str | None, bool]],
+) -> set[str]:
+    """Return local names bound to the atomic object in *tree*."""
+    aliases: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            value, targets = node.value, node.targets
+        elif isinstance(node, ast.AnnAssign):
+            value, targets = node.value, [node.target]
+        else:
+            continue
+        if value is None or not _is_atomic_open(value, bindings):
+            continue
+        aliases.update(target.id for target in targets if isinstance(target, ast.Name))
+    return aliases
+
+
+def _atomic_candidate(
+    node: ast.AST,
+    call_funcs: set[int],
+    aliases: set[str],
+) -> ast.expr | None:
+    """Return the atomic-use candidate *node* carries, or ``None``."""
+    if isinstance(node, ast.Call):
+        candidate = node.func
+        if isinstance(candidate, ast.Name) and candidate.id in aliases:
+            return None
+        return candidate
+    if (
+        isinstance(node, (ast.Attribute, ast.Name))
+        and isinstance(node.ctx, ast.Load)
+        and id(node) not in call_funcs
+        and not (isinstance(node, ast.Name) and node.id in aliases)
+    ):
+        return node
+    return None
+
+
 def _atomic_findings(
     module_name: str,
     command: str,
@@ -294,46 +345,13 @@ def _atomic_findings(
     """
     violations: list[str] = []
     call_funcs = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
-
-    def _opens(node: ast.expr) -> bool:
-        module_path, name = _base_origin(node, bindings)
-        if name not in ATOMIC_NAMES:
-            return False
-        return (module_path, name) in DJANGO_ATOMIC_ORIGINS or module_path is None
-
     # A local alias bound to the atomic object is reported once, at the
     # assignment; later uses of that alias are not separate findings.
-    aliases = {
-        target.id
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Assign) and _opens(node.value)
-        for target in node.targets
-        if isinstance(target, ast.Name)
-    }
-    aliases.update(
-        node.target.id
-        for node in ast.walk(tree)
-        if isinstance(node, ast.AnnAssign)
-        and node.value is not None
-        and _opens(node.value)
-        and isinstance(node.target, ast.Name)
-    )
+    aliases = _atomic_aliases(tree, bindings)
 
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            candidate: ast.expr | None = node.func
-            if isinstance(candidate, ast.Name) and candidate.id in aliases:
-                continue
-        elif (
-            isinstance(node, (ast.Attribute, ast.Name))
-            and isinstance(node.ctx, ast.Load)
-            and id(node) not in call_funcs
-            and not (isinstance(node, ast.Name) and node.id in aliases)
-        ):
-            candidate = node
-        else:
-            continue
-        if _opens(candidate):
+        candidate = _atomic_candidate(node, call_funcs, aliases)
+        if candidate is not None and _is_atomic_open(candidate, bindings):
             violations.append(
                 f"rule 17: {module_name}: {command} opens transaction.atomic() "
                 "in the command module; move it to a service or command-support module"
