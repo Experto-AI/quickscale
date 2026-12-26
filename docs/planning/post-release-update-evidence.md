@@ -22,6 +22,32 @@ After the hosted run, link the release PR here. In the PR, record the tested
 and any replacement runs. Use that same commit for the combined verification
 and record the fresh wheel, isolated recovery and simulated promotion results.
 
+### Hosted vintage verification (2026-12-26)
+
+The candidate push merged `v91` into `develop` as
+`193cd67f146bef8297efd06dcfed04d88673612d` (tree equal to the `v91` tip
+`7e0d9cccfed37992e40a599bb1da61e55aa05097`) and pushed `develop` explicitly.
+Hosted CI run [51967364460](https://github.com/Experto-AI/quickscale/actions/runs/51967364460):
+started 2026-12-26T15:21:00Z, completed 15:41:30Z (20m30s), conclusion failure.
+The `Project Contract Vintage Gate` job passed in 1m45s and Full E2E passed in
+20m25s. The only failing job was Registered Script Gate Suites (4 tests),
+failing identically on the 2026-12-25 run 51796726695 of the previous `develop`
+merge: its smoke-interpreter provisioning finds no `packaging` distribution in
+the hosted environment. That defect predates this candidate and is unchanged
+by it.
+
+Local filter on the candidate tree: `_QS_E2E_INTEGRATION_REF=v91 make
+check-release` ran 80m with every lane green except coverage policy (the same
+7 files below the per-file floor as on the integration baseline) and three
+lane-local failures that pass on isolated rerun (the recovery-intent assertion
+fixed in the candidate; Playwright harness timing and installed-wheel port
+contention under parallel load). Generated parity on the candidate tree:
+`sync_ci_gate_jobs.py --check`, `make check-gate-parity` and the roadmap
+`check` / `sync --check` controls all exit 0.
+
+The table above stays pending: both site shapes are refreshed on this commit
+by the combined candidate verification, which uses this same `develop` SHA.
+
 ## Historical SA573 verification
 
 Final evidence for SA573, recorded 2026-12-13 on Track 1. The bounded slice

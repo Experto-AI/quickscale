@@ -197,8 +197,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| QST19 | Restore hosted and publish vintage verification | 3 | — | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST19 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | — | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -217,23 +216,23 @@ Run shared validation on the merged baseline.
 |---|---|---|---|
 | 1 | — | QST71 | QST72 |
 | 2 | — | — | QST74 |
-| 3 | — | QST19 | QST73 |
+| 3 | — | — | QST73 |
 | 4 | — | — | QST29 → QST128 → QST129 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST71 ► QST72
 Track 2: — ► — ► QST74
-Track 3: — ► QST19 ► QST73
+Track 3: — ► — ► QST73
 Track 4: — ► — ► QST29 → QST128 … QST129
-Next ready work: QST19 (Track 3)
+Next ready work: QST71 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST71 | no: QST19 | no: QST19 | release + roadmap controls, module seals and installed candidate checks | clean review in queue | QST19 |
+| 1 | QST71 | yes: no open dependency | no: QST19 | release + roadmap controls, module seals and installed candidate checks | clean review in queue | — |
 | 2 | QST74 | no: QST71 | no: QST71 | roadmap controls + validate the updated index | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
-| 3 | QST19 | yes: no open dependency | yes | hosted vintage verification and generated parity | clean review in queue after hosted evidence | — |
+| 3 | QST73 | no: QST71 | yes | hosted vintage verification and generated parity | clean review in queue after hosted evidence | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
 | 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
@@ -245,8 +244,7 @@ prerequisite changes before resuming it.
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| QST19 | arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · gaps 100 | 2-full | 3 | — | AD |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST19 | AE |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | — | AE |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
@@ -387,17 +385,7 @@ policy. The default threat model in Rules applies throughout.
 
 ### Track 3 — Publishing, recovery and apply retries
 
-- [ ] **QST19 — Restore hosted and publish vintage verification. Tier 2-full, Track 3.**
-  Before publication. **Scope** Remaining: the `develop` push (standing approval, see Decisions locked) and recording its hosted run.
-  **Files** `scripts/gate_registry.json`, `.github/workflows/verify.yml`, `scripts/gates.mk`, `scripts/test_gate_parity.py`, `docs/technical/validation_policy.md`, `docs/technical/release_gates_policy.md`.
-  **Acceptance** The job gates test and publish. Verify current guide claims and parity, record hosted run ID and duration and check generated files for drift.
-  **Progress** The hosted and publish vintage job is delivered locally; only the hosted run is outstanding.
-  **Preparation** Before the candidate push, merge all implementation and release documentation. Reconcile the draft release note with the changelog and both site rehearsals, covering package upgrades, embedded updates and project-owned edits. Prepare the dated candidate record in [update evidence](../planning/post-release-update-evidence.md#v091-candidate-verification).
-  **Closure criteria** Record the exact tested `develop` SHA, run URL, ID, duration, passing vintage job and generated parity in the release PR. Confirm the merged tree matches the prepared candidate. Follow the candidate rule below at retirement.
-  **Dependencies** Independent.
-  **Sizing** Trace registry generation, tags and hosted job ordering.
-  **Gate** Release + `make check-project-contract-vintage` and `poetry run python scripts/sync_ci_gate_jobs.py --check`.
-  why → arch `upgrade-path-manual-ledger`, coherence `vintage-check-discovery` · guard 100
+- [x] **QST19 — Restore hosted and publish vintage verification. Tier 2-full, Track 3.**
 
 - [x] **QST132 — Clear the sqlparse advisory and the unstable core collection test. Tier 2-full, Track 3.**
 
@@ -533,7 +521,6 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - Deploy confirmation with an unrelated step still pending does not refuse a stale recorded package proof when no lock repair runs, while the same proof with nothing pending refuses before any write; refuse stale recorded package proof before confirmation records adoption or Railway setup begins, preserving the plain acknowledgement bypass. (found in QST50)
 - The coverage policy reports `_purge_authority_events.py`, `_purge_authority_files.py` and `_purge_authority_journal.py` below the per-file floor; the same percentages are present on `v91`. (found in QST7)
 - The combined coverage gate also reports core package-call evidence, post-restore adapter, catalog boundary and source-history files below the per-file floor on the unchanged integration branch. (found in QST130)
-- Four release E2E cases fail on the unchanged integration branch because the migration, browser forms, installed-wheel and development apply fixtures omit the required Analytics `posthog_host`. (found in QST130)
 - The parallel E2E build can collide on a shared generated backend image tag before the initial `up`; the same reconciliation test passes alone. (found in QST130)
 - The cause of silent parallel unit stalls is unconfirmed. Single-worker SIGKILL and thread-timeout probes exited nonzero with the worker and test named, and three consecutive full unit runs passed (evidence in `45ff2bf8b`). On recurrence, save the command, elapsed time, last node IDs and section logs from the runner's silence or signal report; reproduce the stall from that evidence before changing worker restart behavior. (found in QST131)
 - The module-seal check reports backups, billing, crm, forms and orgs stale against the `0.90.0` tags; the module trees and split inputs are identical on `v91`. (found in QST7)
@@ -654,7 +641,6 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The sealed-proof provider re-proves the installed module tree on every sealed-module check within one evidence pass; reuse an identical proof within one unchanged pass without caching across tree-mutating lifecycle phases. (found in QST95)
 - The package-call template scan matches comment/verbatim end tags by first word only, so a named verbatim block or an end tag carrying arguments diverges from Django's exact end-state. (found in QST86)
 - The package-call liveness model shares one sequential bindings namespace across non-constant arms, and leaves empty-literal loop/comprehension bodies, lazy generator-expression bodies, the `__name__` guard, `assert False` fallthrough, handler-type references, and bare package-root imports unresolved. (found in QST86)
-- The DRF throttle inventory pins the Forms resolver to line 257, but the merged Forms reader puts it at 258. Make the assertion independent of source line numbers while keeping its caller inventory closed. (found in QST59)
 - The advisory-lock socket case fails on both trees when the pytest temporary root is long and passes with the default root. Give the fixture a short socket path so it exercises the intended file swap. (found in QST59)
 - The standalone Core unit run reports 89.83% coverage against a 90% threshold on both the base and candidate, with every test passing on the candidate. Verify the unit threshold's enforcement and restore coverage in a Core-owned slice. (found in QST59)
 - Listings detail still escapes Markdown before parsing, so blockquotes display a literal `>` and code spans double-escape special characters; scope the Listings renderer separately. (found in QST125)
