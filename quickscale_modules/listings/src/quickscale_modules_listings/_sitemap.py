@@ -19,6 +19,8 @@ from django.urls import reverse
 from django.utils.xmlutils import SimplerXMLGenerator
 from django.views import View
 
+from quickscale_core.runtime import absolute_public_url
+
 from .models import Listing, _ROUTABLE_SLUG_PATTERN
 from .views import ListingsPublicReadMixin
 
@@ -66,7 +68,7 @@ class ListingSitemapView(ListingsPublicReadMixin, View):
     ) -> None:
         """Write one ``<url>`` entry with an absolute location."""
         xml.startElement("url", AttributesImpl({}))
-        xml.addQuickElement("loc", request.build_absolute_uri(location))
+        xml.addQuickElement("loc", absolute_public_url(location, request))
         if lastmod is not None:
             xml.addQuickElement("lastmod", lastmod.isoformat())
         xml.endElement("url")

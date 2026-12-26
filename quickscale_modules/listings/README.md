@@ -116,7 +116,10 @@ Forward restore the form values with the results.
 
 Filtered and page-2+ list views carry `noindex` and a canonical URL without query state. Each
 public view passes a `seo` context object (title, description, canonical URL, Open Graph fields
-and optional JSON-LD) to the shared `{% qs_head %}` head tag. A listing detail page returns 404
+and optional JSON-LD) to the shared `{% qs_head %}` head tag. Page canonicals, images, JSON-LD
+and sitemap locations build through `absolute_public_url`: with `QS_SITE_BASE_URL` set they
+share that origin on every host, an absolute CDN image URL stays unchanged, and an empty
+setting keeps the request-host URLs. A listing detail page returns 404
 for a slug that was never published, 410 Gone for a listing that was published and then made
 non-public, and 301 to the current URL for a previously used slug.
 

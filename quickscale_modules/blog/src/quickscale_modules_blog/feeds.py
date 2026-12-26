@@ -4,7 +4,10 @@ The single RSS feed scopes to System-org content (D2).
 """
 
 from django.contrib.syndication.views import Feed
+from django.utils.encoding import iri_to_uri
 from django.utils.feedgenerator import Rss201rev2Feed
+
+from quickscale_core.runtime import absolute_public_url
 
 from .models import _ROUTABLE_SLUG_PATTERN, Post
 
@@ -14,8 +17,32 @@ class LatestPostsFeed(Feed):
 
     feed_type = Rss201rev2Feed
     title = "Latest Blog Posts"
-    link = "/blog/"
     description = "Latest posts from our blog"
+
+    def link(self, obj: object) -> str:
+        """Return the channel link on the configured origin when one is set.
+
+        Without ``QS_SITE_BASE_URL`` the relative path stays relative, so the
+        framework's Sites-row absolutization applies exactly as before.
+        """
+        del obj
+        return absolute_public_url("/blog/")
+
+    def get_feed(self, obj, request):  # type: ignore[no-untyped-def]
+        """Build the feed, moving only the self link to the configured origin.
+
+        The framework derives the self link from the serving request path
+        and absolutizes it against the Sites row (or the request host); with
+        ``QS_SITE_BASE_URL`` set that path joins the origin instead, and
+        without it the framework value stands unchanged. Deriving from the
+        request keeps a subclass mounted in place of the stock route working
+        without the stock route's URL name.
+        """
+        feed = super().get_feed(obj, request)
+        self_link = absolute_public_url(request.path)
+        if self_link != request.path:
+            feed.feed["feed_url"] = iri_to_uri(self_link)
+        return feed
 
     def __call__(self, request, *args, **kwargs):  # type: ignore[no-untyped-def]
         """Wrap the feed in org context for RLS-safe execution.
@@ -61,8 +88,13 @@ class LatestPostsFeed(Feed):
         return item.excerpt if item.excerpt else item.content[:500]
 
     def item_link(self, item: Post) -> str:
-        """Return the flat route URL for this post."""
-        return item.get_absolute_url()
+        """Return the post link on the configured origin when one is set.
+
+        Without ``QS_SITE_BASE_URL`` the relative path stays relative, so the
+        framework's Sites-row absolutization applies exactly as before; the
+        item GUID defaults to this link and follows it either way.
+        """
+        return absolute_public_url(item.get_absolute_url())
 
     def item_pubdate(self, item):  # type: ignore[no-untyped-def]
         """Return post publication date"""
