@@ -663,7 +663,19 @@ def test_stale_pulled_module_refuses_update_and_resumes_on_both_shapes(
     refused_state = StateManager(project).load()
     assert refused_state is not None
     refused_adopted = set(refused_state.project.adopted_contract_steps or [])
-    refused_pending = pending_automatic_step_ids(refused_state, project)
+    # Non-networking pending derivation: the sealed-update invoke scopes
+    # its fixture remote to its own block, so a provider-backed query
+    # here would resolve seals over live transport.
+    refused_pending = {
+        step.id
+        for step in pending_contract_steps(
+            load_project_contract_vintage().steps,
+            recorded_steps=refused_state.project.adopted_contract_steps or (),
+            installed_modules=refused_state.modules,
+            direct_upgrade_floor="0.90.0",
+            installed_version="0.91.0",
+        )
+    }
     for _predecessor_id, successor_id, successor_module in _SUCCESSORS:
         if successor_module == module:
             successor = _declared_steps(successor_id)[0]
