@@ -34,6 +34,7 @@ from quickscale_cli.commands.apply_command import (
 from quickscale_cli.commands._module_push import push
 from quickscale_cli.commands._module_update import update
 from quickscale_cli.commands._module_update_journal import _ModuleUpdateTarget
+from quickscale_cli.commands._module_update_target import _SealedDeliveryProof
 from quickscale_cli.commands.remove_command import remove  # type: ignore[import-untyped]
 
 _REAL_RESOLVE_REMOTE_TAG = git_tags.resolve_remote_tag
@@ -582,8 +583,9 @@ def test_lifecycle_create_apply_remove_readd_apply_e2e_expected_state(
         existing_state: Any,
         split_ref_overrides: Any = None,
         operation_token: str | None = None,
+        module_options: Any = None,
     ) -> EmbedModulesResult:
-        del operation_token
+        del operation_token, module_options
         for module_name in modules_to_embed:
             module_dir = output_path / "modules" / module_name
             module_dir.mkdir(parents=True, exist_ok=True)
@@ -1606,6 +1608,16 @@ def test_update_auto_commits_each_module_e2e(tmp_path: Path) -> None:
             patch(
                 "quickscale_cli.commands._module_embed._sync_module_dependencies",
                 return_value=True,
+            ),
+            # The mocked subtree pulls cannot reach a real seal tag on the
+            # canonical remote (none is published for this candidate), so
+            # the finalize seal proof is isolated here; seal verification
+            # itself is covered by the update suites that stage real seals.
+            patch(
+                "quickscale_cli.commands._module_update_finalize._prove_sealed_delivery",
+                side_effect=lambda _path, target, _journal, remote=None: (
+                    _SealedDeliveryProof(target.name, True)
+                ),
             ),
         ):
             result = runner.invoke(

@@ -1263,7 +1263,7 @@ class TestFormsModuleConfig:
         output = capsys.readouterr().out
 
         assert config == entry.get_defaults()
-        assert "Using default forms module configuration" in output
+        assert "Using forms module configuration" in output
         assert "Number of submissions shown per page in admin.: 25" in output
 
     @patch("quickscale_cli.commands.module_config.click.prompt")

@@ -2893,7 +2893,14 @@ class TestGeneratedProjectRuntimeSmoke:
         inventory = _source_module_inventory(project_path / "modules")
         assert inventory["names"] == names
         options = inventory["options"]
+        # Analytics is enabled by its manifest default, which carries no
+        # PostHog host; the wiring refuses an enabled analytics block without
+        # one, so this proof supplies the configured host explicitly.
+        options["analytics"]["posthog_host"] = "https://eu.i.posthog.com"
         expected_settings = inventory["expected_settings"]
+        expected_settings["analytics"]["QS_ANALYTICS_POSTHOG_HOST"] = (
+            "https://eu.i.posthog.com"
+        )
         model_modules = inventory["model_modules"]
         service_modules = inventory["service_modules"]
         assert {
@@ -3018,9 +3025,10 @@ class TestGeneratedProjectRuntimeSmoke:
                 project_name,
                 database["url"],
             )
-            # Every authoritative module is enabled with its manifest defaults,
-            # so supply the vendor credentials their startup checks require; the
-            # proof under test is the migration, not the secret configuration.
+            # Every authoritative module is enabled with its manifest defaults
+            # except the required Analytics PostHog host set above, so supply
+            # the vendor credentials their startup checks require; the proof
+            # under test is the migration, not the secret configuration.
             vendor_secret_environment = {
                 "POSTHOG_API_KEY": "ph_test_all_modules",
                 "STRIPE_SECRET_KEY": "sk_test_all_modules",

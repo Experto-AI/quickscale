@@ -350,12 +350,13 @@ def test_first_party_drf_throttle_inventory_is_closed_and_compliant() -> None:
 
     assert aliases == [], f"Unexpected first-party throttle aliases: {aliases!r}"
 
+    # The inventory is closed on (path, owner); source line numbers are not
+    # pinned, so an unrelated edit above a call site does not break it.
     expected_resolver_calls = sorted(
         [
             (
                 "quickscale_modules/forms/src/quickscale_modules_forms/services.py",
                 "submit_public_form",
-                257,
             ),
         ]
     )
@@ -363,7 +364,6 @@ def test_first_party_drf_throttle_inventory_is_closed_and_compliant() -> None:
         (
             str(record.path.relative_to(REPO_ROOT)),
             record.owner,
-            record.line,
         )
         for record in resolver_calls
     )
