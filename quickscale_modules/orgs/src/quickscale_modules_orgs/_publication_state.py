@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, NamedTuple
 
 from django.utils import timezone
 
@@ -57,6 +57,15 @@ def _append_previous_slug(
         update_fields.add("slug_history")
 
 
+def _mark_ever_published(instance: Any, update_fields: set[str] | None) -> None:
+    """Record the durable publication marker when it is not already present."""
+    if instance.ever_published:
+        return
+    instance.ever_published = True
+    if update_fields is not None:
+        update_fields.add("ever_published")
+
+
 def _infer_legacy_marker(
     instance: Any,
     previous_published_at: Any,
@@ -65,12 +74,63 @@ def _infer_legacy_marker(
 ) -> None:
     """Keep the marker for a legacy row whose timestamp is publication evidence."""
     staged_published_at = instance.published_at if published_at_written else None
-    if not instance.ever_published and (
-        staged_published_at is not None or previous_published_at is not None
+    if staged_published_at is not None or previous_published_at is not None:
+        _mark_ever_published(instance, update_fields)
+
+
+class _PublicationObservation(NamedTuple):
+    """Which observation wins for each field a save may write."""
+
+    status_written: bool
+    published_at_written: bool
+    effective_status: Any
+    effective_published_at: Any
+    previous_published_at: Any
+
+
+def _publication_observation(
+    instance: Any,
+    previous: dict[str, Any] | None,
+    update_fields: set[str] | None,
+) -> _PublicationObservation:
+    """Resolve written fields against the persisted row, before any mutation."""
+    status_written = update_fields is None or "status" in update_fields
+    published_at_written = update_fields is None or "published_at" in update_fields
+    previous_status = previous["status"] if previous else None
+    previous_published_at = previous["published_at"] if previous else None
+    effective_status = (
+        instance.status if status_written or previous is None else previous_status
+    )
+    effective_published_at = (
+        instance.published_at
+        if published_at_written or previous is None
+        else previous_published_at
+    )
+    return _PublicationObservation(
+        status_written=status_written,
+        published_at_written=published_at_written,
+        effective_status=effective_status,
+        effective_published_at=effective_published_at,
+        previous_published_at=previous_published_at,
+    )
+
+
+def _apply_published_transition(
+    instance: Any,
+    observation: _PublicationObservation,
+    update_fields: set[str] | None,
+    published_value: str,
+) -> None:
+    """Stamp the first publication and record the marker for a published row."""
+    if observation.effective_status != published_value:
+        return
+    if not observation.effective_published_at and (
+        observation.status_written or instance.pk is None
     ):
-        instance.ever_published = True
+        instance.published_at = timezone.now()
         if update_fields is not None:
-            update_fields.add("ever_published")
+            update_fields.add("published_at")
+    _mark_ever_published(instance, update_fields)
 
 
 def _apply_publication_markers(
@@ -88,28 +148,8 @@ def _apply_publication_markers(
     publication either. Only a save that writes ``status`` (or creates the
     row) stamps the first-publish timestamp.
     """
-    status_written = update_fields is None or "status" in update_fields
-    published_at_written = update_fields is None or "published_at" in update_fields
-    previous_status = previous["status"] if previous else None
-    previous_published_at = previous["published_at"] if previous else None
-    effective_status = (
-        instance.status if status_written or previous is None else previous_status
-    )
-    effective_published_at = (
-        instance.published_at
-        if published_at_written or previous is None
-        else previous_published_at
-    )
-
-    if effective_status == published_value:
-        if not effective_published_at and (status_written or instance.pk is None):
-            instance.published_at = timezone.now()
-            if update_fields is not None:
-                update_fields.add("published_at")
-        if not instance.ever_published:
-            instance.ever_published = True
-            if update_fields is not None:
-                update_fields.add("ever_published")
+    observation = _publication_observation(instance, previous, update_fields)
+    _apply_published_transition(instance, observation, update_fields, published_value)
 
     # A pre-marker row carries its publication timestamp but not the marker.
     # The persisted timestamp is evidence even when this save clears it; a
@@ -117,9 +157,9 @@ def _apply_publication_markers(
     if infer_publication_from_date:
         _infer_legacy_marker(
             instance,
-            previous_published_at,
+            observation.previous_published_at,
             update_fields,
-            published_at_written or previous is None,
+            observation.published_at_written or previous is None,
         )
 
 
