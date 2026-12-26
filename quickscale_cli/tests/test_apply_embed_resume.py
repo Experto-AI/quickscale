@@ -182,8 +182,10 @@ def _fake_embedder(
 ):
     """Return an embed callback that performs one real recorded subtree add."""
 
-    def _fake_embed(path, name, *, skip_auth_migration_check, provenance_sink):
-        del skip_auth_migration_check
+    def _fake_embed(
+        path, name, *, skip_auth_migration_check, provenance_sink, module_options=None
+    ):
+        del skip_auth_migration_check, module_options
         assert name == module_name, f"unexpected re-embed of {name}"
         run_git_subtree_add(
             prefix=f"modules/{name}",
@@ -1081,9 +1083,14 @@ class TestScheduledEmbedClassification:
         ctx = _context(project, config, state)
 
         def _fake_failed_embed(
-            path, module_name, *, skip_auth_migration_check, provenance_sink
+            path,
+            module_name,
+            *,
+            skip_auth_migration_check,
+            provenance_sink,
+            module_options=None,
         ):
-            del skip_auth_migration_check, provenance_sink
+            del skip_auth_migration_check, provenance_sink, module_options
             assert module_name == "blog"
             blog_dir = path / "modules" / "blog"
             blog_dir.mkdir(parents=True, exist_ok=True)

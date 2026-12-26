@@ -163,6 +163,7 @@ def test_untouched_optional_fields_submit_from_the_browser(
         name: default_module_config_from_manifest(name)
         for name in ("auth", "orgs", "notifications", "analytics", "forms")
     }
+    module_config["analytics"]["posthog_host"] = "https://eu.i.posthog.com"
     for module_name in module_config:
         _copytree_for_generated_project_smoke(
             REPO_ROOT / "quickscale_modules" / module_name,

@@ -7,11 +7,12 @@ rule 28), so existing import paths and test patch targets keep working.
 
 import shutil
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 import click
+import yaml
 
 from quickscale_cli.commands._module_shared import (
     APPLY_MODULE_EXECUTION_MODE,
@@ -36,6 +37,28 @@ import quickscale_cli.utils._dependency_io as _dependency_io
 import quickscale_cli.utils.module_wiring_manager as _module_wiring_manager
 import quickscale_core as _quickscale_core
 import quickscale_cli.commands.module_config as _module_config
+
+
+def _existing_module_config(project_path: Path, module: str) -> dict[str, Any]:
+    """Return the module's configured options from ``quickscale.yml``.
+
+    A project without a desired-state file (standalone embed) has no
+    configured options and yields an empty mapping, so configuration falls
+    back to the manifest defaults exactly as before.
+    """
+    config_path = project_path / "quickscale.yml"
+    if not config_path.is_file():
+        return {}
+    payload = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        return {}
+    modules = payload.get("modules")
+    if not isinstance(modules, dict):
+        return {}
+    options = modules.get(module)
+    if not isinstance(options, dict):
+        return {}
+    return dict(options)
 
 
 def _cleanup_failed_apply_embed(project_path: Path, module: str) -> None:
@@ -269,6 +292,7 @@ def embed_module(
     execution_mode: ModuleExecutionMode = STANDALONE_MODULE_EXECUTION_MODE,
     provenance_sink: list[ModuleEmbedProvenance] | None = None,
     split_ref: str | None = None,
+    existing_config: Mapping[str, Any] | None = None,
 ) -> bool:
     """
     Embed a QuickScale module into a project via git subtree.
@@ -280,7 +304,8 @@ def embed_module(
         module: Module name to embed (auth, billing, blog, listings)
         project_path: Path to the project directory. If None, uses current directory.
         remote: Git remote URL (default: QuickScale repository)
-        non_interactive: Use default configuration without prompts
+        non_interactive: Suppress configuration prompts; configured values
+            take precedence over manifest defaults
         allow_unverifiable_auth_state: Continue when auth migration state
             cannot be verified (used by quickscale apply for fresh projects)
         skip_auth_migration_check: Skip auth migration guardrail entirely
@@ -294,6 +319,10 @@ def embed_module(
             :class:`ModuleEmbedProvenance` payload on successful embeds.
         split_ref: Optional explicit maintainer override. When absent, the
             immutable tag for the running core version is required.
+        existing_config: Module options already admitted by the caller (for
+            apply, the validated configuration at its selected path). When
+            omitted, options are read from ``quickscale.yml`` in the project
+            directory, if one exists.
 
     Returns:
         True if embedding succeeded, False otherwise
@@ -377,11 +406,21 @@ def embed_module(
         if not ref_resolved or source_ref is None:
             return False
 
-        # Interactive module configuration
+        # Interactive module configuration, seeded from the options already
+        # configured for this invocation so a non-interactive embed validates
+        # the configured values instead of the manifest defaults alone.
         config: dict[str, Any] = {}
         configurator_entry = _module_config.MODULE_CONFIGURATOR_REGISTRY.get(module)
         if configurator_entry is not None:
-            config = configurator_entry.configure(non_interactive=non_interactive)
+            seeded_config = (
+                dict(existing_config)
+                if existing_config is not None
+                else _existing_module_config(project_path, module)
+            )
+            config = configurator_entry.configure(
+                non_interactive=non_interactive,
+                existing_config=seeded_config,
+            )
 
         # Perform embedding
         success, provenance = _perform_module_embed(

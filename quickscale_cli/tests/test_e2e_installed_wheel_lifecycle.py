@@ -278,13 +278,28 @@ def _stage_current_module_artifacts(output_dir: Path) -> tuple[Path, dict[str, s
             dirs_exist_ok=True,
             ignore=_ignore_module_build_artifacts,
         )
-        split_ref = f"e2e/current/{module_name}"
+        # Stage at the canonical split branch with its seal tag, exactly as a
+        # sealed delivery arrives: the sealed-module adoption proof refuses a
+        # receipt on any other branch name.
+        split_ref = f"splits/{module_name}-module"
         _run_artifact_git(["add", "-A"], artifact_repo)
         _run_artifact_git(
             ["commit", "--allow-empty", "-m", f"Stage current {module_name} module"],
             artifact_repo,
         )
         _run_artifact_git(["branch", "--force", split_ref, "HEAD"], artifact_repo)
+        seal_version = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        _run_artifact_git(
+            [
+                "tag",
+                "-a",
+                f"{split_ref}/{seal_version}",
+                "-m",
+                f"Seal {module_name} {seal_version} E2E fixture",
+                "HEAD",
+            ],
+            artifact_repo,
+        )
         split_refs[module_name] = split_ref
 
     assert tuple(split_refs) == SHIPPED_MODULES
@@ -502,9 +517,25 @@ def test_installed_wheel_plan_apply_up_all_modules(tmp_path: Path) -> None:
 
         quickscale = str(venv_dir / "bin" / "quickscale")
         module_selection = ",".join(SHIPPED_MODULES)
-        plan_input = f"1\n{module_selection}\ny\ny\nn\ny\n"
+        # --configure-modules prompts once per manifest option in selection
+        # order; blank lines accept each declared default. Analytics is
+        # selected first and its posthog_host prompt is its fourth option, so
+        # the explicit host lands at that prompt; enabled analytics without a
+        # host is refused when the plan saves.
+        configure_answers = [""] * 120
+        configure_answers[3] = "https://eu.i.posthog.com"
+        plan_input = (
+            f"1\n{module_selection}\ny\ny\nn\n" + "\n".join(configure_answers) + "\ny\n"
+        )
         plan = _run_bounded(
-            [quickscale, "plan", project_slug, "--package", project_slug],
+            [
+                quickscale,
+                "plan",
+                project_slug,
+                "--package",
+                project_slug,
+                "--configure-modules",
+            ],
             cwd=work_dir,
             env=env,
             timeout=180,

@@ -2843,6 +2843,55 @@ class TestEmbedModulesStep:
 
     @patch("quickscale_cli.commands._git_ops._git_commit")
     @patch("quickscale_cli.commands._embedding._embed_module")
+    def test_embed_forwards_admitted_module_options(self, mock_embed, mock_commit):
+        """Admitted options reach the embed for the selected configuration."""
+        mock_embed.return_value = True
+        mock_commit.return_value = True
+        admitted = {"enabled": True, "posthog_host": "https://eu.i.posthog.com"}
+
+        result = _embed_modules_step(
+            Path("/tmp"),
+            ["analytics"],
+            False,
+            None,
+            module_options={"analytics": admitted},
+        )
+
+        assert result.success is True
+        mock_embed.assert_called_once_with(
+            Path("/tmp"),
+            "analytics",
+            skip_auth_migration_check=True,
+            provenance_sink=ANY,
+            module_options=admitted,
+        )
+
+    @patch("quickscale_cli.commands._git_ops._git_commit")
+    @patch("quickscale_cli.commands._embedding._embed_module")
+    def test_embed_forwards_admitted_empty_options(self, mock_embed, mock_commit):
+        """An admitted empty mapping forwards instead of falling back to a file."""
+        mock_embed.return_value = True
+        mock_commit.return_value = True
+
+        result = _embed_modules_step(
+            Path("/tmp"),
+            ["auth"],
+            False,
+            None,
+            module_options={"auth": {}},
+        )
+
+        assert result.success is True
+        mock_embed.assert_called_once_with(
+            Path("/tmp"),
+            "auth",
+            skip_auth_migration_check=True,
+            provenance_sink=ANY,
+            module_options={},
+        )
+
+    @patch("quickscale_cli.commands._git_ops._git_commit")
+    @patch("quickscale_cli.commands._embedding._embed_module")
     def test_successful_embed_reports_checkpoint_commit_failure(
         self, mock_embed, mock_commit
     ):
@@ -2923,7 +2972,12 @@ class TestEmbedModulesStep:
         mock_commit.return_value = True
 
         def _fake_embed(
-            path, module_name, *, skip_auth_migration_check, provenance_sink
+            path,
+            module_name,
+            *,
+            skip_auth_migration_check,
+            provenance_sink,
+            module_options=None,
         ):
             del path, skip_auth_migration_check
             if provenance_sink is not None:
@@ -2964,7 +3018,12 @@ class TestEmbedModulesStep:
         del mock_commit, mock_clean
 
         def _fake_embed(
-            path, module_name, *, skip_auth_migration_check, provenance_sink
+            path,
+            module_name,
+            *,
+            skip_auth_migration_check,
+            provenance_sink,
+            module_options=None,
         ):
             del path, skip_auth_migration_check
             if module_name == "auth":
@@ -6431,6 +6490,7 @@ class TestExecuteApplySteps:
             list(modules.keys()),
             False,
             None,
+            module_options={module_name: {} for module_name in modules},
         )
         mock_sync_module_dependencies.assert_called_once_with(
             ctx.output_path,
@@ -8485,7 +8545,12 @@ class TestModuleCheckpointStaging:
         auth_module.write_text(auth_module.read_text() + "# embedded\n")
 
         def _fake_embed(
-            path, module_name, *, skip_auth_migration_check, provenance_sink
+            path,
+            module_name,
+            *,
+            skip_auth_migration_check,
+            provenance_sink,
+            module_options=None,
         ):
             del skip_auth_migration_check
             if module_name == "auth":
@@ -8591,7 +8656,12 @@ class TestModuleCheckpointStaging:
         hook_path.chmod(0o755)
 
         def _fake_embed(
-            path, module_name, *, skip_auth_migration_check, provenance_sink
+            path,
+            module_name,
+            *,
+            skip_auth_migration_check,
+            provenance_sink,
+            module_options=None,
         ):
             del skip_auth_migration_check
             module_dir = path / "modules" / module_name

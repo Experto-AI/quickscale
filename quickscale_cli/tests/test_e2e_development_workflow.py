@@ -38,6 +38,7 @@ from click.testing import CliRunner
 
 from quickscale_cli.commands._runtime import _start_docker_impl
 from quickscale_cli.main import cli
+from quickscale_core.utils import git_tags as _git_tags
 from quickscale_cli.utils._compose_start_lock import _owner_path
 from quickscale_cli.utils.docker_utils import (
     ContainerStatus,
@@ -56,6 +57,10 @@ from quickscale_core.generator import ProjectGenerator
 # Docker and migration steps still execute normally after bypass.
 
 _types._AF5_DESTRUCTIVE_CONFIRM_BYPASS = True
+
+# Capture the real seal-tag resolver before the CLI conftest autouse stub
+# replaces it with a fixed SHA for update-unit hermeticity.
+_REAL_RESOLVE_REMOTE_TAG = _git_tags.resolve_remote_tag
 
 
 def _retain_e2e_resources() -> bool:
@@ -110,8 +115,20 @@ def _stage_module_split_refs(
         )
         git("add", "-A")
         git("commit", "--allow-empty", "-m", f"Stage current {module_name} module")
-        split_ref = f"e2e/current/{module_name}"
+        # Stage at the canonical split branch with its seal tag, exactly as a
+        # sealed delivery arrives: the sealed-module adoption proof refuses a
+        # receipt on any other branch name.
+        split_ref = f"splits/{module_name}-module"
         git("branch", "--force", split_ref, "HEAD")
+        seal_version = (repo_root / "VERSION").read_text(encoding="utf-8").strip()
+        git(
+            "tag",
+            "-a",
+            f"{split_ref}/{seal_version}",
+            "-m",
+            f"Seal {module_name} {seal_version} E2E fixture",
+            "HEAD",
+        )
         split_refs[module_name] = split_ref
     return artifact_repo, split_refs
 
@@ -1497,8 +1514,16 @@ class TestDevelopmentApplyAndBuildE2E(TestDevelopmentCommandsE2E):
         ensure_docker_running,
         local_core_wheelhouse_env,
         e2e_ports,
+        monkeypatch,
     ):
         """A mutable option change applies while this stack keeps its port."""
+        # This in-process apply proves sealed adoption against the fixture
+        # remote, so restore the real seal-tag resolver the conftest stub
+        # replaced; the redirect in env resolves it to the staged seal tag.
+        monkeypatch.setattr(
+            "quickscale_core.utils.git_tags.resolve_remote_tag",
+            _REAL_RESOLVE_REMOTE_TAG,
+        )
         runner = CliRunner()
         scope = self._container_prefix()
         project_slug = _bounded_project_name(scope, "opt").replace("-", "_")
