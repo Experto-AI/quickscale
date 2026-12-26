@@ -1623,6 +1623,94 @@ def test_billing_portal_session_view_returns_server_owned_return_url(
 
 
 @pytest.mark.django_db
+@override_settings(QS_SITE_BASE_URL="https://canonical.example")
+def test_functional_billing_urls_stay_on_request_host_under_configured_origin(
+    client: Client,
+    user,
+    monkeypatch: pytest.MonkeyPatch,
+    mock_org_resolution,
+) -> None:
+    """Checkout and portal return URLs keep the request host with an origin set."""
+    purchase_plan = _create_one_time_plan(slug="credits-checkout-origin")
+    subscription_plan = _create_recurring_plan(slug="starter-checkout-origin")
+    captured: dict[str, Any] = {}
+
+    def fake_create_checkout_session(
+        auth_user,
+        *,
+        plan: Any,
+        success_url: str,
+        cancel_url: str,
+        organization: Any | None = None,
+    ) -> str:
+        captured["purchase_success_url"] = success_url
+        captured["purchase_cancel_url"] = cancel_url
+        return "https://checkout.stripe.test/session/origin"
+
+    def fake_create_subscription_checkout_session(
+        auth_user,
+        *,
+        plan: Any,
+        success_url: str,
+        cancel_url: str,
+        organization: Any | None = None,
+    ) -> str:
+        captured["subscription_success_url"] = success_url
+        captured["subscription_cancel_url"] = cancel_url
+        return "https://checkout.stripe.test/subscription/origin"
+
+    def fake_create_billing_portal_session(
+        auth_user,
+        return_url: str,
+        *,
+        organization: Any | None = None,
+    ) -> str:
+        captured["portal_return_url"] = return_url
+        return "https://billing.example.com/portal-session"
+
+    monkeypatch.setattr(
+        "quickscale_modules_billing.views.create_checkout_session",
+        fake_create_checkout_session,
+    )
+    monkeypatch.setattr(
+        "quickscale_modules_billing.views.create_subscription_checkout_session",
+        fake_create_subscription_checkout_session,
+    )
+    monkeypatch.setattr(
+        "quickscale_modules_billing.views.create_billing_portal_session",
+        fake_create_billing_portal_session,
+    )
+    client.force_login(user)
+
+    purchase_response = client.post(
+        reverse("quickscale_billing:purchase_checkout"),
+        data=json.dumps({"plan_slug": purchase_plan.slug}),
+        content_type="application/json",
+    )
+    subscription_response = client.post(
+        reverse("quickscale_billing:subscription_checkout"),
+        data=json.dumps({"plan_slug": subscription_plan.slug}),
+        content_type="application/json",
+    )
+    portal_response = client.post(
+        reverse("quickscale_billing:portal_session"),
+        data=json.dumps({}),
+        content_type="application/json",
+    )
+
+    assert purchase_response.status_code == 200
+    assert subscription_response.status_code == 200
+    assert portal_response.status_code == 200
+    assert captured == {
+        "purchase_success_url": "http://testserver/billing/purchase/success/",
+        "purchase_cancel_url": "http://testserver/billing/purchase/cancel/",
+        "subscription_success_url": ("http://testserver/billing/subscription/success/"),
+        "subscription_cancel_url": "http://testserver/billing/subscription/cancel/",
+        "portal_return_url": "http://testserver/billing/portal/return/",
+    }
+
+
+@pytest.mark.django_db
 def test_subscription_detail_view_returns_current_subscription(
     client: Client,
     user,

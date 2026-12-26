@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from django.template import TemplateSyntaxError
-from django.test import Client
+from django.test import Client, override_settings
 from django.urls import reverse
 
 import quickscale_modules_forms.views as forms_views
@@ -37,6 +37,29 @@ class TestFormPageMetadata:
             in content
         )
         assert b'name="robots" content="noindex"' not in content
+
+    @override_settings(QS_SITE_BASE_URL="https://canonical.example")
+    def test_form_page_canonical_uses_the_configured_origin(
+        self, client: Client, form
+    ) -> None:
+        response = client.get(
+            reverse("quickscale_forms:form_page", kwargs={"slug": form.slug})
+        )
+
+        assert response.status_code == 200
+        assert response.context["seo"]["canonical"] == (
+            "https://canonical.example/forms/test-contact/"
+        )
+
+        content = response.content
+        assert (
+            b'<link rel="canonical" '
+            b'href="https://canonical.example/forms/test-contact/">' in content
+        )
+        assert (
+            b'<meta property="og:url" '
+            b'content="https://canonical.example/forms/test-contact/">' in content
+        )
 
     def test_form_page_canonical_ignores_the_query_string(
         self, client: Client, form

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from django.template import TemplateSyntaxError
-from django.test import Client
+from django.test import Client, override_settings
 from django.urls import reverse
 
 import quickscale_modules_billing.views as billing_views
@@ -37,6 +37,27 @@ class TestPricingPageSeo:
             in content
         )
         assert b'name="robots" content="noindex"' not in content
+
+    @override_settings(QS_SITE_BASE_URL="https://canonical.example")
+    def test_pricing_page_canonical_uses_the_configured_origin(
+        self, client: Client
+    ) -> None:
+        response = client.get(reverse("quickscale_billing:pricing_page"))
+
+        assert response.status_code == 200
+        assert response.context["seo"]["canonical"] == (
+            "https://canonical.example/billing/pricing/"
+        )
+
+        content = response.content
+        assert (
+            b'<link rel="canonical" '
+            b'href="https://canonical.example/billing/pricing/">' in content
+        )
+        assert (
+            b'<meta property="og:url" '
+            b'content="https://canonical.example/billing/pricing/">' in content
+        )
 
     def test_pricing_page_canonical_ignores_the_query_string(
         self, client: Client

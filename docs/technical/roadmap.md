@@ -200,8 +200,7 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 |---|---|---|---|---|
 | QST138 | Close the canonical-origin review gaps | 2 | — | Required |
 | QST136 | Use the canonical origin in Blog and Listings | 2 | QST138 | Required |
-| QST137 | Use the canonical origin in Social, Forms and Billing | 3 | — | Required |
-| QST71 | Verify the combined v0.91 candidate | 1 | QST136, QST137, QST138 | Required |
+| QST71 | Verify the combined v0.91 candidate | 1 | QST136, QST138 | Required |
 | QST72 | Continue the architecture audit | 1 | QST71 | Optional |
 | QST74 | Continue the coherence audit | 2 | QST71 | Optional |
 | QST73 | Continue the technical audit | 3 | QST71 | Optional |
@@ -220,23 +219,23 @@ Run shared validation on the merged baseline.
 |---|---|---|---|
 | 1 | — | QST71 | QST72 |
 | 2 | — | QST138 → QST136 | QST74 |
-| 3 | — | QST137 | QST73 |
+| 3 | — | — | QST73 |
 | 4 | — | — | QST29 → QST128 → QST129 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST71 ► QST72
 Track 2: — ► QST138 → QST136 ► QST74
-Track 3: — ► QST137 ► QST73
+Track 3: — ► — ► QST73
 Track 4: — ► — ► QST29 → QST128 … QST129
-Next ready work: QST138 (Track 2), QST137 (Track 3)
+Next ready work: QST138 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST71 | no: QST136, QST137, QST138 | no: QST136, QST137, QST138 | release + roadmap controls, module seals and installed candidate checks | clean review in queue | QST136, QST137, QST138 |
+| 1 | QST71 | no: QST136, QST138 | no: QST136, QST138 | release + roadmap controls, module seals and installed candidate checks | clean review in queue | QST136, QST138 |
 | 2 | QST138 | yes: no open dependency | yes | task + vintage | clean review in queue | — |
-| 3 | QST137 | yes: no open dependency | yes | task + vintage + Social, Forms and Billing integration | clean review in queue | — |
+| 3 | QST73 | no: QST71 | no: QST71 | Roadmap controls + validate the updated index | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
 | 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
@@ -250,8 +249,7 @@ prerequisite changes before resuming it.
 |---|---|---|---|---|---|
 | QST138 | canonical-origin review gaps (D20) | 2-fast | 2 | — | AD |
 | QST136 | canonical-origin user decision (D20) | 2-full | 2 | QST138 | AE |
-| QST137 | canonical-origin user decision (D20) | 2-full | 3 | — | AD |
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST136, QST137, QST138 | AF |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | QST136, QST138 | AF |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AG |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AG |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AG |
@@ -280,7 +278,7 @@ sign-off. Record the superseded SHA and replacement run. Publication remains ope
   The consolidated readers in `_vintage_manifest.py` and `_vintage_module_vintages.py` keep
   their gate interfaces and semantics stable.
 - Track 3 owns hosted gate bindings, the dependency surface, the core collection test and the
-  Social, Forms and Billing canonicals (QST137). Every
+  Social, Forms and Billing canonicals. Every
   sealed declaration is gated at the fresh-project credit writer by the lifecycle proof.
 - Track 4 owns the optional three-way merge study and the Listings and Social Solo-read follow-ups.
   Sync Blog and Orgs changes to the merged baseline. The
@@ -338,7 +336,7 @@ policy. The default threat model in Rules applies throughout.
   **Acceptance** All other required rows have evidence, including the two site plans. Re-run update twice, roles, routes, generated browser journeys, isolated DR recovery and simulated exact-file promotion. Record candidate SHA and green hosted run. No automatic publish or deployment.
   **Evidence** Link each required delivery to audit IDs where applicable, guard results and the final passing slice in the release PR before removing its row. Complete the candidate record for both sites and link the hosted result.
   **Canonical origin adoption** Include the `QS_SITE_BASE_URL` and middleware lines in both site rehearsals. In experto-ai-web, read it with the default `https://experto.ai`, keep `SITE_BASE_URL` as a settings alias, rename the variable in `.env.example` and wherever the service sets it, and update the blog canonicals pinned in `tests/test_blog_pages.py`. bap-web and carau-web build their canonicals and sitemaps in project code, so list those edits as site actions; carau-web embeds no modules.
-  **Dependencies** QST136, QST137, QST138.
+  **Dependencies** QST136, QST138.
   **Sizing** Cross-environment verification on a fixed tree, without production effects.
   **Gate** Release + roadmap controls, module seals and installed candidate checks.
   why → v0.91 release decision and validation policy
@@ -423,14 +421,7 @@ policy. The default threat model in Rules applies throughout.
 
 - [x] **QST132 — Clear the sqlparse advisory and the unstable core collection test. Tier 2-full, Track 3.**
 
-- [ ] **QST137 — Use the canonical origin in Social, Forms and Billing. Tier 2-full, Track 3.**
-  Before publication. **Scope** Build the public page canonicals through `absolute_public_url`.
-  **Files** Social, Forms and Billing `views.py`; their tests and READMEs; three sealed steps in `contract_steps/0.91.0.yml`.
-  **Acceptance** With the setting, the canonicals use the configured origin on every host; without it they are unchanged. Billing return, success and cancel URLs stay on the request host.
-  **Dependencies** None.
-  **Sizing** One call site in each of three modules.
-  **Gate** Task + vintage + Social, Forms and Billing integration.
-  why → D20
+- [x] **QST137 — Use the canonical origin in Social, Forms and Billing. Tier 2-full, Track 3.**
 
 - [ ] **QST73 — Continue the technical audit. Tier 2-full, Track 3.**
   **Operator hold** Verify publication of v0.91.0 and record the release URL before dispatch.
