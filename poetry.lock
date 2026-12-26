@@ -1655,6 +1655,18 @@ dev = ["pre-commit", "tox"]
 testing = ["coverage", "pytest", "pytest-benchmark"]
 
 [[package]]
+name = "poetry-core"
+version = "2.5.0"
+description = "Poetry PEP 517 Build Backend"
+optional = false
+python-versions = "<4.0,>=3.10"
+groups = ["dev"]
+files = [
+    {file = "poetry_core-2.5.0-py3-none-any.whl", hash = "sha256:98ee465b66f7e14bb9fbe68fb5e00d0cff184f036993ec94610ae4b5612f3add"},
+    {file = "poetry_core-2.5.0.tar.gz", hash = "sha256:81d04c9253b19d0604718268d781867c8f7b2128e5b25bbf1e84141eec6b89c4"},
+]
+
+[[package]]
 name = "posthog"
 version = "8.16.1"
 description = "Integrate PostHog into any python application."
@@ -2825,4 +2837,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.14,<3.15"
-content-hash = "80aedd37709bde9d8945ca29b4a648ed3cf107fedb35147419bb5b13c45c3479"
+content-hash = "c570d355112d6d67e454289a83e1cc38ee2cbcf40cf3ccc4c12b32a3c0c8c2f4"
