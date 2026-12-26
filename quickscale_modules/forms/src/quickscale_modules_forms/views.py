@@ -46,6 +46,7 @@ from quickscale_core.runtime import (
     PlainListPagination,
     QuickscaleScopedRateThrottle,
     QuickscaleSessionAuthentication,
+    absolute_public_url,
     build_seo,
 )
 from quickscale_modules_forms import services
@@ -612,7 +613,8 @@ class FormPageView(PublicPageMixin, FormPagePublicReadMixin, TemplateView):
     The page is public by design, so it declares the public-read mixin
     (rule 19) and the kit's public page classification: only an active
     public form renders, and it supplies canonical seo metadata built from
-    the form's title and description with the request path as canonical.
+    the form's title and description with the canonical built through
+    ``absolute_public_url`` from the request path.
     """
 
     template_name = "quickscale_forms/form_page.html"
@@ -656,8 +658,8 @@ class FormPageView(PublicPageMixin, FormPagePublicReadMixin, TemplateView):
                         "seo": build_seo(
                             form.title,
                             description=form.description,
-                            canonical=self.request.build_absolute_uri(
-                                self.request.path
+                            canonical=absolute_public_url(
+                                self.request.path, self.request
                             ),
                         ),
                         "slug": slug,

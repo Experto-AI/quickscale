@@ -193,7 +193,11 @@ The module ships server-rendered Django pages. All billing routes are flat in bo
   organization's current subscription at submission time, so a stale confirmation tab can cancel a
   replacement subscription created after the page loaded. The continuation page validates the
   pending same-origin state, while Stripe enforces the hosted session's own expiry.
-- `GET billing/pricing/` renders the pricing page with `<div id="billing-root" data-view="pricing">`.
+- `GET billing/pricing/` renders the pricing page with `<div id="billing-root" data-view="pricing">`;
+  its canonical is built through `absolute_public_url` from the request path, so it names the
+  configured `QS_SITE_BASE_URL` origin on every host when that setting is set and the request
+  host when it is not. Checkout success and cancel URLs and the billing-portal return URL stay
+  on the request host.
 - `GET billing/purchase/success/` and `GET billing/purchase/cancel/` render purchase return
   pages.
 - `GET billing/subscription/success/` and `GET billing/subscription/cancel/` render subscription

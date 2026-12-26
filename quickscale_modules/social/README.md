@@ -195,8 +195,10 @@ Page metadata classification (the kit's `{% qs_page_metadata %}` policy):
 
 - An enabled link-tree or embed surface — published content or the empty state — is a
   **public** page: its view supplies a canonical `seo` object (title, description and the
-  absolute request-path canonical) built with the shared seo builder, so it renders
-  indexable head metadata; a classified public page that supplies no `seo` object fails.
+  canonical built through `absolute_public_url` from the request path: the configured
+  `QS_SITE_BASE_URL` origin when that setting is set, the request host when it is not)
+  built with the shared seo builder, so it renders indexable head metadata; a classified
+  public page that supplies no `seo` object fails.
 - A paused (`link_tree_enabled`/`embeds_enabled` off) or errored surface is **explicitly
   noindex**: its view carries the noindex classification with no `seo` object, so the shell
   keeps the page title and emits `<meta name="robots" content="noindex">`.

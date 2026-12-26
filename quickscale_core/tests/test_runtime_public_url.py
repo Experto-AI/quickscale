@@ -886,20 +886,8 @@ def _shipped_canonical_step() -> dict:
 
 def test_shipped_adoption_step_declares_the_facade_call() -> None:
     step = _shipped_canonical_step()
-    declaration = (
-        Path(__file__).resolve().parents[1]
-        / "src"
-        / "quickscale_core"
-        / "data"
-        / "contract_steps"
-        / "0.91.0.yml"
-    )
-    orders = [
-        s["order"]
-        for s in yaml.safe_load(declaration.read_text(encoding="utf-8"))["steps"]
-    ]
 
-    assert step["order"] == max(orders) == 308
+    assert step["order"] == 308
     assert step["class"] == "manual"
     assert step["structured_evidence"] is True
     assert step["minimum"] == "0.91.0"

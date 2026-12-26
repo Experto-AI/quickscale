@@ -102,6 +102,25 @@ class TestLinkTreePageMetadata:
         assert '<link rel="canonical" href="http://testserver/social/">' in content
         assert NOINDEX_META not in content
 
+    @override_settings(QS_SITE_BASE_URL="https://canonical.example")
+    def test_link_tree_canonical_uses_the_configured_origin(
+        self, system_org: object
+    ) -> None:
+        _create_system_link(system_org)
+
+        status_code, context, content = _render_link_tree_page()
+
+        assert status_code == 200
+        seo = context["seo"]
+        assert seo["canonical"] == "https://canonical.example/social/"  # type: ignore[index]
+        assert (
+            '<link rel="canonical" href="https://canonical.example/social/">' in content
+        )
+        assert (
+            '<meta property="og:url" '
+            'content="https://canonical.example/social/">' in content
+        )
+
     def test_empty_link_tree_page_stays_public(self) -> None:
         status_code, context, content = _render_link_tree_page()
 
@@ -155,6 +174,26 @@ class TestEmbedsPageMetadata:
             '<link rel="canonical" href="http://testserver/social/embeds/">' in content
         )
         assert NOINDEX_META not in content
+
+    @override_settings(QS_SITE_BASE_URL="https://canonical.example")
+    def test_embeds_canonical_uses_the_configured_origin(
+        self, system_org: object
+    ) -> None:
+        _create_system_embed(system_org)
+
+        status_code, context, content = _render_embeds_page()
+
+        assert status_code == 200
+        seo = context["seo"]
+        assert seo["canonical"] == "https://canonical.example/social/embeds/"  # type: ignore[index]
+        assert (
+            '<link rel="canonical" '
+            'href="https://canonical.example/social/embeds/">' in content
+        )
+        assert (
+            '<meta property="og:url" '
+            'content="https://canonical.example/social/embeds/">' in content
+        )
 
     def test_empty_embeds_page_stays_public(self) -> None:
         status_code, context, content = _render_embeds_page()

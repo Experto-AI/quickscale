@@ -22,7 +22,7 @@ from typing import Any
 from django.http import HttpRequest
 from django.views.generic import TemplateView
 
-from quickscale_core.runtime import build_seo
+from quickscale_core.runtime import absolute_public_url, build_seo
 from quickscale_modules_orgs.public_context import PublicSystemOrgReadMixin
 from quickscale_ui.cache import PublicCacheMixin  # type: ignore[import-untyped]
 from quickscale_ui.pages import NOINDEX_PAGE, PUBLIC_PAGE
@@ -73,7 +73,7 @@ def _page_metadata_context(
             "seo": build_seo(
                 title,
                 description=description,
-                canonical=request.build_absolute_uri(request.path),
+                canonical=absolute_public_url(request.path, request),
             ),
         }
     return {"page_classification": NOINDEX_PAGE}
