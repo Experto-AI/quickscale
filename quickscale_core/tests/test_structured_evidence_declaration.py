@@ -117,6 +117,7 @@ def test_shipped_declaration_loads_under_its_grandfathered_boundary() -> None:
         "backups-partial-media-sync-failure-sealed",
         "backups-restored-snapshot-relink-guard-sealed",
         "listings-routable-slug-publication-checks",
+        "canonical-site-origin-adoption",
     }
 
 

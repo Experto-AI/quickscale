@@ -1,5 +1,6 @@
 {
   "_provenance": {
+    "canonical-site-origin": "Regenerated 2026-12-26 \u2014 the generated settings/base.py assigns QS_SITE_BASE_URL through the runtime settings facade site_base_url reader and places CanonicalHostMiddleware immediately after SecurityMiddleware and before the CSP middleware and WhiteNoise, the generated views.py builds the home canonical through absolute_public_url, and .env.example documents the blank-by-default QS_SITE_BASE_URL entry. 3 fixture hashes updated per variant: .env.example, testproject/settings/base.py, testproject/views.py. All unrelated paths, hashes, and modes remain authoritative.",
     "posthog-personless-and-browser-defaults": "Regenerated 2026-12-17 \u2014 frontend/src/analytics.ts initializes PostHog with the 2026-08-30 defaults snapshot and capture_pageview { path: true, search: true } so pathname and query-string route changes capture pageviews, frontend/src/posthog-js.d.ts declares the defaults and capture-pageview options, and frontend/src/test/analytics.test.ts asserts the new init options. 3 fixture hashes updated per variant: frontend/src/analytics.ts, frontend/src/posthog-js.d.ts, frontend/src/test/analytics.test.ts. All unrelated paths, hashes, and modes remain authoritative.",
     "posthog-browser-config": "Regenerated 2026-12-17 \u2014 generated templates/base.html calls the kit shell public-config tag rendering the analytics JSON block while analytics is installed, frontend/src/analytics.ts parses that block with no build-time PostHog variables and no fallback host, frontend/src/vite-env.d.ts drops the VITE_POSTHOG_* declarations, frontend/src/test/analytics.test.ts (new) covers the reader. 4 fixture hashes updated and 1 path added per variant: frontend/src/analytics.ts, frontend/src/vite-env.d.ts, frontend/vite.config.ts, templates/base.html, frontend/src/test/analytics.test.ts. All unrelated paths, hashes, and modes remain authoritative.",
     "posthog-csp-from-configured-host": "Regenerated 2026-12-16 \u2014 the generated settings/base.py spreads the exact PostHog CSP origins projected by the analytics adapter for the configured posthog_host into script-src and connect-src. 1 fixture hash updated per variant: settings/base.py. All unrelated paths, hashes, and modes remain authoritative.",
@@ -197,7 +198,7 @@
     },
     ".env.example": {
       "mode": "644",
-      "sha256": "7c9a533f79db49540e08df58b6a3c0b45e1f75a52f42f06122342322e8c4a2de"
+      "sha256": "29857dfd697e6e403093e722964b7d7bdb881d99c12cc98f3f4a5d6d418776ba"
     },
     ".github/quickscale-ci-env": {
       "mode": "644",
@@ -501,7 +502,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "cbad939057f75f7b77b5c1b5c144bee5e03ac829621675436dd1315d685943ee"
+      "sha256": "d451a4cc83087721c0b6fab4235357853e6b6a7ede7223540c5cb0e406dcea46"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -525,7 +526,7 @@
     },
     "testproject/views.py": {
       "mode": "644",
-      "sha256": "fdd4dc13b2a2eaa9a356e65b567ab70a77bac0541e83e16c21dc6110fd8d6dfb"
+      "sha256": "7594f9338ef9f22c9b375efef4a42650c153b2372f205335a51ad8dfba0ad876"
     },
     "testproject/wsgi.py": {
       "mode": "644",
@@ -571,7 +572,7 @@
     },
     ".env.example": {
       "mode": "644",
-      "sha256": "7c9a533f79db49540e08df58b6a3c0b45e1f75a52f42f06122342322e8c4a2de"
+      "sha256": "29857dfd697e6e403093e722964b7d7bdb881d99c12cc98f3f4a5d6d418776ba"
     },
     ".github/quickscale-ci-env": {
       "mode": "644",
@@ -875,7 +876,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "cbad939057f75f7b77b5c1b5c144bee5e03ac829621675436dd1315d685943ee"
+      "sha256": "d451a4cc83087721c0b6fab4235357853e6b6a7ede7223540c5cb0e406dcea46"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -899,7 +900,7 @@
     },
     "testproject/views.py": {
       "mode": "644",
-      "sha256": "fdd4dc13b2a2eaa9a356e65b567ab70a77bac0541e83e16c21dc6110fd8d6dfb"
+      "sha256": "7594f9338ef9f22c9b375efef4a42650c153b2372f205335a51ad8dfba0ad876"
     },
     "testproject/wsgi.py": {
       "mode": "644",
@@ -945,7 +946,7 @@
     },
     ".env.example": {
       "mode": "644",
-      "sha256": "7c9a533f79db49540e08df58b6a3c0b45e1f75a52f42f06122342322e8c4a2de"
+      "sha256": "29857dfd697e6e403093e722964b7d7bdb881d99c12cc98f3f4a5d6d418776ba"
     },
     ".github/quickscale-ci-env": {
       "mode": "644",
@@ -1253,7 +1254,7 @@
     },
     "testproject/settings/base.py": {
       "mode": "644",
-      "sha256": "cbad939057f75f7b77b5c1b5c144bee5e03ac829621675436dd1315d685943ee"
+      "sha256": "d451a4cc83087721c0b6fab4235357853e6b6a7ede7223540c5cb0e406dcea46"
     },
     "testproject/settings/local.py": {
       "mode": "644",
@@ -1277,7 +1278,7 @@
     },
     "testproject/views.py": {
       "mode": "644",
-      "sha256": "fdd4dc13b2a2eaa9a356e65b567ab70a77bac0541e83e16c21dc6110fd8d6dfb"
+      "sha256": "7594f9338ef9f22c9b375efef4a42650c153b2372f205335a51ad8dfba0ad876"
     },
     "testproject/wsgi.py": {
       "mode": "644",

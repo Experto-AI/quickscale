@@ -106,6 +106,7 @@ Notes:
 - `quickscale apply` owns the managed backend and runtime wiring for installed modules.
 - Module-declared managed outputs land in `<package>/quickscale_managed/`. The directory is regenerated wholesale and its files are hash-tracked with the other managed files, so a local edit appears as managed-file drift in `quickscale status`.
 - `myapp/settings/base.py` imports the first-position `ClientIdentityMiddleware` from the versioned `quickscale_core.runtime.settings` facade, establishing the fail-closed client-identity boundary shared by canonical module consumers and ordinary DRF throttles before module middleware or views run. The generated settings keep only user configuration; the contract itself ships with `quickscale-core` under the lockstep pin.
+- `myapp/settings/base.py` assigns `QS_SITE_BASE_URL = site_base_url(config)` immediately after `ALLOWED_HOSTS` and places `quickscale_core.runtime.settings.CanonicalHostMiddleware` immediately after `SecurityMiddleware` and before the CSP middleware and WhiteNoise; `.env.example` carries the blank-by-default `QS_SITE_BASE_URL=` entry. The generated home view builds its canonical through `absolute_public_url`, exported from `quickscale_core.runtime`. The setting and redirect rules are in [decisions.md §Runtime Settings Facade](./decisions.md#runtime-settings-facade).
 - The managed social backend transport remains theme-agnostic, but only fresh `showcase_react` starters auto-scaffold the public `/social` and `/social/embeds` pages; the module's page views pass the curated payload those theme templates render server-side on the kit, and an absent or switched-off module keeps the theme's inactive fallback.
 - Existing projects keep ownership of user-edited theme routes, navigation, and page files unless documentation for a specific release explicitly says otherwise.
 
@@ -322,5 +323,6 @@ artifact carries:
 | Project generation | `quickscale_core/generator/` templates and generator logic |
 | Production deployment | Project contract `railway` settings declared in `.railway/railway.py` and applied with `railway config plan`/`apply`, `predeploy.sh`, `gunicorn.conf.py`, `start.sh` |
 | Probes | `/healthcheck/` (liveness), `/ready/` (readiness) |
+| Canonical public origin | `QS_SITE_BASE_URL` assignment and `CanonicalHostMiddleware` placement in `settings/base.py`; blank-by-default entry in `.env.example` |
 | Embedded modules | `modules/<name>/` inside the generated project |
 | Starter theme assets | project `frontend/` and `templates/` directories |

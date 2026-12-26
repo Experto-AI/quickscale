@@ -981,3 +981,41 @@ def test_start_sh_logging_guard_uses_token_boundaries() -> None:
     )
     assert accepted.returncode == 0
     assert "accepted" in accepted.stdout
+
+
+def test_generated_project_boots_with_the_canonical_origin_on_off_and_invalid(
+    tmp_path: Path,
+) -> None:
+    """Generated settings accept the origin on and off, and refuse it invalid."""
+    project_name, project_path = _generate_project(tmp_path)
+
+    enabled = _boot(
+        project_path,
+        _boot_environment(
+            project_name,
+            QS_ALLOW_LOCAL_MEDIA="1",
+            QS_SITE_BASE_URL="https://Example.com:443/",
+        ),
+    )
+    assert enabled.returncode == 0, enabled.stdout + enabled.stderr
+
+    disabled = _boot(
+        project_path,
+        _boot_environment(
+            project_name,
+            QS_ALLOW_LOCAL_MEDIA="1",
+            QS_SITE_BASE_URL="",
+        ),
+    )
+    assert disabled.returncode == 0, disabled.stdout + disabled.stderr
+
+    refused = _boot(
+        project_path,
+        _boot_environment(
+            project_name,
+            QS_ALLOW_LOCAL_MEDIA="1",
+            QS_SITE_BASE_URL="https://example.com/path",
+        ),
+    )
+    assert refused.returncode != 0, refused.stdout + refused.stderr
+    assert "QS_SITE_BASE_URL" in refused.stdout + refused.stderr
