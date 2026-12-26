@@ -44,11 +44,12 @@ working while the JSON adapters are off.
 
 The server-rendered form page is classified public through the kit's page metadata
 policy (`{% qs_page_metadata %}`): an active form's page supplies a metadata object
-built from the form's title and description with the absolute request-path canonical,
-so the project shell renders its title and canonical link — and its description when
-the form carries one — with no robots noindex tag. The canonical uses the request path
-only, so a query string — including the submission-confirmation receipt — never enters
-it. A form's title is part of that metadata and must be nonempty after trimming:
+built from the form's title and description with the canonical built through
+`absolute_public_url` from the request path, so the project shell renders its title and
+canonical link — and its description when the form carries one — with no robots noindex
+tag. The canonical uses the request path only, on the configured `QS_SITE_BASE_URL`
+origin when that setting is set and on the request host when it is not, so a query
+string — including the submission-confirmation receipt — never enters it. A form's title is part of that metadata and must be nonempty after trimming:
 Django model validation accepts a whitespace-only title, and a database row can carry
 an empty one, so seeders must supply a title that is nonempty after trimming —
 otherwise the page fails at render instead of emitting an untitled public page. A
