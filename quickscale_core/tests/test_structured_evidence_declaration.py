@@ -109,6 +109,7 @@ def test_shipped_declaration_loads_under_its_grandfathered_boundary() -> None:
         "analytics-dashboard-staff-only-access-sealed",
         "orgs-site-wide-paths-skip-tenant-resolution-sealed",
         "orgs-partial-save-publication-state-sealed",
+        "orgs-publication-marker-transitions",
         "backups-policy-snapshot-direct-reads-sealed",
         "backups-catalog-maintenance-boundary-sealed",
         "backups-restore-claim-ownership-v2-sealed",

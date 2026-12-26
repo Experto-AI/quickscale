@@ -24,6 +24,7 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
 ## Releases
 
 - v0.91.0 — planned, not published — [Next maintenance release](docs/releases/release-v0.91.0.md). Consolidates post-0.90 maintenance.
+  - **Orgs publication markers are applied as separate transitions.** Partial saves, first-publication stamping, republication and legacy marker inference keep their existing behavior; existing projects receive the split through a sealed Orgs update with no data migration or host edits.
   - **Blog post publication lives apart from media uploads.** Publish-payload validation and post creation live in their own support module behind the existing Blog service surface, so media uploads, post publication and error outcomes are unchanged; existing projects receive the split through a sealed Blog update with no data migration or host edits.
   - **Blog slug preparation is separate from saving posts.** Publication, partial saves, and the admin slug repair filter keep their existing behavior; existing projects receive the refactor through a sealed Blog update with no data migration or host edits.
   - **Module settings checks cover newly added modules.** `make check-module-conventions` rejects scalar wrappers around manifest-typed reads in every discovered module, while direct reads and tuple copies of validated sequences still pass.
