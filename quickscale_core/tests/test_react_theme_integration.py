@@ -406,7 +406,10 @@ class TestStarterThemeGeneration:
         )
         assert "class HomeView(PublicPageMixin, TemplateView)" in views_py
         assert "class AppPageView(NoIndexPageMixin, TemplateView)" in views_py
-        assert "from quickscale_core.runtime import build_seo" in views_py
+        assert (
+            "from quickscale_core.runtime import absolute_public_url, build_seo"
+            in views_py
+        )
         assert "build_seo(" in views_py
         assert (
             'home_view = HomeView.as_view(template_name="dashboard.html")' in views_py
