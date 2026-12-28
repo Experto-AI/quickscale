@@ -150,9 +150,9 @@ PYTEST_XDIST_ARGS := $(if $(filter 0 off serial none,$(PYTEST_XDIST_WORKERS)),,-
 # Per-test timeout (seconds) for the UNIT lane only. A unit test that runs
 # longer than this is a hang, not a slow test, so we kill it and fail naming
 # the culprit instead of silently wedging the whole run. The signal method
-# interrupts a test blocked in a C-level wait (for example a subprocess
-# read), where the thread method's asynchronous exception stays pending
-# until the wait returns and the lane wedges instead of failing.
+# raises the timeout in the test itself, so the culprit test fails and the
+# lane continues; the thread method dumps stacks and exits the whole
+# session with os._exit instead of failing one test.
 # Set to 0/empty to disable. E2E/integration lanes are intentionally exempt.
 PYTEST_TIMEOUT ?= 120
 PYTEST_TIMEOUT_ARGS := $(if $(filter 0 off none,$(PYTEST_TIMEOUT)),,--timeout=$(PYTEST_TIMEOUT) --timeout-method=signal)

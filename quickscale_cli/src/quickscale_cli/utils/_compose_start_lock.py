@@ -18,6 +18,7 @@ import os
 from pathlib import Path
 from collections.abc import Iterator, Mapping
 import signal
+import time
 
 
 def _namespace_path(project_name: str) -> Path:
@@ -56,13 +57,26 @@ def verification_deadline(seconds: float) -> Iterator[None]:
     def _expire(_signum: int, _frame: object) -> None:
         raise VerificationTimeout()
 
+    previous_remaining, previous_interval = signal.getitimer(signal.ITIMER_REAL)
     previous = signal.signal(signal.SIGALRM, _expire)
     signal.setitimer(signal.ITIMER_REAL, seconds)
+    started = time.monotonic()
     try:
         yield
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
+        elapsed = time.monotonic() - started
         signal.signal(signal.SIGALRM, previous)
+        if previous_remaining > 0:
+            # The caller's timer (for example a test timeout on the same
+            # ITIMER_REAL clock) stays effective across this deadline, less
+            # the time the verification itself consumed.
+            signal.setitimer(
+                signal.ITIMER_REAL,
+                max(previous_remaining - elapsed, 0.001),
+                previous_interval,
+            )
+        else:
+            signal.setitimer(signal.ITIMER_REAL, 0)
 
 
 def pending_settlement(project_name: str) -> Path | None:
