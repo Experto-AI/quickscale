@@ -461,6 +461,25 @@ def _load_purge_authority() -> typing.Any:
     return importlib.import_module("quickscale_core.runtime.purge_authority")
 
 
+#: Lazy sub-module dispatch in resolution order: the module attribute name
+#: (or None when only symbols are served), the lazy symbols, and the loader.
+#: Table-driven so adding a lazy surface does not grow ``__getattr__``'s
+#: branch count.
+_LAZY_MODULES: tuple[
+    tuple[str | None, frozenset[str], typing.Callable[[], typing.Any]], ...
+] = (
+    ("conventions", _LAZY_CONVENTIONS_SYMBOLS, _load_conventions),
+    ("extensions", _LAZY_EXTENSIONS_SYMBOLS, _load_extensions),
+    (None, _LAZY_ADMIN_SYMBOLS, _load_admin),
+    (None, _LAZY_DRF_SYMBOLS, _load_drf),
+    ("redaction", _LAZY_REDACTION_SYMBOLS, _load_redaction),
+    ("seo", _LAZY_SEO_SYMBOLS, _load_seo),
+    (None, _LAZY_PUBLIC_URL_SYMBOLS, _load_public_url),
+    ("purge_records", _LAZY_PURGE_RECORD_SYMBOLS, _load_purge_records),
+    ("purge_authority", _LAZY_PURGE_AUTHORITY_SYMBOLS, _load_purge_authority),
+)
+
+
 def __getattr__(name: str) -> typing.Any:
     """Resolve a facade attribute from the matching lazy sub-module."""
     if name == "manifest":
@@ -472,36 +491,11 @@ def __getattr__(name: str) -> typing.Any:
         # a Django-less process (the CLI's generation path included) can import
         # it without loading the eager DR sub-module.
         return importlib.import_module("quickscale_core.runtime.seam")
-    if name == "conventions":
-        return _load_conventions()
-    if name in _LAZY_CONVENTIONS_SYMBOLS:
-        return getattr(_load_conventions(), name)
-    if name == "extensions":
-        return _load_extensions()
-    if name in _LAZY_EXTENSIONS_SYMBOLS:
-        return getattr(_load_extensions(), name)
-    if name in _LAZY_ADMIN_SYMBOLS:
-        return getattr(_load_admin(), name)
-    if name in _LAZY_DRF_SYMBOLS:
-        return getattr(_load_drf(), name)
-    if name == "redaction":
-        return _load_redaction()
-    if name in _LAZY_REDACTION_SYMBOLS:
-        return getattr(_load_redaction(), name)
-    if name == "seo":
-        return _load_seo()
-    if name in _LAZY_SEO_SYMBOLS:
-        return getattr(_load_seo(), name)
-    if name in _LAZY_PUBLIC_URL_SYMBOLS:
-        return getattr(_load_public_url(), name)
-    if name == "purge_records":
-        return _load_purge_records()
-    if name in _LAZY_PURGE_RECORD_SYMBOLS:
-        return getattr(_load_purge_records(), name)
-    if name == "purge_authority":
-        return _load_purge_authority()
-    if name in _LAZY_PURGE_AUTHORITY_SYMBOLS:
-        return getattr(_load_purge_authority(), name)
+    for module_name, symbols, loader in _LAZY_MODULES:
+        if module_name is not None and name == module_name:
+            return loader()
+        if name in symbols:
+            return getattr(loader(), name)
     dr_module = _load_dr()
     if name == "dr":
         return dr_module

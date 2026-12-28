@@ -91,11 +91,14 @@ alongside `build_seo` in generated views; the assertion was corrected in
 `07a4f8cac` and merged as `04964822c`. Its Full E2E core lane passed 42 tests
 and failed one browser navigation with `ERR_NETWORK_CHANGED` in
 `test_production_shell_csrf_token_accepts_authenticated_org_mutation`; the
-CLI E2E lane passed 62. The replacement run 52299744749 on that tree was green (32 jobs) but was
+CLI E2E lane passed 62. The replacement run 52299744749 on `develop`
+`e8e4dfbab1326349806ced1301c1166b7791fe65` (source
+`04964822c971823a7876edcd34b412e7c822fbf4`) was green (32 jobs) but was
 superseded before sign-off when review found the signal-timeout fix could
 silently cancel the outer test timeout across `verification_deadline`;
 the preservation fix landed as `f5c911017`, and run 52299744749's successor
-52329817717 was also green before a second review round found an earlier
+52329817717 on `develop` `2fc11dc9ece8db72200359683d5c0ba752a8b444`
+(source `1a705982f907b81e654a900b4e4cc0188a942965`) was also green before a second review round found an earlier
 outer alarm could still be postponed until the scope exited; the enforcement
 fix landed as `66467db28` on the final source above, whose run is green
 including both lanes.
@@ -128,9 +131,9 @@ in run 52349033431 unless a local control is named.
 
 | Delivery | Audit ID / source | Guard result | Final passing slice |
 |---|---|---|---|
-| QST95 Backups successors | arch `upgrade-path-manual-ledger` successors | Backups PG18 Contract and Run Tests coverage phases green | Successor merge `3748ee193`; hosted run 52349033431 |
-| QST134 quality-gate repair | Quality-gate findings (ticket retired earlier) | Registered Script Gate Suites and Run Tests green | Repair merge `a0e1a7dd1`; hosted run 52349033431 |
-| QST19 hosted vintage verification | Project contract vintage | Project Contract Vintage Gate green | Hosted run 52349033431 (supersedes 51967364460) |
+| QST95 Backups successors | arch `upgrade-path-manual-ledger` successors; coherence `adoption-embedded-source-checks` (gap 90) | Backups PG18 Contract and Run Tests coverage phases green | Successor merge `3748ee193`; hosted run 52349033431 |
+| QST134 quality-gate repair | Quality-gate findings (ticket retired earlier) | `make quality` green at the repair merge and on the final candidate | Repair merge `a0e1a7dd1`; hosted run 52349033431 |
+| QST19 hosted vintage verification | coherence `vintage-check-discovery` (gap 100) | Project Contract Vintage Gate and gate-parity controls green | Delivery merge `cd5c536d`; hosted run 52349033431 (supersedes 51967364460) |
 | QST135 canonical origin and www redirect | D20 | Run Tests and vintage gate green | `a1df7a2d` merged `498f8ee0` |
 | QST138 canonical-origin review gaps | D20 | Run Tests and vintage gate green | `13a90472` merged `f7608faf` |
 | QST136 Blog and Listings canonical origin | D20 | Run Tests and vintage gate green | `2475b117` merged `450391d4` |
@@ -228,7 +231,12 @@ absent at the rehearsal baseline, and must be rerun on the live baseline.
 carau-web embeds no modules: its project-code canonical and sitemap
 builders (for example `carau_web/tools/sitemap.py` building request-host
 URLs) remain live-site actions to route through the configured origin;
-no carau tree was touched.
+Both sites' project-owned home views also still build canonicals from
+the request host (`request.build_absolute_uri` in each site's
+`views.py`, bap-web also for its about, privacidad and contact pages);
+route those through `absolute_public_url` as live-site edits, as the
+declared adoption step requires for fresh generations. No carau tree
+was touched.
 
 ## Historical SA573 verification
 

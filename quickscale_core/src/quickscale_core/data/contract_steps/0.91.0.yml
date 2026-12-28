@@ -1839,3 +1839,14 @@ steps:
     title: "Adopt the Listings canonical site origin"
     adoption_steps:
       - "Complete every applicable prerequisite in the migration procedure's maintenance route and commit them in the same clean tree first (step 0: the `railway-python-service-settings` adoption, every applicable PostHog frontend prerequisite, and every other applicable non-deferable prerequisite) — `quickscale update` and plain `quickscale apply` refuse before pulling while any applicable user-owned witness fails. Then update the embedded listings module with `quickscale update` from a clean tree where Listings is already embedded. Where Listings is being installed for the first time, run that update first from the step-0 commit to refresh any older embeds already in the project, then add Listings and run one `quickscale apply` to install it — an apply that only adds a module leaves outstanding source checks on older embeds in place and refuses at its post-write gate. Finish the maintenance route before redeploying in both cases — after the recording run, rebuild and commit the frontend bundle where the project deploys a host-built bundle (Docker-built projects build it at deploy instead, and an absent host bundle never blocks recording): with `QS_SITE_BASE_URL` set, the Listings page canonicals, featured images, JSON-LD and sitemap locations build through `absolute_public_url` and share that origin on every host (`og:url` and `og:image` render from the same values), while an absolute CDN image URL stays unchanged and an empty setting keeps the current request-host results. This step checks the sealed Listings tree at or above 0.91.0, not source text, so a stale embedded copy leaves the step outstanding. No project-side file edit or data migration is required."
+
+  - id: runtime-facade-lazy-dispatch
+    order: 314
+    class: package
+    prose_only: true
+    structured_evidence: true
+    package_minimum: "0.91.0"
+    minimum: "0.91.0"
+    title: "Record the table-driven runtime facade dispatch"
+    adoption_steps:
+      - "Existing projects receive the facade dispatch refactor through the quickscale-core package upgrade. The facade public surface and lazy loading behavior are unchanged and no project file edit is required. Record this step with the next plain `quickscale update` or `quickscale apply` from a clean tree."
