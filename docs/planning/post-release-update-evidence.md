@@ -7,9 +7,9 @@
 ## v0.91 candidate verification
 
 Completed 2026-12-28 on disposable copies of both migrated sites against one
-candidate: source `v91` `04964822c971823a7876edcd34b412e7c822fbf4`, merged into
-`develop` as `e8e4dfbab1326349806ced1301c1166b7791fe65` (tree-equal to the
-source tip). Hosted run [52299744749](https://github.com/Experto-AI/quickscale/actions/runs/52299744749)
+candidate: source `v91` `1a705982f907b81e654a900b4e4cc0188a942965`, merged into
+`develop` as `2fc11dc9ece8db72200359683d5c0ba752a8b444` (tree-equal to the
+source tip). Hosted run [52329817717](https://github.com/Experto-AI/quickscale/actions/runs/52329817717)
 concluded success (32 jobs, none skipped) and is the release-tier evidence for
 that tree; the sections below record the superseded runs, the isolated DR,
 fresh-wheel and simulated-promotion lanes, and both site rehearsals on the
@@ -70,11 +70,11 @@ push.
 
 ### Hosted verification on the final candidate (2026-12-28)
 
-The candidate push merged `v91` `04964822c971823a7876edcd34b412e7c822fbf4` into
-`develop` as `e8e4dfbab1326349806ced1301c1166b7791fe65` (tree-equal to the
+The candidate push merged `v91` `1a705982f907b81e654a900b4e4cc0188a942965` into
+`develop` as `2fc11dc9ece8db72200359683d5c0ba752a8b444` (tree-equal to the
 `v91` tip) and pushed `develop` explicitly. Hosted CI run
-[52299744749](https://github.com/Experto-AI/quickscale/actions/runs/52299744749):
-started 2026-12-28T12:57:43Z, updated 2026-12-28T14:50:05Z, conclusion
+[52329817717](https://github.com/Experto-AI/quickscale/actions/runs/52329817717):
+started 2026-12-28T15:48:53Z, updated 2026-12-28T17:16:40Z, conclusion
 success — 32 jobs succeeded, none failed or skipped. The Project Contract
 Vintage Gate, Registered Script Gate Suites, Run Tests, Full E2E Tests and
 Install Release Candidate jobs all succeeded.
@@ -88,22 +88,28 @@ alongside `build_seo` in generated views; the assertion was corrected in
 `07a4f8cac` and merged as `04964822c`. Its Full E2E core lane passed 42 tests
 and failed one browser navigation with `ERR_NETWORK_CHANGED` in
 `test_production_shell_csrf_token_accepts_authenticated_org_mutation`; the
-CLI E2E lane passed 62. The replacement run above is green on the corrected
-tree, including both lanes.
+CLI E2E lane passed 62. The replacement run 52299744749 on that tree was green (32 jobs) but was
+superseded before sign-off when review found the signal-timeout fix could
+silently cancel the outer test timeout across `verification_deadline`;
+the preservation fix landed as `f5c911017` on the final source above, whose
+run is green including both lanes.
 
 Local candidate lanes on the same source: the isolated DR drills passed
-(`make test-integration MODULE=backups K=maintenance_drill`: 2 passed,
+on the final source (log header records `1a705982f`:
+`make test-integration MODULE=backups K=maintenance_drill`: 2 passed,
 finalization and rollback/reconcile on disposable PostgreSQL;
 `K=maintenance_rehearsal`: 19 passed catalog-boundary rehearsal; focused runs
 skip the coverage gate, so the claim is the named drill tests). A pure clone at
-`04964822c` built one candidate through the hosted build path
+`1a705982f` built one candidate through the hosted build path
 (`scripts/ci_build_candidate.sh`): the manifest verified (exit 0), candidate-mode
 `make smoke-install` passed every probe including the all-module plan, and the
 simulated promotion (`scripts/check_release_closeout.py` with an authored
 index fixture for both indexes plus the recorded install evidence bound to the
 manifest digest) attested exit 0 in `dry-run` mode only — a simulation, not
 publication evidence. The core and UI wheel digests match the wheelhouse
-build recorded in the site-rehearsal subsection. The
+build recorded in the site-rehearsal subsection; the CLI wheel sha256 is
+`79e9da64aaa8fd213a06c8dae35662969f0a3f85ffdb20124ee77670b8e3238e` (changed
+by the deadline fix above). The
 module-seal probe on the tip (`make release-check-module-seals`) reports all
 twelve `0.91.0` seals absent (unpublished), exit 0; no sealing was performed.
 
@@ -112,30 +118,35 @@ twelve `0.91.0` seals absent (unpublished), exit 0; no sealing was performed.
 Required deliveries reconcile to the green final run as follows. Audit IDs
 name the source findings in the roadmap's audit-integration table and the
 retired ticket bodies; guard results are the final candidate's hosted jobs
-in run 52299744749 unless a local control is named.
+in run 52329817717 unless a local control is named.
 
 | Delivery | Audit ID / source | Guard result | Final passing slice |
 |---|---|---|---|
-| QST95 Backups successors and coverage branches | arch `upgrade-path-manual-ledger` successors | Backups PG18 Contract and Run Tests coverage phases green | Coverage merges on `v91` (`0e18e5d2`); hosted run 52299744749 |
-| QST134 quality-gate repair | Quality-gate findings (ticket retired earlier) | Registered Script Gate Suites and Run Tests green | Hosted run 52299744749 |
-| QST19 hosted vintage verification | Project contract vintage | Project Contract Vintage Gate green | Hosted run 52299744749 (supersedes 51967364460) |
+| QST95 Backups successors and coverage branches | arch `upgrade-path-manual-ledger` successors | Backups PG18 Contract and Run Tests coverage phases green | Coverage merges on `v91` (`0e18e5d2`); hosted run 52329817717 |
+| QST134 quality-gate repair | Quality-gate findings (ticket retired earlier) | Registered Script Gate Suites and Run Tests green | Hosted run 52329817717 |
+| QST19 hosted vintage verification | Project contract vintage | Project Contract Vintage Gate green | Hosted run 52329817717 (supersedes 51967364460) |
 | QST135 canonical origin and www redirect | D20 | Run Tests and vintage gate green | `a1df7a2d` merged `498f8ee0` |
 | QST138 canonical-origin review gaps | D20 | Run Tests and vintage gate green | `13a90472` merged `f7608faf` |
 | QST136 Blog and Listings canonical origin | D20 | Run Tests and vintage gate green | `2475b117` merged `450391d4` |
 | QST137 Social, Forms and Billing canonical origin | D20 | Run Tests and vintage gate green | `e3be95b9` merged `1475c32d` |
 | QST71 blocker: poetry-core dev dependency | Script-suite smoke interpreter | Registered Script Gate Suites green (first seen in 51987007215) | `56f4c332b` merged `94abb30a` |
 | QST71 blockers: coverage branches | Coverage policy per-file floors | Run Tests combined coverage green | `9437a242` / `2ea1d413` / `ab0ee10c` merged `0e18e5d2` |
-| QST71 blockers: unit signal timeout and hosted bound | Unit-lane wedge | Run Tests unit step green | `c85ba415e` merged `cfdabc79`; alarm preservation in this delta |
+| QST71 blockers: unit signal timeout and hosted bound | Unit-lane wedge | Run Tests unit step green | `c85ba415e` merged `cfdabc79`; alarm preservation `f5c911017` merged `1a705982f` |
 | QST71 blocker: stale generated-views assertion | Generated views import | Run Tests green | `07a4f8cac` merged `04964822c` |
 | QST71 blocker: live package-call fixtures | Vintage-gate evidence | Project Contract Vintage Gate green | `72c08df6` merged `3541e5ff` |
 | QST71 blocker: maintainer-roster intake | coherence `maintainer-module-roster`, gap 103 | `check-audits` green; finding stays open | `171632b8` merged `eb66860b` |
-| QST71 verification (this record) | D19/D20 candidate | All 32 hosted jobs green | Run 52299744749 on `e8e4dfbab` |
+| QST71 verification (this record) | D19/D20 candidate | All 32 hosted jobs green | Run 52329817717 on `2fc11dc9e` |
 
 ### Site rehearsals on the final candidate (2026-12-28)
 
 Scratch candidate: clone at `04964822c` plus one disposable marker commit
 `d150bda1797a48c11a4413302e2a0c34ea3aec3a` (orgs banner line outside the
-debug block). Each union module was split with `--ignore-joins` and
+debug block). The final source `1a705982f` differs from that rehearsal
+candidate only in the CLI deadline preservation fix, its test, the Makefile
+comment and docs (zero module, core or UI source changes; core/UI wheel
+digests identical), so the rehearsal module trees and served evidence carry
+over, while the DR, wheel and promotion lanes above were rerun on the final
+source. Each union module was split with `--ignore-joins` and
 ancestor-checked against its `0.90.0` seal, then sealed with an annotated
 `0.91.0` tag on a disposable bare remote:
 

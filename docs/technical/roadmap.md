@@ -256,7 +256,7 @@ The optional passes use that fixed candidate. These are the complete task depend
 ### Candidate verification
 
 The combined v0.91 candidate is verified (see the [candidate evidence](../planning/post-release-update-evidence.md)):
-hosted run `52299744749` on `develop` `e8e4dfbab` is green. Publication remains operator-gated.
+hosted run `52329817717` on `develop` `2fc11dc9e` is green. Publication remains operator-gated.
 
 ### Ownership and merge coordination
 
