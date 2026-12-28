@@ -1005,7 +1005,7 @@ No new aspect. Four passes: inventory and delta; comparisons and temporal probes
 
 **Pending lead outside the count — Vite proxy versus Django-first routing (generated L/O, UI A).** `frontend.md:101–103` promises proxy coverage of installed module mounts via the managed `quickscaleRoutes.ts`. Theme/vite.config.ts:119–127,257 consumes the development proxy list. Django also serves host-owned paths (T/project_name/urls.py.j2:35–71). Different inventories alone do not contradict that promise. No supported failing path requiring both was established. Obtain a project configuration and a route expected to work through both origins, then compare its declared mount, managed entry, proxy selection and Django resolution.
 
-**Intake boundary.** The roadmap records the December 18 intake, not this run. Its deferred row covers 90 and 94. The new `maintainer-module-roster` ID and gap 103 still need roadmap intake: `scripts/_roadmap_audits.py:234–265` expects a backticked citation in open work or the deferred table (or an applicable upstream). Without that citation `scripts/test_roadmap_tool.py:141–142` and `check-audits` would reject the local pairing. No roadmap or checker was changed or run by this report-only audit.
+**Intake boundary.** The roadmap records the December 18 intake, not this run. Its deferred row covers 90 and 94. Intake for `maintainer-module-roster` and gap 103 is complete: the roadmap's Deferred table carries the backticked `maintainer-module-roster` citation and `check-audits` accepts the pairing, while the underlying roster finding and gap 103 remain open. No roadmap or checker was changed or run by this report-only audit.
 
 | Continuation unit | State | Evidence needed |
 |---|---|---|

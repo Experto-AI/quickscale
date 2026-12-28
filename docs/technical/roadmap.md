@@ -198,13 +198,12 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| QST71 | Verify the combined v0.91 candidate | 1 | — | Required |
-| QST72 | Continue the architecture audit | 1 | QST71 | Optional |
-| QST74 | Continue the coherence audit | 2 | QST71 | Optional |
-| QST73 | Continue the technical audit | 3 | QST71 | Optional |
-| QST29 | Evaluate three-way merging of site-owned files | 4 | QST71 | Optional |
-| QST128 | Keep Solo public Listings on System after sign-in | 4 | QST71 | Optional |
-| QST129 | Keep Solo public Social on System after sign-in | 4 | QST71 | Optional |
+| QST72 | Continue the architecture audit | 1 | — | Optional |
+| QST74 | Continue the coherence audit | 2 | — | Optional |
+| QST73 | Continue the technical audit | 3 | — | Optional |
+| QST29 | Evaluate three-way merging of site-owned files | 4 | — | Optional |
+| QST128 | Keep Solo public Listings on System after sign-in | 4 | — | Optional |
+| QST129 | Keep Solo public Social on System after sign-in | 4 | — | Optional |
 
 A dash means no open prerequisite. Each wave is a feasible set of concurrent deliveries, with no global barrier.
 Run one delivery per track, skip blocked work only after reordering and syncing, and serialize merges.
@@ -215,14 +214,14 @@ Run shared validation on the merged baseline.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | QST71 | QST72 |
+| 1 | — | — | QST72 |
 | 2 | — | — | QST74 |
 | 3 | — | — | QST73 |
 | 4 | — | — | QST29 → QST128 → QST129 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► QST71 ► QST72
+Track 1: — ► — ► QST72
 Track 2: — ► — ► QST74
 Track 3: — ► — ► QST73
 Track 4: — ► — ► QST29 → QST128 … QST129
@@ -231,10 +230,10 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST71 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: resume note a6aebea952ceb8749710da16e970eb48b52bf262 | release + roadmap controls, module seals and installed candidate checks | after a clean review of cd5c536d..HEAD, serialized queue | — |
-| 2 | QST74 | no: QST71 | no: QST71 | roadmap controls + validate the updated index | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
-| 3 | QST73 | no: QST71 | no: QST71 | Roadmap controls + validate the updated index | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
-| 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
+| 1 | QST72 | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | roadmap controls + validate the updated index | clean review in queue | waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
+| 2 | QST74 | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | roadmap controls + validate the updated index | clean review in queue | waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
+| 3 | QST73 | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | Roadmap controls + validate the updated index | clean review in queue | waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
+| 4 | QST29 | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | roadmap controls | clean review in queue | waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
 checkpoint reserves its track until its commits are preserved on an archive branch and the track
@@ -245,25 +244,19 @@ prerequisite changes before resuming it.
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | — | AF |
-| QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AG |
-| QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AG |
-| QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AG |
-| QST29 | arch `upgrade-path-manual-ledger` | 2-full | 4 | QST71 | AG |
-| QST128 | Solo public-read follow-up | 2-full | 4 | QST71 | AH |
-| QST129 | Solo public-read follow-up | 2-full | 4 | QST71 | AI |
+| QST72 | partial audit continuation under §3c | 2-full | 1 | — | AG |
+| QST74 | partial audit continuation under §3c | 2-full | 2 | — | AG |
+| QST73 | partial audit continuation under §3c | 2-full | 3 | — | AG |
+| QST29 | arch `upgrade-path-manual-ledger` | 2-full | 4 | — | AG |
+| QST128 | Solo public-read follow-up | 2-full | 4 | — | AH |
+| QST129 | Solo public-read follow-up | 2-full | 4 | — | AI |
 
-QST71 joins every required delivery. The optional passes use that fixed candidate. These are the
-complete task dependencies.
+The optional passes use that fixed candidate. These are the complete task dependencies.
 
 ### Candidate verification
 
-Use the green `develop` commit that contains QST135–QST138 for QST71; every earlier `develop`
-candidate is superseded. Keep later ticket retirement, board sync and evidence-only edits on the
-planning branch and record their diff in the release PR. If the
-candidate tree changes, including release documentation or generated files, repeat the local
-release gate, site rehearsals and hosted verification on the replacement candidate before
-sign-off. Record the superseded SHA and replacement run. Publication remains operator-gated.
+The combined v0.91 candidate is verified (see the [candidate evidence](../planning/post-release-update-evidence.md)):
+hosted run `52299744749` on `develop` `e8e4dfbab` is green. Publication remains operator-gated.
 
 ### Ownership and merge coordination
 
@@ -326,19 +319,7 @@ policy. The default threat model in Rules applies throughout.
 
 - [x] **QST65 — Pilot Forms module successor. Tier 2-full, Track 1.**
 
-- [ ] **QST71 — Verify the combined v0.91 candidate. Tier 2-full, Track 1.**
-  Before publication. **Scope** Reconcile required merges, audit IDs and guard evidence. Refresh both migrated shapes and fresh installed wheel on one candidate. Record remaining watches, adoption actions and operator gates.
-  **Files** `docs/technical/roadmap.md`, `CHANGELOG.md`, `docs/releases/release-v0.91.0.md`, `docs/planning/post-release-update-evidence.md`.
-  **Acceptance** All other required rows have evidence, including the two site plans. Re-run update twice, roles, routes, generated browser journeys, isolated DR recovery and simulated exact-file promotion. Record candidate SHA and green hosted run. No automatic publish or deployment.
-  **Evidence** Link each required delivery to audit IDs where applicable, guard results and the final passing slice in the release PR before removing its row. Complete the candidate record for both sites and link the hosted result.
-  **Canonical origin adoption** Include the `QS_SITE_BASE_URL` and middleware lines in both site rehearsals. In experto-ai-web, read it with the default `https://experto.ai`, keep `SITE_BASE_URL` as a settings alias, rename the variable in `.env.example` and wherever the service sets it, and update the blog canonicals pinned in `tests/test_blog_pages.py`. bap-web and carau-web build their canonicals and sitemaps in project code, so list those edits as site actions; carau-web embeds no modules.
-  **Dependencies** None.
-  **Sizing** Cross-environment verification on a fixed tree, without production effects. Remaining: both site rehearsals on the current candidate, the DR/promotion/wheel lanes, and the closure record.
-  **Gate** Release + roadmap controls, module seals and installed candidate checks.
-  **Progress** checkpoint `a6aebea952ceb8749710da16e970eb48b52bf262` on `wt-track1`, not merged, red: hosted green run pending.
-  **Closure criteria** The hosted run on the candidate is green; both site rehearsals are redone on that candidate including the canonical-origin adoption above (update twice, roles, routes, browser journeys, served marker); fresh installed wheel, isolated DR recovery and simulated exact-file promotion have evidence; the evidence table is completed with each superseded run's cause corrected; the readiness negative-test and browser replica failures are recorded as site follow-ups.
-  **Resume** Read `git log -1 a6aebea952ceb8749710da16e970eb48b52bf262` first. The next delivery reviews `cd5c536d23d6eeb2ee1a2bb41602f4db7c896fb9..HEAD` as one delta, checkpoint included.
-  why → v0.91 release decision and validation policy
+- [x] **QST71 — Verify the combined v0.91 candidate. Tier 2-full, Track 1.**
 
 - [x] **QST93 — Issue Social and Notifications successors. Tier 2-full, Track 1.**
 
@@ -351,7 +332,7 @@ policy. The default threat model in Rules applies throughout.
   After release. **Scope** Recheck the 34 isolated patches and merge context, real capacity evidence and rendered keyboard/focus behavior. Use §3c on the units listed under Coverage limits. One bounded continuation pass per dispatch.
   **Files** `docs/others/arch-audit.md`.
   **Acceptance** Record basis, evidence, remaining units and next cursor in the index. Reconcile new findings into sized tasks or triggered watches. Keep unsupported closure claims out.
-  **Dependencies** QST71.
+  **Dependencies** None.
   **Sizing** Evidence-first review across subsystems. Each pass has one audit and a fixed evidence budget.
   **Gate** Roadmap controls + validate the updated index.
   why → partial audit continuation under §3c
@@ -391,7 +372,7 @@ policy. The default threat model in Rules applies throughout.
   After release. **Scope** Recheck partial population/aspect pairs and prior unverified items. Compare generated output with the installed wheel and record unavailable remote evidence. Use §3c on the units listed under Coverage limits. One bounded continuation pass per dispatch.
   **Files** `docs/others/coherence-audit.md`.
   **Acceptance** Record basis, evidence, remaining units and next cursor in the index. Reconcile new findings into sized tasks or triggered watches. Keep unsupported closure claims out.
-  **Dependencies** QST71.
+  **Dependencies** None.
   **Sizing** Evidence-first review across subsystems. Each pass has one audit and a fixed evidence budget.
   **Gate** Roadmap controls + validate the updated index.
   why → partial audit continuation under §3c
@@ -409,7 +390,7 @@ policy. The default threat model in Rules applies throughout.
   After release. **Scope** Continue recovery, lifecycle, service and pipeline variants in bounded subsystem batches with isolated failure fixtures. Use §3c on the units listed under Coverage limits. One bounded continuation pass per dispatch.
   **Files** `docs/others/tech-audit.md`.
   **Acceptance** Record basis, evidence, remaining units and next cursor in the index. Reconcile new findings into sized tasks or triggered watches. Keep unsupported closure claims out.
-  **Dependencies** QST71.
+  **Dependencies** None.
   **Sizing** Evidence-first review across subsystems. Each pass has one audit and a fixed evidence budget.
   **Gate** Roadmap controls + validate the updated index.
   why → partial audit continuation under §3c
@@ -421,7 +402,7 @@ policy. The default threat model in Rules applies throughout.
   After release. **Scope** Read-only study on bap-web, experto-ai-web and carau-web. Compare base template, new template and site copy after the delivery and analytics pilots.
   **Files** `docs/technical/roadmap.md`, `docs/technical/generated_file_ownership.md`.
   **Acceptance** Report clean-merge counts against current manual steps, conflicts and unavailable inputs. Compare Copier and a local merge, base provenance and overlap with website migration. Propose reversible slices for review. No writer or ownership change.
-  **Dependencies** QST71.
+  **Dependencies** None.
   **Sizing** Cross-site evidence is needed before choosing an implementation.
   **Gate** Roadmap controls.
   why → arch `upgrade-path-manual-ledger`
@@ -431,7 +412,7 @@ policy. The default threat model in Rules applies throughout.
   After release. **Scope** Apply anonymous/signed-in Solo parity to Listings public reads only.
   **Files** `quickscale_modules/listings/src/quickscale_modules_listings/views.py`, `docs/technical/decisions-tenancy.md`; identify the active release's append-only contract declaration at dispatch.
   **Acceptance** List, detail and sitemap agree on System in Solo under restricted PostgreSQL, keep unpublished listings hidden and retain SaaS visibility and cache separation. No write-path changes.
-  **Dependencies** QST71. **Gate** Task + vintage + Listings integration.
+  **Dependencies** None. **Gate** Task + vintage + Listings integration.
   why → Solo public-read follow-up
 
 - [ ] **QST129 — Keep Solo public Social on the System organization after sign-in. Tier 2-full, Track 4.**
@@ -439,7 +420,7 @@ policy. The default threat model in Rules applies throughout.
   After release. **Scope** Apply anonymous/signed-in Solo parity to Social link-tree and embed pages only; inspect the cache partition before editing.
   **Files** `quickscale_modules/social/src/quickscale_modules_social/views.py`, `docs/technical/decisions-tenancy.md`; identify the active release's append-only contract declaration at dispatch.
   **Acceptance** Both public pages read System in Solo under restricted PostgreSQL without sharing private responses; SaaS and nonpublic surfaces retain their scope.
-  **Dependencies** QST71. **Gate** Task + vintage + Social integration.
+  **Dependencies** None. **Gate** Task + vintage + Social integration.
   why → Solo public-read follow-up
 
 ## Out of scope for this release
@@ -537,8 +518,8 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The secret-scanning gate reports a stale `generic-api-key` suppression for `quickscale_cli/tests/commands/test_publication_boundary_regressions.py`; the suppression is already stale on `v91` before this delivery. (found in SA595)
 - Moved recovery and journal helpers are still called through their hub modules' re-exports in untouched caller files outside the removal, admission and update-resume paths; route them through their defining modules when those files are next owned. (found in SA631)
 - Deploy confirmation with an unrelated step still pending does not refuse a stale recorded package proof when no lock repair runs, while the same proof with nothing pending refuses before any write; refuse stale recorded package proof before confirmation records adoption or Railway setup begins, preserving the plain acknowledgement bypass. (found in QST50)
-- The coverage policy reports `_purge_authority_events.py`, `_purge_authority_files.py` and `_purge_authority_journal.py` below the per-file floor; the same percentages are present on `v91`. (found in QST7)
-- The combined coverage gate also reports core package-call evidence, post-restore adapter, catalog boundary and source-history files below the per-file floor on the unchanged integration branch. (found in QST130)
+- Historical, superseded by the final candidate's passing coverage policy (hosted run `52299744749`): the coverage policy reports `_purge_authority_events.py`, `_purge_authority_files.py` and `_purge_authority_journal.py` below the per-file floor; the same percentages are present on `v91`. (found in QST7)
+- Historical, superseded by the final candidate's passing coverage policy (hosted run `52299744749`): the combined coverage gate also reports core package-call evidence, post-restore adapter, catalog boundary and source-history files below the per-file floor on the unchanged integration branch. (found in QST130)
 - The parallel E2E build can collide on a shared generated backend image tag before the initial `up`; the same reconciliation test passes alone. (found in QST130)
 - The cause of silent parallel unit stalls is unconfirmed. Single-worker SIGKILL and thread-timeout probes exited nonzero with the worker and test named, and three consecutive full unit runs passed (evidence in `45ff2bf8b`). On recurrence, save the command, elapsed time, last node IDs and section logs from the runner's silence or signal report; reproduce the stall from that evidence before changing worker restart behavior. (found in QST131)
 - The module-seal check reports backups, billing, crm, forms and orgs stale against the `0.90.0` tags; the module trees and split inputs are identical on `v91`. (found in QST7)
@@ -664,6 +645,10 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - Listings detail still escapes Markdown before parsing, so blockquotes display a literal `>` and code spans double-escape special characters; scope the Listings renderer separately. (found in QST125)
 - Template eject's resume condition may be met (bap-web overrides Forms email templates by hand): promote it, or restate the condition? Recommended: after v0.91, when a second project customizes templates or an override drifts. (found in roadmap cleanup)
 - The multi-language watch trigger appears met (carau-web commits add Spanish Merge PDF text): promote, or wait? Recommended: promote after the v0.91 publication, once the Spanish pages are confirmed live. (found in roadmap cleanup)
+- Bap-web readiness negative tests fail under the updated orgs middleware (the site tests need a
+  `django_db` mark); the served readiness route answers 200. (found in QST71)
+- Bap-web browser replica page checks report console errors on public pages and dark-preference
+  failures in firefox/webkit; the served pages and assets answer 200. (found in QST71)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain
@@ -673,7 +658,7 @@ watchlist entries and their promotion triggers. The module-name remainder is the
 bases, preserving historical evidence and identifying the candidate separately. Capture service
 measurements, browser results, remote approval and site evidence where available. Unavailable
 evidence remains explicit. The 48 historical unverified coherence items retain that status.
-The lists below include every non-complete active unit. Inert pairs remain in the index.
+The lists below are the recorded bases from that intake; each audit index owns its current unit roster, and the continuation tasks resume from those indexes. Inert pairs remain in the index.
 
 - QST72 · arch · sampled · `operability-cost-and-capacity`, `frontend-interaction-a11y`.
 - QST72 · arch · partial · `delta-depth`.
