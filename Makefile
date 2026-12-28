@@ -148,11 +148,14 @@ PYTEST_XDIST_WORKERS ?= $(shell \
 PYTEST_XDIST_ARGS := $(if $(filter 0 off serial none,$(PYTEST_XDIST_WORKERS)),,-n $(PYTEST_XDIST_WORKERS) --dist loadfile)
 
 # Per-test timeout (seconds) for the UNIT lane only. A unit test that runs
-# longer than this is a hang, not a slow test, so we kill it and fail with a
-# thread dump naming the culprit instead of silently wedging the whole run.
+# longer than this is a hang, not a slow test, so we kill it and fail naming
+# the culprit instead of silently wedging the whole run. The signal method
+# interrupts a test blocked in a C-level wait (for example a subprocess
+# read), where the thread method's asynchronous exception stays pending
+# until the wait returns and the lane wedges instead of failing.
 # Set to 0/empty to disable. E2E/integration lanes are intentionally exempt.
 PYTEST_TIMEOUT ?= 120
-PYTEST_TIMEOUT_ARGS := $(if $(filter 0 off none,$(PYTEST_TIMEOUT)),,--timeout=$(PYTEST_TIMEOUT) --timeout-method=thread)
+PYTEST_TIMEOUT_ARGS := $(if $(filter 0 off none,$(PYTEST_TIMEOUT)),,--timeout=$(PYTEST_TIMEOUT) --timeout-method=signal)
 
 # Focused-run passthrough for the test targets.  ``K`` is a single -k keyword
 # expression (``make test-unit K=test_render_theme``); ``ARGS`` is raw pytest
