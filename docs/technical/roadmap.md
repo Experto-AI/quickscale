@@ -256,7 +256,7 @@ The optional passes use that fixed candidate. These are the complete task depend
 ### Candidate verification
 
 The combined v0.91 candidate is verified (see the [candidate evidence](../planning/post-release-update-evidence.md)):
-hosted run `52329817717` on `develop` `2fc11dc9e` is green. Publication remains operator-gated.
+hosted run `52349033431` on `develop` `5e949b53f` is green. Publication remains operator-gated.
 
 ### Ownership and merge coordination
 
@@ -518,8 +518,8 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The secret-scanning gate reports a stale `generic-api-key` suppression for `quickscale_cli/tests/commands/test_publication_boundary_regressions.py`; the suppression is already stale on `v91` before this delivery. (found in SA595)
 - Moved recovery and journal helpers are still called through their hub modules' re-exports in untouched caller files outside the removal, admission and update-resume paths; route them through their defining modules when those files are next owned. (found in SA631)
 - Deploy confirmation with an unrelated step still pending does not refuse a stale recorded package proof when no lock repair runs, while the same proof with nothing pending refuses before any write; refuse stale recorded package proof before confirmation records adoption or Railway setup begins, preserving the plain acknowledgement bypass. (found in QST50)
-- Historical, superseded by the final candidate's passing coverage policy (hosted run `52329817717`): the coverage policy reports `_purge_authority_events.py`, `_purge_authority_files.py` and `_purge_authority_journal.py` below the per-file floor; the same percentages are present on `v91`. (found in QST7)
-- Historical, superseded by the final candidate's passing coverage policy (hosted run `52329817717`): the combined coverage gate also reports core package-call evidence, post-restore adapter, catalog boundary and source-history files below the per-file floor on the unchanged integration branch. (found in QST130)
+- Historical, superseded by the final candidate's passing coverage policy (hosted run `52349033431`): the coverage policy reports `_purge_authority_events.py`, `_purge_authority_files.py` and `_purge_authority_journal.py` below the per-file floor; the same percentages are present on `v91`. (found in QST7)
+- Historical, superseded by the final candidate's passing coverage policy (hosted run `52349033431`): the combined coverage gate also reports core package-call evidence, post-restore adapter, catalog boundary and source-history files below the per-file floor on the unchanged integration branch. (found in QST130)
 - The parallel E2E build can collide on a shared generated backend image tag before the initial `up`; the same reconciliation test passes alone. (found in QST130)
 - The cause of silent parallel unit stalls is unconfirmed. Single-worker SIGKILL and thread-timeout probes exited nonzero with the worker and test named, and three consecutive full unit runs passed (evidence in `45ff2bf8b`). On recurrence, save the command, elapsed time, last node IDs and section logs from the runner's silence or signal report; reproduce the stall from that evidence before changing worker restart behavior. (found in QST131)
 - The module-seal check reports backups, billing, crm, forms and orgs stale against the `0.90.0` tags; the module trees and split inputs are identical on `v91`. (found in QST7)
