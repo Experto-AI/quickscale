@@ -31,7 +31,8 @@ The unused alternative app configuration in `backend_extensions.py` is removed.
    `QS_SITE_BASE_URL` through `site_base_url(config)` immediately after `ALLOWED_HOSTS`
    and place `CanonicalHostMiddleware` immediately after `SecurityMiddleware` in
    `MIDDLEWARE`. Leaving the value empty changes no URL; keep both the configured
-   origin hostname and its `www` counterpart in `ALLOWED_HOSTS`.
+   origin hostname and its redirecting counterpart (the `www` host when the origin
+   is bare, the bare host when it is `www`) in `ALLOWED_HOSTS`.
 5. Run `quickscale update` for existing embedded modules. Review the adoption
    records, rebuild the frontend and production image, and verify nested assets.
    For analytics, adopt the settings and browser changes listed in the changelog,
