@@ -19,6 +19,7 @@ from pathlib import Path
 from collections.abc import Iterator, Mapping
 import signal
 import time
+from types import FrameType
 
 
 def _namespace_path(project_name: str) -> Path:
@@ -66,9 +67,10 @@ def verification_deadline(seconds: float) -> Iterator[None]:
         # postponed until this verification exits. A returning handler
         # resumes this scope's own remaining budget behind it.
         if callable(previous):
+            previous_handler = previous
 
-            def _dispatch(signum: int, frame: object) -> None:
-                previous(signum, frame)  # type: ignore[operator]
+            def _dispatch(signum: int, frame: FrameType | None) -> None:
+                previous_handler(signum, frame)
                 remaining_inner = seconds - (time.monotonic() - started)
                 if remaining_inner > 0:
                     signal.signal(signal.SIGALRM, _expire)
