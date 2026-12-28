@@ -528,6 +528,19 @@ def _write_declared_content_checks(
                     )
                 target.write_text(updated, encoding="utf-8")
                 continue
+            if content_target.package_call is not None:
+                declared_call = content_target.package_call
+                if declared_call.startswith("qs_ui."):
+                    line = f"{{% {declared_call.removeprefix('qs_ui.')} %}}\n"
+                else:
+                    module, _, symbol = declared_call.rpartition(".")
+                    line = (
+                        f"from {module} import {symbol}\n"
+                        f"_QUICKSCALE_PACKAGE_CALL = ({symbol},)\n"
+                    )
+                separator = "\n" if prefix and not prefix.endswith("\n") else ""
+                target.write_text(f"{prefix}{separator}{line}", encoding="utf-8")
+                continue
             if content_target.python_ast_contains is not None:
                 snippet = content_target.python_ast_contains.rstrip()
                 separator = "\n" if prefix and not prefix.endswith("\n") else ""
