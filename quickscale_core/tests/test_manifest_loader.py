@@ -3881,6 +3881,7 @@ class TestLoadProjectContractVintage:
             "runtime-logging-redaction-split": "0.90.0",
             "backups-catalog-maintenance-runtime": "0.91.0",
             "non-tenant-paths-capability": "0.91.0",
+            "runtime-facade-lazy-dispatch": "0.91.0",
         }
 
     def test_packaged_declaration_reissues_only_live_step_ids(self) -> None:

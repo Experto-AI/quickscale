@@ -123,6 +123,7 @@ def test_shipped_declaration_loads_under_its_grandfathered_boundary() -> None:
         "billing-canonical-origin",
         "blog-canonical-site-origin-sealed",
         "listings-canonical-site-origin-sealed",
+        "runtime-facade-lazy-dispatch",
     }
 
 
