@@ -29,6 +29,7 @@ from quickscale_core.runtime import (
     PlainListPagination,
     QuickscaleScopedRateThrottle,
     QuickscaleSessionAuthentication,
+    absolute_public_url,
     build_seo,
 )
 from quickscale_modules_billing.exceptions import (
@@ -688,7 +689,7 @@ class PricingPageView(
                     description=(
                         "Compare one-time credit packs and recurring subscriptions."
                     ),
-                    canonical=self.request.build_absolute_uri(self.request.path),
+                    canonical=absolute_public_url(self.request.path, self.request),
                 ),
                 "plans": plans,
                 "billing_url": (

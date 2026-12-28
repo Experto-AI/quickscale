@@ -18,6 +18,7 @@ from quickscale_core.runtime.settings import (
     compose_rest_framework,
     media_csp_img_sources,
     require_no_retired_env_vars,
+    site_base_url,
 )
 from quickscale_ui.settings import KIT_APPS, KIT_MIDDLEWARE, kit_csp_script_sources
 
@@ -52,6 +53,13 @@ ALLOWED_HOSTS = config(
     default="localhost,127.0.0.1,0.0.0.0",
     cast=lambda v: [s.strip() for s in v.split(",")],
 )
+
+# Optional canonical public origin. Empty changes nothing; a set value must
+# be one HTTP(S) origin without a path, query, fragment, or credentials, and
+# settings import refuses any other value. Keep both the configured origin
+# hostname and its redirecting counterpart in ALLOWED_HOSTS;
+# CanonicalHostMiddleware redirects only that counterpart.
+QS_SITE_BASE_URL = site_base_url(config)
 
 
 # ── Trusted-proxy client-IP resolution ───────────────────────────────
@@ -117,6 +125,7 @@ MIDDLEWARE = [
     "quickscale_core.runtime.settings.ClientIdentityMiddleware",
     "quickscale_core.runtime.settings.CorrelationIdMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    "quickscale_core.runtime.settings.CanonicalHostMiddleware",
     "django.middleware.csp.ContentSecurityPolicyMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",  # Serve static files efficiently
     "django.contrib.sessions.middleware.SessionMiddleware",

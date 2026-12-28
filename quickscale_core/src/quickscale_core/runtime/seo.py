@@ -8,8 +8,9 @@ themselves.
 
 ``canonical`` and ``image`` are URLs.  A model's optional ``get_seo()``
 returns the same keys with a relative ``canonical``; the view and the sitemap
-each turn it absolute from the incoming request, because a model has no host
-of its own.
+each turn it absolute through ``absolute_public_url``, because a model has no
+host of its own — the incoming request is only the fallback when no canonical
+site origin is configured.
 """
 
 from __future__ import annotations

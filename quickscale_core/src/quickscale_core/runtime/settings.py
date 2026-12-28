@@ -41,6 +41,10 @@ Public API:
 * :class:`RedactingAdminEmailHandler` — Django's error-mail handler with that
   policy applied to the final subject, text body and HTML body; it sends
   nothing while the console mail backend is active.
+* :func:`site_base_url` and :class:`CanonicalHostMiddleware` — the optional
+  canonical public origin (``QS_SITE_BASE_URL``): its validated, normalized
+  setting value and the middleware that redirects only the exact ``www``
+  counterpart of that origin on GET and HEAD.
 * :func:`retired_env_var_replacements` and
   :func:`require_no_retired_env_vars` — the ENV rename map and the generated
   settings' refusal of a leftover ``QUICKSCALE_*`` or unprefixed ``RUNTIME_*``
@@ -70,6 +74,7 @@ from quickscale_core.runtime._env_retirement import (
     retired_env_var_replacements as retired_env_var_replacements,
 )
 from quickscale_core.runtime._media_csp import media_csp_img_sources
+from quickscale_core.runtime._public_url import CanonicalHostMiddleware, site_base_url
 from quickscale_core.runtime._redaction import (
     REDACTED as REDACTED,
 )
@@ -92,6 +97,7 @@ from quickscale_core.runtime.privilege import (
 )
 
 __all__ = [
+    "CanonicalHostMiddleware",
     "ClientIdentityMiddleware",
     "CorrelationIdFilter",
     "CorrelationIdMiddleware",
@@ -117,6 +123,7 @@ __all__ = [
     "resolve_runtime_database_url",
     "retired_env_var_replacements",
     "secure_proxy_ssl_header",
+    "site_base_url",
     "validated_proxy_settings",
 ]
 

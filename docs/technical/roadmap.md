@@ -12,7 +12,7 @@
 
 ## Goal and finish line
 
-1. Ship the delivered audit fixes and the D19 remainder on `v91`. Prevent loss of the last complete backup, misleading recovery or deployment success, and promotion of unverified files.
+1. Ship the delivered audit fixes, the D19 remainder and the D20 canonical origin on `v91`. Prevent loss of the last complete backup, misleading recovery or deployment success, and promotion of unverified files.
 2. Prove the intended project receives each upgrade. Rehearse both migrated site shapes from SA573 and check rendered behavior, including overrides.
 3. Audit intake totals (2026-12-18): 3 architectural, 22 technical and 24 coherence items, including nine decided rules, plus independent guard gap 77. Each finding stays open until its last required slice passes; D19 moves some of those slices to the next release.
 4. Close on one verified candidate. The merge study and broader continuation passes remain optional.
@@ -185,6 +185,7 @@ purge executors; Compose as the owner of its project's containers.
 | D17 · Combined restore (2026-12-18) | Keep catalog-backed database replacement in the combined CLI. Reuse verified relinking and stop for manual reconciliation if completion cannot be proved. Exported reports retain their independent route. |
 | D18 · Module selection (2026-12-18) | Support `quickscale plan --add blog` inside a project and keep `quickscale plan --add` for interactive selection. Both lead to the same plan and separate apply. |
 | D19 · Release scope narrowed (2026-12-26, user decision) | v0.91 ships what the site projects need: QST95, the quality repair (QST134), hosted verification (QST19) and the candidate check (QST71). QST96, QST133, QST100, QST115 and QST66 move to the next release. Narrows D16; their audit findings stay open. |
+| D20 · Canonical site origin joins v0.91 (2026-12-26, user decision) | Amends D19. v0.91 adds the optional `QS_SITE_BASE_URL` origin, its shared public-URL helper and a GET/HEAD redirect limited to the exact `www` counterpart (QST135–QST138). Adoption is a manual project step. Functional URLs (billing returns, invitations) stay on the request host, and seeding the Sites row stays deferred. The candidate checks repeat on the replacement candidate. |
 
 ## Schedule and parallel execution
 
@@ -230,9 +231,9 @@ Next ready work: QST71 (Track 1)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST71 | yes: no open dependency | no: QST19 | release + roadmap controls, module seals and installed candidate checks | clean review in queue | — |
+| 1 | QST71 | yes: no open dependency | yes | release + roadmap controls, module seals and installed candidate checks | clean review in queue | — |
 | 2 | QST74 | no: QST71 | no: QST71 | roadmap controls + validate the updated index | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
-| 3 | QST73 | no: QST71 | yes | hosted vintage verification and generated parity | clean review in queue after hosted evidence | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
+| 3 | QST73 | no: QST71 | no: QST71 | Roadmap controls + validate the updated index | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
 | 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
@@ -244,21 +245,22 @@ prerequisite changes before resuming it.
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| QST71 | v0.91 release decision and validation policy | 2-full | 1 | — | AE |
-| QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AF |
-| QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AF |
-| QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AF |
-| QST29 | arch `upgrade-path-manual-ledger` | 2-full | 4 | QST71 | AF |
-| QST128 | Solo public-read follow-up | 2-full | 4 | QST71 | AG |
-| QST129 | Solo public-read follow-up | 2-full | 4 | QST71 | AH |
+| QST71 | v0.91 release decision and validation policy | 2-full | 1 | — | AF |
+| QST72 | partial audit continuation under §3c | 2-full | 1 | QST71 | AG |
+| QST74 | partial audit continuation under §3c | 2-full | 2 | QST71 | AG |
+| QST73 | partial audit continuation under §3c | 2-full | 3 | QST71 | AG |
+| QST29 | arch `upgrade-path-manual-ledger` | 2-full | 4 | QST71 | AG |
+| QST128 | Solo public-read follow-up | 2-full | 4 | QST71 | AH |
+| QST129 | Solo public-read follow-up | 2-full | 4 | QST71 | AI |
 
 QST71 joins every required delivery. The optional passes use that fixed candidate. These are the
 complete task dependencies.
 
 ### Candidate verification
 
-Use the green QST19 `develop` commit for QST71. Keep later ticket retirement, board sync and
-evidence-only edits on the planning branch and record their diff in the release PR. If the
+Use the green `develop` commit that contains QST135–QST138 for QST71; every earlier `develop`
+candidate is superseded. Keep later ticket retirement, board sync and evidence-only edits on the
+planning branch and record their diff in the release PR. If the
 candidate tree changes, including release documentation or generated files, repeat the local
 release gate, site rehearsals and hosted verification on the replacement candidate before
 sign-off. Record the superseded SHA and replacement run. Publication remains operator-gated.
@@ -271,7 +273,8 @@ sign-off. Record the superseded SHA and replacement run. Publication remains ope
   Track 3 owns `_context.py` and the hosted vintage-gate bindings.
   The consolidated readers in `_vintage_manifest.py` and `_vintage_module_vintages.py` keep
   their gate interfaces and semantics stable.
-- Track 3 owns hosted gate bindings, the dependency surface and the core collection test. Every
+- Track 3 owns hosted gate bindings, the dependency surface, the core collection test and the
+  Social, Forms and Billing canonicals. Every
   sealed declaration is gated at the fresh-project credit writer by the lifecycle proof.
 - Track 4 owns the optional three-way merge study and the Listings and Social Solo-read follow-ups.
   Sync Blog and Orgs changes to the merged baseline. The
@@ -328,7 +331,8 @@ policy. The default threat model in Rules applies throughout.
   **Files** `docs/technical/roadmap.md`, `CHANGELOG.md`, `docs/releases/release-v0.91.0.md`, `docs/planning/post-release-update-evidence.md`.
   **Acceptance** All other required rows have evidence, including the two site plans. Re-run update twice, roles, routes, generated browser journeys, isolated DR recovery and simulated exact-file promotion. Record candidate SHA and green hosted run. No automatic publish or deployment.
   **Evidence** Link each required delivery to audit IDs where applicable, guard results and the final passing slice in the release PR before removing its row. Complete the candidate record for both sites and link the hosted result.
-  **Dependencies** All other required rows listed in the schedule.
+  **Canonical origin adoption** Include the `QS_SITE_BASE_URL` and middleware lines in both site rehearsals. In experto-ai-web, read it with the default `https://experto.ai`, keep `SITE_BASE_URL` as a settings alias, rename the variable in `.env.example` and wherever the service sets it, and update the blog canonicals pinned in `tests/test_blog_pages.py`. bap-web and carau-web build their canonicals and sitemaps in project code, so list those edits as site actions; carau-web embeds no modules.
+  **Dependencies** None.
   **Sizing** Cross-environment verification on a fixed tree, without production effects.
   **Gate** Release + roadmap controls, module seals and installed candidate checks.
   why → v0.91 release decision and validation policy
@@ -373,6 +377,12 @@ policy. The default threat model in Rules applies throughout.
 
 - [x] **QST134 — Clear the failing quality-gate findings. Tier 2-full, Track 2.**
 
+- [x] **QST135 — Add the canonical site origin and www redirect. Tier 2-full, Track 2.**
+
+- [x] **QST138 — Close the canonical-origin review gaps. Tier 2-fast, Track 2.**
+
+- [x] **QST136 — Use the canonical origin in Blog and Listings. Tier 2-full, Track 2.**
+
 - [ ] **QST74 — Continue the coherence audit. Tier 2-full, Track 2.**
   **Operator hold** Verify publication of v0.91.0 and record the release URL before dispatch.
   After release. **Scope** Recheck partial population/aspect pairs and prior unverified items. Compare generated output with the installed wheel and record unavailable remote evidence. Use §3c on the units listed under Coverage limits. One bounded continuation pass per dispatch.
@@ -388,6 +398,8 @@ policy. The default threat model in Rules applies throughout.
 - [x] **QST19 — Restore hosted and publish vintage verification. Tier 2-full, Track 3.**
 
 - [x] **QST132 — Clear the sqlparse advisory and the unstable core collection test. Tier 2-full, Track 3.**
+
+- [x] **QST137 — Use the canonical origin in Social, Forms and Billing. Tier 2-full, Track 3.**
 
 - [ ] **QST73 — Continue the technical audit. Tier 2-full, Track 3.**
   **Operator hold** Verify publication of v0.91.0 and record the release URL before dispatch.
@@ -487,6 +499,8 @@ In this naming batch, durable-record changes are limited to the accepted table r
 
 | Watch item | Track on promotion | Trigger and disposition |
 |---|---|---|
+| Blog import taxonomy (tech `blog-import-exact-taxonomy-name`) | 2 | When updating Blog imports, test preview and write with an existing category or tag named `東京`. The name produces no routable default slug, but the row has the valid custom slug `tokyo`. Verify that import reuses it. |
+| Backup registration and retention (tech `backup-catalog-failure-blocks-prune`) | 3 | When revisiting the QST42 catalog-write follow-up below, verify that prune preserves the uncataloged dump without blocking unrelated cleanup. |
 | Railway Python IaC stability | 4 | Python IaC (`.railway/railway.py`) leaves beta, or a beta change breaks the generated file. Update the generator and its contract step, then both sites. |
 | Module names left in core and kit (coherence `core-module-name-references` option (c) remainder; arch `core-holds-module-vocabulary`) | 3 for SA478 | Unscheduled under Operating Scale: the storage media-handle capability, orgs tombstone lookup, backups DR-policy connection and kit shell-fragment registration (former SA445, SA457, SA446, SA447; bodies at `03d529977`) change no behavior for an owner-operated site. Promote on a module author outside the first-party set, the N5 backups rename, MIG, or the earlier trigger each rule 37 exception names (a second media provider, purge consumer or shell-fragment module). SA478 (Out of scope) rides with the backups-connection slice or N5 after its dual-read or migration choice. Rule 37's string-form detector keeps the exception list from growing silently. |
 | Forms proof-of-work check (former SA628; body at `03d529977`) | 2 | Promote when a site still receives bot submissions with SA627's signed time token on; re-plan from the body (protocol, replay protection, difficulty, solver shipping). |
@@ -576,7 +590,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The kit's vendored icon set has no `map-pin` or `clock`; the contact info cards use the closest `compass` and `bell` icons until the kit grows the two. (found in SA599)
 - The deployed live build omits the design layer's Playfair `font-accent` value and the home hero's dark overlay gradient (its classes do not render); the migrated marketing pages match the live computed look (body font, raw hero image). Revisit when the site adopts those design-layer values. (found in SA599)
 - `quickscale deploy railway` uploads a project whose target database records migrations under the pre-0.88 module labels (`quickscale_modules_<name>`), and the pre-deploy then fails with `InconsistentMigrationHistory`; a read of the target's `django_migrations` before upload could refuse and name the route (data carry or fresh schema). experto's production took a fresh schema. (found in SA395)
-- A generated project's fresh database keeps Django's `example.com` Site, which the sitemap and allauth mail use; seeding the Site from `SITE_BASE_URL` would remove the manual Phase 5 step. (found in SA395)
+- A generated project's fresh database keeps Django's `example.com` Site, which allauth mail and, without `QS_SITE_BASE_URL`, the Blog feed use; seeding the Site from `QS_SITE_BASE_URL` would remove the manual Phase 5 step. (found in SA395)
 - The website-migration tool refuses a project-owned app that has donor migrations but declares
   no models, whose donor migration graph does not compile or parse, whose cross-app edge
   (including a swappable edge) does not resolve in the recipient inventory, or whose edge uses

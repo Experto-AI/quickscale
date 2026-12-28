@@ -928,8 +928,9 @@ merge, not after it.
       index's observed filename, version and SHA-256. A missing, changed or additional file blocks
       closeout. Attach `release-closeout.json` to the release PR before merging it. The check re-runs the
       installed-artifact smoke, whose interpreter must import `packaging`, `poetry-core`, `markdown-it-py`, `mdit-py-plugins` and `readme-renderer[md]` and render Markdown with it and
-      whose path must contain no whitespace; the hosted candidate-smoke job installs all of them. In a
-      fresh project environment install all of them first:
+      whose path must contain no whitespace; the hosted candidate-smoke job installs all of them. A
+      standard root `poetry install --with dev` supplies all of them; pip-install them into the
+      interpreter only when it lacks any:
       `poetry run pip install packaging poetry-core markdown-it-py mdit-py-plugins readme-renderer[md]`. Name `--output` outside the candidate's
       `dist/` and, for a live run, outside the tagged checkout, distinct from its manifest,
       checksum companion and evidence inputs. Use the immutable candidate artifact from the

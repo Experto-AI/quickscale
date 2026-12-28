@@ -2282,6 +2282,7 @@ def test_older_settings_updated_to_facade_boot(tmp_path: Path) -> None:
         "    compose_rest_framework,\n"
         "    media_csp_img_sources,\n"
         "    require_no_retired_env_vars,\n"
+        "    site_base_url,\n"
         ")"
     )
     adopted_import = (
@@ -2293,6 +2294,7 @@ def test_older_settings_updated_to_facade_boot(tmp_path: Path) -> None:
         "    compose_rest_framework,\n"
         "    media_csp_img_sources,\n"
         "    require_no_retired_env_vars,\n"
+        "    site_base_url,\n"
         ")"
     )
     assert facade_import in base_settings

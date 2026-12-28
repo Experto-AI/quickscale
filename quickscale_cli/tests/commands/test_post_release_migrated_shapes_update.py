@@ -70,6 +70,11 @@ _REAL_REMOTE_TREES = _seal_module._remote_trees
 _REAL_RESOLVE_REMOTE_TAG = _git_tags.resolve_remote_tag
 _REAL_MISSING_REQUIRED = _module_update._missing_required_module_error
 
+# This suite drives real git/poetry subprocess pipelines whose wall time
+# scales with hosted load; its timeout budget sits above the unit lane's
+# 120s hang guard.
+pytestmark = pytest.mark.timeout(600)
+
 _PREFIX = "modules"
 _BASELINE_VERSION = "0.90.0"
 _BASELINE_CONTENT = "# migrated-vintage content\n"

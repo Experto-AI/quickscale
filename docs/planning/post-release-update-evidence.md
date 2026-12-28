@@ -45,8 +45,9 @@ contention under parallel load). Generated parity on the candidate tree:
 `sync_ci_gate_jobs.py --check`, `make check-gate-parity` and the roadmap
 `check` / `sync --check` controls all exit 0.
 
-The table above stays pending: both site shapes are refreshed on this commit
-by the combined candidate verification, which uses this same `develop` SHA.
+The table above stays pending. This candidate is superseded: the combined
+verification refreshes both site shapes on the later green `develop` commit
+that includes the canonical site origin work (roadmap D20).
 
 ## Historical SA573 verification
 

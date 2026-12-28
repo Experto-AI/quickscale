@@ -25,7 +25,12 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from quickscale_core.runtime import QuickscaleSessionAuthentication, Seo, build_seo
+from quickscale_core.runtime import (
+    QuickscaleSessionAuthentication,
+    Seo,
+    absolute_public_url,
+    build_seo,
+)
 from quickscale_modules_orgs.models import OrgRole, Organization, OrganizationMembership
 from quickscale_modules_orgs.permissions import HasOrgRole, user_has_org_role
 from quickscale_modules_orgs.public_context import (
@@ -325,7 +330,7 @@ def _list_seo(
     return build_seo(
         title,
         description=description,
-        canonical=request.build_absolute_uri(request.path),
+        canonical=absolute_public_url(request.path, request),
         noindex=noindex,
     )
 
@@ -483,9 +488,9 @@ class PostDetailView(PublicCacheMixin, BlogPublicReadMixin, DetailView):
         context = super().get_context_data(**kwargs)
         context["rendered_content"] = _render_post_markdown(self.object.content)
         seo = self.object.get_seo()
-        seo["canonical"] = self.request.build_absolute_uri(seo["canonical"])
+        seo["canonical"] = absolute_public_url(seo["canonical"], self.request)
         if seo["image"]:
-            seo["image"] = self.request.build_absolute_uri(seo["image"])
+            seo["image"] = absolute_public_url(seo["image"], self.request)
         seo["json_ld"] = _post_json_ld(self.object, seo)
         context["seo"] = seo
         return context
@@ -526,7 +531,7 @@ class CategoryListView(
         context = super().get_context_data(**kwargs)
         context["category"] = self.category
         seo = self.category.get_seo()
-        seo["canonical"] = self.request.build_absolute_uri(seo["canonical"])
+        seo["canonical"] = absolute_public_url(seo["canonical"], self.request)
         seo["noindex"] = _page_number(context) > 1
         context["seo"] = seo
         return context
@@ -567,7 +572,7 @@ class TagListView(
         context = super().get_context_data(**kwargs)
         context["tag"] = self.tag
         seo = self.tag.get_seo()
-        seo["canonical"] = self.request.build_absolute_uri(seo["canonical"])
+        seo["canonical"] = absolute_public_url(seo["canonical"], self.request)
         seo["noindex"] = _page_number(context) > 1
         context["seo"] = seo
         return context

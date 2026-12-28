@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from django.test import override_settings
 from django.urls import reverse
 from quickscale_modules_blog.models import Category, Post, Tag
 
@@ -233,4 +234,167 @@ class TestBlogRenderedHead:
         assert (
             b'<link rel="canonical" href="http://testserver/blog/">'
             in second_page.content
+        )
+
+
+@pytest.mark.django_db
+class TestBlogCanonicalOrigin:
+    """With a configured origin, public URLs share it on every host."""
+
+    def test_list_canonical_uses_the_configured_origin(
+        self, client, system_org, blog_org_scope
+    ) -> None:
+        with (
+            blog_org_scope(None),
+            override_settings(
+                QS_SITE_BASE_URL="https://example.com",
+                ALLOWED_HOSTS=["testserver", "other.example.org"],
+            ),
+        ):
+            response = client.get(
+                reverse("quickscale_blog:post_list"), HTTP_HOST="other.example.org"
+            )
+
+        assert response.context["seo"]["canonical"] == "https://example.com/blog/"
+        assert (
+            b'<link rel="canonical" href="https://example.com/blog/">'
+            in response.content
+        )
+
+    def test_detail_canonical_and_json_ld_use_the_configured_origin(
+        self, client, author_user, system_org, blog_org_scope
+    ) -> None:
+        with blog_org_scope(system_org):
+            post = Post.objects.create(
+                title="Origin Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+
+        with (
+            blog_org_scope(None),
+            override_settings(
+                QS_SITE_BASE_URL="https://example.com",
+                ALLOWED_HOSTS=["testserver", "other.example.org"],
+            ),
+        ):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=[post.slug]),
+                HTTP_HOST="other.example.org",
+            )
+
+        canonical = f"https://example.com{post.get_absolute_url()}"
+        seo = response.context["seo"]
+        assert seo["canonical"] == canonical
+        assert seo["json_ld"]["url"] == canonical
+        assert seo["json_ld"]["mainEntityOfPage"]["@id"] == canonical
+
+    def test_category_canonical_uses_the_configured_origin(
+        self, client, system_org, blog_org_scope
+    ) -> None:
+        with blog_org_scope(system_org):
+            category = Category.objects.create(name="Tech", organization=system_org)
+
+        with (
+            blog_org_scope(None),
+            override_settings(
+                QS_SITE_BASE_URL="https://example.com",
+                ALLOWED_HOSTS=["testserver", "other.example.org"],
+            ),
+        ):
+            response = client.get(
+                reverse("quickscale_blog:category_list", args=[category.slug]),
+                HTTP_HOST="other.example.org",
+            )
+
+        assert response.context["seo"]["canonical"] == (
+            f"https://example.com{category.get_absolute_url()}"
+        )
+
+    def test_tag_canonical_uses_the_configured_origin(
+        self, client, system_org, blog_org_scope
+    ) -> None:
+        with blog_org_scope(system_org):
+            tag = Tag.objects.create(name="Python", organization=system_org)
+
+        with (
+            blog_org_scope(None),
+            override_settings(
+                QS_SITE_BASE_URL="https://example.com",
+                ALLOWED_HOSTS=["testserver", "other.example.org"],
+            ),
+        ):
+            response = client.get(
+                reverse("quickscale_blog:tag_list", args=[tag.slug]),
+                HTTP_HOST="other.example.org",
+            )
+
+        assert response.context["seo"]["canonical"] == (
+            f"https://example.com{tag.get_absolute_url()}"
+        )
+
+    def test_detail_relative_image_joins_the_configured_origin(
+        self, client, author_user, system_org, blog_org_scope
+    ) -> None:
+        with blog_org_scope(system_org):
+            post = Post.objects.create(
+                title="Imaged Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            Post.objects.filter(pk=post.pk).update(
+                featured_image="blog/images/hero.jpg"
+            )
+
+        with (
+            blog_org_scope(None),
+            override_settings(
+                QS_SITE_BASE_URL="https://example.com",
+                ALLOWED_HOSTS=["testserver", "other.example.org"],
+            ),
+        ):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=[post.slug]),
+                HTTP_HOST="other.example.org",
+            )
+
+        seo = response.context["seo"]
+        assert seo["image"].startswith("https://example.com/")
+        assert seo["image"].endswith("hero.jpg")
+        assert seo["json_ld"]["image"] == seo["image"]
+
+    def test_detail_cdn_image_is_unchanged_by_the_configured_origin(
+        self, client, author_user, system_org, settings, blog_org_scope
+    ) -> None:
+        settings.QS_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
+        with blog_org_scope(system_org):
+            post = Post.objects.create(
+                title="CDN Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            Post.objects.filter(pk=post.pk).update(
+                featured_image="blog/images/hero.jpg"
+            )
+
+        with (
+            blog_org_scope(None),
+            override_settings(
+                QS_SITE_BASE_URL="https://example.com",
+                ALLOWED_HOSTS=["testserver", "other.example.org"],
+            ),
+        ):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=[post.slug]),
+                HTTP_HOST="other.example.org",
+            )
+
+        assert response.context["seo"]["image"] == (
+            "https://cdn.example.com/media/blog/images/hero.jpg"
         )

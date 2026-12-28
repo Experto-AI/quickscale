@@ -43,6 +43,11 @@ from test_apply_command_extended import (
 from test_contract_vintage_enforcement import _write_declared_content_checks
 
 _REAL_SEAL_PREFLIGHT = _module_update_seal._preflight_update_seals
+
+# This suite drives real git/poetry subprocess pipelines whose wall time
+# scales with hosted load; its timeout budget sits above the unit lane's
+# 120s hang guard.
+pytestmark = pytest.mark.timeout(600)
 _REAL_REMOTE_TREES = _module_update_seal._remote_trees
 _REAL_RESOLVE_TAG = git_tags.resolve_remote_tag
 
