@@ -226,12 +226,12 @@ Track 1: — ► QST71 ► QST72
 Track 2: — ► — ► QST74
 Track 3: — ► — ► QST73
 Track 4: — ► — ► QST29 → QST128 … QST129
-Next ready work: QST71 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST71 | yes: no open dependency | yes | release + roadmap controls, module seals and installed candidate checks | clean review in queue | — |
+| 1 | QST71 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: resume note a6aebea952ceb8749710da16e970eb48b52bf262 | release + roadmap controls, module seals and installed candidate checks | after a clean review of cd5c536d..HEAD, serialized queue | — |
 | 2 | QST74 | no: QST71 | no: QST71 | roadmap controls + validate the updated index | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
 | 3 | QST73 | no: QST71 | no: QST71 | Roadmap controls + validate the updated index | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
 | 4 | QST29 | no: QST71 | no: QST71 | roadmap controls | clean review in queue | QST71, waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
@@ -333,8 +333,11 @@ policy. The default threat model in Rules applies throughout.
   **Evidence** Link each required delivery to audit IDs where applicable, guard results and the final passing slice in the release PR before removing its row. Complete the candidate record for both sites and link the hosted result.
   **Canonical origin adoption** Include the `QS_SITE_BASE_URL` and middleware lines in both site rehearsals. In experto-ai-web, read it with the default `https://experto.ai`, keep `SITE_BASE_URL` as a settings alias, rename the variable in `.env.example` and wherever the service sets it, and update the blog canonicals pinned in `tests/test_blog_pages.py`. bap-web and carau-web build their canonicals and sitemaps in project code, so list those edits as site actions; carau-web embeds no modules.
   **Dependencies** None.
-  **Sizing** Cross-environment verification on a fixed tree, without production effects.
+  **Sizing** Cross-environment verification on a fixed tree, without production effects. Remaining: both site rehearsals on the current candidate, the DR/promotion/wheel lanes, and the closure record.
   **Gate** Release + roadmap controls, module seals and installed candidate checks.
+  **Progress** checkpoint `a6aebea952ceb8749710da16e970eb48b52bf262` on `wt-track1`, not merged, red: hosted green run pending.
+  **Closure criteria** The hosted run on the candidate is green; both site rehearsals are redone on that candidate including the canonical-origin adoption above (update twice, roles, routes, browser journeys, served marker); fresh installed wheel, isolated DR recovery and simulated exact-file promotion have evidence; the evidence table is completed with each superseded run's cause corrected; the readiness negative-test and browser replica failures are recorded as site follow-ups.
+  **Resume** Read `git log -1 a6aebea952ceb8749710da16e970eb48b52bf262` first. The next delivery reviews `cd5c536d23d6eeb2ee1a2bb41602f4db7c896fb9..HEAD` as one delta, checkpoint included.
   why → v0.91 release decision and validation policy
 
 - [x] **QST93 — Issue Social and Notifications successors. Tier 2-full, Track 1.**
