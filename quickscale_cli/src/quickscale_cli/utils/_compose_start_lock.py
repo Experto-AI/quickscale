@@ -58,16 +58,28 @@ def verification_deadline(seconds: float) -> Iterator[None]:
         raise VerificationTimeout()
 
     previous_remaining, previous_interval = signal.getitimer(signal.ITIMER_REAL)
+    started = time.monotonic()
     previous = signal.signal(signal.SIGALRM, _expire)
     if previous_remaining > 0 and previous_remaining < seconds:
         # The caller's deadline is earlier: keep its handler armed so it
         # fires at its own instant inside the scope instead of being
-        # postponed until this verification exits.
-        signal.signal(signal.SIGALRM, previous)
+        # postponed until this verification exits. A returning handler
+        # resumes this scope's own remaining budget behind it.
+        if callable(previous):
+
+            def _dispatch(signum: int, frame: object) -> None:
+                previous(signum, frame)  # type: ignore[operator]
+                remaining_inner = seconds - (time.monotonic() - started)
+                if remaining_inner > 0:
+                    signal.signal(signal.SIGALRM, _expire)
+                    signal.setitimer(signal.ITIMER_REAL, remaining_inner)
+
+            signal.signal(signal.SIGALRM, _dispatch)
+        else:
+            signal.signal(signal.SIGALRM, previous)
         signal.setitimer(signal.ITIMER_REAL, previous_remaining, previous_interval)
     else:
         signal.setitimer(signal.ITIMER_REAL, seconds)
-    started = time.monotonic()
     try:
         yield
     finally:

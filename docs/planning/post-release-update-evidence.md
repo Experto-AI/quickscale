@@ -8,9 +8,9 @@
 
 Completed 2026-12-28 on disposable copies of both migrated sites against one
 rehearsal candidate (the final source differs only as the equivalence note
-below records; the operator accepted that substitution on 2026-12-28): source `v91` `1a705982f907b81e654a900b4e4cc0188a942965`, merged into
-`develop` as `2fc11dc9ece8db72200359683d5c0ba752a8b444` (tree-equal to the
-source tip). Hosted run [52329817717](https://github.com/Experto-AI/quickscale/actions/runs/52329817717)
+below records; the operator accepted that substitution on 2026-12-28): source `v91` `7ae411609e6aa889e9c8ea605e5c66fd7270c4c8`, merged into
+`develop` as `5e949b53f80797a01275734499fc7ac839e010af` (tree-equal to the
+source tip). Hosted run [52349033431](https://github.com/Experto-AI/quickscale/actions/runs/52349033431)
 concluded success (32 jobs, none skipped) and is the release-tier evidence for
 that tree; the sections below record the superseded runs, the isolated DR,
 fresh-wheel and simulated-promotion lanes, and both site rehearsals on the
@@ -73,11 +73,11 @@ before the next push.
 
 ### Hosted verification on the final candidate (2026-12-28)
 
-The candidate push merged `v91` `1a705982f907b81e654a900b4e4cc0188a942965` into
-`develop` as `2fc11dc9ece8db72200359683d5c0ba752a8b444` (tree-equal to the
+The candidate push merged `v91` `7ae411609e6aa889e9c8ea605e5c66fd7270c4c8` into
+`develop` as `5e949b53f80797a01275734499fc7ac839e010af` (tree-equal to the
 `v91` tip) and pushed `develop` explicitly. Hosted CI run
-[52329817717](https://github.com/Experto-AI/quickscale/actions/runs/52329817717):
-started 2026-12-28T15:48:53Z, updated 2026-12-28T17:16:40Z, conclusion
+[52349033431](https://github.com/Experto-AI/quickscale/actions/runs/52349033431):
+started 2026-12-28T17:35:55Z, updated 2026-12-28T19:06:55Z, conclusion
 success — 32 jobs succeeded, none failed or skipped. The Project Contract
 Vintage Gate, Registered Script Gate Suites, Run Tests, Full E2E Tests and
 Install Release Candidate jobs all succeeded.
@@ -91,19 +91,25 @@ alongside `build_seo` in generated views; the assertion was corrected in
 `07a4f8cac` and merged as `04964822c`. Its Full E2E core lane passed 42 tests
 and failed one browser navigation with `ERR_NETWORK_CHANGED` in
 `test_production_shell_csrf_token_accepts_authenticated_org_mutation`; the
-CLI E2E lane passed 62. The replacement run 52299744749 on that tree was green (32 jobs) but was
+CLI E2E lane passed 62. The replacement run 52299744749 on `develop`
+`e8e4dfbab1326349806ced1301c1166b7791fe65` (source
+`04964822c971823a7876edcd34b412e7c822fbf4`) was green (32 jobs) but was
 superseded before sign-off when review found the signal-timeout fix could
 silently cancel the outer test timeout across `verification_deadline`;
-the preservation fix landed as `f5c911017` on the final source above, whose
-run is green including both lanes.
+the preservation fix landed as `f5c911017`, and run 52299744749's successor
+52329817717 on `develop` `2fc11dc9ece8db72200359683d5c0ba752a8b444`
+(source `1a705982f907b81e654a900b4e4cc0188a942965`) was also green before a second review round found an earlier
+outer alarm could still be postponed until the scope exited; the enforcement
+fix landed as `66467db28` on the final source above, whose run is green
+including both lanes.
 
 Local candidate lanes on the same source: the isolated DR drills passed
-on the final source (log header records `1a705982f`:
+on the final source (log header records `7ae411609`:
 `make test-integration MODULE=backups K=maintenance_drill`: 2 passed,
 finalization and rollback/reconcile on disposable PostgreSQL;
 `K=maintenance_rehearsal`: 19 passed catalog-boundary rehearsal; focused runs
 skip the coverage gate, so the claim is the named drill tests). A pure clone at
-`1a705982f` built one candidate through the hosted build path
+`7ae411609` built one candidate through the hosted build path
 (`scripts/ci_build_candidate.sh`): the manifest verified (exit 0), candidate-mode
 `make smoke-install` passed every probe including the all-module plan, and the
 simulated promotion (`scripts/check_release_closeout.py` with an authored
@@ -111,8 +117,8 @@ index fixture for both indexes plus the recorded install evidence bound to the
 manifest digest) attested exit 0 in `dry-run` mode only — a simulation, not
 publication evidence. The core and UI wheel digests match the wheelhouse
 build recorded in the site-rehearsal subsection; the CLI wheel sha256 is
-`79e9da64aaa8fd213a06c8dae35662969f0a3f85ffdb20124ee77670b8e3238e` (changed
-by the deadline fix above). The
+`e6efa497e1fb554e5152312ea3ce35a7fa5c2666f5bfff9d9d27b621395a38b1` (changed
+by the deadline fixes above). The
 module-seal probe on the tip (`make release-check-module-seals`) reports all
 twelve `0.91.0` seals absent (unpublished), exit 0; no sealing was performed.
 
@@ -121,30 +127,30 @@ twelve `0.91.0` seals absent (unpublished), exit 0; no sealing was performed.
 Required deliveries reconcile to the green final run as follows. Audit IDs
 name the source findings in the roadmap's audit-integration table and the
 retired ticket bodies; guard results are the final candidate's hosted jobs
-in run 52329817717 unless a local control is named.
+in run 52349033431 unless a local control is named.
 
 | Delivery | Audit ID / source | Guard result | Final passing slice |
 |---|---|---|---|
-| QST95 Backups successors | arch `upgrade-path-manual-ledger` successors | Backups PG18 Contract and Run Tests coverage phases green | Successor merge `3748ee193`; hosted run 52329817717 |
-| QST134 quality-gate repair | Quality-gate findings (ticket retired earlier) | Registered Script Gate Suites and Run Tests green | Repair merge `a0e1a7dd1`; hosted run 52329817717 |
-| QST19 hosted vintage verification | Project contract vintage | Project Contract Vintage Gate green | Hosted run 52329817717 (supersedes 51967364460) |
+| QST95 Backups successors | arch `upgrade-path-manual-ledger` successors; coherence `adoption-embedded-source-checks` (gap 90) | Backups PG18 Contract and Run Tests coverage phases green | Successor merge `3748ee193`; hosted run 52349033431 |
+| QST134 quality-gate repair | Quality-gate findings (ticket retired earlier) | `make quality` green at the repair merge and on the final candidate | Repair merge `a0e1a7dd1`; hosted run 52349033431 |
+| QST19 hosted vintage verification | coherence `vintage-check-discovery` (gap 100) | Project Contract Vintage Gate and gate-parity controls green | Delivery merge `cd5c536d`; hosted run 52349033431 (supersedes 51967364460) |
 | QST135 canonical origin and www redirect | D20 | Run Tests and vintage gate green | `a1df7a2d` merged `498f8ee0` |
 | QST138 canonical-origin review gaps | D20 | Run Tests and vintage gate green | `13a90472` merged `f7608faf` |
 | QST136 Blog and Listings canonical origin | D20 | Run Tests and vintage gate green | `2475b117` merged `450391d4` |
 | QST137 Social, Forms and Billing canonical origin | D20 | Run Tests and vintage gate green | `e3be95b9` merged `1475c32d` |
 | QST71 blocker: poetry-core dev dependency | Script-suite smoke interpreter | Registered Script Gate Suites green (first seen in 51987007215) | `56f4c332b` merged `94abb30a` |
 | QST71 blockers: coverage branches | Coverage policy per-file floors | Run Tests combined coverage green | `9437a242` / `2ea1d413` / `ab0ee10c` merged `0e18e5d2` |
-| QST71 blockers: unit signal timeout and hosted bound | Unit-lane wedge | Run Tests unit step green | `c85ba415e` merged `cfdabc79`; alarm preservation `f5c911017` merged `1a705982f` |
+| QST71 blockers: unit signal timeout and hosted bound | Unit-lane wedge | Run Tests unit step green | `c85ba415e` merged `cfdabc79`; alarm preservation `f5c911017` and earlier-alarm enforcement `66467db28` merged `7ae411609` |
 | QST71 blocker: stale generated-views assertion | Generated views import | Run Tests green | `07a4f8cac` merged `04964822c` |
 | QST71 blocker: live package-call fixtures | Vintage-gate evidence | Project Contract Vintage Gate green | `72c08df6` merged `3541e5ff` |
 | QST71 blocker: maintainer-roster intake | coherence `maintainer-module-roster`, gap 103 | `check-audits` green; finding stays open | `171632b8` merged `eb66860b` |
-| QST71 verification (this record) | D19/D20 candidate | All 32 hosted jobs green | Run 52329817717 on `2fc11dc9e` |
+| QST71 verification (this record) | D19/D20 candidate | All 32 hosted jobs green | Run 52349033431 on `5e949b53f` |
 
 ### Site rehearsals on the final candidate (2026-12-28)
 
 Scratch candidate: clone at `04964822c` plus one disposable marker commit
 `d150bda1797a48c11a4413302e2a0c34ea3aec3a` (orgs banner line outside the
-debug block). The final source `1a705982f` differs from that rehearsal
+debug block). The final source `7ae411609` differs from that rehearsal
 candidate only in the CLI deadline preservation fix, its test, the Makefile
 comment and docs (zero module, core or UI source changes; core/UI wheel
 digests identical), so the rehearsal module trees and served evidence carry
@@ -225,7 +231,12 @@ absent at the rehearsal baseline, and must be rerun on the live baseline.
 carau-web embeds no modules: its project-code canonical and sitemap
 builders (for example `carau_web/tools/sitemap.py` building request-host
 URLs) remain live-site actions to route through the configured origin;
-no carau tree was touched.
+Both sites' project-owned home views also still build canonicals from
+the request host (`request.build_absolute_uri` in each site's
+`views.py`, bap-web also for its about, privacidad and contact pages);
+route those through `absolute_public_url` as live-site edits, as the
+declared adoption step requires for fresh generations. No carau tree
+was touched.
 
 ## Historical SA573 verification
 
