@@ -4927,6 +4927,36 @@ class TestCompletedMigrationResume:
             else:
                 signal.setitimer(signal.ITIMER_REAL, 0)
 
+    def test_verification_deadline_enforces_earlier_outer_alarm(self) -> None:
+        import signal
+        import time
+
+        from quickscale_cli.utils._compose_start_lock import verification_deadline
+
+        fired_at: list[float] = []
+        started = time.monotonic()
+
+        def _outer_handler(_signum: int, _frame: object) -> None:
+            fired_at.append(time.monotonic() - started)
+
+        entry_remaining, entry_interval = signal.getitimer(signal.ITIMER_REAL)
+        previous = signal.signal(signal.SIGALRM, _outer_handler)
+        signal.setitimer(signal.ITIMER_REAL, 0.04)
+        try:
+            with verification_deadline(10):
+                time.sleep(0.15)
+                assert fired_at and fired_at[0] < 0.15
+            assert signal.getitimer(signal.ITIMER_REAL)[0] == 0
+        finally:
+            signal.signal(signal.SIGALRM, previous)
+            if entry_remaining > 0:
+                restored = entry_remaining - (time.monotonic() - started)
+                signal.setitimer(
+                    signal.ITIMER_REAL, max(restored, 0.001), entry_interval
+                )
+            else:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+
     def test_unavailable_witness_aborts_and_releases_admission(
         self, tmp_path: Path
     ) -> None:

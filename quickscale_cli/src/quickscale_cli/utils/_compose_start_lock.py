@@ -59,7 +59,14 @@ def verification_deadline(seconds: float) -> Iterator[None]:
 
     previous_remaining, previous_interval = signal.getitimer(signal.ITIMER_REAL)
     previous = signal.signal(signal.SIGALRM, _expire)
-    signal.setitimer(signal.ITIMER_REAL, seconds)
+    if previous_remaining > 0 and previous_remaining < seconds:
+        # The caller's deadline is earlier: keep its handler armed so it
+        # fires at its own instant inside the scope instead of being
+        # postponed until this verification exits.
+        signal.signal(signal.SIGALRM, previous)
+        signal.setitimer(signal.ITIMER_REAL, previous_remaining, previous_interval)
+    else:
+        signal.setitimer(signal.ITIMER_REAL, seconds)
     started = time.monotonic()
     try:
         yield
@@ -69,12 +76,14 @@ def verification_deadline(seconds: float) -> Iterator[None]:
         if previous_remaining > 0:
             # The caller's timer (for example a test timeout on the same
             # ITIMER_REAL clock) stays effective across this deadline, less
-            # the time the verification itself consumed.
-            signal.setitimer(
-                signal.ITIMER_REAL,
-                max(previous_remaining - elapsed, 0.001),
-                previous_interval,
-            )
+            # the time the verification itself consumed. An outer timer that
+            # already fired one-shot during the scope is not rearmed; a
+            # periodic outer timer keeps the kernel's own rearm.
+            remaining = previous_remaining - elapsed
+            if remaining > 0:
+                signal.setitimer(signal.ITIMER_REAL, remaining, previous_interval)
+            elif previous_interval == 0:
+                signal.setitimer(signal.ITIMER_REAL, 0)
         else:
             signal.setitimer(signal.ITIMER_REAL, 0)
 
