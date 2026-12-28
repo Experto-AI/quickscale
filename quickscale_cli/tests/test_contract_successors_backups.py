@@ -74,6 +74,11 @@ from test_contract_adoption_acceptance_probe import (
 )
 
 # (predecessor id, successor id, module) for the six replaced predicates.
+# This suite drives real git/poetry subprocess pipelines whose wall time
+# scales with hosted load; its timeout budget sits above the unit lane's
+# 120s hang guard.
+pytestmark = pytest.mark.timeout(600)
+
 _SUCCESSORS = (
     (
         "backups-policy-snapshot-direct-reads",

@@ -7,7 +7,7 @@ set -euo pipefail
 #   PYTHON='poetry run python' \
 #   UNIT_SECTIONS='core cli ui' \
 #   PYTEST_XDIST_WORKERS=<total> \
-#   PYTEST_TIMEOUT_ARGS='--timeout=120 --timeout-method=thread' \
+#   PYTEST_TIMEOUT_ARGS='--timeout=120 --timeout-method=signal' \
 #   WS_TESTS_core=quickscale_core/tests \
 #   WS_TESTS_cli=quickscale_cli/tests \
 #   WS_TESTS_ui=quickscale_ui/tests \

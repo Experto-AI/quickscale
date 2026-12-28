@@ -124,7 +124,7 @@ def _environment(tmp_path: Path, **extra: str) -> dict[str, str]:
             "PYTHON": str(_fake_python(tmp_path)),
             "UNIT_SECTIONS": "core cli ui",
             "PYTEST_XDIST_WORKERS": "10",
-            "PYTEST_TIMEOUT_ARGS": "--timeout=120 --timeout-method=thread",
+            "PYTEST_TIMEOUT_ARGS": "--timeout=120 --timeout-method=signal",
             "WS_TESTS_core": "fake/core/tests",
             "WS_TESTS_cli": "fake/cli/tests",
             "WS_TESTS_ui": "fake/ui/tests",

@@ -760,6 +760,7 @@ jobs:
   test:
     name: Run Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 180
     # BEGIN GENERATED: needs-test
     needs: [backups-validation, module-manifest-contract, module-core-compat, module-core-import-linter, module-app-declaration-gate, org-context-primitives-gate, csrf-exempt-gate, commit-testimony-gate, project-contract-vintage-gate, check-gate-suites, dependency-vulnerabilities-gate, security-static-analysis-gate, website-migration-smoke-gate, generated-deploy-posture-gate, workflow-security-gate, secret-scanning-gate, module-conventions-gate, split-facade-gate, migration-freeze-gate, security-negative-probes-gate, generated-workflow-lint-gate, migration-hashes-gate, generated-project-automation-gate]
     # END GENERATED: needs-test

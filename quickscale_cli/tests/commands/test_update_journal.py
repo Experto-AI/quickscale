@@ -51,6 +51,11 @@ from quickscale_cli.commands._module_update_target import _SealedDeliveryProof
 
 _REAL_MISSING_REQUIRED = _module_update._missing_required_module_error
 
+# This suite drives real git/poetry subprocess pipelines whose wall time
+# scales with hosted load; its timeout budget sits above the unit lane's
+# 120s hang guard.
+pytestmark = pytest.mark.timeout(600)
+
 _MODULES = ("backups", "notifications")
 _PREFIX = "modules"
 
