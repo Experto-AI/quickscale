@@ -226,14 +226,14 @@ Track 1: — ► — ► QST72
 Track 2: — ► — ► QST74
 Track 3: — ► QST139 ► QST73
 Track 4: — ► — ► QST29 → QST128 … QST129
-Next ready work: QST139 (Track 3)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST72 | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | no: not started | roadmap controls + validate the updated index | clean review in queue | waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
 | 2 | QST74 | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | roadmap controls + validate the updated index | clean review in queue | waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
-| 3 | QST139 | yes: no open dependency | no: not started | task + vintage + a generated-project frontend lane | clean review in queue | — |
+| 3 | QST139 | in progress in `quickscale-wt-track3` (2 commits ahead) | no: not started | task + vintage + a generated-project frontend lane | clean review in queue | — |
 | 4 | QST29 | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | roadmap controls | clean review in queue | waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
