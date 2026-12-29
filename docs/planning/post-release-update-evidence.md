@@ -114,16 +114,23 @@ on the final source chain (latest SHA-bound rerun header records `86f91ecff`, be
 finalization and rollback/reconcile on disposable PostgreSQL;
 `K=maintenance_rehearsal`: 19 passed catalog-boundary rehearsal; focused runs
 skip the coverage gate, so the claim is the named drill tests). A pure clone at
-`f195d0165` built one candidate through the hosted build path
+`86f91ecff` (the last product-code tip; the final hosted revision
+`f195d0165` differs from it only by two test-expectation lines) built one
+candidate through the hosted build path
 (`scripts/ci_build_candidate.sh`): the manifest verified (exit 0), candidate-mode
 `make smoke-install` passed every probe including the all-module plan, and the
 simulated promotion (`scripts/check_release_closeout.py` with an authored
 index fixture for both indexes plus the recorded install evidence bound to the
 manifest digest) attested exit 0 in `dry-run` mode only — a simulation, not
-publication evidence. The core and UI wheel digests match the wheelhouse
-build recorded in the site-rehearsal subsection; the CLI wheel sha256 is
-`e6efa497e1fb554e5152312ea3ce35a7fa5c2666f5bfff9d9d27b621395a38b1` (changed
-by the deadline fixes above). The
+publication evidence. That attestation binds core wheel sha256
+`8a755ee1428b02ae6d242943e6423135fbe4dfe7ec3229e7a821692b1129c613` and CLI
+wheel sha256
+`2eda6e3de2291d26c9b806f1d86f7890845c649b999852aac2054161ab391ca1`,
+distinct from the rehearsal wheelhouse digests in the site-rehearsal
+subsection. Deadline-composition known limit: an earlier caller alarm whose
+handler returns only after consuming the rest of the inner verification
+budget leaves that scope's deadline disarmed on exit; no production caller
+supplies a returning alarm handler (the test timeout raises). The
 module-seal probe on the tip (`make release-check-module-seals`) reports all
 twelve `0.91.0` seals absent (unpublished), exit 0; no sealing was performed.
 
@@ -236,9 +243,10 @@ copy carrying the live test file with expectations moved from
 canonical, sitemap and feed assertion; 4 further tests fail only because
 that live file also expects post-baseline project templates and wording
 absent at the rehearsal baseline, and must be rerun on the live baseline.
-carau-web embeds no modules: its project-code canonical and sitemap
-builders (for example `carau_web/tools/sitemap.py` building request-host
-URLs) remain live-site actions to route through the configured origin;
+carau-web embeds no modules: its project-code canonical builder in
+`carau_web/tools/seo.py` (building canonicals from localized paths)
+remains a live-site action to route through the configured origin while
+preserving those localized paths;
 Both sites' project-owned home views also still build canonicals from
 the request host (`request.build_absolute_uri` in each site's
 `views.py`, bap-web also for its about, privacidad and contact pages);
