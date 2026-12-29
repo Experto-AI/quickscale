@@ -13,7 +13,6 @@ These tests verify the complete lifecycle:
 Run with: pytest -m e2e
 """
 
-from collections.abc import Callable
 import json
 import os
 import re
@@ -27,6 +26,7 @@ import urllib.parse
 from pathlib import Path
 
 import pytest
+from e2e_host_ports import _e2e_host_ports
 from e2e_poetry import (
     POETRY_TIMEOUT_EXIT_CODE,
     run_poetry_install,
@@ -64,18 +64,6 @@ REPO_LOCAL_ARTIFACT_NAMES = frozenset(
     }
 )
 REPO_LOCAL_ARTIFACT_SUFFIXES = (".egg-info", ".pyc", ".pyo")
-
-
-def _e2e_host_ports(find_free_port: Callable[[], int]) -> tuple[int, int]:
-    """Return distinct parent-reserved app/frontend ports for one E2E lane."""
-    app_port = int(os.environ.get("_QS_E2E_APP_PORT") or find_free_port())
-    configured_frontend_port = os.environ.get("_QS_E2E_FRONTEND_PORT")
-    frontend_port = int(configured_frontend_port or find_free_port())
-    if configured_frontend_port and frontend_port == app_port:
-        raise ValueError("_QS_E2E_FRONTEND_PORT must differ from _QS_E2E_APP_PORT")
-    while frontend_port == app_port:
-        frontend_port = find_free_port()
-    return app_port, frontend_port
 
 
 def _is_repo_local_artifact(entry_name: str) -> bool:
@@ -254,8 +242,18 @@ def test_generated_project_copytree_ignores_repo_local_artifacts(tmp_path):
     assert not (destination / ".coverage.unit").exists()
 
 
+def _clear_worker_port_reservations(monkeypatch):
+    """Drop ambient per-worker reservations so lane-pair cases stay hermetic."""
+    for key in list(os.environ):
+        if key.startswith("_QS_E2E_APP_PORT_GW") or key.startswith(
+            "_QS_E2E_FRONTEND_PORT_GW"
+        ):
+            monkeypatch.delenv(key, raising=False)
+
+
 def test_e2e_host_ports_preserve_parent_reservations_under_xdist(monkeypatch):
     """Core workers must retain the runner's collision-free lane ports."""
+    _clear_worker_port_reservations(monkeypatch)
     monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
     monkeypatch.setenv("_QS_E2E_APP_PORT", "42001")
     monkeypatch.setenv("_QS_E2E_FRONTEND_PORT", "42002")
@@ -264,6 +262,23 @@ def test_e2e_host_ports_preserve_parent_reservations_under_xdist(monkeypatch):
         raise AssertionError("parent-reserved ports must not be replaced")
 
     assert _e2e_host_ports(unexpected_allocation) == (42001, 42002)
+
+
+def test_e2e_host_ports_use_the_worker_reservation(monkeypatch):
+    """A nonzero worker must take its own assigned pair, not the lane pair."""
+    _clear_worker_port_reservations(monkeypatch)
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw1")
+    monkeypatch.setenv("_QS_E2E_APP_PORT", "42001")
+    monkeypatch.setenv("_QS_E2E_FRONTEND_PORT", "42002")
+    monkeypatch.setenv("_QS_E2E_APP_PORT_GW0", "42001")
+    monkeypatch.setenv("_QS_E2E_FRONTEND_PORT_GW0", "42002")
+    monkeypatch.setenv("_QS_E2E_APP_PORT_GW1", "42011")
+    monkeypatch.setenv("_QS_E2E_FRONTEND_PORT_GW1", "42012")
+
+    def unexpected_allocation() -> int:
+        raise AssertionError("worker-reserved ports must not be replaced")
+
+    assert _e2e_host_ports(unexpected_allocation) == (42011, 42012)
 
 
 @pytest.fixture(scope="session")
