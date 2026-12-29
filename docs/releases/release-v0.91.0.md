@@ -17,6 +17,7 @@ files and settings.
 - Backup capture distinguishes a preserved database dump from a full snapshot, and routed restores prove the backup file before replacing the database.
 - Blog posts and listings publish only with a routable slug.
 - Production images copy the complete frontend output, including nested public assets.
+- The generated React theme resolves Vite 8.3.7 and Rolldown 1.2.19 instead of the advisory-affected Vite 8.3.4 and Rolldown 1.2.13, and the `vite` floor in `frontend/package.json` is `^8.3.7`.
 - The client extensions example registers its user-save receiver with a stable dispatch UID.
 
 ## Breaking changes
@@ -42,7 +43,14 @@ files and settings.
    origin hostname and its redirecting counterpart (the `www` host when the origin
    is bare, the bare host when it is `www`) in `ALLOWED_HOSTS`, and build the home
    page canonical through `absolute_public_url` in the project views.
-5. Run `quickscale update` for existing embedded modules. Review the adoption
+5. In existing projects, adopt the Vite security floor in the same clean-tree
+   pre-run commit: set `vite` to `^8.3.7` in `frontend/package.json` and run
+   `pnpm update vite@8.3.7` in `frontend/` so `frontend/pnpm-lock.yaml`
+   resolves Vite 8.3.7 with Rolldown 1.2.19. Confirm
+   `pnpm install --frozen-lockfile` passes and `pnpm audit` reports no
+   critical advisory, and restart the frontend dev server after recording so
+   no running process keeps serving the affected Vite.
+6. Run `quickscale update` for existing embedded modules. Review the adoption
    records, rebuild the frontend and production image, and verify nested assets.
    For analytics, adopt the settings and browser changes listed in the changelog,
    then run `quickscale apply` before deploying.

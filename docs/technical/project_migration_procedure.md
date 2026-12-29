@@ -68,8 +68,7 @@ migration's own record (revisions, commands, results) lives in its git history, 
 Run [Phase 0](#phase-0--intake) first, then take the first match:
 
 1. **Maintenance**: the donor is already on the previous release and only module code, the
-   module set, or in-place PostHog adoption (an SDK refresh and the analytics cutover
-   guidance, including a zero-module project with no module to add) changes. Follow the
+   module set, or in-place PostHog adoption and Vite floor refresh (SDK refresh, analytics cutover, and Vite floor, including a zero-module project) changes. Follow the
    [Maintenance route](#maintenance-route). No recipient, no swap.
 2. **Tool**: the donor's generator version is inside the source window
    (`quickscale_devtools/src/quickscale_devtools/website_migration/source_versions.py`: the
@@ -655,7 +654,7 @@ On a branch of the project:
    Also adopt the canonical site origin settings witness in the same pre-update commit: in the project package's `settings/base.py`, import `site_base_url` from `quickscale_core.runtime.settings`, assign `QS_SITE_BASE_URL = site_base_url(config)` immediately after `ALLOWED_HOSTS`, and insert `"quickscale_core.runtime.settings.CanonicalHostMiddleware"` in `MIDDLEWARE` immediately after `SecurityMiddleware` and before the CSP middleware; the assignment is mandatory (the `canonical-site-origin-adoption` step refuses a plain update or apply while its live `site_base_url` call is absent), the value is optional (empty keeps request-host behavior; a set value is one HTTP(S) origin without a path, query, fragment, or credentials), and both the configured hostname and its redirecting counterpart stay in `ALLOWED_HOSTS`; build the home page canonical in the project package's `views.py` through `absolute_public_url("/", self.request)` imported from `quickscale_core.runtime`, exactly as fresh generation does.
    Also adopt every applicable PostHog frontend prerequisite: the `posthog-js` SDK refresh applies to every project: raise
    the floor in `frontend/package.json` to `^1.458.9`, run `pnpm update posthog-js` in `frontend/`, leaving
-   `frontend/pnpm-lock.yaml` for the same clean-tree commit below. In every project, hand-create
+   `frontend/pnpm-lock.yaml` for the same clean-tree commit below. Independently of any module, adopt the `vite-8-3-7-security-floor` step in the same commit: raise the `vite` floor to `^8.3.7` in `frontend/package.json`, run `pnpm update vite@8.3.7` in `frontend/`, and leave `frontend/pnpm-lock.yaml` in that commit, and restart any running frontend dev server after recording so it serves the updated Vite. In every project, hand-create
    `frontend/src/analyticsOverrides.ts` from the shipped template with its `analyticsInitOverrides` export intact (move
    custom init options into it) and hand-adopt the shipped `frontend/src/analytics.ts` shim bytes exactly, with the
    `VITE_POSTHOG_*` declaration removal in `frontend/src/vite-env.d.ts`; a `frontend/src/posthog-js.d.ts` in a known shipped
@@ -976,7 +975,7 @@ Phase 7 — Close
 ```
 [ ] Branch created
 [ ] Railway IaC file adopted locally (`.railway/railway.py` present) and `railway-sdk` installed in the deploy environment, before any update/apply; offline parity recorded in `CUTOVER.md` (measured declared values match the contract, last recorded readback quoted with exact differences recorded, declaration-only fields recorded as such; no competing root or `.ts` config; same-target variable-name and volume inventory and independent inheritance proof before any clear or apply, with the plan refusal as a separate gate)
-[ ] `posthog-js` SDK refresh adopted (raised floor and updated lockfile)
+[ ] `posthog-js` SDK refresh adopted (raised floor and updated lockfile); Vite security floor adopted (`vite` `^8.3.7` floor and lockfile refreshed with `pnpm update vite@8.3.7`); any running frontend dev server restarted after recording
 [ ] Analytics shim adoption in every project (hand-created `analyticsOverrides.ts` with its shipped
     export, hand-adopted `analytics.ts` shim, companion declaration left in a known shipped form)
 [ ] Analytics cutover where Analytics is installed or being added (`posthog_host` required when enabled,
