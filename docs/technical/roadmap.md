@@ -258,8 +258,8 @@ The optional passes use that fixed candidate. These are the complete task depend
 ### Candidate verification
 
 The combined v0.91 candidate is verified (see the [candidate evidence](../planning/post-release-update-evidence.md)):
-hosted run `52374134942` on `develop` `45f5a9b42` is green. QST140 changes that candidate, so
-publication also waits for it to merge and for a green hosted `verify.yml` run on the new `develop` merge.
+hosted run `52374134942` on `develop` `45f5a9b42` is green on that candidate. QST139 and QST140 change that candidate, so
+publication also waits for both changes to reach `develop` and for a green hosted `verify.yml` run on the exact combined candidate.
 Publication remains operator-gated.
 
 ### Ownership and merge coordination
