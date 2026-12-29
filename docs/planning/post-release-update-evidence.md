@@ -100,7 +100,7 @@ the preservation fix landed as `f5c911017`, and run 52299744749's successor
 52329817717 on `develop` `2fc11dc9ece8db72200359683d5c0ba752a8b444`
 (source `1a705982f907b81e654a900b4e4cc0188a942965`) was also green before a second review round found an earlier
 outer alarm could still be postponed until the scope exited; the enforcement
-fix landed as `66467db28`, and run 52349033431 on that source was green before
+fix landed as `66467db28`, and run 52349033431 on `develop` `5e949b53f80797a01275734499fc7ac839e010af` (source `7ae411609e6aa889e9c8ea605e5c66fd7270c4c8`) was green before
 the closing review found the facade complexity regression; the table-driven
 facade refactor with its package declaration step landed as `30d481c8f`, run
 52367288450 then failed only on the dispatch handler's typing (corrected in
@@ -244,15 +244,22 @@ canonical, sitemap and feed assertion; 4 further tests fail only because
 that live file also expects post-baseline project templates and wording
 absent at the rehearsal baseline, and must be rerun on the live baseline.
 carau-web embeds no modules: its project-code canonical builder in
-`carau_web/tools/seo.py` (building canonicals from localized paths)
-remains a live-site action to route through the configured origin while
-preserving those localized paths;
-Both sites' project-owned home views also still build canonicals from
-the request host (`request.build_absolute_uri` in each site's
-`views.py`, bap-web also for its about, privacidad and contact pages);
-route those through `absolute_public_url` as live-site edits, as the
-declared adoption step requires for fresh generations. No carau tree
-was touched.
+`carau_web/tools/seo.py` (building canonicals from localized paths on the
+request host), its registry sitemap (`carau_web/tools/sitemap.py` mounted
+at `sitemap.xml` with localized alternates) and its `robots_txt` sitemap
+URL (built from the request) remain live-site actions to route through
+the configured origin while preserving localized paths, verified by the
+sitemap locations and alternates and the robots URL naming the
+configured origin. Bap-web's project-owned views still build canonicals
+from the request host (`request.build_absolute_uri` in `bap_web/views.py`
+for home, about, privacidad and contact); route those through
+`absolute_public_url` as live-site edits, as the declared adoption step
+requires for fresh generations. Experto-ai-web's live tree needs no such
+home-view edit: its `_site_url()` already builds canonicals and the OG
+image from `settings.SITE_BASE_URL`, so keeping that alias pointed at
+`QS_SITE_BASE_URL` (as the rehearsal copy does) carries the configured
+origin; the scratch baseline's request-host home view was superseded on
+the live tree. No carau tree was touched.
 
 ## Historical SA573 verification
 

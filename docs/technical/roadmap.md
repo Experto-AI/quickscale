@@ -620,7 +620,6 @@ In this naming batch, durable-record changes are limited to the accepted table r
   inapplicable steps or omit identity write targets; the live run still locks and completeness-
   checks before `migrate`. User triage 2026-12-17 deferred this out of SA618's closure. (found in SA618)
 - Restoring an older valid local verification sidecar after a newer remote append overwrites the newer remote history on the next append, because the classifier accepts any readable reports list; recovery must restore the exact current generation. (found in SA525)
-- The backups module integration run reports `_owner_probe.py` at 13% coverage, below the 80% per-file floor, identically on `v91`; its dedicated controls live in the core restore-boundary unit suite, outside the module-scoped coverage measurement. (found in SA525)
 - The PostgreSQL provisioner HUP test read an empty child PID during the parallel gate suite before readiness; the same node passed alone and the task-tier gate suite passed. Recheck PID-file publication if it recurs. (found in QST89)
 - The Railway adoption contract step's preview command omits `--json`, so an operator can accept a
   human-readable preview on a CLI whose structured response the deploy refuses after variable
