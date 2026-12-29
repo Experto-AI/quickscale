@@ -5025,6 +5025,22 @@ def test_manual_checks_tolerate_disabled_modules_and_renamed_credentials(
     # it; every project-owned surface still carries its declared change.
     assert all(failure.path.startswith("modules/") for failure in failures)
 
+    # The billing credential projection is a pre-floor obligation the floor
+    # window no longer evaluates; keep its regression check explicit so a
+    # disabled-billing, custom-credential configuration still verifies.
+    billing_projection = next(
+        step for step in vintage.steps if step.id == "sa219-billing-projected-secrets"
+    )
+    assert (
+        failed_content_checks(
+            (billing_projection,),
+            project,
+            package="example",
+            installed_modules=modules,
+        )
+        == ()
+    )
+
 
 def test_confirmed_update_defers_an_embedded_module_check_until_after_the_pull(
     monkeypatch: pytest.MonkeyPatch,
