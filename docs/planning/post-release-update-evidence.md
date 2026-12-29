@@ -8,9 +8,9 @@
 
 Completed 2026-12-28 on disposable copies of both migrated sites against one
 rehearsal candidate (the final source differs only as the equivalence note
-below records; the operator accepted that substitution on 2026-12-28): source `v91` `7ae411609e6aa889e9c8ea605e5c66fd7270c4c8`, merged into
-`develop` as `5e949b53f80797a01275734499fc7ac839e010af` (tree-equal to the
-source tip). Hosted run [52349033431](https://github.com/Experto-AI/quickscale/actions/runs/52349033431)
+below records; the operator accepted that substitution on 2026-12-28): source `v91` `f195d0165c8ff8704538afa73529456903fbb924`, merged into
+`develop` as `45f5a9b420908d45efa707dbbda026f39ff4fb5c` (tree-equal to the
+source tip). Hosted run [52374134942](https://github.com/Experto-AI/quickscale/actions/runs/52374134942)
 concluded success (32 jobs, none skipped) and is the release-tier evidence for
 that tree; the sections below record the superseded runs, the isolated DR,
 fresh-wheel and simulated-promotion lanes, and both site rehearsals on the
@@ -24,7 +24,7 @@ operator-gated and no `0.91.0` seal tag exists yet.
 | Site | Starting revision and pins | First update and seal evidence | Second update and residual diff | Rollback result | Manual edits and remaining actions |
 |---|---|---|---|---|---|
 | bap-web | `develop` `423b948827e2f86ee140127ce9f7d559f48be361`, `project_contract: 0.90.0`, local 0.90.0 wheel pins; live tree read-only (its uncommitted contact-form edit and untracked rules file excluded in the copy) | Pre-adoption committed in the copy (analytics shim and host, `.railway/railway.py`, canonical-origin lines). First update pulled the 7 sealed modules, repinned and refreshed the lock, then stopped at the lockstep proof (installed 0.90.0 vs locked 0.91.0); resume with `--acknowledge-contract-vintage` published the set with sealed steps outstanding | `poetry install`, then second update completed clean: contract `0.91.0`, 0 steps behind, 0 package-proof failures; 165 tracked paths changed from post-adoption copy commit `218a936fdff74d9245997f7b82459cf4ce116302` to the second-update commit `f776b41a8bc933a8ad03af0f05ad466ba307fcaa` (140 modified, 25 added: module trees, pins, lock, state, wheels, managed CSS and wiring), the second update alone changing only `.quickscale/state.yml`. Tenant isolation 6/6. Served `/ready/`, `/`, login, listings and sitemap 200; marker exactly once on `/` and login; `www` host 301 to `https://buenosairesproperties.com/`; listings canonical on the configured origin | Disposable copy and stack torn down; restore and rollback paths are covered by the isolated DR drills below | Island content check on `frontend/vite.config.ts`; project-code canonical and sitemap builders remain live-site actions; readiness negative tests and browser-replica console/dark-mode failures recorded below |
-| experto-ai-web | `develop` `ceda5b340c5326839a521f4b70e647a4529aea0b` cloned in scratch (live checkout untouched on `v02` `078d59151e31a045cdaa34392da32ddab1fc221b`), `project_contract: 0.90.0`, local 0.90.0 pins | Pre-run copy commits (analytics host in `quickscale.yml`, reader shim and overrides, `.railway/railway.py`, canonical origin with `https://experto.ai` default and `SITE_BASE_URL` alias). First update pulled the 7 sealed modules, then stopped at the lockstep proof; `poetry install` plus resume published the set | Second update with `--confirm-contract-adoption` recorded the sealed steps: 189 tracked paths changed from pre-run copy commit `84950484ae76d8a42ea6cd09f57a897759253537` to the second-update commit `0cee98bc4324764cac897de5212076e8558a221b` (156 modified, 33 added), the second update alone changing only `.quickscale/state.yml`; tenant isolation 8/8. Served `/ready/`, `/`, login, blog and sitemap 200; marker exactly once; `www` 301 to `https://experto.ai/`; blog canonical on the configured origin. Six manual steps remain outstanding (below) | Disposable copies and stacks torn down; restore and rollback paths are covered by the isolated DR drills below | Six manual steps remain, each with its edit: `merged-ignore-and-redaction-resolution` (`.dockerignore` merged sections), `posthog-frontend-sdk-refresh-2026-12` (`posthog-js` `^1.458.9` plus lockfile), `posthog-csp-from-configured-host` (settings CSP composition from the configured host plus the `{% qs_public_config %}` shell line in `templates/base.html` beside the analytics script), `frontend-whole-output-region` (Dockerfile whole-output managed region with its conforming body), `dockerfile-frontend-install-region` and `compose-frontend-install-region` (marker pairs with conforming bodies). Separately, two `templates/base.html` content checks (`sa376b-kit-base-shell-form-renderer`, `sa392b-dark-mode-shell-v2`) need the site template adoption. Rename `SITE_BASE_URL` to `QS_SITE_BASE_URL` on the live service, confirm the Railway service name in `.railway/railway.py`, and apply the updated blog canonical pins below before any deploy |
+| experto-ai-web | `develop` `ceda5b340c5326839a521f4b70e647a4529aea0b` cloned in scratch (live checkout untouched on `v02` `078d59151e31a045cdaa34392da32ddab1fc221b`), `project_contract: 0.90.0`, local 0.90.0 pins | Pre-run copy commits (analytics host in `quickscale.yml`, reader shim and overrides, `.railway/railway.py`, canonical origin with `https://experto.ai` default and `SITE_BASE_URL` alias). First update pulled the 7 sealed modules, then stopped at the lockstep proof; `poetry install` plus resume published the set | Second update with `--confirm-contract-adoption` recorded the sealed steps: 189 tracked paths changed from pre-run copy commit `84950484ae76d8a42ea6cd09f57a897759253537` to the second-update commit `0cee98bc4324764cac897de5212076e8558a221b` (156 modified, 33 added), the second update alone changing only `.quickscale/state.yml`; tenant isolation 8/8. Served `/ready/`, `/`, login, blog and sitemap 200; marker exactly once; `www` 301 to `https://experto.ai/`; blog canonical on the configured origin. Six manual steps remain outstanding (below) | Disposable copies and stacks torn down; restore and rollback paths are covered by the isolated DR drills below | Six manual steps remain, each with its edit: `merged-ignore-and-redaction-resolution` (`.dockerignore` merged sections), `posthog-frontend-sdk-refresh-2026-12` (`posthog-js` `^1.458.9` plus lockfile), `posthog-csp-from-configured-host` (settings CSP composition from the configured host plus the `{% qs_public_config %}` shell line in `templates/base.html` beside the analytics script), `frontend-whole-output-region` (Dockerfile whole-output managed region with its conforming body), `dockerfile-frontend-install-region` and `compose-frontend-install-region` (marker pairs with conforming bodies). Separately, two `templates/base.html` content checks (`sa376b-kit-base-shell-form-renderer`, `sa392b-dark-mode-shell-v2`) need the site template adoption. Route `_site_url()` through `absolute_public_url` and verify configured and explicitly empty origins. Rename `SITE_BASE_URL` to `QS_SITE_BASE_URL` on the live service, confirm the Railway service name in `.railway/railway.py`, and apply the updated blog canonical pins below before any deploy |
 
 Role, route and browser results per site are recorded in the site-rehearsal
 subsection below. Prior results are retained with their source revisions when
@@ -73,11 +73,11 @@ before the next push.
 
 ### Hosted verification on the final candidate (2026-12-28)
 
-The candidate push merged `v91` `7ae411609e6aa889e9c8ea605e5c66fd7270c4c8` into
-`develop` as `5e949b53f80797a01275734499fc7ac839e010af` (tree-equal to the
+The candidate push merged `v91` `f195d0165c8ff8704538afa73529456903fbb924` into
+`develop` as `45f5a9b420908d45efa707dbbda026f39ff4fb5c` (tree-equal to the
 `v91` tip) and pushed `develop` explicitly. Hosted CI run
-[52349033431](https://github.com/Experto-AI/quickscale/actions/runs/52349033431):
-started 2026-12-28T17:35:55Z, updated 2026-12-28T19:06:55Z, conclusion
+[52374134942](https://github.com/Experto-AI/quickscale/actions/runs/52374134942):
+started 2026-12-28T19:59:41Z, updated 2026-12-28T21:48:56Z, conclusion
 success — 32 jobs succeeded, none failed or skipped. The Project Contract
 Vintage Gate, Registered Script Gate Suites, Run Tests, Full E2E Tests and
 Install Release Candidate jobs all succeeded.
@@ -100,25 +100,37 @@ the preservation fix landed as `f5c911017`, and run 52299744749's successor
 52329817717 on `develop` `2fc11dc9ece8db72200359683d5c0ba752a8b444`
 (source `1a705982f907b81e654a900b4e4cc0188a942965`) was also green before a second review round found an earlier
 outer alarm could still be postponed until the scope exited; the enforcement
-fix landed as `66467db28` on the final source above, whose run is green
-including both lanes.
+fix landed as `66467db28`, and run 52349033431 on `develop` `5e949b53f80797a01275734499fc7ac839e010af` (source `7ae411609e6aa889e9c8ea605e5c66fd7270c4c8`) was green before
+the closing review found the facade complexity regression; the table-driven
+facade refactor with its package declaration step landed as `30d481c8f`, run
+52367288450 then failed only on the dispatch handler's typing (corrected in
+`1e6d4914a`), and run 52370451330 failed only on the two shipped-declaration
+expectation sets (corrected in `d9d593f84`) on the final source above, whose
+run is green including both lanes.
 
 Local candidate lanes on the same source: the isolated DR drills passed
-on the final source (log header records `7ae411609`:
+on the final source chain (latest SHA-bound rerun header records `86f91ecff`, before the test-only expectation update):
 `make test-integration MODULE=backups K=maintenance_drill`: 2 passed,
 finalization and rollback/reconcile on disposable PostgreSQL;
 `K=maintenance_rehearsal`: 19 passed catalog-boundary rehearsal; focused runs
 skip the coverage gate, so the claim is the named drill tests). A pure clone at
-`7ae411609` built one candidate through the hosted build path
+`86f91ecff` (the last product-code tip; the final hosted revision
+`f195d0165` differs from it only by two test-expectation lines) built one
+candidate through the hosted build path
 (`scripts/ci_build_candidate.sh`): the manifest verified (exit 0), candidate-mode
 `make smoke-install` passed every probe including the all-module plan, and the
 simulated promotion (`scripts/check_release_closeout.py` with an authored
 index fixture for both indexes plus the recorded install evidence bound to the
 manifest digest) attested exit 0 in `dry-run` mode only — a simulation, not
-publication evidence. The core and UI wheel digests match the wheelhouse
-build recorded in the site-rehearsal subsection; the CLI wheel sha256 is
-`e6efa497e1fb554e5152312ea3ce35a7fa5c2666f5bfff9d9d27b621395a38b1` (changed
-by the deadline fixes above). The
+publication evidence. That attestation binds core wheel sha256
+`8a755ee1428b02ae6d242943e6423135fbe4dfe7ec3229e7a821692b1129c613` and CLI
+wheel sha256
+`2eda6e3de2291d26c9b806f1d86f7890845c649b999852aac2054161ab391ca1`,
+distinct from the rehearsal wheelhouse digests in the site-rehearsal
+subsection. Deadline-composition known limit: an earlier caller alarm whose
+handler returns only after consuming the rest of the inner verification
+budget leaves that scope's deadline disarmed on exit; no production caller
+supplies a returning alarm handler (the test timeout raises). The
 module-seal probe on the tip (`make release-check-module-seals`) reports all
 twelve `0.91.0` seals absent (unpublished), exit 0; no sealing was performed.
 
@@ -127,36 +139,39 @@ twelve `0.91.0` seals absent (unpublished), exit 0; no sealing was performed.
 Required deliveries reconcile to the green final run as follows. Audit IDs
 name the source findings in the roadmap's audit-integration table and the
 retired ticket bodies; guard results are the final candidate's hosted jobs
-in run 52349033431 unless a local control is named.
+in run 52374134942 unless a local control is named.
 
 | Delivery | Audit ID / source | Guard result | Final passing slice |
 |---|---|---|---|
-| QST95 Backups successors | arch `upgrade-path-manual-ledger` successors; coherence `adoption-embedded-source-checks` (gap 90) | Backups PG18 Contract and Run Tests coverage phases green | Successor merge `3748ee193`; hosted run 52349033431 |
-| QST134 quality-gate repair | Quality-gate findings (ticket retired earlier) | `make quality` green at the repair merge and on the final candidate | Repair merge `a0e1a7dd1`; hosted run 52349033431 |
-| QST19 hosted vintage verification | coherence `vintage-check-discovery` (gap 100) | Project Contract Vintage Gate and gate-parity controls green | Delivery merge `cd5c536d`; hosted run 52349033431 (supersedes 51967364460) |
+| QST95 Backups successors | arch `upgrade-path-manual-ledger` successors; coherence `adoption-embedded-source-checks` (gap 90) | Backups PG18 Contract and Run Tests coverage phases green | Successor merge `3748ee193`; hosted run 52374134942 |
+| QST134 quality-gate repair | Quality-gate findings (ticket retired earlier) | `make quality` green at the repair merge and on the final candidate | Repair merge `a0e1a7dd1`; hosted run 52374134942 |
+| QST19 hosted vintage verification | coherence `vintage-check-discovery` (gap 100) | Project Contract Vintage Gate and gate-parity controls green | Delivery merge `cd5c536d`; hosted run 52374134942 (supersedes 51967364460) |
 | QST135 canonical origin and www redirect | D20 | Run Tests and vintage gate green | `a1df7a2d` merged `498f8ee0` |
 | QST138 canonical-origin review gaps | D20 | Run Tests and vintage gate green | `13a90472` merged `f7608faf` |
 | QST136 Blog and Listings canonical origin | D20 | Run Tests and vintage gate green | `2475b117` merged `450391d4` |
 | QST137 Social, Forms and Billing canonical origin | D20 | Run Tests and vintage gate green | `e3be95b9` merged `1475c32d` |
 | QST71 blocker: poetry-core dev dependency | Script-suite smoke interpreter | Registered Script Gate Suites green (first seen in 51987007215) | `56f4c332b` merged `94abb30a` |
 | QST71 blockers: coverage branches | Coverage policy per-file floors | Run Tests combined coverage green | `9437a242` / `2ea1d413` / `ab0ee10c` merged `0e18e5d2` |
-| QST71 blockers: unit signal timeout and hosted bound | Unit-lane wedge | Run Tests unit step green | `c85ba415e` merged `cfdabc79`; alarm preservation `f5c911017` and earlier-alarm enforcement `66467db28` merged `7ae411609` |
+| QST71 blockers: unit signal timeout and hosted bound | Unit-lane wedge | Run Tests unit step green | `c85ba415e` merged `cfdabc79`; alarm preservation `f5c911017`, earlier-alarm enforcement `66467db28`, facade refactor `30d481c8f`, typing `1e6d4914a` and expectation updates `d9d593f84` merged through `f195d0165` |
 | QST71 blocker: stale generated-views assertion | Generated views import | Run Tests green | `07a4f8cac` merged `04964822c` |
 | QST71 blocker: live package-call fixtures | Vintage-gate evidence | Project Contract Vintage Gate green | `72c08df6` merged `3541e5ff` |
 | QST71 blocker: maintainer-roster intake | coherence `maintainer-module-roster`, gap 103 | `check-audits` green; finding stays open | `171632b8` merged `eb66860b` |
-| QST71 verification (this record) | D19/D20 candidate | All 32 hosted jobs green | Run 52349033431 on `5e949b53f` |
+| QST71 verification (this record) | D19/D20 candidate | All 32 hosted jobs green | Run 52374134942 on `45f5a9b42` |
 
 ### Site rehearsals on the final candidate (2026-12-28)
 
 Scratch candidate: clone at `04964822c` plus one disposable marker commit
 `d150bda1797a48c11a4413302e2a0c34ea3aec3a` (orgs banner line outside the
-debug block). The final source `7ae411609` differs from that rehearsal
-candidate only in the CLI deadline preservation fix, its test, the Makefile
-comment and docs (zero module, core or UI source changes; core/UI wheel
-digests identical), so the rehearsal module trees and served evidence carry
-over, while the DR, wheel and promotion lanes above were rerun on the final
-source. The operator accepted this substitution on 2026-12-28 in place of
-repeating both rehearsals on the final tip. Each union module was split with `--ignore-joins` and
+debug block). The final source `f195d0165` differs from that rehearsal
+candidate in the CLI deadline fixes, the behavior-preserving table-driven
+facade dispatch refactor (declared by the new `runtime-facade-lazy-dispatch`
+package step), tests, the Makefile comment and docs; module trees are
+unchanged and the UI wheel digest is identical, while the core wheel was
+rebuilt (`8a755ee1...` in the promotion lane above). The rehearsal module
+trees and served evidence carry over on that equivalence, while the DR,
+wheel and promotion lanes above were rerun on the final source chain. The
+operator accepted this substitution on 2026-12-28 in place of repeating
+both rehearsals on the final tip. Each union module was split with `--ignore-joins` and
 ancestor-checked against its `0.90.0` seal, then sealed with an annotated
 `0.91.0` tag on a disposable bare remote:
 
@@ -208,10 +223,13 @@ Browser results: the bap-web replica ran the generated public-pages suite
 (156 passed, 18 failed, 39 skipped): the failures are console-error page
 checks across chromium/webkit and two dark-preference checks, the same
 families as the superseded bap run, recorded as site follow-ups below. The
-experto fixture suite (`make test-e2e`, chromium, disposable seeded
-`*_e2e` database) passed 60 journeys, and the two Vite-proxy journeys passed
-on rerun (2 passed) after a copy-only isolation change moved the Vite port
-from the occupied host `5173` to `15174` in the copy's config and specs.
+experto browser journeys ran against the disposable seeded `*_e2e`
+fixture database the Make fixture prepares: the Make target itself
+stopped at Vite startup (host port 5173 occupied by an unrelated
+stack), so the suite ran by direct Chromium invocation on that fixture
+(60 passed, 2 failed), and the two Vite-proxy journeys passed on rerun
+(2 passed) after a copy-only isolation change moved the Vite port from the occupied host
+5173 to 15174 in the copy's config and specs.
 Bap-web's readiness test file rerun kept the two recorded negative-test
 failures (database-unreachable and migrations-pending reach the orgs
 middleware before the view and need the `django_db` mark in the site tests);
@@ -228,15 +246,34 @@ copy carrying the live test file with expectations moved from
 canonical, sitemap and feed assertion; 4 further tests fail only because
 that live file also expects post-baseline project templates and wording
 absent at the rehearsal baseline, and must be rerun on the live baseline.
-carau-web embeds no modules: its project-code canonical and sitemap
-builders (for example `carau_web/tools/sitemap.py` building request-host
-URLs) remain live-site actions to route through the configured origin;
-Both sites' project-owned home views also still build canonicals from
-the request host (`request.build_absolute_uri` in each site's
-`views.py`, bap-web also for its about, privacidad and contact pages);
-route those through `absolute_public_url` as live-site edits, as the
-declared adoption step requires for fresh generations. No carau tree
-was touched.
+carau-web embeds no modules: its project-code canonical builder in
+`carau_web/tools/seo.py` (building canonicals from localized paths on the
+request host), its registry sitemap (`carau_web/tools/sitemap.py` mounted
+at `sitemap.xml` with localized alternates) and its `robots_txt` sitemap
+URL (built from the request) remain live-site actions to route through
+the configured origin while preserving localized paths, verified by the
+sitemap locations and alternates and the robots URL naming the
+configured origin. Bap-web's project-owned views still build canonicals
+from the request host (`request.build_absolute_uri` in `bap_web/views.py`
+for home, about, privacidad and contact, and in `properties/views.py`
+for the property index and detail pages), and its project sitemap
+locations and robots sitemap URL in `properties/public_pages.py` are
+also request-built; route all of those through `absolute_public_url` as
+live-site edits, as the declared adoption step requires for fresh
+generations, and verify them on a permitted non-redirecting host and
+with the setting empty. Experto-ai-web's live `_site_url()` already builds canonicals and the OG
+image from `settings.SITE_BASE_URL`; keeping that alias pointed at
+`QS_SITE_BASE_URL` (as the rehearsal copy does) carries a configured
+origin, but with the supported explicitly empty `QS_SITE_BASE_URL` it
+would emit relative paths, so route `_site_url()` through
+`absolute_public_url(path, request)` and verify both a configured origin
+and an explicitly empty one; do the same for the project sitemap URLs
+(`sitemaps.py` rewrites locations onto the alias origin) and the
+`robots_txt` Sitemap URL in `views.py`, which likewise concatenate the
+alias and go relative when it is empty, requiring configured-origin
+absolute URLs when set and request-origin absolute URLs when empty; the
+scratch baseline's request-host home view was superseded on the live
+tree. No carau tree was touched.
 
 ## Historical SA573 verification
 
