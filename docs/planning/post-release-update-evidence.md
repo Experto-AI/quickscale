@@ -8,9 +8,9 @@
 
 Completed 2026-12-28 on disposable copies of both migrated sites against one
 rehearsal candidate (the final source differs only as the equivalence note
-below records; the operator accepted that substitution on 2026-12-28): source `v91` `7ae411609e6aa889e9c8ea605e5c66fd7270c4c8`, merged into
-`develop` as `5e949b53f80797a01275734499fc7ac839e010af` (tree-equal to the
-source tip). Hosted run [52349033431](https://github.com/Experto-AI/quickscale/actions/runs/52349033431)
+below records; the operator accepted that substitution on 2026-12-28): source `v91` `f195d0165c8ff8704538afa73529456903fbb924`, merged into
+`develop` as `45f5a9b420908d45efa707dbbda026f39ff4fb5c` (tree-equal to the
+source tip). Hosted run [52374134942](https://github.com/Experto-AI/quickscale/actions/runs/52374134942)
 concluded success (32 jobs, none skipped) and is the release-tier evidence for
 that tree; the sections below record the superseded runs, the isolated DR,
 fresh-wheel and simulated-promotion lanes, and both site rehearsals on the
@@ -73,11 +73,11 @@ before the next push.
 
 ### Hosted verification on the final candidate (2026-12-28)
 
-The candidate push merged `v91` `7ae411609e6aa889e9c8ea605e5c66fd7270c4c8` into
-`develop` as `5e949b53f80797a01275734499fc7ac839e010af` (tree-equal to the
+The candidate push merged `v91` `f195d0165c8ff8704538afa73529456903fbb924` into
+`develop` as `45f5a9b420908d45efa707dbbda026f39ff4fb5c` (tree-equal to the
 `v91` tip) and pushed `develop` explicitly. Hosted CI run
-[52349033431](https://github.com/Experto-AI/quickscale/actions/runs/52349033431):
-started 2026-12-28T17:35:55Z, updated 2026-12-28T19:06:55Z, conclusion
+[52374134942](https://github.com/Experto-AI/quickscale/actions/runs/52374134942):
+started 2026-12-28T19:59:41Z, updated 2026-12-28T21:48:56Z, conclusion
 success — 32 jobs succeeded, none failed or skipped. The Project Contract
 Vintage Gate, Registered Script Gate Suites, Run Tests, Full E2E Tests and
 Install Release Candidate jobs all succeeded.
@@ -100,16 +100,21 @@ the preservation fix landed as `f5c911017`, and run 52299744749's successor
 52329817717 on `develop` `2fc11dc9ece8db72200359683d5c0ba752a8b444`
 (source `1a705982f907b81e654a900b4e4cc0188a942965`) was also green before a second review round found an earlier
 outer alarm could still be postponed until the scope exited; the enforcement
-fix landed as `66467db28` on the final source above, whose run is green
-including both lanes.
+fix landed as `66467db28`, and run 52349033431 on that source was green before
+the closing review found the facade complexity regression; the table-driven
+facade refactor with its package declaration step landed as `30d481c8f`, run
+52367288450 then failed only on the dispatch handler's typing (corrected in
+`1e6d4914a`), and run 52370451330 failed only on the two shipped-declaration
+expectation sets (corrected in `d9d593f84`) on the final source above, whose
+run is green including both lanes.
 
 Local candidate lanes on the same source: the isolated DR drills passed
-on the final source (log header records `7ae411609`:
+on the final source chain (latest SHA-bound rerun header records `86f91ecff`, before the test-only expectation update):
 `make test-integration MODULE=backups K=maintenance_drill`: 2 passed,
 finalization and rollback/reconcile on disposable PostgreSQL;
 `K=maintenance_rehearsal`: 19 passed catalog-boundary rehearsal; focused runs
 skip the coverage gate, so the claim is the named drill tests). A pure clone at
-`7ae411609` built one candidate through the hosted build path
+`f195d0165` built one candidate through the hosted build path
 (`scripts/ci_build_candidate.sh`): the manifest verified (exit 0), candidate-mode
 `make smoke-install` passed every probe including the all-module plan, and the
 simulated promotion (`scripts/check_release_closeout.py` with an authored
@@ -127,36 +132,39 @@ twelve `0.91.0` seals absent (unpublished), exit 0; no sealing was performed.
 Required deliveries reconcile to the green final run as follows. Audit IDs
 name the source findings in the roadmap's audit-integration table and the
 retired ticket bodies; guard results are the final candidate's hosted jobs
-in run 52349033431 unless a local control is named.
+in run 52374134942 unless a local control is named.
 
 | Delivery | Audit ID / source | Guard result | Final passing slice |
 |---|---|---|---|
-| QST95 Backups successors | arch `upgrade-path-manual-ledger` successors; coherence `adoption-embedded-source-checks` (gap 90) | Backups PG18 Contract and Run Tests coverage phases green | Successor merge `3748ee193`; hosted run 52349033431 |
-| QST134 quality-gate repair | Quality-gate findings (ticket retired earlier) | `make quality` green at the repair merge and on the final candidate | Repair merge `a0e1a7dd1`; hosted run 52349033431 |
-| QST19 hosted vintage verification | coherence `vintage-check-discovery` (gap 100) | Project Contract Vintage Gate and gate-parity controls green | Delivery merge `cd5c536d`; hosted run 52349033431 (supersedes 51967364460) |
+| QST95 Backups successors | arch `upgrade-path-manual-ledger` successors; coherence `adoption-embedded-source-checks` (gap 90) | Backups PG18 Contract and Run Tests coverage phases green | Successor merge `3748ee193`; hosted run 52374134942 |
+| QST134 quality-gate repair | Quality-gate findings (ticket retired earlier) | `make quality` green at the repair merge and on the final candidate | Repair merge `a0e1a7dd1`; hosted run 52374134942 |
+| QST19 hosted vintage verification | coherence `vintage-check-discovery` (gap 100) | Project Contract Vintage Gate and gate-parity controls green | Delivery merge `cd5c536d`; hosted run 52374134942 (supersedes 51967364460) |
 | QST135 canonical origin and www redirect | D20 | Run Tests and vintage gate green | `a1df7a2d` merged `498f8ee0` |
 | QST138 canonical-origin review gaps | D20 | Run Tests and vintage gate green | `13a90472` merged `f7608faf` |
 | QST136 Blog and Listings canonical origin | D20 | Run Tests and vintage gate green | `2475b117` merged `450391d4` |
 | QST137 Social, Forms and Billing canonical origin | D20 | Run Tests and vintage gate green | `e3be95b9` merged `1475c32d` |
 | QST71 blocker: poetry-core dev dependency | Script-suite smoke interpreter | Registered Script Gate Suites green (first seen in 51987007215) | `56f4c332b` merged `94abb30a` |
 | QST71 blockers: coverage branches | Coverage policy per-file floors | Run Tests combined coverage green | `9437a242` / `2ea1d413` / `ab0ee10c` merged `0e18e5d2` |
-| QST71 blockers: unit signal timeout and hosted bound | Unit-lane wedge | Run Tests unit step green | `c85ba415e` merged `cfdabc79`; alarm preservation `f5c911017` and earlier-alarm enforcement `66467db28` merged `7ae411609` |
+| QST71 blockers: unit signal timeout and hosted bound | Unit-lane wedge | Run Tests unit step green | `c85ba415e` merged `cfdabc79`; alarm preservation `f5c911017`, earlier-alarm enforcement `66467db28`, facade refactor `30d481c8f`, typing `1e6d4914a` and expectation updates `d9d593f84` merged through `f195d0165` |
 | QST71 blocker: stale generated-views assertion | Generated views import | Run Tests green | `07a4f8cac` merged `04964822c` |
 | QST71 blocker: live package-call fixtures | Vintage-gate evidence | Project Contract Vintage Gate green | `72c08df6` merged `3541e5ff` |
 | QST71 blocker: maintainer-roster intake | coherence `maintainer-module-roster`, gap 103 | `check-audits` green; finding stays open | `171632b8` merged `eb66860b` |
-| QST71 verification (this record) | D19/D20 candidate | All 32 hosted jobs green | Run 52349033431 on `5e949b53f` |
+| QST71 verification (this record) | D19/D20 candidate | All 32 hosted jobs green | Run 52374134942 on `45f5a9b42` |
 
 ### Site rehearsals on the final candidate (2026-12-28)
 
 Scratch candidate: clone at `04964822c` plus one disposable marker commit
 `d150bda1797a48c11a4413302e2a0c34ea3aec3a` (orgs banner line outside the
-debug block). The final source `7ae411609` differs from that rehearsal
-candidate only in the CLI deadline preservation fix, its test, the Makefile
-comment and docs (zero module, core or UI source changes; core/UI wheel
-digests identical), so the rehearsal module trees and served evidence carry
-over, while the DR, wheel and promotion lanes above were rerun on the final
-source. The operator accepted this substitution on 2026-12-28 in place of
-repeating both rehearsals on the final tip. Each union module was split with `--ignore-joins` and
+debug block). The final source `f195d0165` differs from that rehearsal
+candidate in the CLI deadline fixes, the behavior-preserving table-driven
+facade dispatch refactor (declared by the new `runtime-facade-lazy-dispatch`
+package step), tests, the Makefile comment and docs; module trees are
+unchanged and the UI wheel digest is identical, while the core wheel was
+rebuilt (`8a755ee1...` in the promotion lane above). The rehearsal module
+trees and served evidence carry over on that equivalence, while the DR,
+wheel and promotion lanes above were rerun on the final source chain. The
+operator accepted this substitution on 2026-12-28 in place of repeating
+both rehearsals on the final tip. Each union module was split with `--ignore-joins` and
 ancestor-checked against its `0.90.0` seal, then sealed with an annotated
 `0.91.0` tag on a disposable bare remote:
 
