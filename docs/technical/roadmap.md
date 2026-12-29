@@ -198,7 +198,6 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| QST139 | Clear the critical Vite advisory in the React theme | 3 | — | Required |
 | QST140 | Pick a free frontend port in the installed-wheel test | 1 | — | Required |
 | QST72 | Continue the architecture audit | 1 | — | Optional |
 | QST74 | Continue the coherence audit | 2 | — | Optional |
@@ -218,23 +217,23 @@ Run shared validation on the merged baseline.
 |---|---|---|---|
 | 1 | — | QST140 | QST72 |
 | 2 | — | — | QST74 |
-| 3 | — | QST139 | QST73 |
+| 3 | — | — | QST73 |
 | 4 | — | — | QST29 → QST128 → QST129 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► QST140 ► QST72
 Track 2: — ► — ► QST74
-Track 3: — ► QST139 ► QST73
+Track 3: — ► — ► QST73
 Track 4: — ► — ► QST29 → QST128 … QST129
-Next ready work: QST140 (Track 1), QST139 (Track 3)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST140 | yes: no open dependency | no: not started | task + the installed-wheel E2E test with port 5173 occupied | clean review in queue | — |
+| 1 | QST140 | in progress in `quickscale-wt-track1` (dirty tree) | no: not started | task + the installed-wheel E2E test with port 5173 occupied | clean review in queue | — |
 | 2 | QST74 | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | roadmap controls + validate the updated index | clean review in queue | waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
-| 3 | QST139 | yes: no open dependency | no: not started | task + vintage + a generated-project frontend lane | clean review in queue | — |
+| 3 | QST73 | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | Roadmap controls + validate the updated index | clean review in queue | waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
 | 4 | QST29 | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | roadmap controls | clean review in queue | waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
 
 The state cells describe eligibility. Recheck Git status and gates after each handoff. A parked
@@ -246,7 +245,6 @@ prerequisite changes before resuming it.
 
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
-| QST139 | release check 2026-12-29, CVE-2026-140097 | 2-full | 3 | — | AF |
 | QST140 | v0.91 local release gate, port 5173 conflict | 2-fast | 1 | — | AF |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | — | AG |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | — | AG |
@@ -260,8 +258,8 @@ The optional passes use that fixed candidate. These are the complete task depend
 ### Candidate verification
 
 The combined v0.91 candidate is verified (see the [candidate evidence](../planning/post-release-update-evidence.md)):
-hosted run `52374134942` on `develop` `45f5a9b42` is green. QST139 and QST140 change that candidate, so
-publication also waits for both to merge and for a green hosted `verify.yml` run on the new `develop` merge.
+hosted run `52374134942` on `develop` `45f5a9b42` is green. QST140 changes that candidate, so
+publication also waits for it to merge and for a green hosted `verify.yml` run on the new `develop` merge.
 Publication remains operator-gated.
 
 ### Ownership and merge coordination
@@ -401,15 +399,7 @@ policy. The default threat model in Rules applies throughout.
 
 - [x] **QST137 — Use the canonical origin in Social, Forms and Billing. Tier 2-full, Track 3.**
 
-- [ ] **QST139 — Clear the critical Vite advisory in the React theme. Tier 2-full, Track 3.**
-  Before publication. **Scope** Upgrade Vite in the generated React theme from 8.3.4 to 8.3.7 or a later 8.3 patch, with the Rolldown fix it relies on (1.2.17 or later), and raise the manifest floor so a new install cannot resolve an affected version. Give existing projects an adoption step.
-  **Evidence** GHSA-p4f5-76q4-ffq7 (CVE-2026-140097, critical): a request to a network-exposed Vite dev server can run code; affected `>= 8.3.0, < 8.3.7`. The theme lockfile resolves Vite 8.3.4 and Rolldown 1.2.13. The generated Compose frontend runs `--host 0.0.0.0` and publishes the port on every host interface. The exact-host check reads the client-supplied `Host` header, so it is not a defense. The exploit was not reproduced. 0.90.0 locks the same Vite version.
-  **Files** `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/package.json.j2`, `pnpm-lock.yaml` beside it, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`, `quickscale_core/tests/fixtures/emission_manifests.json`, `docs/releases/release-v0.91.0.md`.
-  **Acceptance** The lockfile resolves no affected Vite or Rolldown version, and a frozen install and `pnpm audit` report no critical advisory. A generated project builds, passes its frontend tests and serves the dev server through Compose. The adoption step and release note tell existing projects how to upgrade.
-  **Dependencies** Independent.
-  **Sizing** One dependency upgrade with generated-project and adoption evidence.
-  **Gate** Task + vintage + a generated-project frontend lane.
-  why → v0.91.0 must not ship a known critical remote code execution flaw.
+- [x] **QST139 — Clear the critical Vite advisory in the React theme. Tier 2-full, Track 3.**
 
 - [ ] **QST73 — Continue the technical audit. Tier 2-full, Track 3.**
   **Operator hold** Verify publication of v0.91.0 and record the release URL before dispatch.
@@ -552,8 +542,8 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - Rerun one migrated-site fixture update against the published 0.91 seals on the canonical remote once the v0.91 publication pushes them; SA573 proves delivery from a locally sealed candidate only. (found in SA573)
 - Both migrated sites still owe manual adoption of the current manual prerequisites
   `merged-ignore-and-redaction-resolution`, `posthog-frontend-sdk-refresh-2026-12`,
-  `posthog-csp-from-configured-host`, `analytics-reader-shim-adoption` and
-  `railway-python-service-settings` (the
+  `posthog-csp-from-configured-host`, `analytics-reader-shim-adoption`,
+  `vite-8-3-7-security-floor` and `railway-python-service-settings` (the
   `.railway/railway.py` file itself, required before a plain update); a plain update requires their applicable user-owned
   witnesses first (embedded-module witnesses verify after the pull). The
   `analytics-reader-shim-adoption` successor (superseding the informational
