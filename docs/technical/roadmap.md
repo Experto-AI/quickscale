@@ -199,7 +199,6 @@ user-owned changes through reviewed site patches. No ticket authorizes a live op
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | QST139 | Clear the critical Vite advisory in the React theme | 3 | — | Required |
-| QST140 | Pick a free frontend port in the installed-wheel test | 1 | — | Required |
 | QST72 | Continue the architecture audit | 1 | — | Optional |
 | QST74 | Continue the coherence audit | 2 | — | Optional |
 | QST73 | Continue the technical audit | 3 | — | Optional |
@@ -216,23 +215,23 @@ Run shared validation on the merged baseline.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | QST140 | QST72 |
+| 1 | — | — | QST72 |
 | 2 | — | — | QST74 |
 | 3 | — | QST139 | QST73 |
 | 4 | — | — | QST29 → QST128 → QST129 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► QST140 ► QST72
+Track 1: — ► — ► QST72
 Track 2: — ► — ► QST74
 Track 3: — ► QST139 ► QST73
 Track 4: — ► — ► QST29 → QST128 … QST129
-Next ready work: QST140 (Track 1), QST139 (Track 3)
+Next ready work: QST139 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST140 | yes: no open dependency | no: not started | task + the installed-wheel E2E test with port 5173 occupied | clean review in queue | — |
+| 1 | QST72 | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | no: not started | roadmap controls + validate the updated index | clean review in queue | waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
 | 2 | QST74 | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | roadmap controls + validate the updated index | clean review in queue | waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
 | 3 | QST139 | yes: no open dependency | no: not started | task + vintage + a generated-project frontend lane | clean review in queue | — |
 | 4 | QST29 | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | no: waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) | roadmap controls | clean review in queue | waiting on operator (Verify publication of v0.91.0 and record the release URL before dispatch.) |
@@ -247,7 +246,6 @@ prerequisite changes before resuming it.
 | Task | Audit finding(s) / gap | Tier | Track | Depends on | Wave |
 |---|---|---|---|---|---|
 | QST139 | release check 2026-12-29, CVE-2026-140097 | 2-full | 3 | — | AF |
-| QST140 | v0.91 local release gate, port 5173 conflict | 2-fast | 1 | — | AF |
 | QST72 | partial audit continuation under §3c | 2-full | 1 | — | AG |
 | QST74 | partial audit continuation under §3c | 2-full | 2 | — | AG |
 | QST73 | partial audit continuation under §3c | 2-full | 3 | — | AG |
@@ -260,8 +258,8 @@ The optional passes use that fixed candidate. These are the complete task depend
 ### Candidate verification
 
 The combined v0.91 candidate is verified (see the [candidate evidence](../planning/post-release-update-evidence.md)):
-hosted run `52374134942` on `develop` `45f5a9b42` is green. QST139 and QST140 change that candidate, so
-publication also waits for both to merge and for a green hosted `verify.yml` run on the new `develop` merge.
+hosted run `52374134942` on `develop` `45f5a9b42` is green. QST139 and the delivered QST140 change that candidate, so
+publication waits for QST139 to merge and for a green hosted `verify.yml` run on the new `develop` merge containing both changes.
 Publication remains operator-gated.
 
 ### Ownership and merge coordination
@@ -333,15 +331,7 @@ policy. The default threat model in Rules applies throughout.
 
 - [x] **QST95 — Issue Backups successors. Tier 2-full, Track 1.**
 
-- [ ] **QST140 — Pick a free frontend port in the installed-wheel test. Tier 2-fast, Track 1.**
-  Before publication. **Scope** Make the installed-wheel lifecycle test choose a free frontend host port automatically, as it already does for the app port, so an occupied port 5173 no longer fails it. Change the test environment only; the generated project's 5173 default stays.
-  **Evidence** The v0.91 local release gate failed while another project's stack held port 5173 and passed with `QS_FRONTEND_HOST_PORT=15185`. `_installed_environment` sets `PORT` but not `QS_FRONTEND_HOST_PORT`, so Compose falls back to 5173.
-  **Files** `quickscale_cli/tests/test_e2e_installed_wheel_lifecycle.py`; reuse the port-pair behavior of `_e2e_host_ports` in `quickscale_core/tests/test_e2e_full_workflow.py` without adding another copy of it.
-  **Acceptance** The test passes with port 5173 occupied and no port variable set. The app and frontend ports always differ. An explicitly set `QS_FRONTEND_HOST_PORT` is still honored. A focused test covers the selection without Docker.
-  **Dependencies** Independent.
-  **Sizing** One test environment helper and its focused test.
-  **Gate** Task + the installed-wheel E2E test with port 5173 occupied.
-  why → an unrelated running project must not fail the release gate.
+- [x] **QST140 — Pick a free frontend port in the installed-wheel test. Tier 2-fast, Track 1.**
 
 - [ ] **QST72 — Continue the architecture audit. Tier 2-full, Track 1.**
   **Operator hold** Verify publication of v0.91.0 and record the release URL before dispatch.
