@@ -5027,18 +5027,16 @@ def test_manual_checks_tolerate_disabled_modules_and_renamed_credentials(
 
     # The billing credential projection is a pre-floor obligation the floor
     # window no longer evaluates; keep its regression check explicit so a
-    # disabled-billing, custom-credential configuration still verifies.
-    billing_projection = next(
-        step for step in vintage.steps if step.id == "sa219-billing-projected-secrets"
+    # disabled-billing, custom-credential configuration still verifies. The
+    # exact entry assertion distinguishes the projected setting from its
+    # sibling env-var-name entry, which a substring check cannot.
+    modules_py = (project / "example" / "settings" / "modules.py").read_text(
+        encoding="utf-8"
     )
-    assert (
-        failed_content_checks(
-            (billing_projection,),
-            project,
-            package="example",
-            installed_modules=modules,
-        )
-        == ()
+    assert re.search(
+        r"^\s*'QS_BILLING_SECRET_KEY':\s*os\.environ\.get\(\"CUSTOM_STRIPE_SECRET\", \"\"\)",
+        modules_py,
+        re.MULTILINE,
     )
 
 
