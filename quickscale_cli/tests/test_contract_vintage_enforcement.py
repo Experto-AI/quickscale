@@ -5009,8 +5009,13 @@ def test_manual_checks_tolerate_disabled_modules_and_renamed_credentials(
     )
     assert success, message
 
+    vintage = load_project_contract_vintage()
     failures = failed_content_checks(
-        load_project_contract_vintage().steps,
+        active_contract_steps(
+            vintage.steps,
+            vintage.direct_upgrade_floor,
+            vintage.direct_upgrade_floor,
+        ),
         project,
         package="example",
         installed_modules=modules,
