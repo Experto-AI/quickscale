@@ -223,10 +223,13 @@ Browser results: the bap-web replica ran the generated public-pages suite
 (156 passed, 18 failed, 39 skipped): the failures are console-error page
 checks across chromium/webkit and two dark-preference checks, the same
 families as the superseded bap run, recorded as site follow-ups below. The
-experto fixture suite (`make test-e2e`, chromium, disposable seeded
-`*_e2e` database) passed 60 journeys, and the two Vite-proxy journeys passed
-on rerun (2 passed) after a copy-only isolation change moved the Vite port
-from the occupied host `5173` to `15174` in the copy's config and specs.
+experto browser journeys ran against the disposable seeded `*_e2e`
+fixture database the Make fixture prepares: the Make target itself
+stopped at Vite startup (host port 5173 occupied by an unrelated
+stack), so the suite ran by direct Chromium invocation on that fixture
+(60 passed, 2 failed), and the two Vite-proxy journeys passed on rerun
+(2 passed) after a copy-only isolation change moved the Vite port from the occupied host
+5173 to 15174 in the copy's config and specs.
 Bap-web's readiness test file rerun kept the two recorded negative-test
 failures (database-unreachable and migrations-pending reach the orgs
 middleware before the view and need the `django_db` mark in the site tests);
@@ -252,16 +255,25 @@ the configured origin while preserving localized paths, verified by the
 sitemap locations and alternates and the robots URL naming the
 configured origin. Bap-web's project-owned views still build canonicals
 from the request host (`request.build_absolute_uri` in `bap_web/views.py`
-for home, about, privacidad and contact); route those through
-`absolute_public_url` as live-site edits, as the declared adoption step
-requires for fresh generations. Experto-ai-web's live `_site_url()` already builds canonicals and the OG
+for home, about, privacidad and contact, and in `properties/views.py`
+for the property index and detail pages), and its project sitemap
+locations and robots sitemap URL in `properties/public_pages.py` are
+also request-built; route all of those through `absolute_public_url` as
+live-site edits, as the declared adoption step requires for fresh
+generations, and verify them on a permitted non-redirecting host and
+with the setting empty. Experto-ai-web's live `_site_url()` already builds canonicals and the OG
 image from `settings.SITE_BASE_URL`; keeping that alias pointed at
 `QS_SITE_BASE_URL` (as the rehearsal copy does) carries a configured
 origin, but with the supported explicitly empty `QS_SITE_BASE_URL` it
 would emit relative paths, so route `_site_url()` through
 `absolute_public_url(path, request)` and verify both a configured origin
-and an explicitly empty one; the scratch baseline's request-host home
-view was superseded on the live tree. No carau tree was touched.
+and an explicitly empty one; do the same for the project sitemap URLs
+(`sitemaps.py` rewrites locations onto the alias origin) and the
+`robots_txt` Sitemap URL in `views.py`, which likewise concatenate the
+alias and go relative when it is empty, requiring configured-origin
+absolute URLs when set and request-origin absolute URLs when empty; the
+scratch baseline's request-host home view was superseded on the live
+tree. No carau tree was touched.
 
 ## Historical SA573 verification
 
