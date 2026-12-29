@@ -87,6 +87,9 @@ with event_log.open("a", encoding="utf-8") as stream:
         if key.startswith("_QS_E2E_APP_PORT") or key.startswith("_QS_E2E_FRONTEND_PORT")
     }
     stream.write(f"PORTS|{lane}|{json.dumps(port_environment, sort_keys=True)}\n")
+    stream.write(
+        f"RESERVED|{lane}|{os.environ.get('_QS_E2E_RESERVED_HOST_PORTS', '')}\n"
+    )
     stream.write(f"LOCK|{lane}|{os.environ.get('_QS_E2E_PORT_LOCK_PATH', '')}\n")
     stream.write(f"START|{lane}|{os.getpid()}\n")
     stream.flush()
@@ -246,6 +249,9 @@ exec "{real_python}" "$@"
     # tests can still opt into either setting through _run() overrides.
     environment.pop("_QS_E2E_PARALLEL", None)
     environment.pop("_QS_E2E_XDIST_WORKERS", None)
+    environment.pop("_QS_E2E_APP_PORT", None)
+    environment.pop("_QS_E2E_FRONTEND_PORT", None)
+    environment.pop("QS_FRONTEND_HOST_PORT", None)
     environment.pop("PYTEST_ADDOPTS", None)
     environment.pop("FAKE_E2E_NO_TESTS", None)
     environment.pop("FAKE_E2E_DOCKER_INFO_FAIL", None)
@@ -707,7 +713,83 @@ def test_parallel_explicit_frontend_port_is_reserved_without_collision(
     assert len({*app_ports.values(), *frontend_ports.values()}) == 4
 
 
-@pytest.mark.parametrize("variable", ["_QS_E2E_APP_PORT", "_QS_E2E_FRONTEND_PORT"])
+def test_explicit_frontend_host_port_is_never_automatically_allocated(
+    tmp_path: Path,
+) -> None:
+    """
+    No lane or worker pair takes the pinned installed-wheel frontend port.
+
+    The deterministic draw sequence offers the pinned port first; the
+    allocator must skip it for every automatic endpoint in both lanes.
+    """
+    sequence = tmp_path / "free-ports"
+    sequence.write_text(
+        "\n".join(
+            [
+                "48111",
+                "49111",
+                "49112",
+                "49113",
+                "49114",
+                "49115",
+                "49116",
+                "49117",
+                "49118",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    result = _run(
+        tmp_path,
+        QS_FRONTEND_HOST_PORT="48111",
+        _QS_E2E_XDIST_WORKERS="2",
+        FAKE_FREE_PORT_STATE=str(sequence),
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    ports_by_lane = [
+        json.loads(event.split("|", 2)[2])
+        for event in _events(tmp_path)
+        if event.startswith("PORTS|")
+    ]
+    assert len(ports_by_lane) == 2
+    all_ports: list[str] = []
+    for ports in ports_by_lane:
+        for worker_index in range(2):
+            all_ports.extend(
+                (
+                    ports[f"_QS_E2E_APP_PORT_GW{worker_index}"],
+                    ports[f"_QS_E2E_FRONTEND_PORT_GW{worker_index}"],
+                )
+            )
+    assert "48111" not in all_ports
+    assert len(set(all_ports)) == len(all_ports) == 8
+    reserved_exports = [
+        event.split("|", 2)[2] for event in _events(tmp_path) if event.startswith("RESERVED|")
+    ]
+    assert len(reserved_exports) == 2
+    assert all("48111" in exported.split() for exported in reserved_exports)
+
+
+def test_explicit_frontend_host_port_must_differ_from_reserved_ports(
+    tmp_path: Path,
+) -> None:
+    """A caller-reserved app port equal to the pinned frontend port fails fast."""
+    result = _run(
+        tmp_path,
+        QS_FRONTEND_HOST_PORT="43123",
+        _QS_E2E_APP_PORT="43123",
+    )
+
+    assert result.returncode != 0
+    assert "QS_FRONTEND_HOST_PORT must differ" in result.stderr
+    assert "App host port:" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    "variable", ["_QS_E2E_APP_PORT", "_QS_E2E_FRONTEND_PORT", "QS_FRONTEND_HOST_PORT"]
+)
 def test_oversized_explicit_host_port_fails_without_shell_overflow(
     tmp_path: Path, variable: str
 ) -> None:
@@ -743,6 +825,26 @@ def test_serial_explicit_port_is_reused_by_sequential_lanes(tmp_path: Path) -> N
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert _lane_ports(result) == {"core": "43123", "cli": "43123"}
+
+
+def test_serial_retained_lanes_keep_distinct_endpoints(tmp_path: Path) -> None:
+    """Retained serial lanes must not share endpoints the Core stack keeps bound."""
+    result = _run(
+        tmp_path,
+        "--no-cleanup",
+        _QS_E2E_PARALLEL="0",
+        _QS_E2E_APP_PORT="43123",
+        _QS_E2E_FRONTEND_PORT="45173",
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    app_ports = _lane_ports(result)
+    frontend_ports = _lane_ports(result, "Frontend")
+    assert app_ports["core"] == "43123"
+    assert frontend_ports["core"] == "45173"
+    assert app_ports["cli"] != "43123"
+    assert frontend_ports["cli"] != "45173"
+    assert len({*app_ports.values(), *frontend_ports.values()}) == 4
 
 
 def test_memory_guard_falls_back_to_serial_when_headroom_is_low(tmp_path: Path) -> None:
@@ -998,6 +1100,40 @@ def test_cleanup_refuses_image_label_mismatch(tmp_path: Path) -> None:
     assert result.returncode != 0
     assert "failed label reinspection" in result.stderr
     assert state.read_text(encoding="utf-8").splitlines() == [original]
+
+
+def test_cleanup_scope_bypasses_frontend_port_collision(tmp_path: Path) -> None:
+    """Exact-scope cleanup runs even when the pinned frontend port collides."""
+    cleanup_dir = tmp_path / "cleanup"
+    cleanup_dir.mkdir()
+
+    result = _run(
+        cleanup_dir,
+        "--cleanup-scope",
+        "scope-a",
+        QS_FRONTEND_HOST_PORT="43123",
+        _QS_E2E_APP_PORT="43123",
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "QS_FRONTEND_HOST_PORT must differ" not in result.stderr
+    assert "Cleaning labelled E2E resources in scope scope-a" in result.stdout
+
+
+def test_cleanup_scope_bypasses_frontend_port_validation(tmp_path: Path) -> None:
+    """Exact-scope cleanup runs even when the pinned frontend port is invalid."""
+    cleanup_dir = tmp_path / "cleanup"
+    cleanup_dir.mkdir()
+
+    result = _run(
+        cleanup_dir,
+        "--cleanup-scope",
+        "scope-a",
+        QS_FRONTEND_HOST_PORT="badvalue",
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Cleaning labelled E2E resources in scope scope-a" in result.stdout
 
 
 # ── _QS_E2E_XDIST_WORKERS (Phase 2) ──────────────────────────────────────

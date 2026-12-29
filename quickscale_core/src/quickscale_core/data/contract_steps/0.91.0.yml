@@ -1850,3 +1850,18 @@ steps:
     title: "Record the table-driven runtime facade dispatch"
     adoption_steps:
       - "Existing projects receive the facade dispatch refactor through the quickscale-core package upgrade. The facade public surface and lazy loading behavior are unchanged and no project file edit is required. Record this step with the next plain `quickscale update` or `quickscale apply` from a clean tree."
+
+  - id: vite-8-3-7-security-floor
+    order: 315
+    class: manual
+    structured_evidence: true
+    minimum: "0.91.0"
+    content_check:
+      targets:
+        - path: "frontend/package.json"
+          contains: "\"vite\": \"^8.3.7\""
+        - path: "frontend/pnpm-lock.yaml"
+          contains: "specifier: ^8.3.7"
+    title: "Adopt the Vite 8.3.7 security floor"
+    adoption_steps:
+      - "Compare and manually adopt the current frontend/package.json: the `vite` floor is `^8.3.7`, so a fresh install cannot resolve a Vite version affected by the critical dev-server advisory (versions `>=8.3.0, <8.3.7` are affected, and the generated Compose frontend serves the dev server on every host interface while its exact-host check reads the client-supplied `Host` header). Then run `pnpm update vite@8.3.7` in `frontend/` so `frontend/pnpm-lock.yaml` resolves Vite 8.3.7 with Rolldown 1.2.19 in the shipped lock, and keep both files in the same clean tree. Complete every other applicable non-deferable edit in the same clean tree first and commit all of it before the command below, so that command verifies every applicable non-deferable prerequisite instead of refusing on the next step's targets. Only then run, from that clean tree, one plain `quickscale update` where the project's modules are already embedded, or one plain `quickscale apply` where no modules are embedded and none is being added: a plain run refuses while either target still fails, and neither command rewrites the user-owned frontend manifest or lockfile. After that recording run, rebuild the frontend bundle locally and commit it before deploying where the project deploys a host-built bundle (Docker-built projects build it at deploy instead, and an absent host bundle never blocks recording), and restart the frontend dev server so no running process keeps serving the affected Vite. The check proves only the raised floor in both files; that floor admits no affected Vite release, and the lockfile carries the resolved fixed versions. Confirm `pnpm install --frozen-lockfile` passes and `pnpm audit` reports no critical advisory before redeploying."

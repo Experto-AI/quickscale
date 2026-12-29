@@ -24,6 +24,14 @@ import yaml
 pytestmark = pytest.mark.e2e
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+# The CLI lane's PYTHONPATH carries this package only, not the core tests
+# directory that owns the shared E2E port-pair helper.
+_CORE_TESTS_DIR = REPO_ROOT / "quickscale_core" / "tests"
+if str(_CORE_TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_CORE_TESTS_DIR))
+
+from e2e_host_ports import _e2e_host_ports, _reserved_port  # noqa: E402
+
 PROVISIONER = REPO_ROOT / "scripts" / "provision_installed_venv.sh"
 QUICKSCALE_REMOTE = "https://github.com/Experto-AI/quickscale.git"
 SHIPPED_MODULES = (
@@ -171,11 +179,54 @@ def _free_port() -> int:
         return int(sock.getsockname()[1])
 
 
+def _clear_worker_port_reservations(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Drop ambient per-worker reservations so direct cases stay hermetic."""
+    for key in list(os.environ):
+        if key.startswith("_QS_E2E_APP_PORT_GW") or key.startswith(
+            "_QS_E2E_FRONTEND_PORT_GW"
+        ):
+            monkeypatch.delenv(key, raising=False)
+
+
+def _installed_host_ports(
+    find_free_port: Callable[[], int] = _free_port,
+) -> tuple[int, int]:
+    """Return the lifecycle pair, accounting for an explicit frontend port first."""
+    explicit_frontend_port = os.environ.get("QS_FRONTEND_HOST_PORT")
+    if not explicit_frontend_port:
+        return _e2e_host_ports(find_free_port)
+    explicit_port = int(explicit_frontend_port)
+    # The runner exports every lane/worker endpoint in this list; a fallback
+    # app port must not take any of them, whichever lane owns them.
+    avoided_ports = {
+        explicit_frontend_port,
+        str(explicit_port),
+        *os.environ.get("_QS_E2E_RESERVED_HOST_PORTS", "").split(),
+    }
+
+    def find_port_avoiding_explicit() -> int:
+        candidate = find_free_port()
+        while str(candidate) in avoided_ports:
+            candidate = find_free_port()
+        return candidate
+
+    reserved_app_port = _reserved_port("_QS_E2E_APP_PORT")
+    if reserved_app_port is not None and int(reserved_app_port) != explicit_port:
+        port, _frontend_port = _e2e_host_ports(find_port_avoiding_explicit)
+    else:
+        # No app reservation, or the runner assigned the explicit frontend
+        # port to this worker's app endpoint: choose the app port here,
+        # before the explicit value is bound to another service.
+        port = find_port_avoiding_explicit()
+    return port, explicit_port
+
+
 def _installed_environment(
     venv_dir: Path,
     wheelhouse: Path,
     project_slug: str,
     port: int,
+    frontend_port: int,
     resource_prefix: str | None = None,
 ) -> dict[str, str]:
     """Build a source-free environment for installed CLI subprocesses."""
@@ -193,6 +244,10 @@ def _installed_environment(
     env["GIT_COMMITTER_NAME"] = "QuickScale E2E"
     env["GIT_COMMITTER_EMAIL"] = "quickscale-e2e@example.invalid"
     env["PORT"] = str(port)
+    frontend_host_port = os.environ.get("QS_FRONTEND_HOST_PORT") or str(frontend_port)
+    if frontend_host_port == str(port):
+        raise ValueError("QS_FRONTEND_HOST_PORT must differ from PORT")
+    env["QS_FRONTEND_HOST_PORT"] = frontend_host_port
     resource_prefix = resource_prefix or os.environ.get(
         "_QS_E2E_RESOURCE_SCOPE", project_slug
     )
@@ -488,7 +543,7 @@ def test_installed_wheel_plan_apply_up_all_modules(tmp_path: Path) -> None:
     output_dir = tmp_path / "installed"
     project_slug = _scoped_name()
     project_dir = output_dir / "work" / project_slug
-    port = _free_port()
+    port, frontend_port = _installed_host_ports()
     runtime: dict[str, object] = {}
 
     def lifecycle() -> None:
@@ -509,7 +564,9 @@ def test_installed_wheel_plan_apply_up_all_modules(tmp_path: Path) -> None:
         assert len(tuple(wheelhouse.glob("*.whl"))) == 4
         artifact_repo, split_refs = _stage_current_module_artifacts(output_dir)
         env = _redirect_quickscale_remote(
-            _installed_environment(venv_dir, wheelhouse, project_slug, port),
+            _installed_environment(
+                venv_dir, wheelhouse, project_slug, port, frontend_port
+            ),
             artifact_repo,
         )
         runtime.update({"venv_dir": venv_dir, "work_dir": work_dir, "env": env})
@@ -631,14 +688,134 @@ def test_worker_resources_do_not_change_project_inputs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Worker resource suffixes isolate Docker without changing the slug."""
+    monkeypatch.delenv("QS_FRONTEND_HOST_PORT", raising=False)
     monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
     monkeypatch.setenv("_QS_E2E_RESOURCE_SCOPE", "run-scope")
     assert _scoped_name() == "installed_wheel_cli"
     environment = _installed_environment(
-        Path("/venv"), Path("/wheels"), _scoped_name(), 8123
+        Path("/venv"), Path("/wheels"), _scoped_name(), 8123, 8124
     )
     assert environment["QS_RESOURCE_PREFIX"] == "run-scope-gw0"
     assert f"{environment['QS_RESOURCE_PREFIX']}_backend" == ("run-scope-gw0_backend")
+
+
+def test_installed_environment_selects_a_distinct_frontend_port(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Auto allocation retries a duplicate and sets both host ports."""
+    _clear_worker_port_reservations(monkeypatch)
+    monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+    monkeypatch.delenv("_QS_E2E_APP_PORT", raising=False)
+    monkeypatch.delenv("_QS_E2E_FRONTEND_PORT", raising=False)
+    monkeypatch.delenv("QS_FRONTEND_HOST_PORT", raising=False)
+    ports = iter((48123, 48123, 49173))
+
+    port, frontend_port = _e2e_host_ports(lambda: next(ports))
+    environment = _installed_environment(
+        Path("/venv"), Path("/wheels"), "installed_wheel_cli", port, frontend_port
+    )
+
+    assert environment["PORT"] == "48123"
+    assert environment["QS_FRONTEND_HOST_PORT"] == "49173"
+
+
+def test_installed_environment_honors_explicit_frontend_port(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An explicit QS_FRONTEND_HOST_PORT wins over the allocated port."""
+    monkeypatch.setenv("QS_FRONTEND_HOST_PORT", "45185")
+
+    environment = _installed_environment(
+        Path("/venv"), Path("/wheels"), "installed_wheel_cli", 8123, 8124
+    )
+
+    assert environment["PORT"] == "8123"
+    assert environment["QS_FRONTEND_HOST_PORT"] == "45185"
+
+
+def test_installed_environment_refuses_frontend_port_equal_to_app_port(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An explicit frontend port equal to the app port fails explicitly."""
+    monkeypatch.setenv("QS_FRONTEND_HOST_PORT", "8123")
+
+    with pytest.raises(ValueError, match="QS_FRONTEND_HOST_PORT must differ from PORT"):
+        _installed_environment(
+            Path("/venv"), Path("/wheels"), "installed_wheel_cli", 8123, 8124
+        )
+
+
+def test_installed_host_ports_use_the_worker_reservation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A nonzero worker takes its assigned pair, not the lane pair."""
+    _clear_worker_port_reservations(monkeypatch)
+    monkeypatch.delenv("QS_FRONTEND_HOST_PORT", raising=False)
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw1")
+    monkeypatch.setenv("_QS_E2E_APP_PORT", "48101")
+    monkeypatch.setenv("_QS_E2E_FRONTEND_PORT", "48102")
+    monkeypatch.setenv("_QS_E2E_APP_PORT_GW0", "48101")
+    monkeypatch.setenv("_QS_E2E_FRONTEND_PORT_GW0", "48102")
+    monkeypatch.setenv("_QS_E2E_APP_PORT_GW1", "48111")
+    monkeypatch.setenv("_QS_E2E_FRONTEND_PORT_GW1", "48112")
+
+    def unexpected_allocation() -> int:
+        raise AssertionError("worker-reserved ports must not be replaced")
+
+    port, frontend_port = _installed_host_ports(unexpected_allocation)
+    environment = _installed_environment(
+        Path("/venv"), Path("/wheels"), "installed_wheel_cli", port, frontend_port
+    )
+    assert environment["PORT"] == "48111"
+    assert environment["QS_FRONTEND_HOST_PORT"] == "48112"
+
+
+def test_installed_host_ports_skip_app_candidate_equal_to_explicit_frontend(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Automatic app allocation skips a first candidate equal to the override."""
+    _clear_worker_port_reservations(monkeypatch)
+    monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+    monkeypatch.delenv("_QS_E2E_APP_PORT", raising=False)
+    monkeypatch.delenv("_QS_E2E_FRONTEND_PORT", raising=False)
+    monkeypatch.delenv("_QS_E2E_RESERVED_HOST_PORTS", raising=False)
+    monkeypatch.setenv("QS_FRONTEND_HOST_PORT", "45185")
+    ports = iter((45185, 45186, 45187))
+
+    port, frontend_port = _installed_host_ports(lambda: next(ports))
+    environment = _installed_environment(
+        Path("/venv"), Path("/wheels"), "installed_wheel_cli", port, frontend_port
+    )
+
+    assert port == 45186
+    assert environment["PORT"] == "45186"
+    assert environment["QS_FRONTEND_HOST_PORT"] == "45185"
+
+
+def test_installed_host_ports_avoid_explicit_port_taken_by_runner_reservation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A runner-assigned app port equal to the override is replaced, not reused."""
+    _clear_worker_port_reservations(monkeypatch)
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw1")
+    monkeypatch.setenv("_QS_E2E_APP_PORT", "48101")
+    monkeypatch.setenv("_QS_E2E_FRONTEND_PORT", "48102")
+    monkeypatch.setenv("_QS_E2E_APP_PORT_GW0", "48101")
+    monkeypatch.setenv("_QS_E2E_FRONTEND_PORT_GW0", "48102")
+    monkeypatch.setenv("_QS_E2E_APP_PORT_GW1", "48111")
+    monkeypatch.setenv("_QS_E2E_FRONTEND_PORT_GW1", "48112")
+    monkeypatch.setenv("_QS_E2E_RESERVED_HOST_PORTS", "48101 48102 48111 48112")
+    monkeypatch.setenv("QS_FRONTEND_HOST_PORT", "48111")
+    ports = iter((48111, 48121))
+
+    port, frontend_port = _installed_host_ports(lambda: next(ports))
+    environment = _installed_environment(
+        Path("/venv"), Path("/wheels"), "installed_wheel_cli", port, frontend_port
+    )
+
+    assert port == 48121
+    assert environment["PORT"] == "48121"
+    assert environment["QS_FRONTEND_HOST_PORT"] == "48111"
 
 
 class _SetupFailure(RuntimeError):

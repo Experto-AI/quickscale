@@ -184,6 +184,11 @@ def _complete_prerun(project, modules=()):
     )
     host_steps = []
     for step in steps:
+        # Only candidate steps this run records need synthesized witnesses;
+        # pre-adopted historical witnesses (such as a retired dependency
+        # floor) must not be written into current candidate files.
+        if tuple(map(int, step.minimum.split("."))) <= (0, 90, 0):
+            continue
         check = step.content_check
         if check is None:
             continue
@@ -194,24 +199,9 @@ def _complete_prerun(project, modules=()):
             host_steps.append(
                 replace(step, content_check=replace(check, targets=targets))
             )
-    frontend = project / "frontend"
-    existing_sources = set(frontend.rglob("*.ts")) | set(frontend.rglob("*.tsx"))
     _write_declared_content_checks(
         project, package="myapp", modules=modules, steps=host_steps
     )
-    new_sources = (
-        set(frontend.rglob("*.ts")) | set(frontend.rglob("*.tsx"))
-    ) - existing_sources
-    for path in new_sources - {
-        project / READER_SHIM_RELATIVE_PATH,
-        project / READER_OVERRIDES_RELATIVE_PATH,
-    }:
-        # Some historical literal witnesses name retired SPA files. Keep
-        # their text evidence without turning it into invalid program text
-        # in a fixture that also builds the current generated frontend.
-        witness = path.read_text()
-        assert "*/" not in witness, path
-        path.write_text(f"/*\n{witness}*/\nexport {{}}\n")
     venv = project / ".venv"
     shutil.rmtree(venv)
     venv.symlink_to(Path(sys.executable).parent.parent, target_is_directory=True)
@@ -264,6 +254,7 @@ def test_literal_module_free_apply_uses_real_candidate_admission(
     credits = tuple(state.project.adopted_contract_steps or ())
     assert "0.91.0/analytics-reader-shim-adoption" in credits
     assert "0.91.0/analytics-reader-managed-assets" in credits
+    assert "0.91.0/vite-8-3-7-security-floor" in credits
     assert not state.modules
     assert READER_IMPLEMENTATION_RELATIVE_PATH in state.managed_files
     if declaration == "custom":
@@ -443,6 +434,7 @@ def _run_literal_update_control(tmp_path, monkeypatch, refusal, *, historical=Tr
     assert {
         "merged-ignore-and-redaction-resolution",
         "posthog-frontend-sdk-refresh-2026-12",
+        "vite-8-3-7-security-floor",
         "railway-python-service-settings",
         "frontend-whole-output-region",
         "dockerfile-frontend-install-region",

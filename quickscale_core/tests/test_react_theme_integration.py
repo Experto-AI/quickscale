@@ -180,7 +180,15 @@ class TestStarterThemeGeneration:
         assert re.fullmatch(r"\^24\.\d+\.\d+", dev_deps["@types/node"])
         assert re.fullmatch(r"\^6\.\d+\.\d+", dev_deps["@vitejs/plugin-react"])
         assert re.fullmatch(r"\^6\.\d+\.\d+", dev_deps["typescript"])
-        assert re.fullmatch(r"\^8\.\d+\.\d+", dev_deps["vite"])
+        # The Vite floor admits no advisory-affected release, and the lock
+        # resolves the fixed Vite/Rolldown pair it relies on.
+        assert dev_deps["vite"] == "^8.3.7"
+        lockfile = (output_path / "frontend" / "pnpm-lock.yaml").read_text()
+        assert "specifier: ^8.3.7" in lockfile
+        assert "vite@8.3.7" in lockfile
+        assert "rolldown@1.2.19" in lockfile
+        assert "vite@8.3.4" not in lockfile
+        assert "rolldown@1.2.13" not in lockfile
 
     def test_react_theme_pnpm_workspace_allows_reviewed_build_scripts(self, tmp_path):
         """pnpm workspace config should allow the reviewed dependency build scripts."""

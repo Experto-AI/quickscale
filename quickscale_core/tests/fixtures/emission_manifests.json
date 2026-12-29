@@ -181,7 +181,8 @@
     "listings-filter-head-2026-12": "Regenerated 2026-12-20 \u2014 the generated public-pages spec compares the listings page title, canonical and robots metadata with a direct load through htmx filtering, clearing and history back/forward without reloading, keeps a titled denial from replacing the page title, and announces a failed empty-results Clear even after an overlapping Apply detaches its link. 1 fixture hash updated per variant: frontend/e2e/public-pages.spec.ts. All unrelated paths, hashes, and modes remain authoritative.",
     "frontend-whole-output-region": "Regenerated 2026-12-24 \u2014 the generated Dockerfile carries the frontend install and frontend build output as core-owned managed regions with the current command text verbatim, so CLI sync and fresh generation render both regions byte-identically. 1 fixture hash updated per variant: Dockerfile. All unrelated paths, hashes, and modes remain authoritative.",
     "compose-frontend-install-region": "Regenerated 2026-12-24 \u2014 the generated docker-compose.yml carries the frontend install as a core-owned managed region with the current command text verbatim, so CLI sync and fresh generation render the region byte-identically. 1 fixture hash updated per variant: docker-compose.yml. All unrelated paths, hashes, and modes remain authoritative.",
-    "analytics-managed-reader": "Regenerated 2026-12-24 \u2014 the PostHog reader ships as managed assets: frontend/src/quickscaleAnalytics.ts (implementation rendered from its theme template source) and frontend/src/posthog-js.d.ts (its declaration pair) behind the managed frontend/src/analytics.ts shim, with user-owned frontend/src/analyticsOverrides.ts scaffolded alongside. Per variant: frontend/src/analytics.ts hash updated (shim bytes), frontend/src/quickscaleAnalytics.ts and frontend/src/analyticsOverrides.ts paths added. All unrelated paths, hashes, and modes remain authoritative."
+    "analytics-managed-reader": "Regenerated 2026-12-24 \u2014 the PostHog reader ships as managed assets: frontend/src/quickscaleAnalytics.ts (implementation rendered from its theme template source) and frontend/src/posthog-js.d.ts (its declaration pair) behind the managed frontend/src/analytics.ts shim, with user-owned frontend/src/analyticsOverrides.ts scaffolded alongside. Per variant: frontend/src/analytics.ts hash updated (shim bytes), frontend/src/quickscaleAnalytics.ts and frontend/src/analyticsOverrides.ts paths added. All unrelated paths, hashes, and modes remain authoritative.",
+    "vite-8-3-7-security-floor": "Regenerated 2026-12-29 \u2014 the React starter resolves Vite 8.3.7 with Rolldown 1.2.19 through the raised `vite` floor `^8.3.7` instead of Vite 8.3.4 with Rolldown 1.2.13, clearing the critical Vite dev-server advisory. 2 fixture hashes updated per variant: frontend/package.json, frontend/pnpm-lock.yaml. All unrelated paths, hashes, and modes remain authoritative."
   },
   "react_default": {
     ".dockerignore": {
@@ -306,7 +307,7 @@
     },
     "frontend/package.json": {
       "mode": "644",
-      "sha256": "97e53a592f49bccae42660c8cca98019241499b2aabd65b929ce9f0d6e1b4a37"
+      "sha256": "857f0bb0ab3ddbf82d8fd37ad9f712af71bbbecfa5332d3133f50f24aacfc531"
     },
     "frontend/playwright.config.ts": {
       "mode": "644",
@@ -314,7 +315,7 @@
     },
     "frontend/pnpm-lock.yaml": {
       "mode": "644",
-      "sha256": "0d155085ddb269bfd9d1ef83b73551318c649c8fc63bdb0731c6b0d52653c4a9"
+      "sha256": "a6ac4dea49409be6e3c654a25a80391315d50daa0cdcfe14cbcd433d50cb9b82"
     },
     "frontend/pnpm-workspace.yaml": {
       "mode": "644",
@@ -680,7 +681,7 @@
     },
     "frontend/package.json": {
       "mode": "644",
-      "sha256": "97e53a592f49bccae42660c8cca98019241499b2aabd65b929ce9f0d6e1b4a37"
+      "sha256": "857f0bb0ab3ddbf82d8fd37ad9f712af71bbbecfa5332d3133f50f24aacfc531"
     },
     "frontend/playwright.config.ts": {
       "mode": "644",
@@ -688,7 +689,7 @@
     },
     "frontend/pnpm-lock.yaml": {
       "mode": "644",
-      "sha256": "0d155085ddb269bfd9d1ef83b73551318c649c8fc63bdb0731c6b0d52653c4a9"
+      "sha256": "a6ac4dea49409be6e3c654a25a80391315d50daa0cdcfe14cbcd433d50cb9b82"
     },
     "frontend/pnpm-workspace.yaml": {
       "mode": "644",
@@ -1054,7 +1055,7 @@
     },
     "frontend/package.json": {
       "mode": "644",
-      "sha256": "97e53a592f49bccae42660c8cca98019241499b2aabd65b929ce9f0d6e1b4a37"
+      "sha256": "857f0bb0ab3ddbf82d8fd37ad9f712af71bbbecfa5332d3133f50f24aacfc531"
     },
     "frontend/playwright.config.ts": {
       "mode": "644",
@@ -1062,7 +1063,7 @@
     },
     "frontend/pnpm-lock.yaml": {
       "mode": "644",
-      "sha256": "0d155085ddb269bfd9d1ef83b73551318c649c8fc63bdb0731c6b0d52653c4a9"
+      "sha256": "a6ac4dea49409be6e3c654a25a80391315d50daa0cdcfe14cbcd433d50cb9b82"
     },
     "frontend/pnpm-workspace.yaml": {
       "mode": "644",

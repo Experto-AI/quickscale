@@ -256,7 +256,9 @@ The optional passes use that fixed candidate. These are the complete task depend
 ### Candidate verification
 
 The combined v0.91 candidate is verified (see the [candidate evidence](../planning/post-release-update-evidence.md)):
-hosted run `52374134942` on `develop` `45f5a9b42` is green. Publication remains operator-gated.
+hosted run `52374134942` on `develop` `45f5a9b42` is green on that candidate. QST139 and the delivered QST140 change that candidate, so
+publication waits for QST139 to merge and for a green hosted `verify.yml` run on the exact combined candidate containing both changes.
+Publication remains operator-gated.
 
 ### Ownership and merge coordination
 
@@ -327,6 +329,8 @@ policy. The default threat model in Rules applies throughout.
 
 - [x] **QST95 — Issue Backups successors. Tier 2-full, Track 1.**
 
+- [x] **QST140 — Pick a free frontend port in the installed-wheel test. Tier 2-fast, Track 1.**
+
 - [ ] **QST72 — Continue the architecture audit. Tier 2-full, Track 1.**
   **Operator hold** Verify publication of v0.91.0 and record the release URL before dispatch.
   After release. **Scope** Recheck the 34 isolated patches and merge context, real capacity evidence and rendered keyboard/focus behavior. Use §3c on the units listed under Coverage limits. One bounded continuation pass per dispatch.
@@ -384,6 +388,8 @@ policy. The default threat model in Rules applies throughout.
 - [x] **QST132 — Clear the sqlparse advisory and the unstable core collection test. Tier 2-full, Track 3.**
 
 - [x] **QST137 — Use the canonical origin in Social, Forms and Billing. Tier 2-full, Track 3.**
+
+- [x] **QST139 — Clear the critical Vite advisory in the React theme. Tier 2-full, Track 3.**
 
 - [ ] **QST73 — Continue the technical audit. Tier 2-full, Track 3.**
   **Operator hold** Verify publication of v0.91.0 and record the release URL before dispatch.
@@ -526,8 +532,8 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - Rerun one migrated-site fixture update against the published 0.91 seals on the canonical remote once the v0.91 publication pushes them; SA573 proves delivery from a locally sealed candidate only. (found in SA573)
 - Both migrated sites still owe manual adoption of the current manual prerequisites
   `merged-ignore-and-redaction-resolution`, `posthog-frontend-sdk-refresh-2026-12`,
-  `posthog-csp-from-configured-host`, `analytics-reader-shim-adoption` and
-  `railway-python-service-settings` (the
+  `posthog-csp-from-configured-host`, `analytics-reader-shim-adoption`,
+  `vite-8-3-7-security-floor` and `railway-python-service-settings` (the
   `.railway/railway.py` file itself, required before a plain update); a plain update requires their applicable user-owned
   witnesses first (embedded-module witnesses verify after the pull). The
   `analytics-reader-shim-adoption` successor (superseding the informational

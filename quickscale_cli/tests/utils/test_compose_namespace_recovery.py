@@ -740,6 +740,7 @@ if sys.argv[1:] == ['capture']:
     assert steps._docker_evidence.is_current_evidence(evidence)
     states.save(QuickScaleState(version='1', project=ProjectState(
         slug='recovery', package='recovery', theme='showcase_react',
+        project_contract='0.91.0',
     )))
     LedgerManager(root).save(RecoveryLedger(
         git_index_checkpoint='abc123',
@@ -879,6 +880,7 @@ states = StateManager(root)
 if sys.argv[1:] == ['capture']:
     states.save(QuickScaleState(version='1', project=ProjectState(
         slug='recovery', package='recovery', theme='showcase_react',
+        project_contract='0.91.0',
     )))
     LedgerManager(root).save(RecoveryLedger(
         git_index_checkpoint='abc123',
@@ -1080,6 +1082,7 @@ states = StateManager(root)
 if sys.argv[1:] == ['capture']:
     states.save(QuickScaleState(version='1', project=ProjectState(
         slug='recovery', package='recovery', theme='showcase_react',
+        project_contract='0.91.0',
     )))
     LedgerManager(root).save(RecoveryLedger(
         git_index_checkpoint='abc123',

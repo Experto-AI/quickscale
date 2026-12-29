@@ -5009,8 +5009,13 @@ def test_manual_checks_tolerate_disabled_modules_and_renamed_credentials(
     )
     assert success, message
 
+    vintage = load_project_contract_vintage()
     failures = failed_content_checks(
-        load_project_contract_vintage().steps,
+        active_contract_steps(
+            vintage.steps,
+            vintage.direct_upgrade_floor,
+            vintage.direct_upgrade_floor,
+        ),
         project,
         package="example",
         installed_modules=modules,
@@ -5019,6 +5024,20 @@ def test_manual_checks_tolerate_disabled_modules_and_renamed_credentials(
     # Only an embedded module's own source can be absent before apply embeds
     # it; every project-owned surface still carries its declared change.
     assert all(failure.path.startswith("modules/") for failure in failures)
+
+    # The billing credential projection is a pre-floor obligation the floor
+    # window no longer evaluates; keep its regression check explicit so a
+    # disabled-billing, custom-credential configuration still verifies. The
+    # exact entry assertion distinguishes the projected setting from its
+    # sibling env-var-name entry, which a substring check cannot.
+    modules_py = (project / "example" / "settings" / "modules.py").read_text(
+        encoding="utf-8"
+    )
+    assert re.search(
+        r"^\s*'QS_BILLING_SECRET_KEY':\s*os\.environ\.get\(\"CUSTOM_STRIPE_SECRET\", \"\"\)",
+        modules_py,
+        re.MULTILINE,
+    )
 
 
 def test_confirmed_update_defers_an_embedded_module_check_until_after_the_pull(
