@@ -1,22 +1,30 @@
-# Release v0.91.0 — Next maintenance release
+# Release v0.91.0 — Verified Updates and Canonical Origin
 
-**Date:** Not yet scheduled · **Status:** Prepared, not published.
+**Date:** 2026-12-29 · **Status:** Released
 
 ## Summary
 
 QuickScale verifies embedded module updates against the delivered files, changes
 how generated projects build frontend assets, and tightens configuration checks.
-Existing projects may need changes in their own build files and settings.
+Sites can name one canonical public origin, and backup capture and restore report
+only what they can prove. Existing projects may need changes in their own build
+files and settings.
 
 ## Highlights
 
 - The CLI checks installed module contents before recording sealed delivery.
+- The optional `QS_SITE_BASE_URL` setting gives public pages one canonical origin and redirects only its exact `www` counterpart.
+- Backup capture distinguishes a preserved database dump from a full snapshot, and routed restores prove the backup file before replacing the database.
+- Blog posts and listings publish only with a routable slug.
 - Production images copy the complete frontend output, including nested public assets.
 - The client extensions example registers its user-save receiver with a stable dispatch UID.
 
 ## Breaking changes
 
-The unused alternative app configuration in `backend_extensions.py` is removed.
+- The unused alternative app configuration in `backend_extensions.py` is removed.
+- Direct upgrades start at 0.90.0: `quickscale update` with installed modules and
+  `quickscale deploy railway` refuse a project recorded below that version.
+- Enabled analytics requires `posthog_host` in `quickscale.yml`; there is no fallback host.
 
 ## Upgrade steps
 
