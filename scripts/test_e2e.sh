@@ -36,6 +36,7 @@
 #                              when available RAM is under _QS_E2E_COMFORT_AVAIL_MB (default: 3072)
 #   _QS_E2E_HEARTBEAT_INTERVAL=N  Seconds between "still running" progress lines (default: 60)
 #   _QS_E2E_FRONTEND_PORT=N       Reserve the browser-facing Vite port for the Core lane
+#   QS_FRONTEND_HOST_PORT=N       Pin the installed-wheel frontend host port; automatic allocations skip it
 #
 
 set -euo pipefail
@@ -127,6 +128,7 @@ while [[ $# -gt 0 ]]; do
             echo "                               available RAM is under the comfort threshold (default 3072)"
             echo "  _QS_E2E_HEARTBEAT_INTERVAL=N  Seconds between progress lines (default 60)"
             echo "  _QS_E2E_FRONTEND_PORT=N       Reserve the browser-facing Vite port for the Core lane"
+            echo "  QS_FRONTEND_HOST_PORT=N       Pin the installed-wheel frontend host port; automatic allocations skip it"
             exit 0
             ;;
         *)
@@ -210,6 +212,11 @@ if [ -n "${_QS_E2E_APP_PORT:-}" ]; then
 fi
 if [ -n "${_QS_E2E_FRONTEND_PORT:-}" ]; then
     validate_host_port _QS_E2E_FRONTEND_PORT "$_QS_E2E_FRONTEND_PORT"
+fi
+# Exact-scope cleanup neither starts a lane nor binds a port, so the
+# frontend-port checks below must not keep it from reclaiming resources.
+if [ -n "${QS_FRONTEND_HOST_PORT:-}" ] && [ -z "$CLEANUP_SCOPE" ]; then
+    validate_host_port QS_FRONTEND_HOST_PORT "$QS_FRONTEND_HOST_PORT"
 fi
 
 if [ "${_QS_E2E_PARALLEL:-1}" = "0" ]; then
@@ -670,13 +677,22 @@ export _QS_E2E_POETRY_CACHE_BASE="$E2E_CACHE_HOME/quickscale-e2e"
 # independently inside each worker can return the same just-released ephemeral
 # port to two concurrent stacks, making otherwise isolated Compose projects
 # contend for one host socket. Worker 0 keeps a caller-selected port (and, in
-# serial mode, both lanes may share it because they run one after the other).
+# serial mode with cleanup, both lanes may share it because they run one
+# after the other; a retained Core stack stays bound, so retained serial
+# lanes keep distinct endpoints).
 E2E_PORT_SLOTS="${E2E_XDIST_WORKERS:-0}"
 if [ "$E2E_PORT_SLOTS" -lt 1 ]; then
     E2E_PORT_SLOTS=1
 fi
 
 ALLOCATED_HOST_PORTS=()
+# An operator may pin the installed-wheel lifecycle's frontend host port
+# through QS_FRONTEND_HOST_PORT. Seed the exclusion list before any
+# automatic allocation so no lane or worker endpoint can take it; the
+# installed-wheel helper then accounts for it against its own pair.
+if [ -n "${QS_FRONTEND_HOST_PORT:-}" ]; then
+    ALLOCATED_HOST_PORTS+=("$QS_FRONTEND_HOST_PORT")
+fi
 ALLOCATED_HOST_PORT=""
 
 allocate_host_port() {
@@ -713,14 +729,14 @@ for ((slot = 0; slot < E2E_PORT_SLOTS; slot++)); do
         CORE_FRONTEND_PORTS+=("$ALLOCATED_HOST_PORT")
     fi
     if [ "$slot" -eq 0 ] && [ "$E2E_PARALLEL" = false ] \
-        && [ -n "${_QS_E2E_APP_PORT:-}" ]; then
+        && [ "$CLEANUP" = true ] && [ -n "${_QS_E2E_APP_PORT:-}" ]; then
         CLI_APP_PORTS+=("$_QS_E2E_APP_PORT")
     else
         allocate_host_port
         CLI_APP_PORTS+=("$ALLOCATED_HOST_PORT")
     fi
     if [ "$slot" -eq 0 ] && [ "$E2E_PARALLEL" = false ] \
-        && [ -n "${_QS_E2E_FRONTEND_PORT:-}" ]; then
+        && [ "$CLEANUP" = true ] && [ -n "${_QS_E2E_FRONTEND_PORT:-}" ]; then
         CLI_FRONTEND_PORTS+=("$_QS_E2E_FRONTEND_PORT")
     else
         allocate_host_port
@@ -742,12 +758,27 @@ if [ "$CORE_FRONTEND_PORT" = "$CORE_APP_PORT" ] \
     echo -e "${RED}Error: _QS_E2E_FRONTEND_PORT must differ from both app ports${NC}" >&2
     exit 1
 fi
+if [ -n "${QS_FRONTEND_HOST_PORT:-}" ] && [ -z "$CLEANUP_SCOPE" ]; then
+    for port in "${CORE_APP_PORTS[@]}" "${CORE_FRONTEND_PORTS[@]}" \
+        "${CLI_APP_PORTS[@]}" "${CLI_FRONTEND_PORTS[@]}"; do
+        if [ "$port" = "$QS_FRONTEND_HOST_PORT" ]; then
+            echo -e "${RED}Error: QS_FRONTEND_HOST_PORT must differ from the reserved host ports${NC}" >&2
+            exit 1
+        fi
+    done
+fi
 
 # The retained-port lock lives inside the run's private temp directory, so the
 # EXIT trap only ever removes a path this run created. One explicit path keeps
 # the record and its cleanup in the same directory regardless of TMPDIR/TEMP.
 export _QS_E2E_PORT_LOCK_PATH="$WORKER_TEMP_DIR/ports.lock"
 export _QS_E2E_RESERVED_HOST_PORTS="${CORE_APP_PORTS[*]} ${CORE_FRONTEND_PORTS[*]} ${CLI_APP_PORTS[*]} ${CLI_FRONTEND_PORTS[*]}"
+# Retained and intentional-blocker allocators inside the lanes read this
+# export to stay off every reserved endpoint, so the pinned installed-wheel
+# frontend port belongs in it alongside the allocated pairs.
+if [ -n "${QS_FRONTEND_HOST_PORT:-}" ]; then
+    export _QS_E2E_RESERVED_HOST_PORTS="${_QS_E2E_RESERVED_HOST_PORTS} ${QS_FRONTEND_HOST_PORT}"
+fi
 
 run_e2e_lane() {
     local lane="$1"
